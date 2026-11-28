@@ -76,28 +76,10 @@ jobs:
           echo "id=$DB_ID" >> "$GITHUB_OUTPUT"
           echo "Created isolated EU D1 database: $DB_NAME"
 
-      - name: Create isolated EU event-media KV namespace
-        id: event-media
-        shell: bash
-        run: |
-          set -euo pipefail
-          KV_NAME="pcg-missions-restore-rehearsal-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          RESPONSE="$(curl --fail-with-body --silent --show-error \
-            -X POST "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces" \
-            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-            -H "Content-Type: application/json" \
-            --data "$(jq -n --arg title "$KV_NAME" '{title:$title,jurisdiction:"eu"}')")"
-          echo "$RESPONSE" | jq -e '.success == true' >/dev/null
-          KV_NAMESPACE_ID="$(echo "$RESPONSE" | jq -r '.result.id')"
-          test -n "$KV_NAMESPACE_ID" && test "$KV_NAMESPACE_ID" != "null"
-          echo "id=$KV_NAMESPACE_ID" >> "$GITHUB_OUTPUT"
-          echo "Created isolated EU event-media KV namespace: $KV_NAME"
-
       - name: Apply the complete schema 49 migration chain
         env:
           DB_NAME: ${{ steps.database.outputs.name }}
           DB_ID: ${{ steps.database.outputs.id }}
-          EVENT_MEDIA_KV_ID: ${{ steps.event-media.outputs.id }}
         shell: bash
         run: |
           set -euo pipefail
@@ -124,9 +106,11 @@ jobs:
           migrations_dir = "migrations"
           remote = true
 
+          # Keep EVENT_MEDIA local to this disposable Wrangler/Miniflare rehearsal.
+          # D1 is explicitly remote above; no remote=true is set for KV, so no shared namespace is touched.
           [[kv_namespaces]]
           binding = "EVENT_MEDIA"
-          id = "${EVENT_MEDIA_KV_ID}"
+          id = "00000000000000000000000000000000"
           EOF
           cd cloudflare
           set +e
@@ -351,14 +335,3 @@ jobs:
             -X DELETE "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${DB_ID}" \
             -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" | jq -e '.success == true' >/dev/null
           rm -f cloudflare/wrangler.restore-rehearsal.toml
-
-      - name: Delete isolated event-media KV namespace
-        if: always() && steps.event-media.outputs.id != ''
-        env:
-          KV_NAMESPACE_ID: ${{ steps.event-media.outputs.id }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl --fail-with-body --silent --show-error \
-            -X DELETE "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${KV_NAMESPACE_ID}" \
-            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" | jq -e '.success == true' >/dev/null
