@@ -1,46 +1,33 @@
 # PCG Missions — Production cutover readiness checkpoint
 
-**Checkpoint:** 24 November 2026 (UTC)  
+**Checkpoint:** 28 November 2026 (UTC)  
 **Release decision:** HOLD — do not deploy or mutate production until all gates below pass.
 
 This document records verified repository/workflow evidence for the current release candidate. It is not a claim that production cutover has completed.
 
-## Verified state
+## Verified state — 28 November 2026
 
-| Area | Evidence at this checkpoint | Decision |
+| Area | Current evidence | Decision |
 |---|---|---|
-| Main source | Commit `62974ba64cc275e17cd672e49070a76f24377351` includes PR #172 reassignment SQL correction | Merged |
-| D1 Foundation CI | Passed for current release source | Green |
-| Cloudflare Preview Release | Passed; preview Worker version 164 and preview D1 schema 49 | Green |
-| Production D1 | Schema 45; migrations 46–49 not applied | Pending |
-| Production roster preflight | Passed on the latest guarded release attempt | Green |
-| Isolated schema/authenticated rehearsal | First D1 API request for the schema-49 migration command failed with error 7500 (account-wide daily free-tier row-write quota exhausted); no migration ran and the scratch DB was cleaned up | Not passed |
-| Production-data clone/restore rehearsal | Skipped because the preceding rehearsal failed | Not passed |
-| Production Worker | Still version 20 | Not deployed |
-| Production Pages | Previous production deployment remains in service; automatic Pages production deployment is disabled | Not deployed |
-| Scheduled automation | No Worker `scheduled()` handler and no production Cron Trigger | Not implemented |
-| SMS | Must remain disabled | Intentionally deferred |
+| Release-candidate PR | PR #211 merged into `migration/cloudflare-auth-consolidation` as `18ef26b69b8ff471c8e8783520188b9bd05f7ad5`; it has not been merged into `main`. | Merged to migration branch |
+| Frontend / Worker / D1 foundation | Frontend typecheck, lint, unit tests and production build passed; Worker typecheck/Better Auth tests and SQLite schema/security invariants passed on commit `ccf23bb`. Post-squash CI is rerunning on the merge commit. | Passed; post-merge rerun in progress |
+| Authenticated schema-49 rehearsal | [Run 46155739332](https://github.com/Elgit4/PCG_Missions/actions/runs/46155739332) passed authenticated API/browser acceptance, including six-role boundaries, branch isolation, password reset, server-confirmed logout, private event-media upload/read/delete, notifications, team/service-area operations and scheduled-reminder idempotency. It restored to its pre-acceptance Time Travel bookmark and deleted the scratch D1 database. | Passed |
+| Isolated media handling | The rehearsal binds `EVENT_MEDIA` to Wrangler's local KV emulator while D1 remains remote; no Cloudflare KV write token is required and the shared media namespace is not used by synthetic test data. | Passed |
+| Production D1 | Read-only Cloudflare query on 28 November confirms environment `production`, schema version 45, 45 migration ledger entries, one church, one branch, three staff profiles, three Auth users, zero contacts/follow-ups/events/reports/prayer requests. | Unchanged; migrations 46–49 pending |
+| Production Worker / Pages | Read-only Worker deployment history shows the production Worker has not been redeployed by this fix; latest listed deployment remains 22 November. Pages automatic production deployments remain disabled. | Unchanged; no production deploy |
+| Production-data clone/restore | Not run. The workflow exports production identity data to ephemeral runner storage and therefore needs explicit owner approval and the protected production environment gate. | Pending approval |
+| Scheduled reminders | Candidate Worker has a `scheduled()` handler and production-only 15-minute Cron configuration for staff-only in-app reminders. It is not live until guarded production deployment and a successful scheduled invocation. | Implemented in candidate; not live |
+| Email / SMS / push | No verified email provider handoff; Arkesel/SMS, email and push delivery remain disabled. Password recovery uses an explicit manual private handoff. | Deferred by design |
 
-The failed rehearsal occurred before production mutation. The isolated rehearsal database was cleaned up. No production D1 records were changed by that attempt.
+The isolated schema-49 API/browser restore rehearsal is complete and passed. Earlier failures were resolved: the mobile Overview assertion now targets the real workspace heading and active Home item, and the Better Auth sign-out request includes an explicit JSON body. The current merge commit has a fresh post-merge workflow rerun; production D1, Worker and Pages have not been changed by this work.
 
 ## Release gates still outstanding
 
-### A. Repeat the full isolated schema and authenticated acceptance rehearsal
+### A. Full isolated schema and authenticated acceptance rehearsal
 
-After the D1 quota reset, rerun the guarded workflow against the exact current source. It must complete, not merely pass migration application.
+This gate passed on 28 November 2026 in [run 46155739332](https://github.com/Elgit4/PCG_Missions/actions/runs/46155739332). The workflow applied all 49 migrations to a temporary EU D1 database, verified the write budget, captured a pre-acceptance bookmark, and ran the authenticated API and browser suite. It passed mobile and desktop browser checks, Better Auth login/session refresh/password reset/forced change/server sign-out, all six roles and capability boundaries, branch isolation, contacts/follow-ups, notification recipient/read isolation, report review lifecycle, event registration/check-in/closeout, private flyer storage lifecycle, prayer assignment/sensitive-read audit, team/service-area administration, content/calendar and scheduled reminder idempotency. The workflow restored to its exact pre-acceptance bookmark, verified synthetic rows were removed and deleted the temporary database.
 
-Acceptance must cover:
-- Better Auth login, forced first-password change, password reset approval/handoff, session expiry and sign-out.
-- All six roles and their capability boundaries.
-- Branch isolation and denial of cross-branch access.
-- Contact registration, follow-up creation, assignment, reassignment and handoff.
-- Recipient-scoped in-app notification creation, listing, read state and idempotency.
-- Ministry report submit, return, resubmit and approve lifecycle, including immutable history.
-- Event registration, idempotency, check-in, closeout submission and review, plus Worker-mediated private flyer upload, signed URL readback and deletion through the retained Supabase Storage bucket.
-- Restricted prayer/care access and audit trails.
-- Foreign-key integrity and rollback behavior on failed writes.
-
-A source-level test or mock-only success is not a substitute for authenticated integration against the actual migrated D1 schema.
+The rehearsal uses remote temporary D1 but local Wrangler KV emulation for `EVENT_MEDIA`. It never writes synthetic media into the shared private event-media namespace.
 
 ### B. Repeat the production-data recovery rehearsal
 
@@ -59,25 +46,19 @@ Only after A and B pass:
 
 Do not enable automatic Pages production deployment or bypass a failed job.
 
-### D. Implement scheduled processing before claiming automation is available
+### D. Scheduled follow-up reminders — implemented in candidate, not live in production
 
-The Worker currently exports only a `fetch` handler. There is no `scheduled()` handler and no production Cron Trigger. The existing follow-up task `due_at` field supports due-date tracking, but that alone does not execute reminders or follow-up processing.
+The Cloudflare candidate now implements a Worker `scheduled()` handler and a production-only `*/15 * * * *` Cron configuration. The handler processes bounded batches (up to 50 eligible tasks) and creates generic staff-only in-app notifications. It rechecks the current assignee, active staff profile, active role assignment and branch scope. Its deduplication is scoped to the task, due instant and recipient; rescheduling or reassignment can produce a new reminder, while completed/cancelled tasks and revoked/inactive assignees are excluded.
 
-Before enabling a Cron Trigger, define and implement:
-- Exact scheduled actions and eligible task states.
-- Whether reminders are staff-only in-app notifications; SMS, email and push remain disabled.
-- Deterministic idempotency keys per task, reminder window and recipient.
-- Bounded batch processing and cursor/watermark behavior.
-- Atomic D1 writes for deduplication and notification creation.
-- Retry policy, poison-record handling, observability and safe failure reporting.
-- Time-zone semantics (store/compare UTC instants; display in the configured church locale).
-- Tests for duplicate invocations, overlapping invocations, late execution, rescheduled/completed/cancelled tasks, reassignment, revoked staff and branch isolation.
+The authenticated D1 rehearsal exercises duplicate invocations, rescheduling, reassignment, revoked/inactive-assignee suppression and recipient scoping. It does not send SMS, email, push or visitor notifications. The production Cron is not active until the guarded production Worker deployment. After deployment, verify the 15-minute trigger exists and observe a successful scheduled invocation before describing reminders as live.
 
-Do not infer that a follow-up task should automatically notify a visitor. The first release of scheduled reminders should be explicitly scoped and approved as internal staff notifications only, unless a separate consent/delivery design is accepted.
+Keep scheduling in UTC and apply the church locale only for display. A follow-up due date must not be interpreted as permission to contact a visitor.
 
-### E. Finish Supabase dependency retirement audit
+### E. Cloudflare runtime and media boundary
 
-The current runtime boundary test asserts that the browser has no Supabase Auth/client dependency and that Worker Supabase credentials are confined to the private event-flyer Storage adapter. Preserve Supabase Storage for `pcg-missions-event-media`. Before retiring any other Supabase service, inspect all production frontend, Pages Functions, Worker, CI, migration/import scripts and environment configuration references. Supabase Auth, PostgREST, Edge Functions and Realtime are not used by the PCG Missions runtime. However, Supabase Storage stores bucket/object metadata and authorization state in the project Postgres database, so Postgres cannot be stopped while the event-media bucket remains in use. Full Supabase project retirement requires migrating the bucket and existing objects to Cloudflare R2 or another object store, verifying the Worker upload/read/delete lifecycle there, then removing the Supabase URL and service-role secret.
+The application runtime is Cloudflare Pages, Workers, D1 and private EU Workers KV. Event-flyer objects use the `pcg-missions-event-media` namespace through the `EVENT_MEDIA` binding; the Worker mediates upload/read/delete and issues short-lived HMAC-signed URLs. The acceptance workflow uses local Wrangler KV emulation for synthetic flyer data, while the application integration tests verify the same object lifecycle against a Worker binding.
+
+The browser and Worker do not use Supabase Auth, PostgREST, Edge Functions or Realtime. Do not reintroduce Supabase as an application dependency. Do not introduce R2 as a release prerequisite: the current media path is Workers KV.
 
 ### F. Approve operational privacy and data-governance controls before real ministry data
 
@@ -93,10 +74,11 @@ The legacy manually triggered PII-bound test-login reset workflow and its hardco
 
 ## Guardrails
 
-- No production D1 writes while the release rehearsal is blocked by quota.
+- No production D1 writes, migration or deployment until production-data recovery approval, governance controls and exact guarded release authorization are satisfied.
 - No billing-plan upgrade without explicit owner authorization.
 - No direct production migration or deployment outside the guarded workflow.
 - No automatic Pages deployment enablement.
 - No SMS activation or outbound SMS dispatch.
 - No production-data export retained in workflow artifacts or chat.
+- Do not run the production-data clone/export workflow without explicit owner approval: it reads real staff identity data into ephemeral runner storage even when ministry-domain tables are empty.
 - Keep real visitor, prayer and care data out of preview acceptance.

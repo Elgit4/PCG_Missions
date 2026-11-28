@@ -1,7 +1,9 @@
 # PCG Missions — Production operations runbook
 
+> **28 November 2026 release update:** PR #211 is merged into `migration/cloudflare-auth-consolidation` (not `main`). The current-head schema-49 authenticated API/browser rehearsal, Time Travel restore and scratch-D1 cleanup passed in [run 46155739332](https://github.com/Elgit4/PCG_Missions/actions/runs/46155739332). Production D1 was read-only verified at schema 45 / migration ledger 45; production Worker and Pages were not changed. A preview-only Worker release and post-merge CI reruns are still in progress. Do not treat candidate scheduled reminders as live until guarded production deployment and a successful Cron invocation. Keep SMS/email/push disabled.
+
 **Applies to:** Cloudflare production  
-**Last verified:** 25 November 2026 (UTC). Production cutover remains gated; this runbook records the current release controls and must not be read as evidence that the current release candidate is live.
+**Last verified:** 28 November 2026 (UTC). Production cutover remains gated; this runbook records the current release controls and must not be read as evidence that the current release candidate is live.
 
 ## 1. Production endpoints and resources
 
@@ -80,9 +82,11 @@ Verify the latest Pages deployment commit and successful build/deploy stages in 
 
 ### 6.1 D1 restore rehearsal
 
-The `Cloudflare D1 Restore Rehearsal` workflow creates a temporary EU D1 database, applies the complete current migration chain, captures a Time Travel bookmark, writes a synthetic probe, restores to the bookmark, verifies the probe is gone and schema/migration metadata remain intact, then deletes the temporary database. The schema 46 rehearsal passed on 22 November 2026.
+The `Cloudflare D1 Restore and Authenticated API Rehearsal` workflow creates a temporary EU D1 database, applies the full schema-49 migration chain, captures a pre-acceptance Time Travel bookmark, runs authenticated API and browser acceptance, restores to that bookmark, verifies synthetic test records are gone and deletes the temporary database. The complete schema-49 run passed on 28 November 2026: [run 46155739332](https://github.com/Elgit4/PCG_Missions/actions/runs/46155739332).
 
-This rehearsal validates the D1 Time Travel mechanism against an isolated schema-only database. It does not constitute a production-data restore test. Production currently has a Time Travel bookmark available; do not restore production as a routine operation.
+For media test isolation, the rehearsal keeps D1 remote but uses Wrangler's local KV emulator for `EVENT_MEDIA`. The shared private event-media namespace is not used for synthetic flyer objects.
+
+This rehearsal validates schema migration, authenticated application flows and D1 Time Travel recovery on disposable D1. It is not the production-data clone/restore rehearsal. Production D1 exports contain staff identity data and must not be run without explicit owner authorization and protected production environment approval. Never restore production as a routine operation.
 
 ## 7. Secret management
 
