@@ -1,6 +1,9 @@
 name: Cloudflare D1 Restore and Authenticated API Rehearsal
 
 on:
+  push:
+    branches:
+      - fix/browser-acceptance-visible-overview
   workflow_call:
   workflow_dispatch:
 
@@ -103,9 +106,11 @@ jobs:
           migrations_dir = "migrations"
           remote = true
 
+          # Keep EVENT_MEDIA local to this disposable Wrangler/Miniflare rehearsal.
+          # D1 is explicitly remote above; no remote=true is set for KV, so no shared namespace is touched.
           [[kv_namespaces]]
           binding = "EVENT_MEDIA"
-          id = "4c1b4d0c6066440ebdabfa75fd935dfe"
+          id = "00000000000000000000000000000000"
           EOF
           cd cloudflare
           set +e
