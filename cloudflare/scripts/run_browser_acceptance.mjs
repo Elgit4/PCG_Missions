@@ -144,7 +144,7 @@ try {
   );
   await page.getByRole("button", { name: "Sign out" }).first().click();
   const signOutResponse = await signOutResponsePromise;
-  const signOutPayload = await signOutResponse.clone().json().catch(() => null);
+  const signOutPayload = await signOutResponse.json().catch(() => null);
   const signOutDiagnostic = signOutPayload?.error?.code ??
     signOutPayload?.error?.diagnostic_code ??
     signOutPayload?.code ??
