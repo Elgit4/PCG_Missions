@@ -101,7 +101,7 @@ The baseline team workspace combined team membership with service-area coverage 
 
 The event workspace still contains staff-controlled registration, check-in and closeout. Public self-registration is not exposed by the public visitor site. Staff attendance registration is retained temporarily because check-in and closeout currently depend on its records; replacing that lifecycle requires a separate direct-attendance design and migration.
 
-These are source-level changes, not proof of live production behaviour. The last code-bearing revision `9ed5c20265d024156bee93bf20d9f998014e1f42` passed all three CI workflows on 29 November 2026, including Worker type-check and all 113 Worker tests, the SQLite/D1 foundation suite, and both frontend type-check/lint/test/production-build suites. Subsequent commits on this branch are documentation/status-only. Authenticated browser acceptance has not yet been performed.
+These are source-level changes, not proof of live production behaviour. The latest PR head `327245a5a5d1ecfd58d8289cd04166db6d90e4c8` passed all three CI workflows on 29 November 2026, including Worker type-check and all 114 Worker tests, 117 SQLite/D1 foundation and migration tests, and both frontend type-check/lint/test/production-build suites. Authenticated browser acceptance has not yet been performed.
 
 ## 8. Acceptance criteria
 
