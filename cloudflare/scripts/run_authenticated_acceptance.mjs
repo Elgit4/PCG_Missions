@@ -456,7 +456,6 @@ const contactCapture = await api(workerCookie, "/api/v1/contacts", "POST", {
   email: null,
   age_range: null,
   preferred_language: null,
-  service_area_id: null,
   source_metadata: { device_type: "automated-test" },
 }, "qa-contact-" + runId);
 if (contactCapture.status !== 201) throw new Error("Field Worker contact capture failed: " + contactCapture.status + " " + JSON.stringify(contactCapture.payload));
@@ -506,7 +505,6 @@ const otherBranchContactCapture = await api(otherBranchWorkerCookie, "/api/v1/co
   email: null,
   age_range: null,
   preferred_language: null,
-  service_area_id: null,
   source_metadata: { device_type: "automated-cross-branch-test" },
 }, "qa-other-branch-contact-" + runId, otherBranchId);
 if (otherBranchContactCapture.status !== 201 || !otherBranchContactCapture.payload?.data?.id) {
@@ -1409,7 +1407,7 @@ if (afterSignOut.status !== 401) {
 
 console.log("SERVER_CONFIRMED_SIGN_OUT_PASSED");
 
-// Exercise team and service-area administration through the same Worker routes
+// Exercise retained team and membership administration through the Worker routes
 // used by the staff workspace, including audited membership and coverage changes.
 const createdTeam = await api(adminCookie, "/api/v1/teams", "POST", {
   branch_id: branchId,
