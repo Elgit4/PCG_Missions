@@ -28,7 +28,7 @@ The production Pages hostname is currently the Cloudflare \`pages.dev\` hostname
 - **Cloudflare Worker** owns Better Auth staff authentication, session validation, capability checks, and the application API.
 - **Cloudflare D1** is the primary operational database for church, branch, staff identity, role/capability, contacts, follow-up, events, reports, announcements, notifications, audit, and other application records.
 - **Cloudflare Workers KV** stores private event-flyer media in the EU namespace `pcg-missions-event-media`, accessed only through the Worker `EVENT_MEDIA` binding and 15-minute HMAC-signed URLs. No Supabase runtime credentials or endpoints are required.
-- **SMS/Arkesel** remains intentionally disabled. Routine deployment, testing, and acceptance must not send SMS.
+- **Live SMS/Arkesel dispatch** remains disabled. The source branch adds only a preview-only sandbox test and a read-only API-key check; routine deployment, testing, and acceptance must not send live SMS.
 - Staff accounts are provisioned by authorised administrators. Public self-registration is not part of the staff authentication flow.
 
 The six standard staff roles are:
