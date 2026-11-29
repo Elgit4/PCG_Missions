@@ -91,15 +91,17 @@ No production migration, production deployment, secret change, credential rotati
 
 The current `main` source still exposes separate staff navigation entries for Events, Calendar, Announcements, Content, Teams & Areas, Prayer and Reports in `web/src/components/StaffWorkspace.tsx`.
 
-The current public visitor site still renders Church updates, Recent messages and a welcome area alongside Upcoming gatherings in `web/src/components/PublicVisitorSite.tsx`.
+The baseline public visitor site rendered Church updates, Recent messages and a welcome area alongside Upcoming gatherings in `web/src/components/PublicVisitorSite.tsx`. This PR removes the announcement and sermon feed sections, removes the Messages navigation anchor, and keeps a simple welcome paragraph sourced from the church profile with a static fallback. Public Events remain visible.
 
-The current public-content Worker projection has separate sermon, welcome-message, announcement and event resource cases in `cloudflare/src/public-content.ts`.
+The baseline public-content client requested sermons, welcome messages and announcements. This PR stops requesting those three resources; it continues to request the church profile, daily words, tracts and public events. Empty compatibility fields remain in the client result temporarily so this UI-only change does not force an immediate broad type migration.
 
-The current staff workspace uses team records for follow-up assignment and reassignment. Therefore, deleting the team table or team membership model would break retained assignment and authorization behaviour. Team primitives must be retained while the standalone service-area/coverage product is removed.
+The baseline staff workspace exposed Calendar, Announcements, Content and Reports as separate pages. This PR excludes those pages from `getAvailableStaffPages` and adds regression assertions that legacy grants cannot put them back into navigation. Their backend endpoints, capability catalogue entries, components and database objects are not removed yet.
 
-The current event workspace contains staff-side registration, check-in and closeout components. Public event discovery is a separate public projection. Do not conflate public registration removal with the retained staff attendance lifecycle.
+The baseline team workspace combined team membership with service-area coverage management. This PR changes the visible page label and heading to **Teams**, removes service-area capabilities as a reason to expose the page, and hides the service-area workspace. Team records and memberships remain because follow-up assignment, team-scoped access and event staffing depend on them.
 
-These observations are source-level findings, not proof of live production behaviour.
+The event workspace still contains staff-controlled registration, check-in and closeout. Public self-registration is not exposed by the public visitor site. Staff attendance registration is retained temporarily because check-in and closeout currently depend on its records; replacing that lifecycle requires a separate direct-attendance design and migration.
+
+These are source-level findings, not proof of live production behaviour. The changes in this PR have not yet been validated by a CI run or authenticated browser acceptance.
 
 ## 8. Acceptance criteria
 
@@ -114,6 +116,22 @@ These observations are source-level findings, not proof of live production behav
 - No unrelated prayer, contact, authentication, notification or SMS-sandbox workflow regresses.
 - No production resources or existing credentials are changed.
 
-## 9. Open implementation work
+## 9. Implementation status and remaining work
 
-This document records the owner-directed scope and the dependency constraints. The next implementation PR must address the standalone UI/API/public-surface removals in small reviewable changes, with explicit tests. Database cleanup is a separate later migration after dependency and retention review.
+### Implemented in this PR (source changes; verification pending)
+- [x] Hide Calendar, Announcements, Content (Sermons/Welcome messages) and Ministry Reports from staff navigation and available-page resolution.
+- [x] Remove public announcement and sermon feed sections and the public Messages navigation link.
+- [x] Stop the public-content client from requesting sermons, welcome messages and announcements.
+- [x] Replace the dynamic welcome-message fallback with the church-profile welcome text and a static default.
+- [x] Rename the staff-facing combined workspace to Teams and hide the service-area coverage surface.
+- [x] Keep team membership and assignment functionality.
+- [x] Add/adjust capability and public-content tests for the removed UI surfaces.
+
+### Still required
+1. Remove orphaned Worker routes, public-content resource cases, API client methods, capability definitions, unused components and service-area operations only after cross-reference and test coverage.
+2. Decide and implement a staff attendance flow that does not require pre-registration before removing staff registration. Do not break check-in or closeout.
+3. Remove typed Ministry Reports APIs, tables and migrations only after confirming no dashboard, notification or audit dependency remains; preserve operational workload summaries.
+4. Remove service-area schema objects and coverage records only after reviewing foreign keys, assignment references, historical data and retention requirements.
+5. Update README, product specification, API contracts and runbooks that still advertise the removed modules.
+6. Run frontend typecheck/lint/unit/build, Worker tests, migration replay and authenticated role acceptance. No passing result is claimed yet.
+7. Treat database cleanup as a separate forward-only migration after dependency and retention review. No production data is to be deleted as part of UI cleanup.
