@@ -1,5 +1,7 @@
 # CMI Follow-up — Repository Consistency & Accuracy Audit
 
+> **Historical audit snapshot — 7 November 2026.** This audit predates the Cloudflare consolidation and the owner-directed product-scope change of 29 November 2026. Its Supabase runtime, offline, SMS, feature-scope and implementation statements are not current requirements or deployment instructions. For current product scope, use [Master Product Specification](00_MASTER_PRODUCT_SPECIFICATION.md) and [Document 49](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md). For runtime and environment facts, use [Cloudflare Runtime](../cloudflare/README.md) and [Migration Status](../cloudflare/MIGRATION_STATUS.md).
+
 **Audit date:** 7 November 2026  
 **Repository:** `Elgit4/PCG_Missions`  
 **Branch reviewed:** `main`  
