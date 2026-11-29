@@ -232,8 +232,6 @@ const STAFF_PROFILE_ID = "20000000-0000-4000-8000-000000000001";
 const BRANCH_ID = "30000000-0000-4000-8000-000000000001";
 const OWN_TEAM_ID = "40000000-0000-4000-8000-000000000001";
 const OTHER_TEAM_ID = "40000000-0000-4000-8000-000000000002";
-const OWN_AREA_ID = "50000000-0000-4000-8000-000000000001";
-const OTHER_AREA_ID = "50000000-0000-4000-8000-000000000002";
 const COVERED_STAFF_ID = "20000000-0000-4000-8000-000000000002";
 const OTHER_STAFF_ID = "20000000-0000-4000-8000-000000000003";
 const UNASSIGNED_STAFF_ID = "20000000-0000-4000-8000-000000000004";
@@ -249,32 +247,23 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
     { id: "60000000-0000-4000-8000-000000000001", team_id: OWN_TEAM_ID, staff_profile_id: COVERED_STAFF_ID, membership_role: "member", starts_at: "2026-01-01T00:00:00.000Z", ends_at: null, created_at: "2026-01-01T00:00:00.000Z" },
     { id: "60000000-0000-4000-8000-000000000002", team_id: OTHER_TEAM_ID, staff_profile_id: OTHER_STAFF_ID, membership_role: "member", starts_at: "2026-01-01T00:00:00.000Z", ends_at: null, created_at: "2026-01-01T00:00:00.000Z" },
   ];
-  const areaRows = [
-    { id: OWN_AREA_ID, branch_id: BRANCH_ID, name: "Tema West", code: "TEMA-W", is_active: 1, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z" },
-    { id: OTHER_AREA_ID, branch_id: BRANCH_ID, name: "Tema East", code: "TEMA-E", is_active: 1, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z" },
-  ];
-  const coverageRows = [
-    { id: "70000000-0000-4000-8000-000000000001", service_area_id: OWN_AREA_ID, staff_profile_id: COVERED_STAFF_ID, starts_at: "2026-01-01T00:00:00.000Z", ends_at: null, created_at: "2026-01-01T00:00:00.000Z" },
-    { id: "70000000-0000-4000-8000-000000000002", service_area_id: OTHER_AREA_ID, staff_profile_id: OTHER_STAFF_ID, starts_at: "2026-01-01T00:00:00.000Z", ends_at: null, created_at: "2026-01-01T00:00:00.000Z" },
-  ];
   const profiles = [
     { id: COVERED_STAFF_ID, full_name: "Assigned Worker", account_status: "active" },
     { id: OTHER_STAFF_ID, full_name: "Other Worker", account_status: "active" },
   ];
   const capabilityRows = roleCode === "admin_pastor"
     ? [
-        ["team.read", "branch"], ["area.read", "branch"],
-        ["team.manage", "branch"], ["area.manage", "branch"],
+        ["team.read", "branch"],
         ["staff.directory.read", "branch"],
       ]
     : roleCode === "coordinator"
       ? [
-          ["team.read", "branch"], ["area.read", "branch"],
+          ["team.read", "branch"],
           ["staff.directory.read", "branch"], ["contacts.read", "branch"],
           ["contacts.interaction.create", "branch"],
         ]
       : roleCode === "team_leader"
-        ? [["team.read", "team"], ["area.read", "team"], ["contacts.read", "team"]]
+        ? [["team.read", "team"], ["contacts.read", "team"]]
         : [];
   for (const grant of additionalCapabilities) {
     if (!capabilityRows.some(([code, scope]) => code === grant[0] && scope === grant[1])) {
@@ -460,14 +449,6 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
             const branchRead = this.values[3] === 1;
             return { results: branchRead ? membershipRows : membershipRows.filter((membership) => membership.team_id === OWN_TEAM_ID) };
           }
-          if (this.sql.includes("FROM service_area sa")) {
-            const branchRead = this.values[1] === 1;
-            return { results: branchRead ? areaRows : areaRows.filter((area) => area.id === OWN_AREA_ID) };
-          }
-          if (this.sql.includes("FROM staff_area_coverage")) {
-            const branchRead = this.values.includes(1);
-            return { results: branchRead ? coverageRows : coverageRows.filter((coverage) => coverage.service_area_id === OWN_AREA_ID) };
-          }
           if (this.sql.includes("SELECT id, full_name, account_status")) {
             const requested = new Set(this.values.map(String));
             return { results: profiles.filter((profile) => requested.has(profile.id)) };
@@ -643,7 +624,7 @@ test("Team Leader directory reads return only own-team data and omit staff ident
   assert.ok(contactQuery.values.includes(AUTH_USER_ID));
 });
 
-test("Field Worker, Follow-up Volunteer and Prayer Intercessor cannot read team or service-area directories", async (t) => {
+test("Field Worker, Follow-up Volunteer and Prayer Intercessor cannot read the team directory", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
     assert.equal(url.pathname, "/auth/v1/user");
@@ -663,10 +644,10 @@ test("Field Worker, Follow-up Volunteer and Prayer Intercessor cannot read team 
     }
     assert.equal(
       fixture.calls.some((call) => call.kind === "all" && (
-        call.sql.includes("FROM team t") || call.sql.includes("FROM service_area sa")
+        call.sql.includes("FROM team t")
       )),
       false,
-      roleCode + " must be denied before directory queries",
+      roleCode + " must be denied before team-directory queries",
     );
   }
 });
@@ -711,7 +692,7 @@ test("all five non-admin roles are denied team management routes", async (t) => 
       assert.equal(response.status, 403, roleCode + " must not manage " + mutation.path);
       assert.equal(payload.error.code, "CAPABILITY_DENIED");
     }
-    assert.equal(fixture.writes, 0, roleCode + " must not write team or service-area records");
+    assert.equal(fixture.writes, 0, roleCode + " must not write team records");
     assert.equal(
       fixture.calls.some((call) => call.kind === "batch" || call.kind === "run"),
       false,
