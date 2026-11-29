@@ -283,7 +283,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
   ]);
 
   const availablePages = useMemo(() => {
-    const pages: Page[] = getAvailableStaffPages(session, branchId);
+    const pages: Page[] = getAvailableStaffPages(session, branchId).filter((item) => !["Calendar", "Announcements", "Content", "Reports"].includes(item));
     if (canCreateContacts && !pages.includes("Contacts")) pages.push("Contacts");
     if (canReadStaffDirectory) pages.push("Staff");
     if (canManagePasswordResets) pages.push("Access requests");
@@ -291,10 +291,10 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
   }, [session, branchId, canCreateContacts, canManagePasswordResets, canReadStaffDirectory]);
   const navigationSections = [
     { label: "WORKSPACE", items: availablePages.filter((item) => ["Overview", "Contacts", "Follow-up"].includes(item)) },
-    { label: "MINISTRY", items: availablePages.filter((item) => ["Events", "Calendar", "Announcements", "Content", "Prayer", "Reports"].includes(item)) },
+    { label: "MINISTRY", items: availablePages.filter((item) => ["Events", "Prayer"].includes(item)) },
     { label: "ADMINISTRATION", items: availablePages.filter((item) => ["Teams & Areas", "Staff", "Access requests"].includes(item)) },
   ].filter((section) => section.items.length > 0);
-  const preferredMobilePages: Page[] = ["Overview", "Contacts", "Follow-up", "Calendar"];
+  const preferredMobilePages: Page[] = ["Overview", "Contacts", "Follow-up", "Events"];
   const mobilePrimaryPages = [
     ...preferredMobilePages.filter((item) => availablePages.includes(item)),
     ...availablePages.filter((item) => !preferredMobilePages.includes(item)),
