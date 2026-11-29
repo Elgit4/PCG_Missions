@@ -51,7 +51,7 @@ Supabase Auth, Supabase Edge Functions, Supabase PostgreSQL and Vercel are not p
 
 ## Release and environment status
 
-A read-only Cloudflare D1 check on 29 November 2026 confirms production remains schema 45 and the shared EU preview is schema 51. Preview schema 51 contains Arkesel migrations 0050 and 0051 from still-open, draft PR #217. PR #218 independently reuses migration number 0050 and expects schema 49, so it cannot be applied to that preview ledger as-is. PR #218's preview auto-trigger has been removed; it must be stacked after PR #217 and its scope migration renumbered to 0052 before preview validation. None of these preview facts indicate a production change.
+The latest read-only Cloudflare D1 check on 29 November 2026 found production at schema 45 and the isolated preview at schema 51. Preview's migration ledger contains Arkesel sandbox migrations 0050 and 0051 from PR #217. PR #218 now carries those exact migration files and moves owner-directed capability retirement to migration 0052, preserving one consistent migration sequence. Schema 52 remains a source candidate until preview deployment; production remains untouched.
 
 PR #218 — [Product-scope simplification](https://github.com/Elgit4/PCG_Missions/pull/218) — is a draft review branch. Its changes are source-only until reviewed, merged under the repository's release controls, migrated and deployed. CI success does not by itself certify authenticated browser acceptance or production readiness.
 

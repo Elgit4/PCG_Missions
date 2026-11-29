@@ -110,7 +110,7 @@ Historical schema objects or records may still exist in D1. A feature removal fr
 
 ## 5. Retired capability migration
 
-PR #218 contains forward-only migration 0050. It verifies the expected pre-migration schema/environment and six-role catalogue, then marks the retired Calendar, Announcement, Sermon/Welcome-message, Ministry Reports and Service-Area capabilities inactive.
+PR #218 contains forward-only migration 0052, following the shared Arkesel migrations 0050 and 0051. It verifies the expected pre-migration schema/environment and six-role catalogue, then marks the retired Calendar, Announcement, Sermon/Welcome-message, Ministry Reports and Service-Area capabilities inactive.
 
 The migration deliberately preserves:
 - capability catalogue rows;

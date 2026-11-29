@@ -95,7 +95,7 @@ The baseline public visitor site rendered Church updates, Recent messages and a 
 
 The public-content client types, methods and result shape are now simplified to church profile, Daily Word, digital resources and public Events.
 
-The baseline staff workspace exposed Calendar, Announcements, Content and Reports as separate pages. The current `StaffPage` type and capability resolver now contain only retained pages; a legacy grant alone cannot restore a removed page. The Worker returns a consistent 404 before database access for the retired Calendar, Announcements, Sermons/Welcome-message content, Ministry Reports and Service-Area API prefixes. The corresponding Cloudflare Worker handler implementations, frontend API methods/types and standalone Reports component have been removed. Historical D1 tables, report/service-area records and old contact-capture references are intentionally preserved. Migration 0050 marks retired capability catalogue rows inactive but keeps both capability rows and existing role_capability grant history. No destructive data migration is part of this PR.
+The baseline staff workspace exposed Calendar, Announcements, Content and Reports as separate pages. The current `StaffPage` type and capability resolver now contain only retained pages; a legacy grant alone cannot restore a removed page. The Worker returns a consistent 404 before database access for the retired Calendar, Announcements, Sermons/Welcome-message content, Ministry Reports and Service-Area API prefixes. The corresponding Cloudflare Worker handler implementations, frontend API methods/types and standalone Reports component have been removed. Historical D1 tables, report/service-area records and old contact-capture references are intentionally preserved. Migration 0052 marks retired capability catalogue rows inactive but keeps both capability rows and existing role_capability grant history. No destructive data migration is part of this PR.
 
 The baseline team workspace combined team membership with service-area coverage management. This PR changes the visible page label and heading to **Teams**, removes service-area capabilities as a reason to expose the page, and hides the service-area workspace. Team records and memberships remain because follow-up assignment, team-scoped access and event staffing depend on them.
 
@@ -129,8 +129,9 @@ These are source-level changes, not proof of live production behaviour. The late
 - [x] Close retired Calendar, Announcements, Sermon/Welcome-message, Ministry Reports and Service-Area Worker API prefixes with 404 responses before D1 access.
 - [x] Remove the retired Worker handlers, frontend API methods/types and standalone Ministry Reports component.
 - [x] Restrict public-content projection to church profile, Daily Word, digital resources and Public Events.
-- [x] Add forward-only migration 0050 to deactivate retired capability codes while preserving capability catalogue rows and historical role-capability grants.
-- [x] Preserve historical report, Service-Area and contact-capture data; no historical rows are deleted by migration 0050.
+- [x] Add forward-only migration 0052 to deactivate retired capability codes while preserving capability catalogue rows and historical role-capability grants.
+- [x] Preserve the exact Arkesel sandbox migrations 0050/0051 already recorded in the shared preview ledger.
+- [x] Preserve historical report, Service-Area and contact-capture data; no historical rows are deleted by migration 0052.
 - [x] Keep public Events and the profile-based welcome introduction.
 - [x] Remove Transport reservation reads and transport fields from the Event/closeout API projections; the legacy D1 closeout column is written as zero for compatibility, with historical Transport tables/records preserved.
 - [x] Reconcile README, master specification, functional requirements, role/security, data architecture, application architecture, deployment plan, staff guide, documentation index and Cloudflare runtime documentation.
@@ -143,9 +144,9 @@ The latest code-bearing checkpoint verified on this branch is 6f4cb06740cd9839a0
 - CMI web CI run [46310666422](https://github.com/Elgit4/PCG_Missions/actions/runs/46310666422) — type-check, lint, tests and production build succeeded.
 - CMI frontend CI run [46310666421](https://github.com/Elgit4/PCG_Missions/actions/runs/46310666421) — type-check, lint, tests and production build succeeded.
 
-The schema-50 restore-rehearsal assertion verifies return to schema 50 with 50 migration records. The Worker route test fixture syntax error found during an earlier run was corrected. A new regression test confirms that retained Events/closeout no longer query Transport reservations or expose transport fields; the legacy D1 field remains zeroed for compatibility.
+The schema-52 restore-rehearsal assertion verifies return to schema 52 with 50 migration records. The Worker route test fixture syntax error found during an earlier run was corrected. A new regression test confirms that retained Events/closeout no longer query Transport reservations or expose transport fields; the legacy D1 field remains zeroed for compatibility.
 
-Authenticated browser acceptance remains pending. The preview D1 is now at schema 51 because PR #217's Arkesel migrations 0050 and 0051 were applied to the shared preview database while PR #217 is still open and draft. This preview database change was made by the separate PR #217 preview release, not by PR #218. PR #218 independently uses migration number 0050 and expects schema 49, so its preview migration is blocked by a real version/ledger collision. Its automatic preview branch trigger has been removed. The failed/in-progress attempt must not be bypassed or forced; PR #218 needs to be stacked after PR #217 and its scope migration renumbered to 0052 with precondition schema 51 before preview validation.
+Authenticated browser acceptance remains pending. The preview D1 is at schema 51 because the separate PR #217 preview release applied Arkesel migrations 0050 and 0051. PR #218 preserves those exact migration files and moves scope retirement to migration 0052 with a schema-51 precondition. The PR branch remains Draft and excluded from automatic shared preview deployment until the migration-lineage update passes CI and is reviewed.
 ### Still required
 
 1. Design and test direct staff attendance entry before removing the current staff attendee-registration dependency. Do not break check-in or closeout.

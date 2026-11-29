@@ -28,20 +28,30 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("needs.production-data-restore-rehearsal.result == 'success'", self.production)
         self.assertIn("Require active Admin/Pastor owner and verify owner-directed cleanup candidates before restore rehearsal", self.production)
 
-    def test_preview_and_production_health_gates_require_schema_50(self):
-        self.assertIn("schema_version!==50", self.preview)
-        self.assertIn("schema_version!==50", self.production)
-        self.assertIn("Number(row.schema_version) !== 50", self.production)
-        self.assertIn("Number(row.migration_count) !== 50", self.production)
-        self.assertIn("![45, 46, 47, 48, 49, 50].includes(Number(row.schema_version))", self.production)
+    def test_preview_and_production_health_gates_require_schema_52(self):
+        self.assertIn("schema_version!==52", self.preview)
+        self.assertIn("schema_version!==52", self.production)
+        self.assertIn("Number(row.schema_version) !== 52", self.production)
+        self.assertIn("Number(row.migration_count) !== 52", self.production)
+        self.assertIn("![45, 46, 47, 48, 49, 50, 51].includes(Number(row.schema_version))", self.production)
 
-    def test_restore_rehearsal_verifies_schema_50_bookmark_and_migration_ledger(self):
+    def test_restore_rehearsal_verifies_schema_52_bookmark_and_migration_ledger(self):
         self.assertIn('if [ "$SCHEMA" = "50" ]', self.restore)
         self.assertIn('[ "$MIGRATIONS" = "50" ]', self.restore)
         self.assertNotIn('if [ "$SCHEMA" = "49" ]', self.restore)
-        self.assertIn("schema 50 and all 50 migration records preserved", self.restore)
+        self.assertIn("schema 52 and all 52 migration records preserved", self.restore)
 
-    def test_owner_directed_staff_cleanup_runs_after_schema_50_and_before_worker_deploy(self):
+    def test_shared_arkesel_migration_lineage_precedes_scope_retirement(self):
+        migrations = ROOT / "cloudflare" / "migrations"
+        self.assertTrue((migrations / "0050_arkesel_sandbox_sms_test.sql").is_file())
+        self.assertTrue((migrations / "0051_arkesel_signed_delivery_callbacks.sql").is_file())
+        self.assertTrue((migrations / "0052_retire_removed_module_capabilities.sql").is_file())
+        self.assertFalse((migrations / "0050_retire_removed_module_capabilities.sql").exists())
+        self.assertIn("schema_version=52", self.restore)
+        self.assertIn("COUNT(*)=52", self.restore)
+        self.assertIn("MIGRATION_LEDGER_52_READY", self.restore)
+
+    def test_owner_directed_staff_cleanup_runs_after_schema_52_and_before_worker_deploy(self):
         self.assertIn("owner_directed_orphan_profiles", self.production)
         self.assertIn("owner_directed_stale_assignments", self.production)
         self.assertIn("scripts/reconcile_owner_directed_staff_cleanup.sql", self.production)

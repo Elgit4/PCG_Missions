@@ -1,14 +1,15 @@
 -- Retire capability grants for owner-removed standalone modules.
 -- Preserve the capability catalogue rows and historical role_capability rows;
 -- authorization checks require capability.is_active = 1 and will fail closed.
+-- This migration follows the shared Arkesel foundation migrations 0050 and 0051.
 
-CREATE TABLE product_scope_v50_guard (
+CREATE TABLE product_scope_v52_guard (
   ok INTEGER NOT NULL CHECK (ok = 1)
 );
 
-INSERT INTO product_scope_v50_guard (ok)
+INSERT INTO product_scope_v52_guard (ok)
 SELECT CASE WHEN
-  (SELECT schema_version FROM app_meta WHERE id = 1) = 49
+  (SELECT schema_version FROM app_meta WHERE id = 1) = 51
   AND (SELECT environment FROM app_meta WHERE id = 1) IN ('non-production', 'production')
   AND (SELECT COUNT(*) FROM role WHERE code IN (
     'admin_pastor', 'coordinator', 'team_leader',
@@ -60,8 +61,8 @@ WHERE code IN (
 );
 
 UPDATE app_meta
-SET schema_version = 50
-WHERE id = 1 AND schema_version = 49;
+SET schema_version = 52
+WHERE id = 1 AND schema_version = 51;
 
-DELETE FROM product_scope_v50_guard;
-DROP TABLE product_scope_v50_guard;
+DELETE FROM product_scope_v52_guard;
+DROP TABLE product_scope_v52_guard;

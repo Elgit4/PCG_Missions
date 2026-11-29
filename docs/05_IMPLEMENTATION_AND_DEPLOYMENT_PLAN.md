@@ -91,7 +91,7 @@ Live SMS remains disabled. Sandbox testing must force sandbox mode and use non-p
 
 ## 7. Current implementation status source
 
-Use the active PR head, its exact GitHub workflow runs and the dated Cloudflare environment records as evidence. The source PR does not change production. At the last verified environment snapshot, production D1 remained schema 45 and preview D1 schema 49; PR #218 contains the schema-50 scope-cleanup candidate. Check the current Cloudflare status document before making any release claim.
+Use the active PR head, its exact GitHub workflow runs and the dated Cloudflare environment records as evidence. The source PR does not change production. A read-only Cloudflare D1 query on 29 November confirmed production schema 45 and preview schema 51. Preview already contains Arkesel migrations 0050 and 0051. PR #218 preserves those exact files and uses migration 0052 for scope cleanup. Check the current Cloudflare status document before making any release claim.
 
 ## 8. Change control
 
