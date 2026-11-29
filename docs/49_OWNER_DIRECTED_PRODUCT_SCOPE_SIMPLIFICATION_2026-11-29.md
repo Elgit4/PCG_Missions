@@ -136,13 +136,15 @@ These are source-level changes, not proof of live production behaviour. CI for t
 
 ### Verification
 
-The code-bearing checkpoint 4fc5cbd2797f4c99358645cfa5929af7edc31dd2 passed:
+The latest code-bearing checkpoint verified on this branch is 9ed5c20265d024156bee93bf20d9f998014e1f42. All current-head workflow groups passed:
 
-- Cloudflare D1 Foundation run 46309148281 — SQLite foundation and Worker type-check succeeded.
-- CMI web CI run 46309148335 — type-check, lint, tests and production build succeeded.
-- CMI frontend CI run 46309148366 — type-check, lint, tests and production build succeeded.
+- Cloudflare D1 Foundation run [46309993131](https://github.com/Elgit4/PCG_Missions/actions/runs/46309993131) — SQLite foundation and Worker type-check succeeded.
+- CMI web CI run [46309993115](https://github.com/Elgit4/PCG_Missions/actions/runs/46309993115) — type-check, lint, tests and production build succeeded.
+- CMI frontend CI run [46309993112](https://github.com/Elgit4/PCG_Missions/actions/runs/46309993112) — type-check, lint, tests and production build succeeded.
 
-Documentation-only commits followed this code checkpoint. Authenticated browser acceptance and isolated preview deployment of schema 50 remain pending.
+The schema-50 restore-rehearsal assertion was corrected to verify return to schema 50 with 50 migration records, and a static regression test now prevents reintroducing the old schema-49 expectation. The Worker test fixture's missing closing brace was corrected and the current Worker type-check/test suite passed.
+
+Authenticated browser acceptance and isolated preview deployment of schema 50 remain pending. The draft PR has not been merged or deployed to production.
 
 ### Still required
 
