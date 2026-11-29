@@ -132,6 +132,7 @@ These are source-level changes, not proof of live production behaviour. The last
 - [x] Add forward-only migration 0050 to deactivate retired capability codes while preserving capability catalogue rows and historical role-capability grants.
 - [x] Preserve historical report, Service-Area and contact-capture data; no historical rows are deleted by migration 0050.
 - [x] Keep public Events and the profile-based welcome introduction.
+- [x] Remove Transport reservation reads and transport fields from the Event/closeout API projections; the legacy D1 closeout column is written as zero for compatibility, with historical Transport tables/records preserved.
 - [x] Reconcile README, master specification, functional requirements, role/security, data architecture, application architecture, deployment plan, staff guide, documentation index and Cloudflare runtime documentation.
 
 ### Verification
