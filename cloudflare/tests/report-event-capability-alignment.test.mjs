@@ -19,7 +19,7 @@ test("event closeout routes use active canonical submit and review capabilities"
 
 
 test("excluded Transport data is not queried or exposed by retained Events and closeout", () => {
-  assert.doesNotMatch(worker, /FROM\\s+transport_reservation/i);
+  assert.doesNotMatch(worker, /FROM\s+transport_reservation/i);
 
   const eventColumns = worker.match(/const EVENT_RESPONSE_COLUMNS="([^"]+)";/)?.[1];
   assert.ok(eventColumns, "event response projection must be explicit");
