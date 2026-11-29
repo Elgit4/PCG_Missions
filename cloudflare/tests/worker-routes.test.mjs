@@ -2436,6 +2436,77 @@ function smsSandboxRequest(body) {
   });
 }
 
+function smsSandboxConnectionRequest() {
+  return new Request("https://worker.example/api/v1/sms/provider-check", {
+    method: "GET",
+    headers: {
+      Cookie: "better-auth.session_token=verified-test-token",
+      "X-Branch-Id": BRANCH_ID,
+    },
+  });
+}
+
+test("Arkesel credential check validates the preview API key without sending SMS or exposing balance", async (t) => {
+  const fixture = authorizedDirectoryEnv("coordinator", [["sms.sandbox.test", "branch"]]);
+  fixture.env.ARKESEL_API_KEY = "  synthetic-preview-sandbox-key  \n";
+  let providerCalls = 0;
+  let providerMethod = "";
+  let providerApiKey = "";
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    if (url.pathname === "/auth/v1/user") {
+      return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+    }
+    if (url.origin === "https://sms.arkesel.com") {
+      providerCalls += 1;
+      providerMethod = init?.method ?? "GET";
+      providerApiKey = new Headers(init?.headers).get("api-key") ?? "";
+      assert.equal(url.pathname, "/api/v2/clients/balance-details");
+      assert.equal(init?.body, undefined);
+      return Response.json({
+        status: "success",
+        data: { sms_balance: 1234, main_balance: 12.5 },
+      });
+    }
+    throw new Error("Unexpected outbound URL in Arkesel credential check: " + url.origin);
+  });
+
+  const response = await worker.fetch(smsSandboxConnectionRequest(), fixture.env);
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(payload.data.connected, true);
+  assert.equal(payload.data.provider, "Arkesel");
+  assert.equal(providerCalls, 1);
+  assert.equal(providerMethod, "GET");
+  assert.equal(providerApiKey, "synthetic-preview-sandbox-key");
+  assert.equal(JSON.stringify(payload).includes("1234"), false);
+  assert.equal(JSON.stringify(payload).includes("12.5"), false);
+  assert.equal(JSON.stringify(payload).includes("synthetic-preview-sandbox-key"), false);
+});
+
+test("Arkesel credential check reports rejected keys without exposing provider details", async (t) => {
+  const fixture = authorizedDirectoryEnv("coordinator", [["sms.sandbox.test", "branch"]]);
+  fixture.env.ARKESEL_API_KEY = "synthetic-preview-sandbox-key";
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    if (url.pathname === "/auth/v1/user") {
+      return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+    }
+    if (url.origin === "https://sms.arkesel.com") {
+      return Response.json({ status: "error", message: "sensitive provider diagnostic" }, { status: 401 });
+    }
+    throw new Error("Unexpected outbound URL in Arkesel credential check: " + url.origin);
+  });
+
+  const response = await worker.fetch(smsSandboxConnectionRequest(), fixture.env);
+  const payload = await response.json();
+  assert.equal(response.status, 502);
+  assert.equal(payload.error.code, "ARKESEL_API_KEY_REJECTED");
+  assert.equal(JSON.stringify(payload).includes("sensitive provider diagnostic"), false);
+  assert.equal(JSON.stringify(payload).includes("synthetic-preview-sandbox-key"), false);
+});
+
+
 async function signedArkeselCallbackRequest({
   smsId = "sandbox-message-reference-1",
   status = "DELIVERED",
