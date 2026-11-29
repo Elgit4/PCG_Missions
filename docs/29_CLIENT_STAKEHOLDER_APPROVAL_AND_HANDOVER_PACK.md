@@ -1,3 +1,5 @@
+> **Historical stakeholder pack — scope superseded 29 November 2026.** This handover pack was prepared against the earlier CMI Follow-up v2.1 requirements and does not represent current product scope, implementation status or client sign-off for the retained PCG Missions product. Use [Master Product Specification v3](00_MASTER_PRODUCT_SPECIFICATION.md), [Document 49](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md), [current Functional Requirements](01_FUNCTIONAL_REQUIREMENTS_AND_WORKFLOWS.md) and [Cloudflare Runtime](../cloudflare/README.md). Earlier modules, role descriptions, Supabase/PostgreSQL proposals, approvals and checklists below are historical. Do not use this document to initiate deployment or add removed modules.
+
 # PCG Missions — Client Stakeholder Approval & Handover Pack
 
 **Project:** PCG Missions / Church Missions & Follow-up Information System  
