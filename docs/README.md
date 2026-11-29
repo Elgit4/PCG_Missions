@@ -63,6 +63,19 @@ The following files are preserved as historical references only. Their old endpo
 
 Each historical contract includes a retirement notice. The active Worker route source and current Cloudflare operations documents are authoritative for runtime behavior.
 
+Additional historical proposals and handoffs:
+
+- [17 — Historical Event Transaction API Contract](17_EVENT_TRANSACTION_API_CONTRACT.md)
+- [18 — Historical Event Idempotency Ledger Design](18_EVENT_IDEMPOTENCY_LEDGER_DESIGN.md)
+- [24 — Historical Supabase Staff Access Operations Contract](24_CMI_STAFF_ACCESS_OPERATIONS_API_CONTRACT.md)
+- [25 — Superseded CMI Requirements-Driven Baseline](25_CMI_REQUIREMENTS_DRIVEN_ENGINEERING_BASELINE.md)
+- [26 — Historical Supabase Frontend Integration Handoff](26_CMI_FRONTEND_INTEGRATION_HANDOFF.md)
+- [Typed Ministry Reports — Retired Feature Contract](32_CMI_TYPED_MINISTRY_REPORTS.md)
+- [Superseded Visitor MVP Authentication and Scope Baseline](31_VISITOR_MVP_AUTHENTICATION_AUTHORIZATION_BASELINE.md)
+- [Historical Repository Consistency Audit (7 November)](REPOSITORY_AUDIT_REPORT.md)
+
+These files remain only for history and traceability. Their Supabase/PostgreSQL endpoints, public registration/Transport, Ministry Reports, Calendar or other retired-module designs must not be reintroduced.
+
 ## Historical delivery and repository artifacts
 
 - [32 — Historical Remaining Product Work and Delivery Plan](32_REMAINING_PRODUCT_WORK_AND_DELIVERY_PLAN.md) is superseded; do not use it as the current backlog.
