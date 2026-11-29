@@ -89,6 +89,23 @@ test("rejects an untrusted browser origin without reflecting it", async () => {
   assert.equal(calls.length, 0);
 });
 
+test("allows the exact dedicated Arkesel Pages preview origin in the configured preview allow-list", async () => {
+  const { env, calls } = fakeEnv();
+  const previewOrigin = "https://b2f748e7.pcg-missions.pages.dev";
+  env.APP_ALLOWED_ORIGINS = `https://preview.example,${previewOrigin}`;
+  env.BETTER_AUTH_TRUSTED_ORIGINS = `https://preview.example,${previewOrigin}`;
+
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/health", {
+    headers: { Origin: previewOrigin },
+  }), env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(payload.ok, true);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), previewOrigin);
+  assert.equal(calls.length, 1);
+});
+
 test("answers preflight only for configured origins and required headers", async () => {
   const { env, calls } = fakeEnv();
   const response = await worker.fetch(new Request("https://worker.example/api/v1/contacts", {
