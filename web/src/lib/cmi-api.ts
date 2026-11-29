@@ -876,7 +876,7 @@ export class CmiApiClient {
   sendSmsSandboxTest(branchId: string, input: SmsSandboxTestInput) {
     const recipient = input.recipient.trim();
     const message = input.message.trim();
-    if (!/^\\+233\\d{9}$/.test(recipient)) {
+    if (!/^\+233\d{9}$/.test(recipient)) {
       throw new TypeError("Enter a Ghanaian mobile number in +233 format, for example +233241234567.");
     }
     if (!message || Array.from(message).length > 320) {
