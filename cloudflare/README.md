@@ -106,6 +106,6 @@ Provider credentials remain server-side Worker secrets. Do not paste secrets int
 
 - [Production readiness evidence](./PRODUCTION_READINESS.md)
 - [Operations runbook](./OPERATIONS_RUNBOOK.md)
-- [Cloudflare migration plan](../docs/29_CMI_CLOUDFLARE_MIGRATION_PLAN.md)
+- [Production cutover readiness](../docs/PRODUCTION_CUTOVER_READINESS_2026-11-24.md)
 - [Owner-directed scope baseline](../docs/49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md)
 - [Scope simplification PR #218](https://github.com/Elgit4/PCG_Missions/pull/218)
