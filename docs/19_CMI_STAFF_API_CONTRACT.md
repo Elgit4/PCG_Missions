@@ -6,7 +6,7 @@
 **Baseline:** CMI Follow-up v2.1  
 **Status:** Historical Supabase API contract retained for migration traceability; it is not the live runtime API.  
 **Historical backend:** `supabase-cmi/`  
-**Current runtime:** Better Auth + Cloudflare Worker + Cloudflare D1. Browser staff operations use same-origin `/api/v1/*` routes and HttpOnly session cookies. Supabase remains only for private event-flyer object storage.
+**Current runtime:** Better Auth + Cloudflare Worker + Cloudflare D1. Browser staff operations use same-origin `/api/v1/*` routes and HttpOnly session cookies. Private event-flyer objects use the private Cloudflare Workers KV binding; Supabase is not part of the active application runtime.
 
 > **Current implementation source of truth:** [Cloudflare production status](../cloudflare/MIGRATION_STATUS.md) and [Worker routes](../cloudflare/src/index.ts). Endpoint names, session handling and capability codes in this historical contract may differ from the live Cloudflare implementation.
 
@@ -345,7 +345,7 @@ The blocked paths remain disabled until the required policy decisions, security 
 ## 9. Frontend integration readiness
 
 The first integration surface is now defined:
-- Authenticated shell can call `staff-session` after obtaining a Supabase Auth access token.
+- The current browser shell uses the same-origin Cloudflare Worker API and Better Auth session cookie. The Supabase bearer-token flow described elsewhere in this historical contract is not the active sign-in path.
 - Contact list, detail, capture and ordinary-field update screens can integrate with `staff-operations`.
 - Follow-up task list, detail, create and ordinary-field/status update screens can integrate with `staff-operations`; assignment changes use the separate branch-scoped reassignment endpoint.
 - A branch-scoped, minimized staff directory can integrate with `GET /staff-operations/staff`; it is read-only and does not expose email, phone, account credentials or role-management actions.
