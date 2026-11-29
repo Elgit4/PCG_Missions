@@ -32,6 +32,7 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("schema_version!==50", self.production)
         self.assertIn("Number(row.schema_version) !== 50", self.production)
         self.assertIn("Number(row.migration_count) !== 50", self.production)
+        self.assertIn("![45, 46, 47, 48, 49, 50].includes(Number(row.schema_version))", self.production)
 
     def test_owner_directed_staff_cleanup_runs_after_schema_50_and_before_worker_deploy(self):
         self.assertIn("owner_directed_orphan_profiles", self.production)
