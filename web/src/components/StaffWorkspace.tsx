@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Activity, AlertTriangle, BookOpen, CalendarClock, CalendarDays, CheckCircle2, ClipboardList, FileText, HandHeart, KeyRound, LogOut, Megaphone, MoreHorizontal, Network, Plus, RefreshCw, Search, ShieldCheck, Users, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, CalendarClock, CalendarDays, CheckCircle2, ClipboardList, HandHeart, KeyRound, LogOut, MoreHorizontal, Network, Plus, RefreshCw, Search, ShieldCheck, Users, XCircle } from "lucide-react";
 import { StaffNotificationCenter } from "./StaffNotificationCenter";
 import { canOpenStaffPage, getAvailableStaffPages, hasCapability, hasIdentityCapture, hasIdentityRead } from "../lib/capabilities";
 import type { ContactCreateInput, ContactRecord, FollowUpTask, StaffAccountCreateInput, StaffDirectoryEntry, StaffPasswordResetRequest, StaffRoleApprovalRequest, StaffSession, StandardStaffRoleCode, TaskCreateInput, TaskReassignmentInput, TeamRecord } from "../lib/cmi-api";
@@ -23,7 +23,7 @@ const OverviewDashboard = lazy(async () => ({
   default: (await import("./OverviewDashboard")).OverviewDashboard,
 }));
 
-type Page = "Overview" | "Contacts" | "Follow-up" | "Events" | "Calendar" | "Announcements" | "Content" | "Teams & Areas" | "Prayer" | "Reports" | "Staff" | "Access requests";
+type Page = "Overview" | "Contacts" | "Follow-up" | "Events" | "Teams" | "Prayer" | "Staff" | "Access requests";
 type TaskStatusFilter = "all" | "open" | "in_progress" | "completed" | "cancelled" | "overdue" | "today" | "upcoming";
 interface StaffWorkspaceProps { api: CmiApiClient; session: StaffSession; onSignOut: () => Promise<void> }
 
@@ -78,12 +78,8 @@ function navigationIcon(item: Page, size = 18) {
     case "Contacts": return <Users size={size} strokeWidth={1.9} />;
     case "Follow-up": return <ClipboardList size={size} strokeWidth={1.9} />;
     case "Events": return <CalendarDays size={size} strokeWidth={1.9} />;
-    case "Calendar": return <CalendarClock size={size} strokeWidth={1.9} />;
-    case "Announcements": return <Megaphone size={size} strokeWidth={1.9} />;
-    case "Content": return <BookOpen size={size} strokeWidth={1.9} />;
-    case "Teams & Areas": return <Network size={size} strokeWidth={1.9} />;
+    case "Teams": return <Network size={size} strokeWidth={1.9} />;
     case "Prayer": return <HandHeart size={size} strokeWidth={1.9} />;
-    case "Reports": return <FileText size={size} strokeWidth={1.9} />;
     case "Staff": return <Users size={size} strokeWidth={1.9} />;
     case "Access requests": return <KeyRound size={size} strokeWidth={1.9} />;
   }
@@ -91,8 +87,6 @@ function navigationIcon(item: Page, size = 18) {
 
 function navigationLabel(item: Page): string {
   if (item === "Follow-up") return "Follow-up tasks";
-  if (item === "Content") return "Visitor content";
-  if (item === "Teams & Areas") return "Teams";
   if (item === "Prayer") return "Prayer requests";
   return item;
 }
@@ -290,7 +284,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
   const navigationSections = [
     { label: "WORKSPACE", items: availablePages.filter((item) => ["Overview", "Contacts", "Follow-up"].includes(item)) },
     { label: "MINISTRY", items: availablePages.filter((item) => ["Events", "Prayer"].includes(item)) },
-    { label: "ADMINISTRATION", items: availablePages.filter((item) => ["Teams & Areas", "Staff", "Access requests"].includes(item)) },
+    { label: "ADMINISTRATION", items: availablePages.filter((item) => ["Teams", "Staff", "Access requests"].includes(item)) },
   ].filter((section) => section.items.length > 0);
   const preferredMobilePages: Page[] = ["Overview", "Contacts", "Follow-up", "Events"];
   const mobilePrimaryPages = [
@@ -1004,7 +998,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
           </div>
           <div className="cmi-topbar-actions">
             <StaffNotificationCenter api={api} branchId={branchId} onSessionExpired={expireSession} onNavigate={(target) => {
-              const destination = target === "followup_task" ? "Follow-up" : target === "event" ? "Events" : target === "ministry_report" ? "Reports" : null;
+              const destination = target === "followup_task" ? "Follow-up" : target === "event" ? "Events" : null;
               if (destination && availablePages.includes(destination)) setPage(destination);
             }} />
             <ThemeToggle />
@@ -1035,8 +1029,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
               canCreateTasks={canCreateTasks}
               canReadStaffDirectory={canReadStaffDirectory}
               canManagePasswordResets={canManagePasswordResets}
-              canAccessTeams={availablePages.includes("Teams & Areas")}
-              canAccessReports={availablePages.includes("Reports")}
+              canAccessTeams={availablePages.includes("Teams")}
               onOpenContacts={() => setPage("Contacts")}
               onCreateContact={() => { setPage("Contacts"); setShowContactForm(true); }}
               onOpenFollowUp={() => setPage("Follow-up")}
@@ -1318,7 +1311,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
             </div>
           </div>}
 
-          {page === "Teams & Areas" && availablePages.includes("Teams & Areas") && <TeamAdministrationWorkspace key={branchId + ":teams-areas"} branchId={branchId} api={api} session={session} onSessionExpired={expireSession} />}
+          {page === "Teams" && availablePages.includes("Teams") && <TeamAdministrationWorkspace key={branchId + ":teams"} branchId={branchId} api={api} session={session} onSessionExpired={expireSession} />}
           {page === "Prayer" && availablePages.includes("Prayer") && <PrayerRequestsWorkspace key={branchId + ":prayer"} branchId={branchId} timeZone={branchTimeZone} api={api} onSessionExpired={expireSession} />}
           {page === "Events" && availablePages.includes("Events") && <OperationsWorkspace key={branchId + ":events"} branchId={branchId} timeZone={branchTimeZone} api={api} session={session} onSessionExpired={expireSession} />}
           {!canReadContacts && !canCreateContacts && page === "Contacts" && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>Contact access is not granted</h3><p>Your assigned role does not have permission to read contacts in your current scope.</p></div>}
