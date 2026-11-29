@@ -309,6 +309,8 @@ export interface TeamMemberCreateInput {
   membership_role: "member" | "leader";
 }
 export interface TeamMemberRoleInput { membership_role: "member" | "leader" }
+export type TeamMutationResult = Omit<TeamRecord, "members">;
+export type TeamMembershipMutationResult = Omit<TeamMemberRecord, "staff">;
 
 export interface ContactRecord {
   id: string;
