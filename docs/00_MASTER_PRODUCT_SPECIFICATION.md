@@ -9,11 +9,11 @@
 
 ## 1. Product definition
 
-CMI Follow-up is a church ministry operations and follow-up application supporting field capture, contact management, follow-up assignments, prayer and care, events, attendance, calendar activities, announcements, visitor-facing content, ministry reports and team administration.
+CMI Follow-up is a focused church missions and visitor follow-up application supporting field capture, contact management, follow-up assignments, restricted prayer access, Events, staff attendance/check-in, team-supported assignments and a public visitor site. The owner-directed scope decision dated 29 November 2026 supersedes the earlier standalone Calendar, Announcements, Sermons, Welcome-message management, Teams & Service Areas and Ministry Reports modules.
 
 The product has two connected experiences:
 - **Staff workspace:** authenticated, role- and assignment-scoped operational tools.
-- **Public visitor site:** unauthenticated visitor-facing church information, active events, registration, published content and contact links.
+- **Public visitor site:** unauthenticated church profile, simple welcome introduction, upcoming public Events, Daily Word, digital resources and contact links. Public visitor registration/RSVP is not part of the product.
 
 The application supports one configured church instance and its branch context. It is not a multi-church network administration platform.
 
@@ -36,15 +36,11 @@ A guide description is a target capability description, not proof that a feature
 - Offline capture is a future capability and is disabled for the initial production release until device-local security and sync recovery controls pass.
 - Restricted prayer requests and pastoral care records, including assignment and expiry.
 - Care contacts, groups, care summaries and call/visit outcome recording.
-- Events, public registration when enabled, optional capacity, transport reservations, check-in, event assignments and closeout.
-- Church/event calendar and scheduling for follow-up and prayer activities.
-- Role-scoped announcements and permitted contact communication.
-- SMS communications: staff-composed individual messages, permission-scoped bulk campaigns and configurable automated SMS triggers, with consent controls, delivery tracking and audit.
-- Sermon and daily-word drafting, administration publishing and public display.
-- Public church visitor site, profile, active events, welcome messages, digital tracts, social links and contact links.
-- Daily evangelism, event evangelism and weekly ministry reports, including review/approval/return where authorized.
-- Team administration, role assignment, area coverage, activation/deactivation and event-specific team assignments.
-- Church profile, service areas and visitor-content settings.
+- Events with public discovery/details, staff assignments, staff-controlled attendance/check-in and event closeout. Public visitor registration/RSVP and Transport are excluded.
+- SMS communications: approved individual messages and configured follow-up reminders, subject to consent, provider, authorization and dispatch controls. No announcement/broadcast module is included.
+- Public church visitor site with church profile, a simple welcome introduction, upcoming Events, Daily Word, digital resources, social links and public contact links.
+- Team and active-membership primitives required for follow-up assignment, team-scoped access and event staffing; no service-area coverage administration.
+- Church profile and public visitor information settings.
 
 ### Explicitly not included as complete services
 - WhatsApp automation (unless separately approved); SMS is included in manual, bulk and automated forms.
@@ -65,10 +61,10 @@ Do not advertise or promise excluded capabilities as available.
 The application has six operational roles:
 
 1. **Admin / Pastor** — church-wide administration and account governance, with only explicitly granted operational permissions. Restricted pastoral oversight is a separate reason-coded, audited capability; exports remain disabled until a dedicated export workflow is implemented and authorized.
-2. **Coordinator** — event coordination, church contact access, follow-up, reports, announcements, prayer management and permitted team communication.
-3. **Team leader** — team-scoped contacts and reports, event management, follow-up and team communication.
-4. **Field worker** — field capture and own contact/report access.
-5. **Follow-up volunteer** — assigned/own contact follow-up and reports.
+2. **Coordinator** — event coordination, church contact access, follow-up, prayer management and permitted team administration.
+3. **Team leader** — team-scoped contacts, event staffing and follow-up coordination.
+4. **Field worker** — field capture and assigned contact follow-up.
+5. **Follow-up volunteer** — assigned/own contact follow-up.
 6. **Prayer intercessor** — read-only access to prayer-request text actively assigned to them. No general contact identity, unassigned prayer discovery, request creation or assignment management by default.
 
 A user may hold multiple roles. Effective capabilities are combined, but this does not remove record, church, team, event or assignment scope restrictions. Role labels alone must not grant unrestricted access. The exact capability matrix and administrator exceptions must be explicit, testable and enforced by trusted backend/database authorization, not merely by hiding UI controls.
@@ -83,7 +79,7 @@ Prayer requests and care notes are sensitive pastoral information. Access must b
 - Sign-out is required on shared devices; device locking is recommended.
 - Use Supabase Auth for password hashing and sessions; never store or log plaintext passwords or temporary credentials. Apply generic rate-limited recovery, forced first-login password replacement, session revocation and audit events.
 - A password must not be treated as a role or authorization claim.
-- Public visitor pages and event registration do not require staff sign-in.
+- Public visitor pages and event discovery do not require staff sign-in; visitors cannot submit registrations or attendee details.
 
 The temporary-password expiry, email delivery, forced replacement and administrator-reviewed recovery lifecycle are specified in the current authentication runbook and must pass staging tests before production.
 
@@ -96,14 +92,12 @@ The temporary-password expiry, email delivery, forced replacement and administra
 | Follow-up | Lists, assigned work, due dates, priorities, outcomes and overdue tracking |
 | Prayer | Restricted prayer requests, assignment, expiry, update and answered status |
 | Care | Care directory/groups, summaries, calls/visits and status updates |
-| Events | Event setup, public registration, transport reservations, check-in, assignments and closeout |
-| Calendar | Services, events, follow-up and prayer scheduling |
-| Announcements & SMS | Announcements plus manual one-to-one SMS, bulk SMS campaigns and configurable automated SMS workflows |
-| Sermons & daily words | Draft, administer, publish/hide and public display |
-| Public visitor site | Church profile, active events, registration, welcome content, tracts and contact/social links |
-| Reports | Daily, event and weekly ministry reporting, review and scoped reporting |
-| Team | Member directory, roles, area coverage, access, activation and event assignments |
-| Church settings | Church profile, service areas and visitor-facing configuration |
+| Events | Public event discovery/details, staff assignments, attendance/check-in and closeout; no visitor RSVP or Transport |
+| Communications | Approved individual and follow-up SMS workflows with consent and dispatch controls; no announcement module |
+| Daily Word & digital resources | Manage and display retained daily-word and public digital-resource content |
+| Public visitor site | Church profile, simple welcome introduction, public Events, Daily Word, digital resources and contact/social links |
+| Team | Minimum team directory and active-membership administration required for assignments and event staffing |
+| Church settings | Church profile and visitor-facing configuration |
 
 Detailed functional flows and acceptance criteria are in [01 — Functional Requirements & Workflows](01_FUNCTIONAL_REQUIREMENTS_AND_WORKFLOWS.md).
 
@@ -122,20 +116,20 @@ Contacts are organized into follow-up lists. Lists/items are assigned to team me
 The target product supports prayer-request intake, assignment, expiry and status management. Under the current owner-directed grant baseline, only assigned prayer reads and separate audited Admin/Pastor oversight reads are enabled; creation, assignment, update, answered-status and deletion operations remain unavailable until their trusted workflows and grants are implemented. Care reads are limited to the same separate audited oversight path; assigned-care access and care mutation are not granted because no care-worker role is defined.
 
 ### 7.5 Events
-Authorized staff create events with date, location and capacity. Registration and transport reservations may be enabled. Public event pages allow visitor registration when enabled. Staff use event check-in to record attendance, then event workspaces for assigned follow-up, event team access and closeout. Public links and QR codes are shared as generated by the application.
+Authorized staff create and publish public event details with date, time, location and an optional flyer. Visitors may discover events but cannot RSVP, register or submit attendee information. Authorised staff manage event assignments, team assignments, attendance/check-in and closeout. Team assignments remain limited to the event and the staff member's granted scope.
 
-### 7.6 Public content
-Authorized staff maintain church profile and visitor-facing information. Sermons and daily words remain private drafts until published through administration. Published items and digital tracts appear on public pages. Tract PDF references may link to an existing public HTTPS file; the application does not host PDF files as a service.
+### 7.6 Public visitor information
+Authorised staff maintain the church profile and public contact information. The visitor site uses one simple welcome introduction from the profile or a safe static default. It may display public Events, the retained Daily Word and digital resources. Sermon publishing and the separate welcome-message manager are excluded. Tract PDF references may link to an existing public HTTPS file; the application does not host PDF files as a service.
 
-### 7.7 Reporting and team administration
-Staff submit daily evangelism, event evangelism and weekly ministry reports. Authorized reviewers may review, approve or return reports. Team administrators manage active/inactive members, roles, area coverage, access and event-specific assignments.
+### 7.7 Operational visibility and Teams
+The overview may show operational counts, assigned follow-up workload, overdue indicators and event attendance totals. There is no standalone typed ministry-report authoring, submission or review module. Teams and active memberships remain only to support follow-up assignment, team-scoped permissions and event staffing; service-area coverage administration is excluded.
 
 ## 8. Communications and SMS policy
 
 SMS is a planned product capability in three modes, but all live dispatch modes are disabled until the provider, lawful basis/consent, sender, suppression, campaign controls and authorization gates are satisfied:
 1. **Manual SMS:** an authorized staff member composes and sends an individual message from a permitted contact record.
 2. **Bulk SMS:** an authorized user selects an allowed audience (for example, a team, event registrants or contacts within their scope), reviews recipient count and message, and explicitly confirms the campaign.
-3. **Automated SMS:** approved system events can enqueue configured messages, such as event registration confirmation, event updates/reminders, or follow-up task reminders. Each trigger must be explicitly enabled, configurable and auditable; no unapproved trigger may send.
+3. **Automated SMS:** approved follow-up events can enqueue configured contact or staff-assignee reminders. Public event-registration confirmations are excluded. Each trigger must be explicitly enabled, configurable and auditable; no unapproved trigger may send.
 
 SMS requirements:
 - Use a server-side SMS provider integration; provider credentials must never reach the browser.
@@ -149,8 +143,6 @@ SMS requirements:
 - Automated messages must be opt-in/configurable by trigger and template, respect an approved quiet-hours policy; do not enable automated sending until that policy is configured, and be cancellable/pausable by authorized administrators.
 - Record and respect applicable consent, opt-out and Ghanaian telecommunications/provider requirements. Provider, sender-ID registration, pricing, throughput and regulatory setup must be validated before production.
 - SMS is not WhatsApp. WhatsApp links remain user-initiated and are not represented as automated messaging.
-
-Announcements may be delivered through in-app and SMS channels only where configured and authorized. Verify actual provider configuration before describing SMS as live.
 
 ## 9. Privacy, safety and data governance
 
@@ -172,9 +164,9 @@ Announcements may be delivered through in-app and SMS channels only where config
 - Clear loading, empty, validation, error and success states; offline/sync states are required only if offline mode is later enabled.
 - Reliable duplicate handling and safe contact merging with preserved history.
 - If offline mode is later enabled, require idempotent sync and conflict handling; do not silently discard captures.
-- Pagination and indexed search for growing contact/event/report records.
+- Pagination and indexed search for growing contact, follow-up and event records.
 - Secure sessions and credential handling; no plaintext password or temporary-credential storage/logging.
-- Automated tests for role combinations, scope boundaries, prayer privacy, event permissions, offline sync and public/staff separation.
+- Automated tests for role combinations, scope boundaries, prayer privacy, event permissions, attendance/check-in and public/staff separation.
 - Use synthetic data during development and testing; production data requires church authorization and privacy controls.
 
 ## 11. Acceptance gates
@@ -185,10 +177,10 @@ The product is not ready for release until:
 3. Contact capture, duplicate merge and follow-up history work on mobile.
 4. Offline mode remains disabled unless the encrypted device queue and sync recovery have passed security and reliability tests.
 5. Prayer isolation is verified with positive and negative authorization tests.
-6. Public registration, transport reservation and event check-in work when enabled.
-7. Event-specific assignments do not leak data across events.
-8. Draft/publication boundaries for sermons, daily words and tracts are enforced.
-9. Reports and exports respect authorization scope.
+6. Public Events expose only allowlisted event details; visitors cannot submit RSVP or attendee information.
+7. Staff event assignments and attendance/check-in remain event-scoped.
+8. Daily Word and digital-resource publication boundaries are enforced.
+9. Operational dashboard counts are derived from authorised retained records, without a report-authoring module.
 10. Public pages do not expose staff-only records or private content.
 11. Manual, bulk and automated SMS pass consent, scope, queue, delivery-status, opt-out, cost-control and security tests; WhatsApp automation and all other listed future/held features remain absent or clearly disabled.
 12. User guide, release notes and support procedures match the deployed application.
@@ -201,12 +193,12 @@ The current implementation defaults are:
 - One church and one configured operational branch; no multi-tenant administration.
 - Least-privilege role/capability grants, scope checks on every request, minimized contact projections and separate reason-coded/audited pastoral reads.
 - Supabase email/password with short-lived temporary onboarding credentials and mandatory first-login replacement.
-- No public registration until privacy notice, lawful purpose/basis, minimal fields, rate limits, abuse controls and trusted intake/review are ready.
-- Transactional event capacity, separate transport reservations and attendance, no waitlist.
+- No public visitor registration, RSVP, QR registration or anonymous attendee writes are included in this product scope.
+- Public event discovery with staff-managed attendance/check-in and closeout; no public RSVP, transport reservation or attendee intake.
 - Offline mode disabled for the initial release.
 - SMS provider dispatch, automation and campaigns disabled until Ghana-specific provider/sender, consent/suppression, quiet-hours, budget and security controls are verified.
 - No exports, automated deletion or retention purge until their dedicated capability/workflow and approved schedule exist.
-- Typed report fields and scope-limited review; no arbitrary JSON for core facts.
+- No standalone Ministry Reports or report-review workflow; retain only operational dashboard summaries and audit history.
 
 Remaining release gates are operational rather than unresolved engineering defaults: data-protection/controller compliance and privacy notice before real personal-data processing; provider and sender approvals before SMS; production email configuration; staging, backup/restore rehearsal, monitoring, independent security review of pastoral access, and user acceptance. Do not treat a target module description as proof that the module is live.
 
