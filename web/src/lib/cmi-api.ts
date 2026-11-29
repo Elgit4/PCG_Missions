@@ -387,39 +387,6 @@ export interface TeamMemberCreateInput {
 }
 export interface TeamMemberRoleInput { membership_role: "member" | "leader" }
 
-export interface AreaCoverageRecord {
-  id: string;
-  service_area_id: string;
-  staff_profile_id: string;
-  starts_at: string;
-  ends_at: string | null;
-  created_at: string;
-  staff: Pick<StaffDirectoryEntry, "id" | "full_name" | "account_status"> | null;
-}
-export interface ServiceAreaRecord {
-  id: string;
-  branch_id: string;
-  name: string;
-  code: string | null;
-  is_active: boolean;
-  created_at: string;
-  updated_at: string;
-  coverage: AreaCoverageRecord[];
-  coverage_count?: number;
-}
-export interface ServiceAreaWorkspaceData { areas: ServiceAreaRecord[] }
-export type TeamMutationResult = Omit<TeamRecord, "members">;
-export type TeamMembershipMutationResult = Omit<TeamMemberRecord, "staff">;
-export type ServiceAreaMutationResult = Omit<ServiceAreaRecord, "coverage">;
-export type AreaCoverageMutationResult = Omit<AreaCoverageRecord, "staff">;
-export interface ServiceAreaCreateInput {
-  branch_id: string;
-  name: string;
-  code: string | null;
-}
-export type ServiceAreaPatchInput = Partial<Pick<ServiceAreaCreateInput, "name" | "code">> & { is_active?: boolean };
-export interface AreaCoverageCreateInput { staff_profile_id: string }
-
 export interface ContactRecord {
   id: string;
   branch_id: string;
@@ -723,13 +690,11 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
   }
 
   if (functionName === "team-operations") {
-    if ((suffix === "/teams" || suffix === "/areas") && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
-    if ((/^\/teams\/[^/]+$/.test(suffix) || /^\/areas\/[^/]+$/.test(suffix)) && verb === "PATCH") return "/api/v1" + suffix;
+    if (suffix === "/teams" && (verb === "GET" || verb === "POST")) return "/api/v1/teams";
+    if (/^\/teams\/[^/]+$/.test(suffix) && verb === "PATCH") return "/api/v1" + suffix;
     if (/^\/teams\/[^/]+\/members$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     if (/^\/teams\/[^/]+\/members\/[^/]+$/.test(suffix) && verb === "PATCH") return "/api/v1" + suffix;
     if (/^\/teams\/[^/]+\/members\/[^/]+\/revoke$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
-    if (/^\/areas\/[^/]+\/coverage$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
-    if (/^\/areas\/[^/]+\/coverage\/[^/]+\/revoke$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     return null;
   }
 
@@ -1479,38 +1444,6 @@ export class CmiApiClient {
   }
   revokeTeamMember(branchId: string, teamId: string, membershipId: string) {
     return this.request<TeamMembershipMutationResult>("team-operations", "/teams/" + encodeURIComponent(teamId) + "/members/" + encodeURIComponent(membershipId) + "/revoke", {
-      method: "POST",
-      query: { branch_id: branchId },
-    });
-  }
-
-  listServiceAreas(branchId: string) {
-    return this.request<ServiceAreaWorkspaceData>("team-operations", "/areas", {
-      query: { branch_id: branchId },
-    });
-  }
-  createServiceArea(input: ServiceAreaCreateInput) {
-    return this.request<ServiceAreaMutationResult>("team-operations", "/areas", {
-      method: "POST",
-      body: input,
-    });
-  }
-  updateServiceArea(branchId: string, areaId: string, input: ServiceAreaPatchInput) {
-    return this.request<ServiceAreaMutationResult>("team-operations", "/areas/" + encodeURIComponent(areaId), {
-      method: "PATCH",
-      query: { branch_id: branchId },
-      body: input,
-    });
-  }
-  addAreaCoverage(branchId: string, areaId: string, input: AreaCoverageCreateInput) {
-    return this.request<AreaCoverageMutationResult>("team-operations", "/areas/" + encodeURIComponent(areaId) + "/coverage", {
-      method: "POST",
-      query: { branch_id: branchId },
-      body: input,
-    });
-  }
-  revokeAreaCoverage(branchId: string, areaId: string, coverageId: string) {
-    return this.request<AreaCoverageMutationResult>("team-operations", "/areas/" + encodeURIComponent(areaId) + "/coverage/" + encodeURIComponent(coverageId) + "/revoke", {
       method: "POST",
       query: { branch_id: branchId },
     });
