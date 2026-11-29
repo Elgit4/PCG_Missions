@@ -101,7 +101,7 @@ The baseline team workspace combined team membership with service-area coverage 
 
 The event workspace still contains staff-controlled registration, check-in and closeout. Public self-registration is not exposed by the public visitor site. Staff attendance registration is retained temporarily because check-in and closeout currently depend on its records; replacing that lifecycle requires a separate direct-attendance design and migration.
 
-These are source-level changes, not proof of live production behaviour. The latest PR head `327245a5a5d1ecfd58d8289cd04166db6d90e4c8` passed all three CI workflows on 29 November 2026, including Worker type-check and all 114 Worker tests, 117 SQLite/D1 foundation and migration tests, and both frontend type-check/lint/test/production-build suites. Authenticated browser acceptance has not yet been performed.
+These are source-level changes, not proof of live production behaviour. The latest fully completed exact-head CI checkpoint before the preview-trigger change was `40212478fe1c248e330d22e6393701aeda4d61fa`: Cloudflare D1 Foundation, CMI web CI and CMI frontend CI all passed. The Cloudflare D1 Foundation suite includes the Worker type-check and tests plus the full SQLite/D1 migration/security suite. Authenticated browser acceptance has not yet been performed.
 
 ## 8. Acceptance criteria
 
@@ -145,13 +145,13 @@ The latest code-bearing checkpoint verified on this branch is 6f4cb06740cd9839a0
 
 The schema-50 restore-rehearsal assertion verifies return to schema 50 with 50 migration records. The Worker route test fixture syntax error found during an earlier run was corrected. A new regression test confirms that retained Events/closeout no longer query Transport reservations or expose transport fields; the legacy D1 field remains zeroed for compatibility.
 
-Authenticated browser acceptance and isolated preview deployment of schema 50 remain pending. The draft PR has not been merged or deployed to production.
+Authenticated browser acceptance remains pending. The preview D1 is now at schema 51 because PR #217's Arkesel migrations 0050 and 0051 were applied to the shared preview database while PR #217 is still open and draft. PR #218 independently uses migration number 0050 and expects schema 49, so its preview migration is blocked by a real version/ledger collision. Its automatic preview branch trigger has been removed. The failed/in-progress attempt must not be bypassed or forced; PR #218 needs to be stacked after PR #217 and its scope migration renumbered to 0052 with precondition schema 51 before preview validation.
 ### Still required
 
 1. Design and test direct staff attendance entry before removing the current staff attendee-registration dependency. Do not break check-in or closeout.
 2. Keep historical Ministry Reports tables/migrations and old capability rows until notification, audit retention and foreign-key dependencies have been reconciled. Remove only through a separately reviewed forward-only migration.
 3. Keep historical Service-Area/contact references until foreign keys, assignment references and retention requirements are reviewed. The Service-Area UI, capabilities and API routes are removed from this PR.
 4. Complete authenticated acceptance across the six roles and retained workflows, including negative authorization tests.
-5. Deploy schema 50 to the isolated preview environment only after review, then complete preview browser acceptance and restore rehearsal.
+5. Resolve migration ordering with PR #217 first. After that dependency is approved and integrated into the review base, stack PR #218 on that branch, rename its capability-retirement migration to 0052, require schema 51 as its precondition, update all schema/ledger/restore/health assertions to schema 52, then deploy to isolated preview and complete authenticated browser acceptance and restore rehearsal.
 6. Reconcile remaining historical runbooks and Supabase-era source artifacts so they are clearly marked non-deployable/archived rather than active product contracts.
-7. No production deployment, production migration or production data deletion is authorised by this PR.
+7. Production D1 was checked read-only on 29 November 2026 and remains schema 45 (`production`). No production migration, Worker/Pages deployment or production data deletion is authorised by this PR.
