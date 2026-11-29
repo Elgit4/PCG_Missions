@@ -13,9 +13,6 @@ const OperationsWorkspace = lazy(async () => ({
 const TeamAdministrationWorkspace = lazy(async () => ({
   default: (await import("./TeamAdministrationWorkspace")).TeamAdministrationWorkspace,
 }));
-const MinistryReportsWorkspace = lazy(async () => ({
-  default: (await import("./MinistryReportsWorkspace")).MinistryReportsWorkspace,
-}));
 const PrayerRequestsWorkspace = lazy(async () => ({
   default: (await import("./PrayerRequestsWorkspace")).PrayerRequestsWorkspace,
 }));
@@ -1322,12 +1319,8 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
           </div>}
 
           {page === "Teams & Areas" && availablePages.includes("Teams & Areas") && <TeamAdministrationWorkspace key={branchId + ":teams-areas"} branchId={branchId} api={api} session={session} onSessionExpired={expireSession} />}
-          {page === "Reports" && availablePages.includes("Reports") && <MinistryReportsWorkspace key={branchId + ":reports"} branchId={branchId} api={api} session={session} onSessionExpired={expireSession} />}
           {page === "Prayer" && availablePages.includes("Prayer") && <PrayerRequestsWorkspace key={branchId + ":prayer"} branchId={branchId} timeZone={branchTimeZone} api={api} onSessionExpired={expireSession} />}
-          {page === "Events" && availablePages.includes("Events") && <OperationsWorkspace key={branchId + ":events"} section="Events" branchId={branchId} timeZone={branchTimeZone} api={api} session={session} onSessionExpired={expireSession} />}
-          {page === "Calendar" && availablePages.includes("Calendar") && <OperationsWorkspace key={branchId + ":calendar"} section="Calendar" branchId={branchId} timeZone={branchTimeZone} api={api} session={session} onSessionExpired={expireSession} />}
-          {page === "Announcements" && availablePages.includes("Announcements") && <OperationsWorkspace key={branchId + ":announcements"} section="Announcements" branchId={branchId} timeZone={branchTimeZone} api={api} session={session} onSessionExpired={expireSession} />}
-          {page === "Content" && availablePages.includes("Content") && <OperationsWorkspace key={branchId + ":content"} section="Content" branchId={branchId} timeZone={branchTimeZone} api={api} session={session} onSessionExpired={expireSession} />}
+          {page === "Events" && availablePages.includes("Events") && <OperationsWorkspace key={branchId + ":events"} branchId={branchId} timeZone={branchTimeZone} api={api} session={session} onSessionExpired={expireSession} />}
           {!canReadContacts && !canCreateContacts && page === "Contacts" && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>Contact access is not granted</h3><p>Your assigned role does not have permission to read contacts in your current scope.</p></div>}
           {!canReadTasks && page === "Follow-up" && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>Follow-up access is not granted</h3><p>Your assigned role does not have permission to read follow-up tasks in your current scope.</p></div>}
           {!availablePages.includes(page) && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>This section is unavailable</h3><p>Your session does not contain an active permission for this section.</p></div>}
