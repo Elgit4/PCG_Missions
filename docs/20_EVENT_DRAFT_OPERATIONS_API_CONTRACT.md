@@ -1,5 +1,8 @@
 # PCG Missions — Event Draft Operations API Contract
 
+> **Retired from the active PCG Missions product scope (29 November 2026).** This draft-operations API contract is superseded by the retained public Events and staff attendance workflows described in Document 49. Any route described here that is absent from the current Worker is unavailable. This document is retained as historical design/implementation reference only; its endpoints and capability grants must not be treated as active API contracts. See [Document 49 — Owner-Directed Product Scope](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md).
+
+
 **Baseline:** CMI Follow-up v2.1  
 **Status:** Merged to main in PR #15 on 2026-11-09; role grants remain approval-gated  
 **Backend workspace:** `supabase-cmi/`  
