@@ -17,6 +17,23 @@ test("event closeout routes use active canonical submit and review capabilities"
   assert.doesNotMatch(events, /events\.closeout\.review|events\.checkin/);
 });
 
+
+test("excluded Transport data is not queried or exposed by retained Events and closeout", () => {
+  assert.doesNotMatch(worker, /FROM\\s+transport_reservation/i);
+
+  const eventColumns = worker.match(/const EVENT_RESPONSE_COLUMNS="([^"]+)";/)?.[1];
+  assert.ok(eventColumns, "event response projection must be explicit");
+  assert.doesNotMatch(eventColumns, /transport_enabled/i);
+
+  const closeoutColumns = worker.match(/const EVENT_CLOSEOUT_RESPONSE_COLUMNS="([^"]+)";/)?.[1];
+  assert.ok(closeoutColumns, "closeout response projection must be explicit");
+  assert.doesNotMatch(closeoutColumns, /transport/i);
+
+  // The legacy D1 column remains for schema compatibility, but is never
+  // calculated from a reservation table or returned to staff clients.
+  assert.match(worker, /transport_seat_count=0/);
+});
+
 test("event check-in database authorization follows explicit event assignments", () => {
   assert.match(migration, /CREATE TRIGGER event_checkin_authorize_insert[\s\S]*event_staff_assignment[\s\S]*event_team_assignment/);
   assert.match(migration, /actor\.must_change_password=0/);
