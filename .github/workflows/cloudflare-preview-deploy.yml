@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - migration/cloudflare-auth-consolidation
+      - feature/arkesel-sandbox-sms-test
     paths:
       - "cloudflare/src/**"
       - "cloudflare/migrations/**"
