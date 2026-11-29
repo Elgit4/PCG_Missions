@@ -137,16 +137,15 @@ These are source-level changes, not proof of live production behaviour. The last
 
 ### Verification
 
-The latest code-bearing checkpoint verified on this branch is 9ed5c20265d024156bee93bf20d9f998014e1f42. All current-head workflow groups passed:
+The latest code-bearing checkpoint verified on this branch is 6f4cb06740cd9839a0fff93a7665f14e93f1b5f7. All four checks passed on that exact revision:
 
-- Cloudflare D1 Foundation run [46309993131](https://github.com/Elgit4/PCG_Missions/actions/runs/46309993131) — Worker type-check and all 113 Worker tests passed, and the SQLite/D1 migration-foundation suite passed.
-- CMI web CI run [46309993115](https://github.com/Elgit4/PCG_Missions/actions/runs/46309993115) — type-check, lint, tests and production build succeeded.
-- CMI frontend CI run [46309993112](https://github.com/Elgit4/PCG_Missions/actions/runs/46309993112) — type-check, lint, tests and production build succeeded.
+- Cloudflare D1 Foundation run [46310666451](https://github.com/Elgit4/PCG_Missions/actions/runs/46310666451) — Worker type-check and all 113 Worker tests passed, and the SQLite/D1 migration-foundation suite passed.
+- CMI web CI run [46310666422](https://github.com/Elgit4/PCG_Missions/actions/runs/46310666422) — type-check, lint, tests and production build succeeded.
+- CMI frontend CI run [46310666421](https://github.com/Elgit4/PCG_Missions/actions/runs/46310666421) — type-check, lint, tests and production build succeeded.
 
-The schema-50 restore-rehearsal assertion was corrected to verify return to schema 50 with 50 migration records, and a static regression test now prevents reintroducing the old schema-49 expectation. The Worker test fixture's missing closing brace was corrected and the current Worker type-check/test suite passed.
+The schema-50 restore-rehearsal assertion verifies return to schema 50 with 50 migration records. The Worker route test fixture syntax error found during an earlier run was corrected. A new regression test confirms that retained Events/closeout no longer query Transport reservations or expose transport fields; the legacy D1 field remains zeroed for compatibility.
 
 Authenticated browser acceptance and isolated preview deployment of schema 50 remain pending. The draft PR has not been merged or deployed to production.
-
 ### Still required
 
 1. Design and test direct staff attendance entry before removing the current staff attendee-registration dependency. Do not break check-in or closeout.
