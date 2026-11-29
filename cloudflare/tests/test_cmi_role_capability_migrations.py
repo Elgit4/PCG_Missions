@@ -1134,7 +1134,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             """
         ).fetchall()
         self.db.executescript(
-            (MIGRATIONS / "0038_admin_pastor_team_management_grants.sql").read_text(encoding="utf-8")
+            (MIGRATIONS / "0038_admin_pastor_team_area_management_grants.sql").read_text(encoding="utf-8")
         )
         after = self.db.execute(
             """
