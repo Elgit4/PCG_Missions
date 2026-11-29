@@ -46,7 +46,6 @@ describe("Cloudflare Worker API client", () => {
       email_normalized: null,
       age_range: null,
       preferred_language: null,
-      service_area_id: null,
       source_metadata: null,
       client_request_id: "capture-idempotency-key",
     } as never);
