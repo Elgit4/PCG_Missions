@@ -2531,6 +2531,47 @@ test("Coordinator submits one server-forced Arkesel sandbox message with masked 
 });
 
 
+test("Arkesel sandbox send remains available without callback signing configured", async (t) => {
+  const fixture = authorizedDirectoryEnv("coordinator", [["sms.sandbox.test", "branch"]]);
+  fixture.env.ARKESEL_API_KEY = "synthetic-preview-sandbox-key";
+  // Deliberately omit ARKESEL_WEBHOOK_SECRET: no callback URL should be registered.
+  const basePrepare = fixture.env.DB.prepare.bind(fixture.env.DB);
+  fixture.env.DB.prepare = (sql) => {
+    if (sql.includes("INSERT INTO sms_sandbox_test_rate_limit")) {
+      return { bind() { return this; }, async first() { return { attempt_count: 1 }; } };
+    }
+    if (sql.includes("INSERT INTO sms_sandbox_test_audit")) {
+      return { bind() { return this; }, async run() { return { success: true, meta: { changes: 1 } }; } };
+    }
+    return basePrepare(sql);
+  };
+  let providerPayload = null;
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    if (url.pathname === "/auth/v1/user") {
+      return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+    }
+    if (url.origin === "https://sms.arkesel.com") {
+      providerPayload = JSON.parse(String(init?.body));
+      return Response.json({
+        status: "success",
+        data: [{ id: "sandbox-message-no-callback", recipient: "+233241234567" }],
+      });
+    }
+    throw new Error("Unexpected outbound URL in SMS sandbox test: " + url.origin);
+  });
+
+  const response = await worker.fetch(smsSandboxRequest({
+    recipient: "+233241234567",
+    message: "Sandbox test without callback signing",
+  }), fixture.env);
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(payload.data.accepted, true);
+  assert.equal(providerPayload.sandbox, true);
+  assert.equal(Object.hasOwn(providerPayload, "callback_url"), false);
+});
+
 test("Arkesel delivery callback verifies HMAC, scopes accepted IDs and deduplicates replays", async () => {
   const fixture = authorizedDirectoryEnv("coordinator", [["sms.sandbox.test", "branch"]]);
   fixture.env.ARKESEL_WEBHOOK_SECRET = "synthetic-preview-webhook-secret";
