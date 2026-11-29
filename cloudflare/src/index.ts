@@ -3396,6 +3396,7 @@ async function handleTeamMembershipMutation(
       return json(200, { ok: true, data: updated }, requestId, origin);
     }
 
+    return json(404, { ok: false, error: { code: "ROUTE_NOT_FOUND" } }, requestId, origin);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     const conflict = message.includes("UNIQUE") || message.includes("constraint");
