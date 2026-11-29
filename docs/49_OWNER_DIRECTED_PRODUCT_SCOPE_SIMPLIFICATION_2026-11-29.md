@@ -101,7 +101,7 @@ The baseline team workspace combined team membership with service-area coverage 
 
 The event workspace still contains staff-controlled registration, check-in and closeout. Public self-registration is not exposed by the public visitor site. Staff attendance registration is retained temporarily because check-in and closeout currently depend on its records; replacing that lifecycle requires a separate direct-attendance design and migration.
 
-These are source-level findings, not proof of live production behaviour. The changes in this PR have not yet been validated by a CI run or authenticated browser acceptance.
+These are source-level findings, not proof of live production behaviour. On commit `5abfc20010228e9fa124c79164a9ad40dca6085a`, both CMI frontend CI and CMI web CI passed type-check, lint, unit tests and production build. Authenticated browser acceptance has not yet been performed.
 
 ## 8. Acceptance criteria
 
@@ -136,4 +136,4 @@ These are source-level findings, not proof of live production behaviour. The cha
 6. Run frontend typecheck/lint/unit/build, Worker tests, migration replay and authenticated role acceptance. No passing result is claimed yet.
 7. Treat database cleanup as a separate forward-only migration after dependency and retention review. No production data is to be deleted as part of UI cleanup.
 
-The first CI attempt caught one stale static assertion that still expected the retired Reports page to be navigable. The assertion was updated to verify the new exclusion rule; a fresh full CI run is required before this PR can be considered validated.
+The first CI attempt caught a stale static assertion that expected the retired Reports page to remain navigable. The assertion was updated to verify the new exclusion rule. The subsequent full CMI frontend CI and CMI web CI runs passed on the recorded commit above.
