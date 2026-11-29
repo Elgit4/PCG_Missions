@@ -134,7 +134,7 @@ jobs:
           npx wrangler d1 execute "$DB_NAME" --remote --config wrangler.restore-rehearsal.toml \
             --command "SELECT CASE WHEN schema_version=50 AND environment='non-production' THEN 'SCHEMA_50_READY' ELSE 'SCHEMA_INVALID' END AS status FROM app_meta WHERE id=1;"
           npx wrangler d1 execute "$DB_NAME" --remote --config wrangler.restore-rehearsal.toml \
-            --command "SELECT CASE WHEN COUNT(*)=50 THEN 'MIGRATION_LEDGER_49_READY' ELSE 'MIGRATION_LEDGER_INVALID' END AS status FROM d1_migrations;"
+            --command "SELECT CASE WHEN COUNT(*)=50 THEN 'MIGRATION_LEDGER_50_READY' ELSE 'MIGRATION_LEDGER_INVALID' END AS status FROM d1_migrations;"
           echo "Remote D1 binding enabled for the authenticated Worker acceptance run."
 
       - name: Verify D1 write budget before authenticated acceptance
@@ -316,7 +316,7 @@ jobs:
             EVENTS="$(echo "$VERIFY" | jq -r '.[0].results[0].qa_event_count // empty')"
             BUSINESS_ROWS="$(echo "$VERIFY" | jq -r '.[0].results[0].qa_business_rows // empty')"
             if [ "$SCHEMA" = "50" ] && [ "$ENVIRONMENT" = "non-production" ] && [ "$MIGRATIONS" = "50" ] && [ "$PROBE" = "0" ] && [ "$PROFILES" = "0" ] && [ "$REPORTS" = "0" ] && [ "$EVENTS" = "0" ] && [ "$BUSINESS_ROWS" = "0" ]; then
-              echo "RESTORE_REHEARSAL_PASSED: schema 50 and all 49 migration records preserved; all synthetic business/audit rows and the post-bookmark probe removed."
+              echo "RESTORE_REHEARSAL_PASSED: schema 50 and all 50 migration records preserved; all synthetic business/audit rows and the post-bookmark probe removed."
               exit 0
             fi
             sleep 5
