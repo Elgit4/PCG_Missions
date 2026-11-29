@@ -1,5 +1,7 @@
 # PCG Missions authentication, authorization and product-scope baseline
 
+> **Superseded product-scope baseline — 29 November 2026.** This earlier direction to retain Calendar, Announcements, public-content management, Ministry Reports and offline field-capture design is no longer current. The owner-directed scope decisions in [Document 49](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md) govern: Calendar, Announcements, Sermons, separate Welcome-message management, Service-Area administration, standalone Ministry Reports and public Event Registration are removed or simplified. Public Events, Daily Word, digital resources, profile-based welcome text and the minimum Teams/attendance dependencies remain. The active runtime is Better Auth + Cloudflare Worker + EU D1, not Supabase Auth. This document is retained for historical traceability only.
+
 **Status:** Product-owner direction recorded for implementation. This is not a claim of separate church-board approval.
 
 ## Product scope
