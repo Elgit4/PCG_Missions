@@ -3234,7 +3234,7 @@ function isUuidValue(value: unknown): value is string {
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
-function parseTeamAreaName(value: unknown): string | null {
+function parseTeamName(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const normalized = value.trim();
   return normalized.length >= 2 && normalized.length <= 160 ? normalized : null;
@@ -3246,16 +3246,7 @@ function parseTeamDescription(value: unknown): string | null | undefined {
   return value.trim() || null;
 }
 
-function parseAreaCode(value: unknown): string | null | undefined {
-  if (value === undefined || value === null || value === "") return null;
-  if (typeof value !== "string") return undefined;
-  const normalized = value.trim().toUpperCase();
-  if (normalized.length < 2 || normalized.length > 24 || !/^[A-Z0-9_-]+$/.test(normalized)) return undefined;
-  return normalized;
-}
-
-
-async function handleTeamMembershipOrCoverageMutation(
+async function handleTeamMembershipMutation(
   request: Request,
   env: Env,
   requestId: string,
@@ -3263,20 +3254,15 @@ async function handleTeamMembershipOrCoverageMutation(
 ): Promise<Response> {
   const url = new URL(request.url);
   const segments = url.pathname.split("/").filter(Boolean).slice(2);
-  const resource = segments[0] ?? "";
-  const isTeam = resource === "teams";
-  const isArea = resource === "areas";
-  const teamMemberCreate = isTeam && segments.length === 3 && segments[2] === "members" && request.method === "POST";
-  const teamMemberRoleUpdate = isTeam && segments.length === 4 && segments[2] === "members" && request.method === "PATCH";
-  const teamMemberRevoke = isTeam && segments.length === 5 && segments[2] === "members" && segments[4] === "revoke" && request.method === "POST";
-  const areaCoverageCreate = isArea && segments.length === 3 && segments[2] === "coverage" && request.method === "POST";
-  const areaCoverageRevoke = isArea && segments.length === 5 && segments[2] === "coverage" && segments[4] === "revoke" && request.method === "POST";
-  if (!(teamMemberCreate || teamMemberRoleUpdate || teamMemberRevoke || areaCoverageCreate || areaCoverageRevoke)) {
+  const teamMemberCreate = segments.length === 3 && segments[0] === "teams" && segments[2] === "members" && request.method === "POST";
+  const teamMemberRoleUpdate = segments.length === 4 && segments[0] === "teams" && segments[2] === "members" && request.method === "PATCH";
+  const teamMemberRevoke = segments.length === 5 && segments[0] === "teams" && segments[2] === "members" && segments[4] === "revoke" && request.method === "POST";
+  if (!(teamMemberCreate || teamMemberRoleUpdate || teamMemberRevoke)) {
     return json(404, { ok: false, error: { code: "ROUTE_NOT_FOUND" } }, requestId, origin);
   }
 
   const parentId = segments[1] ?? "";
-  const childId = teamMemberRoleUpdate || teamMemberRevoke || areaCoverageRevoke ? segments[3] ?? "" : "";
+  const childId = teamMemberRoleUpdate || teamMemberRevoke ? segments[3] ?? "" : "";
   if (!isUuidValue(parentId) || (childId && !isUuidValue(childId))) {
     return json(400, { ok: false, error: { code: "INVALID_RESOURCE_ID" } }, requestId, origin);
   }
@@ -3287,7 +3273,7 @@ async function handleTeamMembershipOrCoverageMutation(
   }
 
   let body: Record<string, unknown> = {};
-  if (!teamMemberRevoke && !areaCoverageRevoke) {
+  if (!teamMemberRevoke) {
     const bodyResult = await readJsonBody(request);
     if (!bodyResult.ok) {
       return json(bodyResult.status, { ok: false, error: { code: bodyResult.status === 413 ? "PAYLOAD_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
@@ -3296,17 +3282,13 @@ async function handleTeamMembershipOrCoverageMutation(
       return json(422, { ok: false, error: { code: "VALIDATION_ERROR" } }, requestId, origin);
     }
     body = bodyResult.value;
-    const allowed = teamMemberCreate
-      ? ["staff_profile_id", "membership_role"]
-      : teamMemberRoleUpdate
-        ? ["membership_role"]
-        : ["staff_profile_id"];
+    const allowed = teamMemberCreate ? ["staff_profile_id", "membership_role"] : ["membership_role"];
     if (Object.keys(body).length === 0 || Object.keys(body).some((key) => !allowed.includes(key))) {
       return json(422, { ok: false, error: { code: "VALIDATION_ERROR" } }, requestId, origin);
     }
   }
 
-  const capability = isTeam ? "team.manage" : "area.manage";
+  const capability = "team.manage";
   const access = await authorizeRequestCapability(request, env, capability);
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
   if (access.activeBranch.branchId !== branchId) {
@@ -3317,7 +3299,7 @@ async function handleTeamMembershipOrCoverageMutation(
   const actorProfileId = access.staff.profileId;
   const staffProfileId = body.staff_profile_id;
   const membershipRole = body.membership_role ?? "member";
-  if ((teamMemberCreate || areaCoverageCreate) && !isUuidValue(staffProfileId)) {
+  if (teamMemberCreate && !isUuidValue(staffProfileId)) {
     return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "A valid staff profile is required." } }, requestId, origin);
   }
   if ((teamMemberCreate || teamMemberRoleUpdate) && membershipRole !== "member" && membershipRole !== "leader") {
@@ -3325,17 +3307,11 @@ async function handleTeamMembershipOrCoverageMutation(
   }
 
   try {
-    if (isTeam) {
-      const parent = await env.DB.prepare("SELECT id FROM team WHERE id = ? AND branch_id = ? LIMIT 1")
-        .bind(parentId, branchId).first<{ id: string }>();
-      if (!parent) return json(404, { ok: false, error: { code: "TEAM_NOT_FOUND" } }, requestId, origin);
-    } else {
-      const parent = await env.DB.prepare("SELECT id FROM service_area WHERE id = ? AND branch_id = ? LIMIT 1")
-        .bind(parentId, branchId).first<{ id: string }>();
-      if (!parent) return json(404, { ok: false, error: { code: "SERVICE_AREA_NOT_FOUND" } }, requestId, origin);
-    }
+    const parent = await env.DB.prepare("SELECT id FROM team WHERE id = ? AND branch_id = ? LIMIT 1")
+      .bind(parentId, branchId).first<{ id: string }>();
+    if (!parent) return json(404, { ok: false, error: { code: "TEAM_NOT_FOUND" } }, requestId, origin);
 
-    if (teamMemberCreate || areaCoverageCreate) {
+    if (teamMemberCreate) {
       const staff = await env.DB.prepare(`
         SELECT sp.id
         FROM staff_profile sp
@@ -3428,57 +3404,12 @@ async function handleTeamMembershipOrCoverageMutation(
       return json(200, { ok: true, data: updated }, requestId, origin);
     }
 
-    if (areaCoverageCreate) {
-      const duplicate = await env.DB.prepare(`
-        SELECT id FROM staff_area_coverage
-        WHERE service_area_id = ? AND branch_id = ? AND staff_profile_id = ?
-          AND revoked_at IS NULL AND (ends_at IS NULL OR ends_at > ?)
-        LIMIT 1
-      `).bind(parentId, branchId, staffProfileId, now).first<{ id: string }>();
-      if (duplicate) return json(409, { ok: false, error: { code: "AREA_COVERAGE_ALREADY_ACTIVE" } }, requestId, origin);
-      const id = crypto.randomUUID();
-      const auditId = crypto.randomUUID();
-      const results = await env.DB.batch([
-        env.DB.prepare(`
-          INSERT INTO staff_area_coverage (id, staff_profile_id, service_area_id, branch_id, starts_at, ends_at, created_by, created_at, revoked_at, revoked_by)
-          VALUES (?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL)
-        `).bind(id, staffProfileId, parentId, branchId, now, actorProfileId, now),
-        env.DB.prepare(`
-          INSERT INTO team_management_audit (id, branch_id, actor_profile_id, target_type, target_id, action, metadata, created_at)
-          VALUES (?, ?, ?, 'area_coverage', ?, 'area.coverage.added', ?, ?)
-        `).bind(auditId, branchId, actorProfileId, id, JSON.stringify({ service_area_id: parentId, staff_profile_id: staffProfileId }), now),
-      ]);
-      if (results.some((result) => !result.success)) throw new Error("AREA_COVERAGE_CREATE_FAILED");
-      return json(201, { ok: true, data: { id, service_area_id: parentId, staff_profile_id: staffProfileId, starts_at: now, ends_at: null, created_at: now } }, requestId, origin);
-    }
-
-    const current = await env.DB.prepare(`
-      SELECT id FROM staff_area_coverage
-      WHERE id = ? AND service_area_id = ? AND branch_id = ? AND revoked_at IS NULL
-      LIMIT 1
-    `).bind(childId, parentId, branchId).first<{ id: string }>();
-    if (!current) return json(404, { ok: false, error: { code: "AREA_COVERAGE_NOT_FOUND" } }, requestId, origin);
-    const auditId = crypto.randomUUID();
-    const results = await env.DB.batch([
-      env.DB.prepare("UPDATE staff_area_coverage SET revoked_at = ?, revoked_by = ? WHERE id = ? AND service_area_id = ? AND branch_id = ? AND revoked_at IS NULL")
-        .bind(now, actorProfileId, childId, parentId, branchId),
-      env.DB.prepare(`
-        INSERT INTO team_management_audit (id, branch_id, actor_profile_id, target_type, target_id, action, metadata, created_at)
-        VALUES (?, ?, ?, 'area_coverage', ?, 'area.coverage.revoked', ?, ?)
-      `).bind(auditId, branchId, actorProfileId, childId, JSON.stringify({ service_area_id: parentId }), now),
-    ]);
-    if (results.some((result) => !result.success)) throw new Error("AREA_COVERAGE_REVOKE_FAILED");
-    const updated = await env.DB.prepare(`
-      SELECT id, service_area_id, staff_profile_id, starts_at, ends_at, created_at
-      FROM staff_area_coverage WHERE id = ? LIMIT 1
-    `).bind(childId).first<Record<string, unknown>>();
-    return json(200, { ok: true, data: updated }, requestId, origin);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     const conflict = message.includes("UNIQUE") || message.includes("constraint");
     return json(conflict ? 409 : 500, {
       ok: false,
-      error: { code: conflict ? "TEAM_OR_AREA_ASSIGNMENT_CONFLICT" : "TEAM_OR_AREA_ASSIGNMENT_FAILED" },
+      error: { code: conflict ? "TEAM_MEMBERSHIP_CONFLICT" : "TEAM_MEMBERSHIP_OPERATION_FAILED" },
     }, requestId, origin);
   }
 }
@@ -3491,12 +3422,9 @@ async function handleTeamOperationsMutation(
 ): Promise<Response> {
   const url = new URL(request.url);
   const segments = url.pathname.split("/").filter(Boolean).slice(2);
-  const resource = segments[0] ?? "";
-  const isTeam = resource === "teams";
-  const isArea = resource === "areas";
-  const isCreate = segments.length === 1 && request.method === "POST";
-  const isUpdate = segments.length === 2 && request.method === "PATCH";
-  if ((!isTeam && !isArea) || (!isCreate && !isUpdate)) {
+  const isCreate = segments.length === 1 && segments[0] === "teams" && request.method === "POST";
+  const isUpdate = segments.length === 2 && segments[0] === "teams" && request.method === "PATCH";
+  if (!isCreate && !isUpdate) {
     return json(404, { ok: false, error: { code: "ROUTE_NOT_FOUND" } }, requestId, origin);
   }
 
@@ -3508,9 +3436,7 @@ async function handleTeamOperationsMutation(
     return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "A JSON object is required." } }, requestId, origin);
   }
   const body = bodyResult.value;
-  const allowedKeys = isTeam
-    ? (isCreate ? ["branch_id", "name", "description"] : ["name", "description", "is_active"])
-    : (isCreate ? ["branch_id", "name", "code"] : ["name", "code", "is_active"]);
+  const allowedKeys = isCreate ? ["branch_id", "name", "description"] : ["name", "description", "is_active"];
   if (Object.keys(body).length === 0 || Object.keys(body).some((key) => !allowedKeys.includes(key))) {
     return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "The request contains missing or unsupported fields." } }, requestId, origin);
   }
@@ -3525,14 +3451,14 @@ async function handleTeamOperationsMutation(
     return json(400, { ok: false, error: { code: "INVALID_QUERY" } }, requestId, origin);
   }
 
-  const capability = isTeam ? "team.manage" : "area.manage";
+  const capability = "team.manage";
   const access = await authorizeRequestCapability(request, env, capability);
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
   if (access.activeBranch.branchId !== branchId) {
     return json(403, { ok: false, error: { code: "BRANCH_SCOPE_MISMATCH" } }, requestId, origin);
   }
 
-  const name = Object.hasOwn(body, "name") ? parseTeamAreaName(body.name) : undefined;
+  const name = Object.hasOwn(body, "name") ? parseTeamName(body.name) : undefined;
   if (Object.hasOwn(body, "name") && name === null) {
     return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "Name must contain 2 to 160 characters." } }, requestId, origin);
   }
@@ -3545,7 +3471,6 @@ async function handleTeamOperationsMutation(
 
   try {
     if (isCreate) {
-      if (isTeam) {
         const description = parseTeamDescription(body.description);
         if (description === undefined || name === undefined) {
           return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "Invalid team name or description." } }, requestId, origin);
@@ -3563,46 +3488,22 @@ async function handleTeamOperationsMutation(
         ]);
         if (results.some((result) => !result.success)) throw new Error("TEAM_CREATE_FAILED");
         return json(201, { ok: true, data: { id: recordId, branch_id: branchId, name, description, is_active: true, created_at: now, updated_at: now } }, requestId, origin);
-      }
+      }    }
 
-      const code = parseAreaCode(body.code);
-      if (code === undefined || name === undefined) {
-        return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "Invalid service-area name or code." } }, requestId, origin);
-      }
-      const auditId = crypto.randomUUID();
-      const results = await env.DB.batch([
-        env.DB.prepare(`
-          INSERT INTO service_area (id, branch_id, name, code, is_active, created_at, updated_at)
-          VALUES (?, ?, ?, ?, 1, ?, ?)
-        `).bind(recordId, branchId, name, code, now, now),
-        env.DB.prepare(`
-          INSERT INTO team_management_audit (id, branch_id, actor_profile_id, target_type, target_id, action, metadata, created_at)
-          VALUES (?, ?, ?, 'service_area', ?, 'service_area.created', ?, ?)
-        `).bind(auditId, branchId, actorProfileId, recordId, JSON.stringify({ name, code }), now),
-      ]);
-      if (results.some((result) => !result.success)) throw new Error("AREA_CREATE_FAILED");
-      return json(201, { ok: true, data: { id: recordId, branch_id: branchId, name, code, is_active: true, created_at: now, updated_at: now } }, requestId, origin);
-    }
-
-    const table = isTeam ? "team" : "service_area";
+    const table = "team";
     const current = await env.DB.prepare(`SELECT id FROM ${table} WHERE id = ? AND branch_id = ? LIMIT 1`)
       .bind(recordId, branchId).first<{ id: string }>();
-    if (!current) return json(404, { ok: false, error: { code: isTeam ? "TEAM_NOT_FOUND" : "SERVICE_AREA_NOT_FOUND" } }, requestId, origin);
+    if (!current) return json(404, { ok: false, error: { code: "TEAM_NOT_FOUND" } }, requestId, origin);
 
     const updates: Array<{ column: string; value: unknown }> = [];
     if (Object.hasOwn(body, "name")) {
       if (name === undefined || name === null) return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "Invalid name." } }, requestId, origin);
       updates.push({ column: "name", value: name });
     }
-    if (isTeam && Object.hasOwn(body, "description")) {
+    if (Object.hasOwn(body, "description")) {
       const description = parseTeamDescription(body.description);
       if (description === undefined) return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "Invalid description." } }, requestId, origin);
       updates.push({ column: "description", value: description });
-    }
-    if (isArea && Object.hasOwn(body, "code")) {
-      const code = parseAreaCode(body.code);
-      if (code === undefined) return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "Invalid service-area code." } }, requestId, origin);
-      updates.push({ column: "code", value: code });
     }
     if (Object.hasOwn(body, "is_active")) {
       if (typeof body.is_active !== "boolean") return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "is_active must be a boolean." } }, requestId, origin);
@@ -3613,8 +3514,8 @@ async function handleTeamOperationsMutation(
     const setClause = updates.map((item) => `${item.column} = ?`).join(", ");
     const values = updates.map((item) => item.value);
     const auditId = crypto.randomUUID();
-    const targetType = isTeam ? "team" : "service_area";
-    const action = isTeam ? "team.updated" : "service_area.updated";
+    const targetType = "team";
+    const action = "team.updated";
     const auditMetadata = JSON.stringify({ changed_fields: updates.map((item) => item.column) });
     const results = await env.DB.batch([
       env.DB.prepare(`UPDATE ${table} SET ${setClause}, updated_at = ? WHERE id = ? AND branch_id = ?`)
@@ -3624,18 +3525,18 @@ async function handleTeamOperationsMutation(
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `).bind(auditId, branchId, actorProfileId, targetType, recordId, action, auditMetadata, now),
     ]);
-    if (results.some((result) => !result.success)) throw new Error(isTeam ? "TEAM_UPDATE_FAILED" : "AREA_UPDATE_FAILED");
+    if (results.some((result) => !result.success)) throw new Error("TEAM_UPDATE_FAILED");
 
-    const updated = await env.DB.prepare(`SELECT id, branch_id, name, ${isTeam ? "description" : "code"}, is_active, created_at, updated_at FROM ${table} WHERE id = ? AND branch_id = ? LIMIT 1`)
+    const updated = await env.DB.prepare(`SELECT id, branch_id, name, description, is_active, created_at, updated_at FROM ${table} WHERE id = ? AND branch_id = ? LIMIT 1`)
       .bind(recordId, branchId).first<Record<string, unknown>>();
-    if (!updated) return json(404, { ok: false, error: { code: isTeam ? "TEAM_NOT_FOUND" : "SERVICE_AREA_NOT_FOUND" } }, requestId, origin);
+    if (!updated) return json(404, { ok: false, error: { code: "TEAM_NOT_FOUND" } }, requestId, origin);
     return json(200, { ok: true, data: { ...updated, is_active: Boolean(updated.is_active) } }, requestId, origin);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     const conflict = message.includes("UNIQUE") || message.includes("constraint");
     return json(conflict ? 409 : 500, {
       ok: false,
-      error: { code: conflict ? (isTeam ? "TEAM_CONFLICT" : "SERVICE_AREA_CODE_EXISTS") : "TEAM_AREA_OPERATION_FAILED" },
+      error: { code: conflict ? "TEAM_CONFLICT" : "TEAM_OPERATION_FAILED" },
     }, requestId, origin);
   }
 }
@@ -5375,7 +5276,7 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
       url.pathname.startsWith("/api/v1/teams/") &&
       (request.method === "POST" || request.method === "PATCH")
     ) {
-      return handleTeamMembershipOrCoverageMutation(request, env, requestId, origin);
+      return handleTeamMembershipMutation(request, env, requestId, origin);
     }
 
     if (request.method !== "GET") {
