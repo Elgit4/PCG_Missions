@@ -1,37 +1,43 @@
 # PCG Missions — Cloudflare Runtime
 
-> **Current deployment reference — 23 November 2026.** This file replaces the original bootstrap-era status below, which described schema 15 and an undeployed Worker. Those statements are obsolete.
+**Runtime snapshot:** 29 November 2026  
+**Current scope authority:** [Document 49 — Owner-Directed Product Scope](../docs/49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md)
 
-The production application is hosted on Cloudflare Pages, with the authenticated API and staff operations on a Cloudflare Worker backed by Cloudflare D1. The current migration candidate is maintained on \`migration/cloudflare-auth-consolidation\`.
+PCG Missions runs on Cloudflare Pages, a Cloudflare Worker, Cloudflare D1 and private Cloudflare Workers KV. Better Auth manages staff authentication. This is the active runtime reference; Supabase and Vercel deployment instructions in older documentation are historical.
 
-## Live environment snapshot
+## Environment snapshot
 
-| Component | Production | Preview |
+| Component | Production | Isolated preview |
 |---|---|---|
-| Pages | \`pcg-missions.pages.dev\` | Migration-branch preview deployment |
-| Pages production branch | \`main\` | Candidate branch |
-| Automatic Pages production deployments | Disabled; guarded manual release | Preview workflow |
-| API Worker | \`pcg-missions-api-production\` | \`pcg-missions-api-preview\` |
-| Authentication | Better Auth on the production Worker | Better Auth on the preview Worker |
-| Database | \`pcg-missions-production\` | \`pcg-missions-migration-test\` |
+| Pages | pcg-missions.pages.dev | Migration candidate Pages deployment |
+| Pages production branch | main | Migration/preview branch |
+| API Worker | pcg-missions-api-production | pcg-missions-api-preview |
+| Authentication | Better Auth on Worker | Better Auth on Worker |
+| Database | pcg-missions-production | pcg-missions-migration-test |
 | D1 jurisdiction | EU | EU |
-| D1 schema | **45** | **47** |
-| Applied migration ledger | 45 migrations | 47 migrations |
+| D1 schema at last verified environment snapshot (25 Nov) | **45** | **49** |
+| Migration ledger at that snapshot | 45 migrations | 49 migrations |
 
-Production and preview are separate environments. The production Worker is bound to the production D1 database; the preview Worker is bound to the isolated preview D1 database. The Pages production configuration points to the production Worker, while preview points to the preview Worker.
+Production and preview are separate environments. The production Worker is bound to production D1; the preview Worker uses isolated preview D1. Production Pages points to the production Worker, while preview Pages points to the preview Worker.
 
-The production Pages hostname is currently the Cloudflare \`pages.dev\` hostname; no custom domain is attached. Automatic production deployments remain disabled deliberately. The guarded production workflow performs the reviewed Worker and Pages deployment in sequence.
+PR #218 proposes schema 50 for owner-directed scope cleanup. That migration is source-only until it is deployed to the isolated preview environment. It has not been applied to production. Do not describe schema 50 as a production or preview schema until the corresponding environment is independently verified.
+
+Automatic Pages production deployment is disabled. The guarded production workflow controls the reviewed Worker/Pages release.
 
 ## Runtime architecture
 
-- **Cloudflare Pages** serves the responsive web application and same-origin API/auth proxy.
-- **Cloudflare Worker** owns Better Auth staff authentication, session validation, capability checks, and the application API.
-- **Cloudflare D1** is the primary operational database for church, branch, staff identity, role/capability, contacts, follow-up, events, reports, announcements, notifications, audit, and other application records.
-- **Cloudflare Workers KV** stores private event-flyer media in the EU namespace `pcg-missions-event-media`, accessed only through the Worker `EVENT_MEDIA` binding and 15-minute HMAC-signed URLs. No Supabase runtime credentials or endpoints are required.
-- **SMS/Arkesel** remains intentionally disabled. Routine deployment, testing, and acceptance must not send SMS.
-- Staff accounts are provisioned by authorised administrators. Public self-registration is not part of the staff authentication flow.
+- **Cloudflare Pages** serves the responsive React, TypeScript and Vite PWA.
+- **Cloudflare Pages Functions** forward same-origin API/auth requests to the configured Worker.
+- **Cloudflare Worker** owns Better Auth authentication, session handling, capability and scope checks, and application API routes.
+- **Cloudflare D1** is the primary operational and identity database for church, branch, staff, roles/capabilities, contacts, follow-up, Events, team assignment, internal notifications and audit history.
+- **Cloudflare Workers KV** stores private event-flyer media in the EU namespace pcg-missions-event-media. The Worker accesses it through the EVENT_MEDIA binding and short-lived signed delivery URLs.
+- **PWA shell** supports installation. Authenticated staff and ministry data remain online-only; no private operational data is cached for offline access.
 
-The six standard staff roles are:
+Supabase Auth, Supabase Edge Functions, Supabase PostgreSQL and Vercel are not part of the active runtime.
+
+## Six-role authorization
+
+The six fixed staff roles are:
 
 1. Admin/Pastor
 2. Coordinator
@@ -40,76 +46,66 @@ The six standard staff roles are:
 5. Follow-up Volunteer
 6. Prayer Intercessor
 
-Authorisation is capability-based and branch/team scoped. Sensitive pastoral access is separately restricted and audited.
+Authorization is capability-based and scoped by branch, team, event, assignment and record. The Worker is authoritative; client-side navigation state is not an authorization control. Sensitive prayer/pastoral access is separately restricted and audited.
 
-## Current production release gate
+## Current product scope
 
-The production D1 database currently has schema 45, while preview has schema 49. Migrations 46–49 remain pending in production and are applied only through the guarded, forward-only release workflow.
+Retained operational areas are staff access, Contacts, Follow-up, restricted Prayer, Public Events, staff event workflows, the minimum Teams and membership primitives required for assignment/staffing, internal notifications, the public church profile and welcome paragraph, Daily Word, and digital resources.
 
-The guarded release workflow requires all of the following before any production mutation:
+The following modules are retired or simplified under Document 49: standalone Calendar, Announcements, Sermons, separate Welcome-message management, Service-Area administration, standalone Ministry Reports, and public Event Registration/RSVP. Public Events remain. Staff-controlled attendance/check-in/closeout stays internal while the current attendee-record dependency is replaced.
 
-- Six configured role definitions and at least one credential-ready, active Admin/Pastor owner.
-- Every active staff profile has an effective role and a valid Better Auth credential.
-- No active role assignment is attached to an inactive staff profile.
-- No active profile has an expired or missing first-login password setup window.
+Private notifications are not church-wide announcements. Event date/time fields are part of Events, not a standalone Calendar. Operational dashboard counts are not Ministry Reports.
 
-The production cutover does **not** require six production users or all six role codes to be assigned. Additional staff are provisioned after release through the authenticated Staff workspace; each staff member establishes or changes their own password through the first-login onboarding flow. The six-role API and authorization boundaries are exercised in the isolated acceptance rehearsal, not by fabricating production identities.
+## Release and production safety
 
-**Do not run the production release workflow until the owner gate and the isolated authenticated acceptance and restore rehearsal have succeeded.** A green CI result or healthy Worker endpoint is not a substitute for those checks.
+Production D1 remains on schema 45 in the last verified environment snapshot. The production release workflow is forward-only and guarded. It performs environment/roster preflight, validates the current migration chain, requires successful isolated restore and authenticated acceptance checks, applies pending migrations, deploys the Worker/Pages and runs production smoke tests.
+
+The workflow requires the exact owner confirmation token for manual production release or the one-file production authorization marker on main. Do not dispatch it, create the marker or change production secrets as part of PR #218 cleanup.
+
+A preview deployment, green CI run, healthy Worker or passing migration replay is not a substitute for authenticated end-to-end acceptance or production approval.
 
 ## Development and verification
 
-From the repository root:
+From the repository root, run the SQLite/D1 foundation suite:
 
-\`\`\`bash
-python -m unittest discover -s cloudflare/tests -p "test_*.py" -v
-\`\`\`
+    python -m unittest discover -s cloudflare/tests -p "test_*.py" -v
 
-From \`cloudflare/\`:
+From cloudflare, install Worker dependencies and run:
 
-\`\`\`bash
-npm install --no-package-lock --ignore-scripts --no-audit --no-fund
-npm run typecheck
-npm test
-\`\`\`
+    npm install --no-package-lock --ignore-scripts --no-audit --no-fund
+    npm run typecheck
+    npm test
 
-The frontend checks are run from \`web/\`:
+From web, run the frontend checks:
 
-\`\`\`bash
-npm ci
-npm run typecheck
-npm run lint
-npm test
-npm run build
-\`\`\`
+    npm ci
+    npm run typecheck
+    npm run lint
+    npm test
+    npm run build
 
-Do not use a production database for synthetic fixtures. Authenticated acceptance and restore tests must use the isolated temporary D1 database created by the restore-rehearsal workflow.
+Use synthetic fixtures only. Never run destructive or test commands against production D1.
 
 ## Release workflows
 
 | Workflow | Purpose |
 |---|---|
-| \`.github/workflows/cloudflare-d1-foundation.yml\` | SQLite/D1 security invariants, Worker type-check, Better Auth integration tests, and acceptance-harness syntax |
-| \`.github/workflows/cmi-web-ci.yml\` | Frontend type-check, lint, tests, and production build |
-| \`.github/workflows/cloudflare-preview-deploy.yml\` | Forward-only preview migration, preview Worker deployment, and health/session/anonymous-boundary smoke checks |
-| \`.github/workflows/cloudflare-d1-restore-rehearsal.yml\` | Isolated D1 Time Travel restore rehearsal and synthetic authenticated API acceptance |
-| \`.github/workflows/cloudflare-production-worker-deploy.yml\` | Guarded production roster preflight, current-source checks, restore/acceptance dependency, forward-only production migration, Worker and Pages deployment, and production smoke tests |
+| .github/workflows/cloudflare-d1-foundation.yml | SQLite/D1 security invariants and Worker type-check |
+| .github/workflows/cmi-web-ci.yml | Frontend type-check, lint, tests and production build |
+| .github/workflows/cloudflare-preview-deploy.yml | Forward-only preview migration/deploy and health/session/anonymous-boundary smoke tests |
+| .github/workflows/cloudflare-d1-restore-rehearsal.yml | Isolated D1 restore rehearsal and authenticated synthetic API acceptance |
+| .github/workflows/cloudflare-production-worker-deploy.yml | Guarded production preflight, restore/acceptance dependency, forward-only migration, Worker/Pages deployment and smoke tests |
 
-The production workflow is manually dispatched from \`migration/cloudflare-auth-consolidation\` and requires the exact confirmation string \`DEPLOY-PRODUCTION\`. It uses the GitHub \`production\` environment and the \`CLOUDFLARE_API_TOKEN\` secret. Never put credentials in source files, workflow arguments, or logs.
+## SMS and credential safety
 
-## Operational rules
+SMS live dispatch remains disabled. The Arkesel work under review is limited to non-production sandbox mode. Routine CI, preview deployment and acceptance must not send a live SMS.
 
-- Keep production D1 migrations forward-only. Never run a restore against the live production database as part of routine deployment.
-- Preserve the current production D1 Time Travel bookmark and retain independent backups before storing irreplaceable ministry records.
-- Keep \`BETTER_AUTH_SECRET\` as a Worker secret only. Event media uses the private \`EVENT_MEDIA\` KV binding, not a Supabase service key.
-- Keep query-string redaction enabled in Worker observability configuration.
-- Keep SMS disabled until the provider, consent, template, opt-out, retry, and delivery-audit workflows have been explicitly accepted.
-- Keep the private EU event-media KV namespace private; do not expose public object URLs or move media outside the Worker-signed delivery path.
-- Treat the six-role roster, real staff sign-in, password-change, session-refresh, sign-out, branch isolation, and feature-level acceptance as release gates.
+Provider credentials remain server-side Worker secrets. Do not paste secrets into chat, source files, workflow logs or frontend variables. Do not replace or rotate an existing Arkesel key unless the project owner explicitly authorises that change.
 
 ## Operational references
 
 - [Production readiness evidence](./PRODUCTION_READINESS.md)
 - [Operations runbook](./OPERATIONS_RUNBOOK.md)
 - [Cloudflare migration plan](../docs/29_CMI_CLOUDFLARE_MIGRATION_PLAN.md)
-- [Current release-readiness continuation audit](../docs/47_PRODUCTION_READINESS_CONTINUATION_2026-11-23.md)
+- [Owner-directed scope baseline](../docs/49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md)
+- [Scope simplification PR #218](https://github.com/Elgit4/PCG_Missions/pull/218)
