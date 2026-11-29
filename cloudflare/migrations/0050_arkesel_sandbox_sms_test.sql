@@ -22,6 +22,7 @@ FROM role r CROSS JOIN capability c
 WHERE r.code IN ('admin_pastor','coordinator')
   AND c.code='sms.sandbox.test'
   AND r.is_active=1 AND c.is_active=1
+  AND EXISTS (SELECT 1 FROM app_meta WHERE id=1 AND environment='non-production')
 ON CONFLICT(role_id, capability_id, scope_mode) DO NOTHING;
 
 CREATE TABLE sms_sandbox_test_rate_limit (
@@ -66,5 +67,4 @@ BEGIN
   SELECT RAISE(ABORT, 'SMS_SANDBOX_AUDIT_APPEND_ONLY');
 END;
 
-UPDATE app_meta SET schema_version=50
-WHERE id=1 AND environment='non-production';
+UPDATE app_meta SET schema_version=50 WHERE id=1;
