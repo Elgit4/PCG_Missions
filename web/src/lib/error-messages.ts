@@ -22,6 +22,9 @@ export function formatApplicationError(error: unknown, fallback = "We couldn't c
   if (error instanceof CmiApiError) {
     const reference = error.requestId;
     if (error.code === "ARKESEL_API_KEY_REJECTED") return withReference("Arkesel rejected the preview API key. Check that the Cloudflare preview secret contains the active SMS API key with no extra spaces. Do not rotate the key until its status is confirmed.", reference);
+    if (error.code === "ARKESEL_API_KEY_FORBIDDEN") return withReference("Arkesel accepted the key but denied access to the read-only account check. Confirm the key's API permissions with Arkesel support.", reference);
+    if (error.code === "ARKESEL_PROVIDER_UNAVAILABLE") return withReference("We couldn't reach Arkesel. No SMS was sent. Check the provider status and try the read-only connection check again.", reference);
+    if (error.code === "ARKESEL_PROVIDER_CHECK_FAILED") return withReference("Arkesel did not confirm the connection. The provider returned an unexpected response; no SMS was sent.", reference);
     if (error.code === "ARKESEL_GATEWAY_INACTIVE") return withReference("Arkesel authenticated the request, but the SMS gateway is inactive for this account. Activate the gateway or contact Arkesel support.", reference);
     if (error.code === "ARKESEL_REQUEST_REJECTED") return withReference("Arkesel rejected the sandbox request fields. Confirm that the PCGMissions sender ID is approved and available to this account.", reference);
     if (error.code === "IDEMPOTENCY_NOT_CONFIGURED") return withReference("This action is temporarily unavailable because a required security setting is incomplete. No changes were saved. Contact an authorised administrator.", reference);
