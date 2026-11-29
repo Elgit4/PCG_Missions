@@ -19,7 +19,7 @@ Arkesel documents that sandbox submissions are not billed or forwarded to mobile
 
 ## Configure preview only
 
-1. Use an existing Arkesel API key that Arkesel accepts. The Worker forces `sandbox: true`; do not rotate the Main API key just to enable preview testing.
+1. Use an existing Arkesel API key that Arkesel accepts. The Worker trims accidental leading/trailing whitespace before sending the `api-key` header and forces `sandbox: true`; do not rotate the Main API key just to enable preview testing.
 2. Retrieve the existing webhook signing secret with `GET /api/v2/webhooks/secret` in a secure environment. Retrieving does not create or rotate it. If no secret exists, sandbox sends can still be tested, but the Worker omits `callback_url` and delivery-status callbacks remain unavailable until a separately approved secret-rotation plan is agreed. Never paste either credential into ChatGPT, source control, GitHub issues or command-line arguments.
 3. From the `cloudflare` directory, set the API key as a **preview Worker secret**:
 
