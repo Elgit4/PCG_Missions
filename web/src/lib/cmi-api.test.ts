@@ -361,10 +361,10 @@ describe("Cloudflare Worker API client", () => {
     const fetcher = vi.fn(async () => response({ accepted: true }));
     const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
 
-    await expect(api.sendSmsSandboxTest("branch-1", {
+    expect(() => api.sendSmsSandboxTest("branch-1", {
       recipient: "0241234567",
       message: "Test message",
-    })).rejects.toThrow("Ghanaian mobile number");
+    })).toThrow("Ghanaian mobile number");
     expect(fetcher).not.toHaveBeenCalled();
   });
 
