@@ -19,15 +19,28 @@ function database(result = []) {
   };
 }
 
-test("public sermons return only published projection fields with bounded pagination", async () => {
-  const db = database([{ id: "sermon-1", title: "Hope", body: "A public message" }]);
-  const url = new URL("https://example.test/api/v1/public-content?resource=sermons&limit=20&offset=0&slug=hope");
-  const result = await readPublicContent(db, url);
-  assert.deepEqual(result, [{ id: "sermon-1", title: "Hope", body: "A public message" }]);
-  assert.match(db.calls[0].sql, /status = 'published'/);
-  assert.match(db.calls[0].sql, /public_slug = \?/);
-  assert.doesNotMatch(db.calls[0].sql, /staff_profile|auth_user_id|flyer_key/);
-  assert.deepEqual(db.calls[0].values, ["hope", 20, 0]);
+test("removed public content resources are unavailable without querying D1", async () => {
+  for (const resource of ["sermons", "welcome-messages", "announcements"]) {
+    const db = database();
+    const url = new URL("https://example.test/api/v1/public-content?resource=" + resource);
+    await assert.rejects(
+      readPublicContent(db, url),
+      (error) => error instanceof PublicContentRequestError && error.status === 404,
+    );
+    assert.equal(db.calls.length, 0, resource + " must not query D1");
+  }
+});
+
+test("public daily words and tracts remain available", async () => {
+  const wordsDb = database([{ id: "word-1", title: "Hope" }]);
+  const words = await readPublicContent(wordsDb, new URL("https://example.test/api/v1/public-content?resource=daily-words"));
+  assert.deepEqual(words, [{ id: "word-1", title: "Hope" }]);
+  assert.match(wordsDb.calls[0].sql, /FROM daily_word/);
+
+  const tractsDb = database([{ id: "tract-1", title: "Welcome" }]);
+  const tracts = await readPublicContent(tractsDb, new URL("https://example.test/api/v1/public-content?resource=tracts"));
+  assert.deepEqual(tracts, [{ id: "tract-1", title: "Welcome" }]);
+  assert.match(tractsDb.calls[0].sql, /FROM digital_tract/);
 });
 
 test("public event projection excludes flyer keys and filters private or unpublished events", async () => {
