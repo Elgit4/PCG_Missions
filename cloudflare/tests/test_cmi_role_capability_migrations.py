@@ -50,12 +50,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
 
-    def test_full_migration_chain_reaches_schema_49(self):
+    def test_full_migration_chain_reaches_schema_50(self):
         self.assertEqual(
             self.db.execute(
                 "SELECT schema_version, environment FROM app_meta WHERE id = 1"
             ).fetchone(),
-            (49, "non-production"),
+            (50, "non-production"),
         )
         self.assertEqual(
             self.role_codes(),
@@ -69,6 +69,69 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             },
         )
 
+
+    def test_removed_module_capabilities_are_inactive_but_history_is_preserved(self):
+        retired = {
+            "announcement.create.scoped",
+            "announcement.publish.scoped",
+            "announcement.read.scoped",
+            "announcements.manage",
+            "announcements.read",
+            "area.manage",
+            "area.read",
+            "calendar.manage.scoped",
+            "calendar.read.scoped",
+            "calendar.manage",
+            "calendar.read",
+            "content.manage.draft",
+            "content.publish",
+            "content.manage",
+            "report.export.scoped",
+            "report.read.scoped",
+            "report.review.scoped",
+            "report.submit.scoped",
+        }
+        rows = {
+            row[0]: row[1]
+            for row in self.db.execute(
+                "SELECT code, is_active FROM capability WHERE code IN (" +
+                ",".join("?" for _ in retired) + ")",
+                tuple(sorted(retired)),
+            )
+        }
+        self.assertEqual(set(rows), retired)
+        self.assertTrue(all(active == 0 for active in rows.values()))
+
+        historical_grants = self.db.execute(
+            """
+            SELECT COUNT(*)
+            FROM role_capability rc
+            JOIN capability c ON c.id = rc.capability_id
+            WHERE c.code IN (""" + ",".join("?" for _ in retired) + ")",
+            tuple(sorted(retired)),
+        ).fetchone()[0]
+        self.assertGreater(historical_grants, 0)
+
+        retained = {
+            "event.read.scoped",
+            "event.manage.scoped",
+            "event.registration.manage.scoped",
+            "event.checkin.scoped",
+            "event.closeout.submit",
+            "event.closeout.review",
+            "team.read",
+            "team.manage",
+        }
+        active_retained = {
+            row[0]
+            for row in self.db.execute(
+                "SELECT code FROM capability WHERE is_active = 1 AND code IN (" +
+                ",".join("?" for _ in retained) + ")",
+                tuple(sorted(retained)),
+            )
+        }
+        self.assertEqual(active_retained, retained)
+        self.assertEqual(len(self.role_codes()), 6)
 
     def test_branch_admin_can_deactivate_audited_staff_profile_without_active_role(self):
         now = "2026-11-23T12:00:00.000Z"
@@ -1117,7 +1180,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            49,
+            50,
         )
 
     
@@ -1201,7 +1264,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         isolated.execute("PRAGMA foreign_keys = ON")
         try:
             for migration_file in sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql")):
-                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql"}:
+                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql", "0050_retire_removed_module_capabilities.sql"}:
                     continue
                 isolated.executescript(migration_file.read_text(encoding="utf-8"))
             isolated.execute("UPDATE app_meta SET schema_version = 38 WHERE id = 1")
