@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - migration/cloudflare-auth-consolidation
+      - chore/product-scope-simplification-audit
     paths:
       - "cloudflare/src/**"
       - "cloudflare/migrations/**"
