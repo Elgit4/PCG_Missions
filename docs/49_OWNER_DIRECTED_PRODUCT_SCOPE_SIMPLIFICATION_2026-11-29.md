@@ -101,7 +101,7 @@ The baseline team workspace combined team membership with service-area coverage 
 
 The event workspace still contains staff-controlled registration, check-in and closeout. Public self-registration is not exposed by the public visitor site. Staff attendance registration is retained temporarily because check-in and closeout currently depend on its records; replacing that lifecycle requires a separate direct-attendance design and migration.
 
-These are source-level changes, not proof of live production behaviour. CI for the latest branch revision is being rerun after removal of the client API types and backend handlers. Authenticated browser acceptance has not yet been performed.
+These are source-level changes, not proof of live production behaviour. Exact PR head `9ed5c20265d024156bee93bf20d9f998014e1f42` passed all three CI workflows on 29 November 2026, including Worker type-check and all 113 Worker tests, the SQLite/D1 foundation suite, and both frontend type-check/lint/test/production-build suites. Authenticated browser acceptance has not yet been performed.
 
 ## 8. Acceptance criteria
 
@@ -138,7 +138,7 @@ These are source-level changes, not proof of live production behaviour. CI for t
 
 The latest code-bearing checkpoint verified on this branch is 9ed5c20265d024156bee93bf20d9f998014e1f42. All current-head workflow groups passed:
 
-- Cloudflare D1 Foundation run [46309993131](https://github.com/Elgit4/PCG_Missions/actions/runs/46309993131) — SQLite foundation and Worker type-check succeeded.
+- Cloudflare D1 Foundation run [46309993131](https://github.com/Elgit4/PCG_Missions/actions/runs/46309993131) — Worker type-check and all 113 Worker tests passed, and the SQLite/D1 migration-foundation suite passed.
 - CMI web CI run [46309993115](https://github.com/Elgit4/PCG_Missions/actions/runs/46309993115) — type-check, lint, tests and production build succeeded.
 - CMI frontend CI run [46309993112](https://github.com/Elgit4/PCG_Missions/actions/runs/46309993112) — type-check, lint, tests and production build succeeded.
 
