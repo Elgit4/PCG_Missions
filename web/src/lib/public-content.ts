@@ -33,22 +33,16 @@ export interface PublicEvent {
 
 export interface PublicSiteContent {
   profile: PublicChurchProfile | null;
-  sermons: PublicContentItem[];
   dailyWords: PublicContentItem[];
   tracts: PublicContentItem[];
-  welcomeMessages: PublicContentItem[];
-  announcements: PublicContentItem[];
   events: PublicEvent[];
   failedResources: string[];
 }
 
 export interface PublicContentClient {
   getChurchProfile(signal?: AbortSignal): Promise<PublicChurchProfile | null>;
-  listSermons(signal?: AbortSignal): Promise<PublicContentItem[]>;
   listDailyWords(signal?: AbortSignal): Promise<PublicContentItem[]>;
   listTracts(signal?: AbortSignal): Promise<PublicContentItem[]>;
-  listWelcomeMessages(signal?: AbortSignal): Promise<PublicContentItem[]>;
-  listAnnouncements(signal?: AbortSignal): Promise<PublicContentItem[]>;
   listEvents(signal?: AbortSignal): Promise<PublicEvent[]>;
 }
 
@@ -112,13 +106,8 @@ export function createPublicContentClient(
   return {
     getChurchProfile: (signal) =>
       request<PublicChurchProfile | null>("church-profile", { signal }),
-    listSermons: (signal) => request<PublicContentItem[]>("sermons", { signal }),
     listDailyWords: (signal) => request<PublicContentItem[]>("daily-words", { signal }),
     listTracts: (signal) => request<PublicContentItem[]>("tracts", { signal }),
-    listWelcomeMessages: (signal) =>
-      request<PublicContentItem[]>("welcome-messages", { signal }),
-    listAnnouncements: (signal) =>
-      request<PublicContentItem[]>("announcements", { signal }),
     listEvents: (signal) => request<PublicEvent[]>("events", { signal }),
   };
 }
@@ -148,11 +137,8 @@ export async function loadPublicSiteContent(
 
   return {
     profile: value(0, null),
-    sermons: [],
     dailyWords: value(1, []),
     tracts: value(2, []),
-    welcomeMessages: [],
-    announcements: [],
     events: value(3, []),
     failedResources: resources.flatMap((result, index) =>
       result.status === "rejected" ? [names[index]] : []
