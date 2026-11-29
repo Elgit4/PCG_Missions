@@ -2422,3 +2422,195 @@ test("event flyer removal preserves a concurrent replacement", async () => {
   assert.equal(persistedFlyerKey, replacementKey);
   assert.deepEqual(deletedKeys, []);
 });
+
+
+function smsSandboxRequest(body) {
+  return new Request("https://worker.example/api/v1/sms/sandbox-test", {
+    method: "POST",
+    headers: {
+      Cookie: "better-auth.session_token=verified-test-token",
+      "X-Branch-Id": BRANCH_ID,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+test("Coordinator submits one server-forced Arkesel sandbox message with masked immutable audit", async (t) => {
+  const fixture = authorizedDirectoryEnv("coordinator", [["sms.sandbox.test", "branch"]]);
+  fixture.env.ARKESEL_API_KEY = "synthetic-preview-sandbox-key";
+  const auditEvents = [];
+  let providerPayload = null;
+  let providerApiKey = null;
+  let providerCalls = 0;
+  const basePrepare = fixture.env.DB.prepare.bind(fixture.env.DB);
+  fixture.env.DB.prepare = (sql) => {
+    if (sql.includes("INSERT INTO sms_sandbox_test_rate_limit")) {
+      return {
+        bind() { return this; },
+        async first() { return { attempt_count: 1 }; },
+      };
+    }
+    if (sql.includes("INSERT INTO sms_sandbox_test_audit")) {
+      return {
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        async run() {
+          auditEvents.push(this.values);
+          return { success: true, meta: { changes: 1 } };
+        },
+      };
+    }
+    return basePrepare(sql);
+  };
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    if (url.pathname === "/auth/v1/user") {
+      return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+    }
+    if (url.origin === "https://sms.arkesel.com") {
+      providerCalls += 1;
+      providerPayload = JSON.parse(String(init?.body));
+      providerApiKey = new Headers(init?.headers).get("api-key");
+      return Response.json({
+        status: "success",
+        data: [{ id: "sandbox-message-reference-1", recipient: "+233241234567" }],
+      });
+    }
+    throw new Error("Unexpected outbound URL in SMS sandbox test: " + url.origin);
+  });
+
+  const response = await worker.fetch(smsSandboxRequest({
+    recipient: "+233241234567",
+    message: "PCG Missions sandbox verification",
+  }), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(payload.data.accepted, true);
+  assert.equal(payload.data.mode, "sandbox");
+  assert.equal(payload.data.provider_message_id, "sandbox-message-reference-1");
+  assert.equal(providerCalls, 1);
+  assert.equal(providerApiKey, "synthetic-preview-sandbox-key");
+  assert.deepEqual(providerPayload, {
+    sender: "PCGMissions",
+    message: "PCG Missions sandbox verification",
+    recipients: ["+233241234567"],
+    sandbox: true,
+  });
+  assert.deepEqual(auditEvents.map((row) => row[3]), ["send_requested", "send_accepted"]);
+  assert.equal(auditEvents[0][4], "+233241••••67");
+  assert.equal(auditEvents.some((row) => row.includes("+233241234567")), false);
+  assert.equal(auditEvents.some((row) => row.includes("PCG Missions sandbox verification")), false);
+});
+
+test("SMS sandbox denies roles without the sandbox capability before calling Arkesel", async (t) => {
+  const fixture = authorizedDirectoryEnv("field_worker", [["contacts.read", "assigned"]]);
+  fixture.env.ARKESEL_API_KEY = "synthetic-preview-sandbox-key";
+  let providerCalls = 0;
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    if (url.pathname === "/auth/v1/user") {
+      return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+    }
+    if (url.origin === "https://sms.arkesel.com") providerCalls += 1;
+    return Response.json({ status: "success", data: [] });
+  });
+
+  const response = await worker.fetch(smsSandboxRequest({
+    recipient: "+233241234567",
+    message: "Not authorized",
+  }), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "CAPABILITY_DENIED");
+  assert.equal(providerCalls, 0);
+});
+
+test("SMS sandbox is unavailable in production even with a configured test key", async () => {
+  const fixture = authorizedDirectoryEnv("admin_pastor", [["sms.sandbox.test", "branch"]]);
+  fixture.env.APP_ENV = "production";
+  fixture.env.ARKESEL_API_KEY = "synthetic-preview-sandbox-key";
+  const response = await worker.fetch(smsSandboxRequest({
+    recipient: "+233241234567",
+    message: "Production must never use this route",
+  }), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 404);
+  assert.equal(payload.error.code, "SMS_SANDBOX_DISABLED");
+});
+
+test("SMS sandbox rejects client-controlled live-send fields and invalid recipients", async (t) => {
+  const fixture = authorizedDirectoryEnv("admin_pastor", [["sms.sandbox.test", "branch"]]);
+  fixture.env.ARKESEL_API_KEY = "synthetic-preview-sandbox-key";
+  let providerCalls = 0;
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    if (url.pathname === "/auth/v1/user") {
+      return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+    }
+    if (url.origin === "https://sms.arkesel.com") providerCalls += 1;
+    return Response.json({ status: "success", data: [] });
+  });
+
+  const injected = await worker.fetch(smsSandboxRequest({
+    recipient: "+233241234567",
+    message: "Attempted live send",
+    sandbox: false,
+  }), fixture.env);
+  const invalidNumber = await worker.fetch(smsSandboxRequest({
+    recipient: "0241234567",
+    message: "Invalid local format",
+  }), fixture.env);
+
+  assert.equal(injected.status, 400);
+  assert.equal((await injected.json()).error.code, "INVALID_SMS_SANDBOX_BODY");
+  assert.equal(invalidNumber.status, 400);
+  assert.equal((await invalidNumber.json()).error.code, "INVALID_SMS_SANDBOX_INPUT");
+  assert.equal(providerCalls, 0);
+});
+
+test("SMS sandbox enforces five attempts per 15 minutes and audits the rate-limit decision", async (t) => {
+  const fixture = authorizedDirectoryEnv("coordinator", [["sms.sandbox.test", "branch"]]);
+  fixture.env.ARKESEL_API_KEY = "synthetic-preview-sandbox-key";
+  const auditEvents = [];
+  let providerCalls = 0;
+  const basePrepare = fixture.env.DB.prepare.bind(fixture.env.DB);
+  fixture.env.DB.prepare = (sql) => {
+    if (sql.includes("INSERT INTO sms_sandbox_test_rate_limit")) {
+      return { bind() { return this; }, async first() { return null; } };
+    }
+    if (sql.includes("INSERT INTO sms_sandbox_test_audit")) {
+      return {
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        async run() {
+          auditEvents.push(this.values);
+          return { success: true, meta: { changes: 1 } };
+        },
+      };
+    }
+    return basePrepare(sql);
+  };
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    if (url.pathname === "/auth/v1/user") {
+      return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+    }
+    if (url.origin === "https://sms.arkesel.com") providerCalls += 1;
+    return Response.json({ status: "success", data: [] });
+  });
+
+  const response = await worker.fetch(smsSandboxRequest({
+    recipient: "+233241234567",
+    message: "Rate limit check",
+  }), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 429);
+  assert.equal(payload.error.code, "SMS_SANDBOX_RATE_LIMITED");
+  assert.equal(providerCalls, 0);
+  assert.deepEqual(auditEvents.map((row) => row[3]), ["rate_limited"]);
+});
