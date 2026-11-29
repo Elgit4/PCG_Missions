@@ -1040,7 +1040,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            49,
+            50,
         )
 
     def test_worker_authorization_query_enforces_team_leader_membership_for_directory_read(self):
