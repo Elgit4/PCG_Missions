@@ -5349,6 +5349,22 @@ export default {
       return new Response(null, { status: 204, headers: authCorsHeaders(origin) });
     }
 
+    // Owner-directed product-scope retirement. These legacy module APIs are
+    // deliberately unavailable while retained event, team and contact routes
+    // continue through their normal authorization handlers.
+    const retiredProductPrefixes = [
+      "/api/v1/announcements",
+      "/api/v1/content",
+      "/api/v1/calendar",
+      "/api/v1/reports",
+      "/api/v1/areas",
+    ];
+    if (retiredProductPrefixes.some((prefix) =>
+      url.pathname === prefix || url.pathname.startsWith(prefix + "/")
+    )) {
+      return json(404, { ok: false, error: { code: "ROUTE_NOT_FOUND" } }, requestId, origin);
+    }
+
     const eventMediaPrefix="/api/v1/event-media/";
     if(url.pathname.startsWith(eventMediaPrefix)){
       return serveSignedEventMedia(request,env,requestId,origin);
