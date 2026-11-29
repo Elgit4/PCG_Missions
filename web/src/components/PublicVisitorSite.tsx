@@ -24,11 +24,8 @@ import "./PublicVisitorSite.css";
 
 const EMPTY_CONTENT: PublicSiteContent = {
   profile: null,
-  sermons: [],
   dailyWords: [],
   tracts: [],
-  welcomeMessages: [],
-  announcements: [],
   events: [],
   failedResources: [],
 };
@@ -159,7 +156,7 @@ export function PublicVisitorSite() {
       .then((result) => {
         if (controller.signal.aborted) return;
         setContent(result);
-        if (result.failedResources.length === 7) {
+        if (result.failedResources.length === 4) {
           setLoadError("Public information is temporarily unavailable. Please try again.");
         }
       })
