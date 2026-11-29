@@ -25,7 +25,7 @@ export function SmsSandboxWorkspace({
     if (sending || !branchId) return;
     const normalizedRecipient = recipient.trim();
     const normalizedMessage = message.trim();
-    if (!/^\\+233\\d{9}$/.test(normalizedRecipient)) {
+    if (!/^\+233\d{9}$/.test(normalizedRecipient)) {
       setError("Enter a Ghanaian mobile number in +233 format, for example +233241234567.");
       return;
     }
