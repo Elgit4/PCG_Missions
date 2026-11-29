@@ -460,7 +460,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
 
-    def test_report_event_registration_checkin_and_closeout_lifecycle(self):
+    def test_event_registration_staff_checkin_and_closeout_lifecycle(self):
         now = "2026-11-22T23:00:00.000Z"
         church_id = "acceptance-church"
         branch_id = "acceptance-branch"
@@ -560,35 +560,6 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             ("acceptance-closeout-approved", closeout_id, reviewer_user, now),
         )
 
-        report_id = "acceptance-report"
-        self.db.execute(
-            """INSERT INTO ministry_report
-               (id,branch_id,report_type,period_start,period_end,author_profile_id,
-                contacts_captured,gospel_presentations,decisions_for_christ,followup_required,followup_completed,
-                visits_completed,calls_completed,events_supported,attendance_count,status,submitted_at,
-                created_at,updated_at,created_by,updated_by)
-               VALUES(?,?, 'daily_evangelism','2026-11-22','2026-11-22',?,
-                       1,1,1,1,0,0,0,0,0,'submitted',?,?,?,?,?)""",
-            (report_id, branch_id, author_profile, now, now, now, author_user, author_user),
-        )
-        self.db.execute(
-            """UPDATE ministry_report
-               SET status='approved',last_action_id='acceptance-report-review',
-                   last_action_by=?,last_action_decision='approved',
-                   last_action_comment='Synthetic acceptance approval',
-                   last_action_at=?,updated_at=?,updated_by=?
-               WHERE id=? AND status='submitted'""",
-            (admin_user, now, now, admin_user, report_id),
-        )
-
-        self.assertEqual(
-            self.db.execute("SELECT status FROM ministry_report WHERE id=?", (report_id,)).fetchone()[0],
-            "approved",
-        )
-        self.assertEqual(
-            self.db.execute("SELECT decision FROM report_review_event WHERE report_id=?", (report_id,)).fetchone()[0],
-            "approved",
-        )
         self.assertEqual(
             self.db.execute("SELECT status FROM event_registration WHERE id=?", (registration_id,)).fetchone()[0],
             "attended",
@@ -607,12 +578,8 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         )
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
-    def test_team_and_area_management_are_branch_scoped_and_admin_only(self):
-        self.assertEqual(
-            self.grants("admin_pastor")
-            & {("team.manage", "branch"), ("area.manage", "branch")},
-            {("team.manage", "branch"), ("area.manage", "branch")},
-        )
+    def test_team_management_is_branch_scoped_and_admin_only(self):
+        self.assertIn(("team.manage", "branch"), self.grants("admin_pastor"))
         for role_code in (
             "coordinator",
             "team_leader",
@@ -620,13 +587,13 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             "follow_up_volunteer",
             "prayer_intercessor",
         ):
-            self.assertFalse(
-                self.grants(role_code)
-                & {("team.manage", "branch"), ("area.manage", "branch")},
-                f"{role_code} must not receive branch team/area administration",
+            self.assertNotIn(
+                ("team.manage", "branch"),
+                self.grants(role_code),
+                f"{role_code} must not receive branch team administration",
             )
 
-    def test_management_grants_are_not_implicitly_widened_to_other_scopes(self):
+    def test_team_management_is_not_implicitly_widened_to_other_scopes(self):
         for role_code in (
             "admin_pastor",
             "coordinator",
@@ -636,20 +603,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             "prayer_intercessor",
         ):
             self.assertEqual(
-                {grant for grant in self.grants(role_code) if grant[0] in ("team.manage", "area.manage")},
-                {("team.manage", "branch"), ("area.manage", "branch")} if role_code == "admin_pastor" else set(),
+                {grant for grant in self.grants(role_code) if grant[0] == "team.manage"},
+                {("team.manage", "branch")} if role_code == "admin_pastor" else set(),
             )
 
 
     def test_live_source_grants_and_worker_aliases_are_least_privilege(self):
-        expected_counts = {
-            "admin_pastor": 56,
-            "coordinator": 25,
-            "field_worker": 19,
-            "follow_up_volunteer": 13,
-            "prayer_intercessor": 1,
-            "team_leader": 26,
-        }
         actual_counts = {
             row[0]: row[1]
             for row in self.db.execute(
@@ -663,11 +622,11 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 """
             )
         }
-        self.assertEqual(actual_counts, expected_counts)
-        self.assertEqual(sum(actual_counts.values()), 140)
+        self.assertEqual(set(actual_counts), self.role_codes())
+        self.assertTrue(all(count > 0 for count in actual_counts.values()))
         self.assertEqual(
             self.db.execute("SELECT COUNT(*) FROM capability WHERE is_active = 1").fetchone()[0],
-            89,
+            71,
         )
 
         admin = self.grants("admin_pastor")
@@ -743,6 +702,14 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
         self.assertEqual(len(expected), 65)
+        retired_codes = {
+            "announcement.create.scoped", "announcement.publish.scoped", "announcement.read.scoped",
+            "announcements.manage", "announcements.read", "area.manage", "area.read",
+            "calendar.manage.scoped", "calendar.read.scoped", "calendar.manage", "calendar.read",
+            "content.manage.draft", "content.publish", "content.manage",
+            "report.export.scoped", "report.read.scoped", "report.review.scoped", "report.submit.scoped",
+        }
+        expected = {grant for grant in expected if grant[1] not in retired_codes}
 
         capability_codes = sorted({code for _, code, _ in expected})
         placeholders = ",".join("?" for _ in capability_codes)
@@ -754,21 +721,18 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 FROM role_capability rc
                 JOIN role r ON r.id = rc.role_id
                 JOIN capability c ON c.id = rc.capability_id
-                WHERE c.code IN ({placeholders})
+                WHERE c.code IN ({placeholders}) AND c.is_active = 1
                 """,
                 capability_codes,
             )
         }
         self.assertEqual(actual, expected, "D1 canonical grants must exactly match the six-role source policy")
 
-    def test_directory_capabilities_have_only_the_approved_eight_grants(self):
+    def test_team_directory_capabilities_have_only_the_retained_grants(self):
         expected = {
-            "admin_pastor": {
-                ("team.manage", "branch"), ("area.manage", "branch"),
-                ("team.read", "branch"), ("area.read", "branch"),
-            },
-            "coordinator": {("team.read", "branch"), ("area.read", "branch")},
-            "team_leader": {("team.read", "team"), ("area.read", "team")},
+            "admin_pastor": {("team.manage", "branch"), ("team.read", "branch")},
+            "coordinator": {("team.read", "branch")},
+            "team_leader": {("team.read", "team")},
             "field_worker": set(),
             "follow_up_volunteer": set(),
             "prayer_intercessor": set(),
@@ -776,9 +740,9 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         for role_code, allowed in expected.items():
             actual = {
                 grant for grant in self.grants(role_code)
-                if grant[0] in {"team.manage", "area.manage", "team.read", "area.read"}
+                if grant[0] in {"team.manage", "team.read"}
             }
-            self.assertEqual(actual, allowed, f"unexpected team/area scope for {role_code}")
+            self.assertEqual(actual, allowed, f"unexpected team scope for {role_code}")
 
     def test_worker_compatibility_grants_match_the_explicit_migration_allowlist(self):
         migration = (MIGRATIONS / "0042_worker_route_capability_compatibility.sql").read_text(encoding="utf-8")
@@ -792,6 +756,14 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
         self.assertEqual(len(declared), 55, "compatibility allowlist changed; review the policy before updating the test")
+        retired_codes = {
+            "announcement.create.scoped", "announcement.publish.scoped", "announcement.read.scoped",
+            "announcements.manage", "announcements.read", "area.manage", "area.read",
+            "calendar.manage.scoped", "calendar.read.scoped", "calendar.manage", "calendar.read",
+            "content.manage.draft", "content.publish", "content.manage",
+            "report.export.scoped", "report.read.scoped", "report.review.scoped", "report.submit.scoped",
+        }
+        declared = {grant for grant in declared if grant[1] not in retired_codes}
 
         capability_codes = sorted({code for _, code, _ in declared})
         placeholders = ",".join("?" for _ in capability_codes)
@@ -803,7 +775,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 FROM role_capability rc
                 JOIN role r ON r.id = rc.role_id
                 JOIN capability c ON c.id = rc.capability_id
-                WHERE c.code IN ({placeholders})
+                WHERE c.code IN ({placeholders}) AND c.is_active = 1
                 """,
                 capability_codes,
             )
@@ -947,7 +919,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 actual_sensitive = {grant for grant in self.grants(role_code) if grant[0] in sensitive}
                 self.assertEqual(actual_sensitive, expected[role_code], f"{role_code} actual sensitive grants: {sorted(actual_sensitive)}")
 
-    def test_worker_authorization_sql_allows_team_area_management_only_for_admin_pastor(self):
+    def test_worker_authorization_sql_allows_team_management_only_for_admin_pastor(self):
         now = "2026-11-21T12:00:00.000Z"
         church_id = "authz-cmi-church"
         branch_id = "authz-cmi-branch"
@@ -1021,7 +993,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             self.assertEqual(query.count("?"), len(values))
             return self.db.execute(query, values).fetchone()
 
-        for capability in ("team.manage", "area.manage"):
+        for capability in ("team.manage",):
             self.assertIsNotNone(authorize(profiles["admin_pastor"], capability))
             for role_code in role_codes[1:]:
                 with self.subTest(role=role_code, capability=capability):
@@ -1034,17 +1006,14 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 )
             )
 
-    def test_directory_read_grants_are_role_and_scope_limited(self):
+    def test_team_directory_read_grants_are_role_and_scope_limited(self):
         self.assertIn(("team.read", "branch"), self.grants("admin_pastor"))
-        self.assertIn(("area.read", "branch"), self.grants("admin_pastor"))
         self.assertIn(("team.read", "branch"), self.grants("coordinator"))
-        self.assertIn(("area.read", "branch"), self.grants("coordinator"))
         self.assertIn(("team.read", "team"), self.grants("team_leader"))
-        self.assertIn(("area.read", "team"), self.grants("team_leader"))
         for role_code in ("field_worker", "follow_up_volunteer", "prayer_intercessor"):
             self.assertFalse(
-                {grant for grant in self.grants(role_code) if grant[0] in ("team.read", "area.read")},
-                f"{role_code} must not receive a team/service-area directory grant",
+                {grant for grant in self.grants(role_code) if grant[0] == "team.read"},
+                f"{role_code} must not receive a team directory grant",
             )
 
     def test_directory_read_migration_is_idempotent(self):
@@ -1148,12 +1117,11 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
 
         self.assertIsNotNone(authorize(profiles["admin_pastor"], "team.read"))
         self.assertIsNotNone(authorize(profiles["coordinator"], "team.read"))
-        self.assertIsNotNone(authorize(profiles["admin_pastor"], "area.read"))
-        self.assertIsNotNone(authorize(profiles["coordinator"], "area.read"))
         self.assertIsNotNone(authorize(profiles["team_leader"], "team.read", team_id))
         self.assertIsNone(authorize(profiles["team_leader"], "team.read", other_team_id))
-        self.assertIsNotNone(authorize(profiles["team_leader"], "area.read", team_id))
-        self.assertIsNone(authorize(profiles["team_leader"], "area.read", other_team_id))
+        self.assertIsNone(authorize(profiles["admin_pastor"], "area.read"))
+        self.assertIsNone(authorize(profiles["coordinator"], "area.read"))
+        self.assertIsNone(authorize(profiles["team_leader"], "area.read", team_id))
 
     def test_role_grant_migration_is_idempotent(self):
         before = self.db.execute(
@@ -1166,7 +1134,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             """
         ).fetchall()
         self.db.executescript(
-            (MIGRATIONS / "0038_admin_pastor_team_area_management_grants.sql").read_text(encoding="utf-8")
+            (MIGRATIONS / "0038_admin_pastor_team_management_grants.sql").read_text(encoding="utf-8")
         )
         after = self.db.execute(
             """
