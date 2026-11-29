@@ -20,7 +20,7 @@ Arkesel documents that sandbox submissions are not billed or forwarded to mobile
 ## Configure preview only
 
 1. Use an existing Arkesel API key that Arkesel accepts. The Worker forces `sandbox: true`; do not rotate the Main API key just to enable preview testing.
-2. Retrieve the existing webhook signing secret with `GET /api/v2/webhooks/secret` in a secure environment. Retrieving does not create or rotate it. If no secret exists, leave callback verification unconfigured until a separately approved secret-rotation plan is agreed. Never paste either credential into ChatGPT, source control, GitHub issues or command-line arguments.
+2. Retrieve the existing webhook signing secret with `GET /api/v2/webhooks/secret` in a secure environment. Retrieving does not create or rotate it. If no secret exists, sandbox sends can still be tested, but the Worker omits `callback_url` and delivery-status callbacks remain unavailable until a separately approved secret-rotation plan is agreed. Never paste either credential into ChatGPT, source control, GitHub issues or command-line arguments.
 3. From the `cloudflare` directory, set the API key as a **preview Worker secret**:
 
    ```powershell
@@ -36,7 +36,7 @@ Arkesel documents that sandbox submissions are not billed or forwarded to mobile
 5. Paste each credential only into its secure Wrangler prompt. Do not configure either as a Pages/Vite variable or a production secret.
 6. Apply migrations through the controlled preview D1 procedure. Deploy to preview only after review and explicit release approval. Verify sandbox acceptance, signature rejection, stale timestamp rejection, replay handling and role denial.
 
-The Worker returns `SMS_SANDBOX_NOT_CONFIGURED` until both preview secrets exist. Callback requests fail closed until the webhook signing secret is configured. This guide does not authorize production setup or deployment.
+The Worker requires only the preview API key to submit a sandbox test. If a valid-length webhook secret is configured, it also registers the signed callback URL; otherwise it omits the callback URL and still permits the sandbox submission. Callback requests fail closed until the webhook signing secret is configured. This guide does not authorize production setup or deployment.
 
 ## Callback contract
 
