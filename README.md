@@ -4,7 +4,7 @@
 **Repository status:** Requirements and architecture documentation consolidated to CMI Follow-up v2.1  
 **Source of truth:** [Master Product Specification](docs/00_MASTER_PRODUCT_SPECIFICATION.md)
 
-The CMI Follow-up v2.1 target scope covers church field capture, contacts, follow-up, prayer and care, events, attendance, calendar, announcements, visitor-facing content, ministry reports and team administration. The scope below describes intended product capability; see the deployment snapshot before treating a feature as operational.
+**Current owner-directed scope:** The 29 November 2026 decision in [document 49](docs/49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md) supersedes the earlier v2.1 scope for standalone Calendar, Announcements, Sermons, Welcome-message management, Ministry Reports, Service-Area administration and public Event Registration. Retained areas are staff access, contacts, follow-up, prayer, Events/public event discovery, staff attendance/check-in, team assignment primitives, internal notifications, Daily Word, digital resources and the simple public church profile/welcome area. The legacy v2.1 requirements remain historical until reconciled; they must not be treated as permission to restore removed modules.
 
 ## Verified release status — 20 November 2026
 
@@ -24,11 +24,11 @@ A green CI run or READY preview is not production release approval. Authenticate
 
 - **Staff access:** Supabase Auth email/password, short-lived temporary onboarding credentials and mandatory first-login password replacement.
 - **Roles:** Admin/Pastor, Coordinator, Team leader, Field worker, Follow-up volunteer and Prayer intercessor. Users may hold multiple roles, with effective permissions constrained by record, team, event and assignment scope.
-- **Experiences:** authenticated staff workspace is deployed; a separate public visitor site remains to be completed.
+- **Experiences:** staff workspace plus a public visitor site focused on church profile, public Events, Daily Word and digital resources.
 - **Contacts:** scoped listing, search, detail, ordinary notes and interaction history are deployed. Contact capture exists but currently fails closed until its server-side idempotency secret is configured; duplicate merge remains unimplemented. Offline capture is disabled.
 - **Events:** production currently has private-draft endpoints. PR #82 contains the staff-only non-transport registration/capacity, check-in and closeout workflows with Admin/Pastor scope; these remain source-only pending hosted migration/function rollout and authenticated acceptance. Public self-registration and Transport remain disabled.
 - **Prayer and care:** restricted pastoral information and assigned intercessor access.
-- **Public content:** church profile, active events, welcome content, published sermons/daily words and digital tracts.
+- **Public content:** church profile with a simple welcome introduction, public Events, retained Daily Word and digital resources; Sermons, Announcements and Welcome-message management are excluded.
 - **Offline:** disabled for the initial production release until encrypted local storage, device binding, expiry and conflict-recovery tests pass.
 - **Communications:** Hubtel server-side adapter is present; live SMS dispatch, campaigns and automation remain disabled until consent, sender, provider, cost and authorization controls are complete.
 - **Out of scope:** multi-church network administration and the future/held capabilities listed in the master specification.
@@ -46,7 +46,7 @@ The feature branch `feat/admin-operational-modules-and-hardening` contains capab
 - PR #83 adds email-free staff onboarding in source: administrators receive a one-time temporary password for private handoff, while the staff member's email remains the Supabase Auth login identifier. No invitation email is sent by that flow. This change is not live until reviewed, merged and deployed. Recovery notifications may still use the configured Resend sender. One staff profile already exists from an earlier invitation attempt; do not recreate it.
 - Two staff profiles are active; one has completed first-login password setup and one still requires it. There are currently no seeded contact or follow-up business records.
 
-Still incomplete or gated: separate public visitor site, full contact merge lifecycle, team administration, typed ministry reports/review/exports, public event registration and capacity reservation, transport, attendance/check-in and closeout, announcement/content publishing, pastoral mutations, SMS campaigns/dispatch/automation, offline capture/sync and retention automation. The pastoral-operations function remains undeployed pending independent security review. SMS remains disabled until the provider/sender and privacy/consent gates are approved.
+Still incomplete or gated: separate public visitor site, full contact merge lifecycle, team administration, typed ministry reports/review/exports, public event registration/RSVP, Transport and Service-Area administration, Sermon/Announcement publishing, pastoral mutations, SMS campaigns/dispatch/automation, offline capture/sync and retention automation. The pastoral-operations function remains undeployed pending independent security review. SMS remains disabled until the provider/sender and privacy/consent gates are approved.
 
 Do not load real congregant data until controller privacy obligations, privacy notice/lawful purpose, operational email delivery, staging/UAT, backup-restore rehearsal, monitoring and module-specific release gates are completed.
 
@@ -66,12 +66,16 @@ The current database-design proposal is committed on `main`:
 
 These are review artifacts, not approved migrations or a production schema.
 
+## Current scope override
+
+[Document 49 — Owner-Directed Product Scope and Simplification Baseline](docs/49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md) is the current scope authority for the removed modules and retained Public Events. It supersedes the older v2.1 requirements for those areas. Historical specifications are being reconciled in this PR.
+
 ## Documentation — read in this order
 
 | Order | Document | Purpose |
 |---|---|---|
-| 00 | [Master Product Specification](docs/00_MASTER_PRODUCT_SPECIFICATION.md) | Authoritative scope and product requirements |
-| 01 | [Functional Requirements & Workflows](docs/01_FUNCTIONAL_REQUIREMENTS_AND_WORKFLOWS.md) | Modules and user journeys |
+| 00 | [Master Product Specification](docs/00_MASTER_PRODUCT_SPECIFICATION.md) | Core product requirements, as amended by current scope document 49 |
+| 01 | [Functional Requirements & Workflows](docs/01_FUNCTIONAL_REQUIREMENTS_AND_WORKFLOWS.md) | Retained user journeys and security boundaries |
 | 02 | [Roles, Permissions & Security](docs/02_ROLES_PERMISSIONS_AND_SECURITY.md) | Roles, multi-role rules, access and privacy |
 | 03 | [Data & Database Architecture](docs/03_DATA_AND_DATABASE_ARCHITECTURE.md) | Target data model and schema planning |
 | 04 | [Application Architecture & UI/UX](docs/04_APPLICATION_ARCHITECTURE_AND_UI_UX.md) | Staff/public app structure and UX |
