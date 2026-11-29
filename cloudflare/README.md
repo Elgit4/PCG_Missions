@@ -44,7 +44,7 @@ Authorisation is capability-based and branch/team scoped. Sensitive pastoral acc
 
 ## Current production release gate
 
-The production D1 database currently has schema 45, while preview has schema 49. Migrations 46–49 remain pending in production and are applied only through the guarded, forward-only release workflow.
+The production D1 database remains at schema 45, while the isolated EU preview D1 is at schema 51. Migrations 46–51 are applied in preview and remain pending in production; production changes are allowed only through the guarded, forward-only release workflow.
 
 The guarded release workflow requires all of the following before any production mutation:
 
