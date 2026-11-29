@@ -466,6 +466,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
             eventStaffAssignment = { ...eventStaffAssignment, revoked_at: this.values[0] };
           } else if (this.sql.includes("UPDATE event_team_assignment SET revoked_at")) {
             eventTeamAssignment = { ...eventTeamAssignment, revoked_at: this.values[0] };
+          }
           return { success: true, meta: { changes: 1 } };
         },
       };
