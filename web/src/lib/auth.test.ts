@@ -78,7 +78,11 @@ describe("Cloudflare Better Auth browser client", () => {
     const fetcher = vi.fn(async (..._args: Parameters<typeof fetch>) => new Response(JSON.stringify({ success: true }), { status: 200 }));
     const client = new PcgAuthClient(fetcher as typeof fetch);
     await client.signOut();
-    expect(fetcher.mock.calls[0]?.[0]).toBe("/api/auth/sign-out");
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/auth/sign-out");
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("Content-Type")).toBe("application/json");
+    expect(JSON.parse(String(init.body))).toEqual({});
   });
 
   it("surfaces a failed server sign-out instead of pretending the HttpOnly session was cleared", async () => {
