@@ -3480,7 +3480,7 @@ async function handleTeamOperationsMutation(
         ]);
         if (results.some((result) => !result.success)) throw new Error("TEAM_CREATE_FAILED");
         return json(201, { ok: true, data: { id: recordId, branch_id: branchId, name, description, is_active: true, created_at: now, updated_at: now } }, requestId, origin);
-      }    }
+    }
 
     const table = "team";
     const current = await env.DB.prepare(`SELECT id FROM ${table} WHERE id = ? AND branch_id = ? LIMIT 1`)
