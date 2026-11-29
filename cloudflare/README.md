@@ -20,7 +20,7 @@ PCG Missions runs on Cloudflare Pages, a Cloudflare Worker, Cloudflare D1 and pr
 
 Production and preview are separate environments. The production Worker is bound to production D1; the preview Worker uses isolated preview D1. Production Pages points to the production Worker, while preview Pages points to the preview Worker.
 
-The shared preview schema 51 contains Arkesel migrations 0050 and 0051 from still-open, draft PR #217. PR #218 independently proposes a scope-retirement migration numbered 0050 with a schema-49 precondition; that conflicts with the already-applied preview ledger. PR #218's preview branch trigger has been removed. The required sequence is to approve/integrate PR #217 first, then stack PR #218 and renumber its scope migration to 0052 with schema-51 precondition and schema-52 post-migration checks. Production remains schema 45. Do not force, reverse or bypass this migration ordering.
+The shared preview schema 51 contains Arkesel migrations 0050 and 0051 from PR #217. PR #218 now preserves those exact migrations and places owner-directed capability retirement in migration 0052, guarded from schema 51 to 52. Schema 52 remains source-only until isolated preview validation. PR #218's automatic shared-preview trigger remains disabled. Integrate PR #217 before merging PR #218 so the Arkesel Worker implementation and migration history stay aligned. Production remains schema 45. Do not force, reverse or bypass this migration ordering.
 
 Automatic Pages production deployment is disabled. The guarded production workflow controls the reviewed Worker/Pages release.
 
