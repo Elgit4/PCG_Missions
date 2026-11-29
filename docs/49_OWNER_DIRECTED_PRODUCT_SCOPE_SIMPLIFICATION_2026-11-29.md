@@ -118,31 +118,38 @@ These are source-level changes, not proof of live production behaviour. CI for t
 
 ## 9. Implementation status and remaining work
 
-### Implemented in this PR (verification in progress)
+### Implemented in this PR
+
 - [x] Hide Calendar, Announcements, Content (Sermons/Welcome messages) and Ministry Reports from staff navigation and available-page resolution.
 - [x] Remove public announcement and sermon feed sections and the public Messages navigation link.
-- [x] Remove the public-content client methods, types and result fields for sermons, welcome messages and announcements.
-- [x] Replace the dynamic welcome-message fallback with the church-profile welcome text and a static default.
-- [x] Rename the staff-facing combined workspace to Teams and hide the service-area coverage surface.
-- [x] Keep team membership and assignment functionality.
-- [x] Add/adjust capability and public-content tests for the removed UI surfaces.
-- [x] Close the retired Calendar, Announcements, Sermons/Welcome-message, Ministry Reports and Service-Area Worker API prefixes with 404 responses before database access.
-- [x] Remove the retired sermon, welcome-message and announcement public-content query cases; keep Daily Word, tracts, church profile and public Events.
-- [x] Add Worker regression coverage for retired route denial and retained public resources.
-- [x] Physically remove the retired Cloudflare Worker handlers and frontend API client surfaces.
-- [x] Remove the standalone Ministry Reports screen and the related staff page/capability navigation references.
-- [x] Rename the staff-facing Teams page and capability route from "Teams & Areas" to "Teams".
-- [x] Add forward-only migration 0050 to deactivate retired Calendar, Announcement, Sermon/Welcome-message, Ministry Reports and Service-Area capability codes while preserving capability and role-grant history.
-- [x] Preserve all existing report, service-area and contact-capture records; no historical rows are deleted by migration 0050.
-- [x] Preserve the public visitor welcome paragraph through the church profile, not a separate welcome-message manager.
+- [x] Remove public-content client methods, types and result fields for sermons, welcome messages and announcements.
+- [x] Replace the dynamic welcome-message fallback with church-profile welcome text and a static default.
+- [x] Simplify the former Teams & Areas workspace to Teams and hide Service-Area coverage management.
+- [x] Keep team membership and assignment functionality required by Follow-up and event staffing.
+- [x] Close retired Calendar, Announcements, Sermon/Welcome-message, Ministry Reports and Service-Area Worker API prefixes with 404 responses before D1 access.
+- [x] Remove the retired Worker handlers, frontend API methods/types and standalone Ministry Reports component.
+- [x] Restrict public-content projection to church profile, Daily Word, digital resources and Public Events.
+- [x] Add forward-only migration 0050 to deactivate retired capability codes while preserving capability catalogue rows and historical role-capability grants.
+- [x] Preserve historical report, Service-Area and contact-capture data; no historical rows are deleted by migration 0050.
+- [x] Keep public Events and the profile-based welcome introduction.
+- [x] Reconcile README, master specification, functional requirements, role/security, data architecture, application architecture, deployment plan, staff guide, documentation index and Cloudflare runtime documentation.
+
+### Verification
+
+The code-bearing checkpoint 4fc5cbd2797f4c99358645cfa5929af7edc31dd2 passed:
+
+- Cloudflare D1 Foundation run 46309148281 — SQLite foundation and Worker type-check succeeded.
+- CMI web CI run 46309148335 — type-check, lint, tests and production build succeeded.
+- CMI frontend CI run 46309148366 — type-check, lint, tests and production build succeeded.
+
+Documentation-only commits followed this code checkpoint. Authenticated browser acceptance and isolated preview deployment of schema 50 remain pending.
 
 ### Still required
-1. Complete CI verification and resolve any compile, lint, Worker or migration-replay regressions, including the schema 50 health gates.
-2. Design a direct staff attendance workflow that does not require pre-registration before removing the remaining staff attendance-registration lifecycle. Do not break check-in or closeout.
-3. Keep historical Ministry Reports tables/migrations and old capability rows until report notifications, audit retention and foreign-key dependencies have been reconciled; remove only through a separately reviewed forward-only migration.
-4. Keep historical service-area/contact references until foreign keys, assignment references and retention requirements are reviewed; the service-area UI and APIs are already removed.
-5. Reconcile remaining historical runbooks and Supabase-era source artifacts so they are clearly marked non-deployable/archived rather than active product contracts.
-6. Complete authenticated role acceptance for the retained workflows. No production deployment or production migration is authorised by this PR.
-7. No production data is to be deleted as part of this UI/API cleanup.
 
-The first CI attempt caught a stale static assertion that expected the retired Reports page to remain navigable. The assertion was updated to verify the new exclusion rule. The subsequent full CMI frontend CI and CMI web CI runs passed on the recorded commit above.
+1. Design and test direct staff attendance entry before removing the current staff attendee-registration dependency. Do not break check-in or closeout.
+2. Keep historical Ministry Reports tables/migrations and old capability rows until notification, audit retention and foreign-key dependencies have been reconciled. Remove only through a separately reviewed forward-only migration.
+3. Keep historical Service-Area/contact references until foreign keys, assignment references and retention requirements are reviewed. The Service-Area UI, capabilities and API routes are removed from this PR.
+4. Complete authenticated acceptance across the six roles and retained workflows, including negative authorization tests.
+5. Deploy schema 50 to the isolated preview environment only after review, then complete preview browser acceptance and restore rehearsal.
+6. Reconcile remaining historical runbooks and Supabase-era source artifacts so they are clearly marked non-deployable/archived rather than active product contracts.
+7. No production deployment, production migration or production data deletion is authorised by this PR.
