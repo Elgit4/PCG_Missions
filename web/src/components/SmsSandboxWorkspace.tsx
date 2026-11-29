@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CheckCircle2, Info, MessageSquareText, RefreshCw, ShieldCheck } from "lucide-react";
-import { CmiApiClient, CmiApiError, type SmsSandboxDeliveryRecord, type SmsSandboxTestResult } from "../lib/cmi-api";
+import { CmiApiClient, CmiApiError, type SmsSandboxConnectionResult, type SmsSandboxDeliveryRecord, type SmsSandboxTestResult } from "../lib/cmi-api";
 import { formatApplicationError } from "../lib/error-messages";
 
 interface SmsSandboxWorkspaceProps {
@@ -22,6 +22,28 @@ export function SmsSandboxWorkspace({
   const [deliveries, setDeliveries] = useState<SmsSandboxDeliveryRecord[]>([]);
   const [loadingDeliveries, setLoadingDeliveries] = useState(false);
   const [deliveryError, setDeliveryError] = useState("");
+  const [checkingConnection, setCheckingConnection] = useState(false);
+  const [connectionError, setConnectionError] = useState("");
+  const [connectionResult, setConnectionResult] = useState<SmsSandboxConnectionResult | null>(null);
+
+  const checkConnection = async () => {
+    if (checkingConnection || !branchId) return;
+    setCheckingConnection(true);
+    setConnectionError("");
+    setConnectionResult(null);
+    try {
+      const response = await api.checkSmsSandboxConnection(branchId);
+      setConnectionResult(response.data);
+    } catch (requestError) {
+      if (requestError instanceof CmiApiError && requestError.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      setConnectionError(formatApplicationError(requestError, "The Arkesel connection check failed. No SMS was sent."));
+    } finally {
+      setCheckingConnection(false);
+    }
+  };
 
   const refreshDeliveries = useCallback(async () => {
     if (!branchId) return;
@@ -98,6 +120,30 @@ export function SmsSandboxWorkspace({
           <p>The Worker always sends <code>sandbox: true</code>. Arkesel's sandbox simulates API acceptance without delivering the message to mobile networks. Use a test number you control, not a visitor's contact details.</p>
         </div>
       </div>
+
+      <div className="cmi-sms-sandbox-connection-check">
+        <button
+          type="button"
+          className="cmi-button cmi-button-secondary"
+          onClick={() => void checkConnection()}
+          disabled={checkingConnection}
+        >
+          <ShieldCheck size={15} /> {checkingConnection ? "Checking API key…" : "Check Arkesel API key"}
+        </button>
+        <small>Read-only credential check. It does not send an SMS or display account balances.</small>
+      </div>
+
+      {connectionError && <div className="cmi-sms-sandbox-feedback is-error" role="alert">{connectionError}</div>}
+      {connectionResult && (
+        <div className="cmi-sms-sandbox-feedback is-success" role="status">
+          <CheckCircle2 size={18} />
+          <div>
+            <strong>Arkesel API key accepted</strong>
+            <p>{connectionResult.message}</p>
+            <small>Checked {new Date(connectionResult.checked_at).toLocaleString("en-GH", { timeZone: "Africa/Accra" })}</small>
+          </div>
+        </div>
+      )}
 
       {error && <div className="cmi-sms-sandbox-feedback is-error" role="alert">{error}</div>}
       {result && (
