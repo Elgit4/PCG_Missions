@@ -299,6 +299,21 @@ export function ContactDetailDialog({
               {!identityVisible && <p className="cmi-detail-privacy"><ShieldCheck size={14} />Phone and email are hidden because this account does not have identity-read permission.</p>}
             </section>
 
+            <section className="cmi-detail-section cmi-contact-responsibility">
+              <div className="cmi-detail-section-heading">
+                <div><p className="cmi-eyebrow">RESPONSIBILITY</p><h3>Current responsibility</h3></div>
+              </div>
+              {contact.current_assignment ? (
+                <div className="cmi-contact-responsibility-current">
+                  <strong>{contact.current_assignment.label}</strong>
+                  <span>{contact.current_assignment.assignee_type === "team" ? "Responsible team" : contact.current_assignment.assigned_to_me ? "Assigned to you" : "Responsible staff member"}</span>
+                  <small>Since {formatDate(contact.current_assignment.starts_at, timeZone)}</small>
+                </div>
+              ) : (
+                <p className="cmi-detail-muted">{loading ? "Checking the current assignment…" : "No active assignment is recorded for this contact."}</p>
+              )}
+            </section>
+
             {canAssignContact && <section className="cmi-detail-section">
               <div className="cmi-detail-section-heading">
                 <div><p className="cmi-eyebrow">RESPONSIBILITY</p><h3>Assign contact</h3></div>
