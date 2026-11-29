@@ -147,117 +147,6 @@ test("legacy staff invitation endpoints are permanently disabled", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("Admin/Pastor can cancel an active calendar entry once with a reason and preserve its cancelled state", async () => {
-  const fixture = authorizedDirectoryEnv("admin_pastor", [["calendar.manage.scoped", "branch"]]);
-  const entryId = "60000000-0000-4000-8000-000000000009";
-  fixture.setCalendarEntryRow({
-    id: entryId,
-    branch_id: BRANCH_ID,
-    entry_type: "service",
-    title: "Sunday service",
-    starts_at: "2026-11-29T09:00:00.000Z",
-    ends_at: "2026-11-29T11:00:00.000Z",
-    scope_type: "branch",
-    status: "active",
-    created_by: AUTH_USER_ID,
-    created_at: "2026-11-20T10:00:00.000Z",
-    updated_at: "2026-11-20T10:00:00.000Z",
-  });
-  const request = () => new Request(
-    `https://worker.example/api/v1/calendar/entries/${entryId}/cancel?branch_id=${BRANCH_ID}`,
-    {
-      method: "POST",
-      headers: {
-        Cookie: "better-auth.session_token=verified-test-token",
-        "X-Branch-Id": BRANCH_ID,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ reason: "Service moved to a different venue." }),
-    },
-  );
-
-  const response = await worker.fetch(request(), fixture.env);
-  const payload = await response.json();
-  assert.equal(response.status, 200);
-  assert.deepEqual(payload.data, { entry_id: entryId, status: "cancelled" });
-  assert.equal(fixture.calendarEntryRow.status, "cancelled");
-  assert.equal(fixture.calendarEntryRow.cancellation_reason, "Service moved to a different venue.");
-
-  const replay = await worker.fetch(request(), fixture.env);
-  assert.equal(replay.status, 409);
-  assert.equal((await replay.json()).error.code, "CALENDAR_ENTRY_ALREADY_CANCELLED");
-});
-
-test("calendar cancellation rejects callers without the branch management capability", async () => {
-  const fixture = authorizedDirectoryEnv("coordinator");
-  const entryId = "60000000-0000-4000-8000-000000000010";
-  fixture.setCalendarEntryRow({
-    id: entryId, branch_id: BRANCH_ID, status: "active",
-    updated_at: "2026-11-20T10:00:00.000Z",
-  });
-  const response = await worker.fetch(new Request(
-    `https://worker.example/api/v1/calendar/entries/${entryId}/cancel?branch_id=${BRANCH_ID}`,
-    {
-      method: "POST",
-      headers: {
-        Cookie: "better-auth.session_token=verified-test-token",
-        "X-Branch-Id": BRANCH_ID,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ reason: "Service moved to a different venue." }),
-    },
-  ), fixture.env);
-  assert.equal(response.status, 403);
-  assert.equal((await response.json()).error.code, "CAPABILITY_DENIED");
-});
-
-test("calendar collection reads reject anonymous requests before database access", async () => {
-  const { env, calls } = fakeEnv();
-  const response = await worker.fetch(new Request("https://worker.example/api/v1/calendar/entries?branch_id=30000000-0000-4000-8000-000000000001"), env);
-  const payload = await response.json();
-  assert.equal(response.status, 401);
-  assert.equal(payload.error.code, "UNAUTHENTICATED");
-  assert.equal(calls.length, 0);
-});
-
-test("calendar creation rejects anonymous requests before database access", async () => {
-  const { env, calls } = fakeEnv();
-  const response = await worker.fetch(new Request("https://worker.example/api/v1/calendar/entries", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      branch_id: "30000000-0000-4000-8000-000000000001",
-      entry_type: "service",
-      title: "Sunday service",
-      starts_at: "2026-11-29T09:00:00+00:00",
-      ends_at: "2026-11-29T11:00:00+00:00",
-    }),
-  }), env);
-  const payload = await response.json();
-  assert.equal(response.status, 401);
-  assert.equal(payload.error.code, "UNAUTHENTICATED");
-  assert.equal(calls.length, 0);
-});
-
-test("calendar detail reads and updates reject anonymous requests before database access", async () => {
-  const { env, calls } = fakeEnv();
-  const id = "60000000-0000-4000-8000-000000000001";
-  const branch = "30000000-0000-4000-8000-000000000001";
-  const read = await worker.fetch(new Request(`https://worker.example/api/v1/calendar/entries/${id}?branch_id=${branch}`), env);
-  const readPayload = await read.json();
-  assert.equal(read.status, 401);
-  assert.equal(readPayload.error.code, "UNAUTHENTICATED");
-  const update = await worker.fetch(new Request(`https://worker.example/api/v1/calendar/entries/${id}?branch_id=${branch}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title: "Updated service" }),
-  }), env);
-  const updatePayload = await update.json();
-  assert.equal(update.status, 401);
-  assert.equal(updatePayload.error.code, "UNAUTHENTICATED");
-  assert.equal(calls.length, 0);
-});
-
 test("team collection reads reject anonymous requests", async () => {
   const { env, calls } = fakeEnv();
   const response = await worker.fetch(new Request("https://worker.example/api/v1/teams?branch_id=00000000-0000-4000-8000-000000000001"), env);
@@ -267,12 +156,27 @@ test("team collection reads reject anonymous requests", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("service-area collection reads reject anonymous requests", async () => {
+test("removed standalone module APIs return 404 before database access", async () => {
   const { env, calls } = fakeEnv();
-  const response = await worker.fetch(new Request("https://worker.example/api/v1/areas?branch_id=00000000-0000-4000-8000-000000000001"), env);
-  const payload = await response.json();
-  assert.equal(response.status, 401);
-  assert.equal(payload.error.code, "UNAUTHENTICATED");
+  const paths = [
+    "/api/v1/announcements",
+    "/api/v1/content/sermons",
+    "/api/v1/content/welcome-messages",
+    "/api/v1/calendar/entries",
+    "/api/v1/reports",
+    "/api/v1/reports/events",
+    "/api/v1/areas",
+    "/api/v1/areas/50000000-0000-4000-8000-000000000001/coverage",
+  ];
+
+  for (const path of paths) {
+    const response = await worker.fetch(new Request("https://worker.example" + path, {
+      headers: { Cookie: "better-auth.session_token=verified-test-token" },
+    }), env);
+    const payload = await response.json();
+    assert.equal(response.status, 404, path);
+    assert.equal(payload.error.code, "ROUTE_NOT_FOUND", path);
+  }
   assert.equal(calls.length, 0);
 });
 
@@ -310,38 +214,12 @@ test("team creation requires a verified branch-scoped manager", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("service-area creation requires a verified branch-scoped manager", async () => {
-  const { env, calls } = fakeEnv();
-  const response = await worker.fetch(new Request("https://worker.example/api/v1/areas", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ branch_id: "00000000-0000-4000-8000-000000000001", name: "Tema West", code: "TEMA-W" }),
-  }), env);
-  const payload = await response.json();
-  assert.equal(response.status, 401);
-  assert.equal(payload.error.code, "UNAUTHENTICATED");
-  assert.equal(calls.length, 0);
-});
-
 test("team membership writes require an authenticated branch-scoped manager", async () => {
   const { env, calls } = fakeEnv();
   const response = await worker.fetch(new Request("https://worker.example/api/v1/teams/00000000-0000-4000-8000-000000000002/members?branch_id=00000000-0000-4000-8000-000000000001", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ staff_profile_id: "00000000-0000-4000-8000-000000000005", membership_role: "member" }),
-  }), env);
-  const payload = await response.json();
-  assert.equal(response.status, 401);
-  assert.equal(payload.error.code, "UNAUTHENTICATED");
-  assert.equal(calls.length, 0);
-});
-
-test("area coverage writes require an authenticated branch-scoped manager", async () => {
-  const { env, calls } = fakeEnv();
-  const response = await worker.fetch(new Request("https://worker.example/api/v1/areas/00000000-0000-4000-8000-000000000003/coverage?branch_id=00000000-0000-4000-8000-000000000001", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ staff_profile_id: "00000000-0000-4000-8000-000000000005" }),
   }), env);
   const payload = await response.json();
   assert.equal(response.status, 401);
@@ -731,178 +609,6 @@ function authenticatedDirectoryRequest(path) {
   });
 }
 
-test("Admin/Pastor can list, create and update branch announcement drafts through D1", async (t) => {
-  t.mock.method(globalThis, "fetch", async () =>
-    Response.json({ id: AUTH_USER_ID, email: "staff@example.com" }),
-  );
-  const fixture = authorizedDirectoryEnv("admin_pastor", [
-    ["announcement.read.scoped", "branch"],
-    ["announcement.create.scoped", "branch"],
-  ]);
-
-  const list = await worker.fetch(
-    authenticatedDirectoryRequest("/api/v1/announcements?branch_id=" + BRANCH_ID),
-    fixture.env,
-  );
-  assert.equal(list.status, 200);
-  assert.deepEqual((await list.json()).data, []);
-
-  const create = await worker.fetch(new Request("https://worker.example/api/v1/announcements", {
-    method: "POST",
-    headers: {
-      Cookie: "better-auth.session_token=verified-test-token",
-      "X-Branch-Id": BRANCH_ID,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      branch_id: BRANCH_ID,
-      title: "Sunday service notice",
-      body: "The service begins at 9:00 AM.",
-    }),
-  }), fixture.env);
-  const created = await create.json();
-  assert.equal(create.status, 201);
-  assert.equal(created.data.status, "draft");
-  assert.equal(created.data.is_public, false);
-  assert.equal(created.data.branch_id, BRANCH_ID);
-  const insert = fixture.calls.find((call) => call.kind === "run" && call.sql.includes("INSERT INTO announcement"));
-  assert.ok(insert);
-  assert.match(insert.sql, /'branch',0,'draft',NULL,NULL/);
-
-  const update = await worker.fetch(new Request(
-    "https://worker.example/api/v1/announcements/" + created.data.id + "?branch_id=" + BRANCH_ID,
-    {
-      method: "PATCH",
-      headers: {
-        Cookie: "better-auth.session_token=verified-test-token",
-        "X-Branch-Id": BRANCH_ID,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ title: "Updated Sunday service notice" }),
-    },
-  ), fixture.env);
-  const updated = await update.json();
-  assert.equal(update.status, 200);
-  assert.equal(updated.data.title, "Updated Sunday service notice");
-  const updateStatement = fixture.calls.find((call) => call.kind === "run" && call.sql.includes("UPDATE announcement"));
-  assert.ok(updateStatement);
-  assert.match(updateStatement.sql, /created_by=\?/);
-  assert.match(updateStatement.sql, /updated_at=\?/);
-});
-
-test("Field Worker cannot create branch announcement drafts", async (t) => {
-  t.mock.method(globalThis, "fetch", async () =>
-    Response.json({ id: AUTH_USER_ID, email: "staff@example.com" }),
-  );
-  const fixture = authorizedDirectoryEnv("field_worker");
-  const response = await worker.fetch(new Request("https://worker.example/api/v1/announcements", {
-    method: "POST",
-    headers: {
-      Cookie: "better-auth.session_token=verified-test-token",
-      "X-Branch-Id": BRANCH_ID,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      branch_id: BRANCH_ID,
-      title: "Must not be created",
-      body: "This write should be denied.",
-    }),
-  }), fixture.env);
-  const payload = await response.json();
-  assert.equal(response.status, 403);
-  assert.equal(payload.error.code, "CAPABILITY_DENIED");
-  assert.equal(fixture.calls.some((call) => call.kind === "run" && call.sql.includes("announcement")), false);
-});
-
-test("Admin/Pastor can list, create and update branch calendar entries through D1", async (t) => {
-  t.mock.method(globalThis, "fetch", async (input) => {
-    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
-    assert.equal(url.pathname, "/auth/v1/user");
-    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
-  });
-  const fixture = authorizedDirectoryEnv("admin_pastor", [
-    ["calendar.read.scoped", "branch"],
-    ["calendar.manage.scoped", "branch"],
-  ]);
-
-  const list = await worker.fetch(
-    authenticatedDirectoryRequest("/api/v1/calendar/entries?branch_id=" + BRANCH_ID),
-    fixture.env,
-  );
-  assert.equal(list.status, 200);
-  assert.deepEqual((await list.json()).data, []);
-  assert.ok(fixture.calls.some((call) => call.kind === "all" && call.sql.includes("FROM calendar_entry") && call.sql.includes("scope_type = 'branch'")));
-
-  const create = await worker.fetch(new Request("https://worker.example/api/v1/calendar/entries", {
-    method: "POST",
-    headers: {
-      Cookie: "better-auth.session_token=verified-test-token",
-      "X-Branch-Id": BRANCH_ID,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      branch_id: BRANCH_ID,
-      entry_type: "service",
-      title: "Sunday service",
-      starts_at: "2026-11-29T09:00:00+00:00",
-      ends_at: "2026-11-29T11:00:00+00:00",
-    }),
-  }), fixture.env);
-  const created = await create.json();
-  assert.equal(create.status, 201);
-  assert.equal(created.data.scope_type, "branch");
-  assert.equal(created.data.created_by, AUTH_USER_ID);
-  const insert = fixture.calls.find((call) => call.kind === "run" && call.sql.includes("INSERT INTO calendar_entry"));
-  assert.ok(insert);
-  assert.match(insert.sql, /'branch',NULL,NULL,NULL/);
-
-  const update = await worker.fetch(new Request(
-    "https://worker.example/api/v1/calendar/entries/" + created.data.id + "?branch_id=" + BRANCH_ID,
-    {
-      method: "PATCH",
-      headers: {
-        Cookie: "better-auth.session_token=verified-test-token",
-        "X-Branch-Id": BRANCH_ID,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ title: "Updated Sunday service" }),
-    },
-  ), fixture.env);
-  const updated = await update.json();
-  assert.equal(update.status, 200);
-  assert.equal(updated.data.title, "Updated Sunday service");
-  const updateStatement = fixture.calls.find((call) => call.kind === "run" && call.sql.includes("UPDATE calendar_entry"));
-  assert.ok(updateStatement);
-  assert.match(updateStatement.sql, /updated_at=\?/);
-  assert.match(updateStatement.sql, /updated_by=\?/);
-});
-
-test("non-admin roles cannot manage branch calendar entries", async (t) => {
-  t.mock.method(globalThis, "fetch", async () =>
-    Response.json({ id: AUTH_USER_ID, email: "staff@example.com" }),
-  );
-  const fixture = authorizedDirectoryEnv("field_worker");
-  const response = await worker.fetch(new Request("https://worker.example/api/v1/calendar/entries", {
-    method: "POST",
-    headers: {
-      Cookie: "better-auth.session_token=verified-test-token",
-      "X-Branch-Id": BRANCH_ID,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      branch_id: BRANCH_ID,
-      entry_type: "service",
-      title: "Must not be created",
-      starts_at: "2026-11-29T09:00:00+00:00",
-      ends_at: null,
-    }),
-  }), fixture.env);
-  const payload = await response.json();
-  assert.equal(response.status, 403);
-  assert.equal(payload.error.code, "CAPABILITY_DENIED");
-  assert.equal(fixture.calls.some((call) => call.kind === "run" && call.sql.includes("calendar_entry")), false);
-});
-
 test("Team Leader directory reads return only own-team data and omit staff identities", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
@@ -922,35 +628,6 @@ test("Team Leader directory reads return only own-team data and omit staff ident
   assert.equal(teamsPayload.data.teams[0].member_count, 1);
   assert.deepEqual(teamsPayload.data.teams[0].members, []);
   assert.doesNotMatch(JSON.stringify(teamsPayload), /Assigned Worker|Other Worker/);
-
-  const areasResponse = await worker.fetch(
-    authenticatedDirectoryRequest("/api/v1/areas?branch_id=" + BRANCH_ID),
-    env,
-  );
-  const areasPayload = await areasResponse.json();
-  assert.equal(areasResponse.status, 200);
-  assert.deepEqual(areasPayload.data.areas.map((area) => area.id), [OWN_AREA_ID]);
-  assert.equal(areasPayload.data.areas[0].coverage_count, 1);
-  assert.deepEqual(areasPayload.data.areas[0].coverage, []);
-  assert.ok(calls.some((call) => call.kind === "all" && call.sql.includes("actor_membership.membership_role = 'leader'")));
-
-  const teamQuery = calls.find((call) => call.kind === "all" && call.sql.includes("FROM team t"));
-  assert.ok(teamQuery);
-  assert.match(teamQuery.sql, /t\.is_active = 1/);
-
-  const teamMembershipQuery = calls.find((call) => call.kind === "all" && call.sql.includes("FROM staff_team_membership stm"));
-  assert.ok(teamMembershipQuery);
-  assert.match(teamMembershipQuery.sql, /active_team\.is_active = 1/);
-
-  const areaQuery = calls.find((call) => call.kind === "all" && call.sql.includes("FROM service_area sa"));
-  assert.ok(areaQuery);
-  assert.match(areaQuery.sql, /covered_profile\.account_status = 'active'/);
-  assert.match(areaQuery.sql, /covered_profile\.deactivated_at IS NULL/);
-  assert.match(areaQuery.sql, /covered_team\.is_active = 1/);
-
-  const coverageQuery = calls.find((call) => call.kind === "all" && call.sql.includes("FROM staff_area_coverage"));
-  assert.ok(coverageQuery);
-  assert.match(coverageQuery.sql, /covered_team\.is_active = 1/);
 
   const contactsResponse = await worker.fetch(
     authenticatedDirectoryRequest("/api/v1/contacts?limit=50&offset=0"),
@@ -975,7 +652,7 @@ test("Field Worker, Follow-up Volunteer and Prayer Intercessor cannot read team 
 
   for (const roleCode of ["field_worker", "follow_up_volunteer", "prayer_intercessor"]) {
     const fixture = authorizedDirectoryEnv(roleCode);
-    for (const resource of ["teams", "areas"]) {
+    for (const resource of ["teams"]) {
       const response = await worker.fetch(
         authenticatedDirectoryRequest("/api/v1/" + resource + "?branch_id=" + BRANCH_ID),
         fixture.env,
@@ -994,7 +671,7 @@ test("Field Worker, Follow-up Volunteer and Prayer Intercessor cannot read team 
   }
 });
 
-test("all five non-admin roles are denied team and service-area management routes", async (t) => {
+test("all five non-admin roles are denied team management routes", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
     assert.equal(url.pathname, "/auth/v1/user");
@@ -1007,16 +684,8 @@ test("all five non-admin roles are denied team and service-area management route
       body: { branch_id: BRANCH_ID, name: "Must Not Create", description: null },
     },
     {
-      path: "/api/v1/areas",
-      body: { branch_id: BRANCH_ID, name: "Must Not Create", code: "DENIED" },
-    },
-    {
       path: "/api/v1/teams/" + OWN_TEAM_ID + "/members?branch_id=" + BRANCH_ID,
       body: { staff_profile_id: COVERED_STAFF_ID, membership_role: "member" },
-    },
-    {
-      path: "/api/v1/areas/" + OWN_AREA_ID + "/coverage?branch_id=" + BRANCH_ID,
-      body: { staff_profile_id: COVERED_STAFF_ID },
     },
   ];
 
@@ -1587,26 +1256,6 @@ test("returns a stable 404 envelope for an unimplemented route", async () => {
 });
 
 
-test("ministry report routes reject anonymous reads and submissions before touching D1", async () => {
-  const { env, calls } = fakeEnv();
-  const read = await worker.fetch(new Request("https://worker.example/api/v1/reports?branch_id=30000000-0000-4000-8000-000000000001"), env);
-  const readPayload = await read.json();
-  assert.equal(read.status, 401);
-  assert.equal(readPayload.error.code, "UNAUTHENTICATED");
-
-  const create = await worker.fetch(new Request("https://worker.example/api/v1/reports", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Branch-Id": "30000000-0000-4000-8000-000000000001" },
-    body: JSON.stringify({ branch_id: "30000000-0000-4000-8000-000000000001", report_type: "daily_evangelism", period_start: "2026-11-22", period_end: "2026-11-22" }),
-  }), env);
-  const createPayload = await create.json();
-  assert.equal(create.status, 401);
-  assert.equal(createPayload.error.code, "UNAUTHENTICATED");
-  assert.equal(calls.length, 0);
-});
-
-
-
 test("event draft CRUD and flyer routes reject anonymous access before D1 writes", async () => {
   const { env, calls } = fakeEnv();
   const branch = "30000000-0000-4000-8000-000000000001";
@@ -2048,272 +1697,6 @@ test("Field Worker cannot discover contacts by hidden email or phone without ide
     assert.equal(query.values[13], 0, "phone search must be disabled without contact identity-read");
   }
 });
-
-test("content draft routes reject anonymous access before querying D1", async () => {
-  const { env, calls } = fakeEnv();
-  const branch = "30000000-0000-4000-8000-000000000001";
-  const sermon = await worker.fetch(new Request(`https://worker.example/api/v1/content/sermons?branch_id=${branch}`), env);
-  const welcome = await worker.fetch(new Request(`https://worker.example/api/v1/content/welcome-messages?branch_id=${branch}`), env);
-  const create = await worker.fetch(new Request("https://worker.example/api/v1/content/sermons", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ branch_id: branch, title: "A sermon", body: "Private draft", public_slug: "a-sermon" }),
-  }), env);
-  for (const response of [sermon, welcome, create]) {
-    const payload = await response.json();
-    assert.equal(response.status, 401);
-    assert.equal(payload.error.code, "UNAUTHENTICATED");
-  }
-  assert.equal(calls.length, 0);
-});
-
-
-
-test("Admin/Pastor can create and list only their own private sermon drafts in the active branch", async () => {
-  const { env, contentRows } = authorizedDirectoryEnv("admin_pastor", [
-    ["content.manage.draft", "branch"],
-    ["content.manage", "branch"],
-  ]);
-  contentRows.push({
-    id: "81000000-0000-4000-8000-000000000002",
-    branch_id: BRANCH_ID,
-    title: "Another author's sermon",
-    body: "Must not be visible.",
-    public_slug: "another-authors-sermon",
-    status: "draft",
-    published_at: null,
-    created_by: "10000000-0000-4000-8000-000000000099",
-    created_at: "2026-11-22T00:00:00.000Z",
-    updated_at: "2026-11-22T00:00:00.000Z",
-  });
-  const create = await worker.fetch(new Request("https://worker.example/api/v1/content/sermons", {
-    method: "POST",
-    headers: {
-      Cookie: "better-auth.session_token=verified-test-token",
-      "X-Branch-Id": BRANCH_ID,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      branch_id: BRANCH_ID,
-      title: "Faith and Service",
-      body: "A private sermon draft.",
-      public_slug: "faith-and-service",
-    }),
-  }), env);
-  const created = await create.json();
-  assert.equal(create.status, 201);
-  assert.equal(created.data.status, "draft");
-  assert.equal(created.data.published_at, null);
-  assert.equal("created_by" in created.data, false);
-
-  const list = await worker.fetch(new Request(
-    "https://worker.example/api/v1/content/sermons?branch_id=" + BRANCH_ID,
-    { headers: { Cookie: "better-auth.session_token=verified-test-token", "X-Branch-Id": BRANCH_ID } },
-  ), env);
-  const listed = await list.json();
-  assert.equal(list.status, 200);
-  assert.equal(listed.data.length, 1);
-  assert.equal(listed.data[0].title, "Faith and Service");
-
-  const update = await worker.fetch(new Request(
-    "https://worker.example/api/v1/content/sermons/" + created.data.id + "?branch_id=" + BRANCH_ID,
-    {
-      method: "PATCH",
-      headers: {
-        Cookie: "better-auth.session_token=verified-test-token",
-        "X-Branch-Id": BRANCH_ID,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ title: "Faithful Service" }),
-    },
-  ), env);
-  const updated = await update.json();
-  assert.equal(update.status, 200);
-  assert.equal(updated.data.title, "Faithful Service");
-
-  const otherAuthor = await worker.fetch(new Request(
-    "https://worker.example/api/v1/content/sermons/81000000-0000-4000-8000-000000000002?branch_id=" + BRANCH_ID,
-    { headers: { Cookie: "better-auth.session_token=verified-test-token", "X-Branch-Id": BRANCH_ID } },
-  ), env);
-  assert.equal(otherAuthor.status, 404);
-});
-
-
-test("Admin/Pastor can create a private welcome-message draft when D1 reports zero insert changes", async () => {
-  const { env } = authorizedDirectoryEnv("admin_pastor", [
-    ["content.manage.draft", "branch"],
-    ["content.manage", "branch"],
-  ]);
-  const create = await worker.fetch(new Request("https://worker.example/api/v1/content/welcome-messages", {
-    method: "POST",
-    headers: {
-      Cookie: "better-auth.session_token=verified-test-token",
-      "X-Branch-Id": BRANCH_ID,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      branch_id: BRANCH_ID,
-      title: "Welcome to the church",
-      body: "A private welcome-message draft.",
-      display_order: 0,
-    }),
-  }), env);
-  const created = await create.json();
-  assert.equal(create.status, 201);
-  assert.equal(created.data.status, "draft");
-  assert.equal(created.data.published_at, null);
-  assert.equal("created_by" in created.data, false);
-
-  const update = await worker.fetch(new Request(
-    "https://worker.example/api/v1/content/welcome-messages/" + created.data.id + "?branch_id=" + BRANCH_ID,
-    {
-      method: "PATCH",
-      headers: {
-        Cookie: "better-auth.session_token=verified-test-token",
-        "X-Branch-Id": BRANCH_ID,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ title: "Welcome revised", body: "Updated private welcome-message draft." }),
-    },
-  ), env);
-  const updated = await update.json();
-  assert.equal(update.status, 200);
-  assert.equal(updated.data.title, "Welcome revised");
-  assert.equal(updated.data.body, "Updated private welcome-message draft.");
-  assert.equal(updated.data.status, "draft");
-});
-
-
-test("non-production sermon draft failures expose a safe diagnostic code only", async () => {
-  const { env } = authorizedDirectoryEnv("admin_pastor", [
-    ["content.manage.draft", "branch"],
-    ["content.manage", "branch"],
-  ]);
-  const originalPrepare = env.DB.prepare.bind(env.DB);
-  env.DB.prepare = (sql) => {
-    if (sql.includes("INSERT INTO sermon")) {
-      return {
-        bind() { return this; },
-        async run() { throw new Error("SERMON_CREATE_NOT_AUTHORIZED private-diagnostic-value"); },
-      };
-    }
-    return originalPrepare(sql);
-  };
-  const response = await worker.fetch(new Request("https://worker.example/api/v1/content/sermons", {
-    method: "POST",
-    headers: {
-      Cookie: "better-auth.session_token=verified-test-token",
-      "X-Branch-Id": BRANCH_ID,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      branch_id: BRANCH_ID,
-      title: "Faith and Service",
-      body: "A private sermon draft.",
-      public_slug: "faith-and-service",
-    }),
-  }), env);
-  const payload = await response.json();
-  assert.equal(response.status, 500);
-  assert.equal(payload.error.code, "CONTENT_CREATE_FAILED");
-  assert.equal(payload.error.diagnostic_code, "SERMON_CREATE_NOT_AUTHORIZED");
-  assert.doesNotMatch(JSON.stringify(payload), /private-diagnostic-value/);
-});
-
-test("production sermon draft failures remain generic", async () => {
-  const { env } = authorizedDirectoryEnv("admin_pastor", [
-    ["content.manage.draft", "branch"],
-    ["content.manage", "branch"],
-  ]);
-  env.APP_ENV = "production";
-  const originalPrepare = env.DB.prepare.bind(env.DB);
-  env.DB.prepare = (sql) => {
-    if (sql.includes("INSERT INTO sermon")) {
-      return {
-        bind() { return this; },
-        async run() { throw new Error("SERMON_CREATE_NOT_AUTHORIZED private-diagnostic-value"); },
-      };
-    }
-    return originalPrepare(sql);
-  };
-  const response = await worker.fetch(new Request("https://worker.example/api/v1/content/sermons", {
-    method: "POST",
-    headers: {
-      Cookie: "better-auth.session_token=verified-test-token",
-      "X-Branch-Id": BRANCH_ID,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      branch_id: BRANCH_ID,
-      title: "Faith and Service",
-      body: "A private sermon draft.",
-      public_slug: "faith-and-service",
-    }),
-  }), env);
-  const payload = await response.json();
-  assert.equal(response.status, 500);
-  assert.equal(payload.error.code, "CONTENT_CREATE_FAILED");
-  assert.equal(payload.error.diagnostic_code, undefined);
-  assert.doesNotMatch(JSON.stringify(payload), /SERMON_CREATE_NOT_AUTHORIZED|private-diagnostic-value/);
-});
-
-test("Coordinator without the draft capability cannot create visitor content", async () => {
-  const { env, calls } = authorizedDirectoryEnv("coordinator");
-  const response = await worker.fetch(new Request("https://worker.example/api/v1/content/welcome-messages", {
-    method: "POST",
-    headers: {
-      Cookie: "better-auth.session_token=verified-test-token",
-      "X-Branch-Id": BRANCH_ID,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      branch_id: BRANCH_ID,
-      title: "Welcome",
-      body: "A private welcome message.",
-      display_order: 0,
-    }),
-  }), env);
-  const payload = await response.json();
-  assert.equal(response.status, 403);
-  assert.equal(payload.error.code, "CAPABILITY_DENIED");
-  assert.equal(calls.some((call) => call.kind === "run"), false);
-});
-
-test("Admin/Pastor can create and list private welcome-message drafts in the active branch", async () => {
-  const { env } = authorizedDirectoryEnv("admin_pastor", [
-    ["content.manage.draft", "branch"],
-    ["content.manage", "branch"],
-  ]);
-  const create = await worker.fetch(new Request("https://worker.example/api/v1/content/welcome-messages", {
-    method: "POST",
-    headers: {
-      Cookie: "better-auth.session_token=verified-test-token",
-      "X-Branch-Id": BRANCH_ID,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      branch_id: BRANCH_ID,
-      title: "Welcome to PCG Missions",
-      body: "We are glad you are here.",
-      display_order: 2,
-    }),
-  }), env);
-  const created = await create.json();
-  assert.equal(create.status, 201);
-  assert.equal(created.data.status, "draft");
-  assert.equal(created.data.published_at, null);
-  assert.equal(created.data.display_order, 2);
-
-  const list = await worker.fetch(new Request(
-    "https://worker.example/api/v1/content/welcome-messages?branch_id=" + BRANCH_ID,
-    { headers: { Cookie: "better-auth.session_token=verified-test-token", "X-Branch-Id": BRANCH_ID } },
-  ), env);
-  const listed = await list.json();
-  assert.equal(list.status, 200);
-  assert.equal(listed.data.length, 1);
-  assert.equal(listed.data[0].title, "Welcome to PCG Missions");
-});
-
 
 test("event flyer removal confirms persisted metadata when D1 reports zero changed rows", async () => {
   const fixture = authorizedDirectoryEnv("admin_pastor", [["events.manage", "branch"]]);
