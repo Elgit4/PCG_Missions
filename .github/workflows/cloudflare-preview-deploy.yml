@@ -144,6 +144,11 @@ jobs:
           cat /tmp/provider-check.json
           test "$provider_check_status" = "401"
           node -e 'const p=JSON.parse(require("fs").readFileSync("/tmp/provider-check.json","utf8")); if(p.error?.code!=="UNAUTHENTICATED") process.exit(1)'
-          session_status="$(curl --silent --show-error -o /tmp/session.json -w "%{http_code}" "$url/api/auth/get-session")"
+          # Better Auth uses its own trusted-origin setting, so exercise it with the same Pages origin.
+          session_status="$(curl --silent --show-error -H "Origin: $frontend_origin" -D /tmp/session.headers -o /tmp/session.json -w "%{http_code}" "$url/api/auth/get-session")"
           cat /tmp/session.json
           test "$session_status" = "200"
+          grep -iq "^access-control-allow-origin: $frontend_origin" /tmp/session.headers
+          preflight_status="$(curl --silent --show-error -X OPTIONS -H "Origin: $frontend_origin" -H "Access-Control-Request-Method: POST" -H "Access-Control-Request-Headers: content-type" -D /tmp/auth-preflight.headers -o /tmp/auth-preflight.body -w "%{http_code}" "$url/api/auth/sign-in/email")"
+          test "$preflight_status" = "204"
+          grep -iq "^access-control-allow-origin: $frontend_origin" /tmp/auth-preflight.headers
