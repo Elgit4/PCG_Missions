@@ -432,6 +432,13 @@ export interface SmsSandboxTestResult {
   provider_message_id: string | null;
   message: string;
 }
+export interface SmsSandboxDeliveryRecord {
+  provider_message_id: string;
+  recipient_masked: string;
+  submitted_at: string;
+  delivery_status: string | null;
+  delivery_updated_at: string | null;
+}
 
 export interface ContactRecord {
   id: string;
@@ -667,6 +674,7 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
 
   if (functionName === "sms-sandbox") {
     if (suffix === "/sandbox-test" && verb === "POST") return "/api/v1/sms/sandbox-test";
+    if (suffix === "/sandbox-deliveries" && verb === "GET") return "/api/v1/sms/sandbox-deliveries";
     return null;
   }
 
@@ -886,6 +894,17 @@ export class CmiApiClient {
       method: "POST",
       branchId,
       body: { recipient, message },
+    });
+  }
+
+  listSmsSandboxDeliveries(branchId: string, limit = 10) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 20) {
+      throw new TypeError("Delivery history limit must be between 1 and 20.");
+    }
+    return this.request<SmsSandboxDeliveryRecord[]>("sms-sandbox", "/sandbox-deliveries", {
+      method: "GET",
+      branchId,
+      query: { limit },
     });
   }
 

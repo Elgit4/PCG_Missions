@@ -2436,9 +2436,34 @@ function smsSandboxRequest(body) {
   });
 }
 
+async function signedArkeselCallbackRequest({
+  smsId = "sandbox-message-reference-1",
+  status = "DELIVERED",
+  secret = "synthetic-preview-webhook-secret",
+  timestamp = String(Math.floor(Date.now() / 1000)),
+  callbackId = "callback-test-0001",
+  signatureOverride,
+} = {}) {
+  const canonicalPayload = JSON.stringify({ sms_id: smsId, status });
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const digest = await crypto.subtle.sign("HMAC", key,
+    new TextEncoder().encode(`${timestamp}.${canonicalPayload}`));
+  const signature = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  const url = new URL("https://worker.example/api/v1/webhooks/arkesel/sms-delivery");
+  url.searchParams.set("sms_id", smsId);
+  url.searchParams.set("status", status);
+  return new Request(url, { method: "GET", headers: {
+    "X-Arkesel-Webhook-Id": callbackId,
+    "X-Arkesel-Webhook-Timestamp": timestamp,
+    "X-Arkesel-Webhook-Signature": signatureOverride ?? `v1=${signature}`,
+  }});
+}
+
 test("Coordinator submits one server-forced Arkesel sandbox message with masked immutable audit", async (t) => {
   const fixture = authorizedDirectoryEnv("coordinator", [["sms.sandbox.test", "branch"]]);
   fixture.env.ARKESEL_API_KEY = "synthetic-preview-sandbox-key";
+  fixture.env.ARKESEL_WEBHOOK_SECRET = "synthetic-preview-webhook-secret";
   const auditEvents = [];
   let providerPayload = null;
   let providerApiKey = null;
@@ -2497,6 +2522,7 @@ test("Coordinator submits one server-forced Arkesel sandbox message with masked 
     message: "PCG Missions sandbox verification",
     recipients: ["+233241234567"],
     sandbox: true,
+    callback_url: "https://worker.example/api/v1/webhooks/arkesel/sms-delivery",
   });
   assert.deepEqual(auditEvents.map((row) => row[3]), ["send_requested", "send_accepted"]);
   assert.equal(auditEvents[0][4], "+233241••••67");
@@ -2504,9 +2530,104 @@ test("Coordinator submits one server-forced Arkesel sandbox message with masked 
   assert.equal(auditEvents.some((row) => row.includes("PCG Missions sandbox verification")), false);
 });
 
+
+test("Arkesel delivery callback verifies HMAC, scopes accepted IDs and deduplicates replays", async () => {
+  const fixture = authorizedDirectoryEnv("coordinator", [["sms.sandbox.test", "branch"]]);
+  fixture.env.ARKESEL_WEBHOOK_SECRET = "synthetic-preview-webhook-secret";
+  const insertedRows = [];
+  const basePrepare = fixture.env.DB.prepare.bind(fixture.env.DB);
+  fixture.env.DB.prepare = (sql) => {
+    if (sql.includes("SELECT branch_id, actor_profile_id") && sql.includes("FROM sms_sandbox_test_audit")) {
+      return { values: [], bind(...values) { this.values = values; return this; },
+        async first() { return this.values[0] === "sandbox-message-reference-1"
+          ? { branch_id: BRANCH_ID, actor_profile_id: STAFF_PROFILE_ID } : null; } };
+    }
+    if (sql.includes("INSERT INTO sms_sandbox_delivery_callback")) {
+      return { values: [], bind(...values) { this.values = values; return this; },
+        async run() {
+          const [callbackId, fingerprint] = this.values;
+          if (insertedRows.some(row => row.callback_id === callbackId || row.payload_fingerprint === fingerprint)) {
+            return { success: true, meta: { changes: 0 } };
+          }
+          insertedRows.push({ callback_id: callbackId, payload_fingerprint: fingerprint, values: this.values });
+          return { success: true, meta: { changes: 1 } };
+        } };
+    }
+    if (sql.includes("SELECT callback_id, payload_fingerprint") && sql.includes("FROM sms_sandbox_delivery_callback")) {
+      return { values: [], bind(...values) { this.values = values; return this; },
+        async first() { return insertedRows.find(row =>
+          row.callback_id === this.values[0] || row.payload_fingerprint === this.values[1]) ?? null; } };
+    }
+    return basePrepare(sql);
+  };
+  const first = await worker.fetch(await signedArkeselCallbackRequest(), fixture.env);
+  const firstPayload = await first.json();
+  assert.equal(first.status, 200);
+  assert.equal(firstPayload.data.duplicate, false);
+  assert.equal(insertedRows.length, 1);
+  assert.equal(insertedRows[0].values[2], BRANCH_ID);
+  assert.equal(insertedRows[0].values[3], STAFF_PROFILE_ID);
+  assert.equal(insertedRows[0].values[4], "sandbox-message-reference-1");
+  assert.equal(insertedRows[0].values[5], "DELIVERED");
+  assert.equal(insertedRows[0].values.some(value =>
+    typeof value === "string" && (value.includes("+233") || value.includes("message body"))), false);
+  const replay = await worker.fetch(await signedArkeselCallbackRequest({ callbackId: "replay-new-id" }), fixture.env);
+  const replayPayload = await replay.json();
+  assert.equal(replay.status, 200);
+  assert.equal(replayPayload.data.duplicate, true);
+  assert.equal(insertedRows.length, 1);
+});
+
+test("Arkesel callback rejects invalid signatures and stale timestamps without writing", async () => {
+  const fixture = authorizedDirectoryEnv("coordinator", [["sms.sandbox.test", "branch"]]);
+  fixture.env.ARKESEL_WEBHOOK_SECRET = "synthetic-preview-webhook-secret";
+  let callbackWrites = 0;
+  const basePrepare = fixture.env.DB.prepare.bind(fixture.env.DB);
+  fixture.env.DB.prepare = (sql) => {
+    if (sql.includes("INSERT INTO sms_sandbox_delivery_callback")) callbackWrites += 1;
+    return basePrepare(sql);
+  };
+  const invalid = await signedArkeselCallbackRequest({ signatureOverride: `v1=${"0".repeat(64)}` });
+  const invalidResponse = await worker.fetch(invalid, fixture.env);
+  assert.equal(invalidResponse.status, 401);
+  assert.equal((await invalidResponse.json()).error.code, "INVALID_SMS_CALLBACK_SIGNATURE");
+  const stale = await signedArkeselCallbackRequest({ timestamp: String(Math.floor(Date.now() / 1000) - 600) });
+  const staleResponse = await worker.fetch(stale, fixture.env);
+  assert.equal(staleResponse.status, 401);
+  assert.equal(callbackWrites, 0);
+});
+
+test("Arkesel callback acknowledges and ignores valid unknown message IDs", async () => {
+  const fixture = authorizedDirectoryEnv("coordinator", [["sms.sandbox.test", "branch"]]);
+  fixture.env.ARKESEL_WEBHOOK_SECRET = "synthetic-preview-webhook-secret";
+  let callbackWrites = 0;
+  const basePrepare = fixture.env.DB.prepare.bind(fixture.env.DB);
+  fixture.env.DB.prepare = (sql) => {
+    if (sql.includes("SELECT branch_id, actor_profile_id") && sql.includes("FROM sms_sandbox_test_audit")) {
+      return { bind() { return this; }, async first() { return null; } };
+    }
+    if (sql.includes("INSERT INTO sms_sandbox_delivery_callback")) callbackWrites += 1;
+    return basePrepare(sql);
+  };
+  const response = await worker.fetch(await signedArkeselCallbackRequest({ smsId: "unknown-message-id" }), fixture.env);
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(payload.data.ignored, true);
+  assert.equal(callbackWrites, 0);
+});
+
+test("Arkesel callback endpoint is disabled in production", async () => {
+  const fixture = authorizedDirectoryEnv("admin_pastor", [["sms.sandbox.test", "branch"]]);
+  fixture.env.APP_ENV = "production";
+  const response = await worker.fetch(await signedArkeselCallbackRequest(), fixture.env);
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error.code, "SMS_CALLBACK_DISABLED");
+});
+
 test("SMS sandbox denies roles without the sandbox capability before calling Arkesel", async (t) => {
   const fixture = authorizedDirectoryEnv("field_worker", [["contacts.read", "assigned"]]);
   fixture.env.ARKESEL_API_KEY = "synthetic-preview-sandbox-key";
+  fixture.env.ARKESEL_WEBHOOK_SECRET = "synthetic-preview-webhook-secret";
   let providerCalls = 0;
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
@@ -2532,6 +2653,7 @@ test("SMS sandbox is unavailable in production even with a configured test key",
   const fixture = authorizedDirectoryEnv("admin_pastor", [["sms.sandbox.test", "branch"]]);
   fixture.env.APP_ENV = "production";
   fixture.env.ARKESEL_API_KEY = "synthetic-preview-sandbox-key";
+  fixture.env.ARKESEL_WEBHOOK_SECRET = "synthetic-preview-webhook-secret";
   const response = await worker.fetch(smsSandboxRequest({
     recipient: "+233241234567",
     message: "Production must never use this route",
@@ -2545,6 +2667,7 @@ test("SMS sandbox is unavailable in production even with a configured test key",
 test("SMS sandbox rejects client-controlled live-send fields and invalid recipients", async (t) => {
   const fixture = authorizedDirectoryEnv("admin_pastor", [["sms.sandbox.test", "branch"]]);
   fixture.env.ARKESEL_API_KEY = "synthetic-preview-sandbox-key";
+  fixture.env.ARKESEL_WEBHOOK_SECRET = "synthetic-preview-webhook-secret";
   let providerCalls = 0;
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
@@ -2575,6 +2698,7 @@ test("SMS sandbox rejects client-controlled live-send fields and invalid recipie
 test("SMS sandbox enforces five attempts per 15 minutes and audits the rate-limit decision", async (t) => {
   const fixture = authorizedDirectoryEnv("coordinator", [["sms.sandbox.test", "branch"]]);
   fixture.env.ARKESEL_API_KEY = "synthetic-preview-sandbox-key";
+  fixture.env.ARKESEL_WEBHOOK_SECRET = "synthetic-preview-webhook-secret";
   const auditEvents = [];
   let providerCalls = 0;
   const basePrepare = fixture.env.DB.prepare.bind(fixture.env.DB);

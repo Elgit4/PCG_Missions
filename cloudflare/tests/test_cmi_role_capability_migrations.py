@@ -50,12 +50,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
 
-    def test_full_migration_chain_reaches_schema_50(self):
+    def test_full_migration_chain_reaches_schema_51(self):
         self.assertEqual(
             self.db.execute(
                 "SELECT schema_version, environment FROM app_meta WHERE id = 1"
             ).fetchone(),
-            (50, "non-production"),
+            (51, "non-production"),
         )
         self.assertEqual(
             self.role_codes(),
@@ -85,6 +85,20 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             ).fetchone()[0],
             0,
         )
+
+    def test_arkesel_delivery_callback_table_is_minimal_and_append_only(self):
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(sms_sandbox_delivery_callback)")}
+        self.assertEqual(columns, {
+            "callback_id", "payload_fingerprint", "branch_id", "actor_profile_id",
+            "provider_message_id", "delivery_status", "provider_timestamp", "received_at",
+        })
+        self.assertNotIn("recipient", columns)
+        self.assertNotIn("message", columns)
+        trigger_names = {row[0] for row in self.db.execute(
+            "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='sms_sandbox_delivery_callback'"
+        )}
+        self.assertIn("sms_sandbox_delivery_callback_no_update", trigger_names)
+        self.assertIn("sms_sandbox_delivery_callback_no_delete", trigger_names)
 
     def test_sms_sandbox_audit_is_append_only_and_stores_no_message_body_column(self):
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(sms_sandbox_test_audit)")}
@@ -1055,7 +1069,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            50,
+            51,
         )
 
     def test_worker_authorization_query_enforces_team_leader_membership_for_directory_read(self):
@@ -1164,7 +1178,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            50,
+            51,
         )
 
     
@@ -1248,7 +1262,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         isolated.execute("PRAGMA foreign_keys = ON")
         try:
             for migration_file in sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql")):
-                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql", "0050_arkesel_sandbox_sms_test.sql"}:
+                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql", "0050_arkesel_sandbox_sms_test.sql", "0051_arkesel_signed_delivery_callbacks.sql"}:
                     continue
                 isolated.executescript(migration_file.read_text(encoding="utf-8"))
             isolated.execute("UPDATE app_meta SET schema_version = 38 WHERE id = 1")

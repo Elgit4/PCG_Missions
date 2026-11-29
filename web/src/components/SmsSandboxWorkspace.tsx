@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
-import { CheckCircle2, Info, MessageSquareText, ShieldCheck } from "lucide-react";
-import { CmiApiClient, CmiApiError, type SmsSandboxTestResult } from "../lib/cmi-api";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { CheckCircle2, Info, MessageSquareText, RefreshCw, ShieldCheck } from "lucide-react";
+import { CmiApiClient, CmiApiError, type SmsSandboxDeliveryRecord, type SmsSandboxTestResult } from "../lib/cmi-api";
 import { formatApplicationError } from "../lib/error-messages";
 
 interface SmsSandboxWorkspaceProps {
@@ -19,6 +19,31 @@ export function SmsSandboxWorkspace({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<SmsSandboxTestResult | null>(null);
+  const [deliveries, setDeliveries] = useState<SmsSandboxDeliveryRecord[]>([]);
+  const [loadingDeliveries, setLoadingDeliveries] = useState(false);
+  const [deliveryError, setDeliveryError] = useState("");
+
+  const refreshDeliveries = useCallback(async () => {
+    if (!branchId) return;
+    setLoadingDeliveries(true);
+    setDeliveryError("");
+    try {
+      const response = await api.listSmsSandboxDeliveries(branchId, 10);
+      setDeliveries(response.data);
+    } catch (requestError) {
+      if (requestError instanceof CmiApiError && requestError.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      setDeliveryError("Delivery callback history is temporarily unavailable.");
+    } finally {
+      setLoadingDeliveries(false);
+    }
+  }, [api, branchId, onSessionExpired]);
+
+  useEffect(() => {
+    void refreshDeliveries();
+  }, [refreshDeliveries]);
 
   const submitTest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -43,6 +68,7 @@ export function SmsSandboxWorkspace({
         message: normalizedMessage,
       });
       setResult(response.data);
+      void refreshDeliveries();
     } catch (requestError) {
       if (requestError instanceof CmiApiError && requestError.status === 401) {
         onSessionExpired();
@@ -120,6 +146,42 @@ export function SmsSandboxWorkspace({
           </button>
         </div>
       </form>
+
+      <section className="cmi-sms-sandbox-history" aria-label="Recent sandbox delivery callbacks">
+        <div className="cmi-sms-sandbox-history-heading">
+          <div>
+            <strong>Recent sandbox activity</strong>
+            <p>Arkesel callback statuses are simulated in sandbox mode. They do not confirm delivery to a handset.</p>
+          </div>
+          <button
+            type="button"
+            className="cmi-button cmi-button-secondary"
+            onClick={() => void refreshDeliveries()}
+            disabled={loadingDeliveries}
+          >
+            <RefreshCw size={14} />
+            {loadingDeliveries ? "Refreshing…" : "Refresh status"}
+          </button>
+        </div>
+        {deliveryError && <p className="cmi-sms-sandbox-history-error" role="alert">{deliveryError}</p>}
+        {deliveries.length === 0 ? (
+          <p className="cmi-sms-sandbox-history-empty">
+            {loadingDeliveries ? "Loading recent tests…" : "No accepted sandbox tests have callback history yet."}
+          </p>
+        ) : (
+          <div className="cmi-sms-sandbox-history-list">
+            {deliveries.map((delivery) => (
+              <article className="cmi-sms-sandbox-history-item" key={delivery.provider_message_id}>
+                <div>
+                  <strong>{delivery.delivery_status ? `Sandbox callback · ${delivery.delivery_status}` : "Awaiting sandbox callback"}</strong>
+                  <small>{delivery.recipient_masked} · {new Date(delivery.submitted_at).toLocaleString("en-GH", { timeZone: "Africa/Accra" })}</small>
+                </div>
+                <code>{delivery.provider_message_id}</code>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
 
       <p className="cmi-sms-sandbox-unavailable">
         Live SMS, bulk messaging, scheduled messaging, contact-based sends and delivery automation remain disabled.
