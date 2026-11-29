@@ -5384,7 +5384,7 @@ async function writeSmsSandboxAudit(
 }
 
 function maskSmsRecipient(recipient: string): string {
-  return recipient.replace(/^(\\+233\\d{3})\\d{4}(\\d{2})$/, "$1••••$2");
+  return recipient.replace(/^(\+233\d{3})\d{4}(\d{2})$/, "$1••••$2");
 }
 
 async function sendArkeselSandboxTest(
@@ -5420,9 +5420,9 @@ async function sendArkeselSandboxTest(
   const recipient = typeof payload.recipient === "string" ? payload.recipient.trim() : "";
   const message = typeof payload.message === "string" ? payload.message.trim() : "";
   const messageCharacters = Array.from(message).length;
-  if (!/^\\+233\\d{9}$/.test(recipient) ||
+  if (!/^\+233\d{9}$/.test(recipient) ||
       messageCharacters < 1 || messageCharacters > 320 ||
-      /[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/.test(message)) {
+      /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(message)) {
     return json(400, {
       ok: false,
       error: { code: "INVALID_SMS_SANDBOX_INPUT", message: "Use a Ghanaian number in +233 format and a message of 1–320 characters." },
