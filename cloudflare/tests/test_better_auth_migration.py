@@ -55,6 +55,15 @@ class BetterAuthMigrationTests(unittest.TestCase):
             db.execute("SELECT schema_version,environment FROM app_meta WHERE id=1").fetchone(),
             (50, "production"),
         )
+        self.assertEqual(
+            db.execute(
+                """SELECT COUNT(*) FROM role_capability rc
+                   JOIN capability c ON c.id=rc.capability_id
+                   WHERE c.code='sms.sandbox.test'"""
+            ).fetchone()[0],
+            0,
+            "The migration must not grant the sandbox test capability in production.",
+        )
         self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
         db.close()
 
