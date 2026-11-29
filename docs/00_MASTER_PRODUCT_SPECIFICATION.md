@@ -19,9 +19,9 @@ The application supports one configured church instance and its branch context. 
 
 ## 2. Authoritative requirements and precedence
 
-The supplied **CMI Follow-up App Guide** is the functional source for this baseline. This master specification organizes those requirements into an implementation-ready product definition. Supporting documents add detail but must not contradict it.
+The supplied **CMI Follow-up App Guide** is the historical functional source for this v2.1 baseline. For the seven scope decisions recorded in [Document 49 — Owner-Directed Product Scope](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md), Document 49 takes precedence and supersedes any conflicting requirements below. For retained workflows, this specification and supporting documents remain implementation references; neither is proof that a capability is deployed.
 
-Where earlier ChurchConnect documents conflict with this baseline, this specification takes precedence. The earlier two-role model, staff-only registration, manual-only event intake and mandatory primary-assignee assumptions are superseded. This CMI baseline explicitly includes manual, bulk and rule-triggered SMS; legacy SMS descriptions do not define the current implementation.
+Where earlier ChurchConnect documents conflict with this baseline, this specification takes precedence unless superseded by the newer owner-directed scope decisions in Document 49. The earlier two-role model, staff-only registration, manual-only event intake and mandatory primary-assignee assumptions are superseded. This CMI baseline explicitly includes manual, bulk and rule-triggered SMS; legacy SMS descriptions do not define the current implementation.
 
 A guide description is a target capability description, not proof that a feature is implemented. The implementation status of each capability must be verified independently.
 
