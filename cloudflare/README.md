@@ -15,12 +15,12 @@ PCG Missions runs on Cloudflare Pages, a Cloudflare Worker, Cloudflare D1 and pr
 | Authentication | Better Auth on Worker | Better Auth on Worker |
 | Database | pcg-missions-production | pcg-missions-migration-test |
 | D1 jurisdiction | EU | EU |
-| D1 schema at last verified environment snapshot (25 Nov) | **45** | **49** |
-| Migration ledger at that snapshot | 45 migrations | 49 migrations |
+| D1 schema verified read-only (29 Nov) | **45** | **51** |
+| Migration ledger verified read-only (29 Nov) | 45 migrations | 51 migrations |
 
 Production and preview are separate environments. The production Worker is bound to production D1; the preview Worker uses isolated preview D1. Production Pages points to the production Worker, while preview Pages points to the preview Worker.
 
-PR #218 proposes schema 50 for owner-directed scope cleanup. That migration is source-only until it is deployed to the isolated preview environment. It has not been applied to production. Do not describe schema 50 as a production or preview schema until the corresponding environment is independently verified.
+The shared preview schema 51 contains Arkesel migrations 0050 and 0051 from still-open, draft PR #217. PR #218 independently proposes a scope-retirement migration numbered 0050 with a schema-49 precondition; that conflicts with the already-applied preview ledger. PR #218's preview branch trigger has been removed. The required sequence is to approve/integrate PR #217 first, then stack PR #218 and renumber its scope migration to 0052 with schema-51 precondition and schema-52 post-migration checks. Production remains schema 45. Do not force, reverse or bypass this migration ordering.
 
 Automatic Pages production deployment is disabled. The guarded production workflow controls the reviewed Worker/Pages release.
 
@@ -58,7 +58,7 @@ Private notifications are not church-wide announcements. Event date/time fields 
 
 ## Release and production safety
 
-Production D1 remains on schema 45 in the last verified environment snapshot. The production release workflow is forward-only and guarded. It performs environment/roster preflight, validates the current migration chain, requires successful isolated restore and authenticated acceptance checks, applies pending migrations, deploys the Worker/Pages and runs production smoke tests.
+Production D1 was checked read-only on 29 November 2026 and remains on schema 45. The production release workflow is forward-only and guarded. It performs environment/roster preflight, validates the current migration chain, requires successful isolated restore and authenticated acceptance checks, applies pending migrations, deploys the Worker/Pages and runs production smoke tests.
 
 The workflow requires the exact owner confirmation token for manual production release or the one-file production authorization marker on main. Do not dispatch it, create the marker or change production secrets as part of PR #218 cleanup.
 
