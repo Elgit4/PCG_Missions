@@ -97,4 +97,3 @@ it('shows the Arkesel sandbox workspace only when the branch capability is prese
   expect(workspace).toContain('SmsSandboxWorkspace');
 });
 
-});
