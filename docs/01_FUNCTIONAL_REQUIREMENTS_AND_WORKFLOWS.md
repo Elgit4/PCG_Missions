@@ -56,45 +56,34 @@ When enabled, queued captures sync when connection returns. Provide visible pend
 - Support permitted follow-up calls and visits.
 - Record outcome and update the existing contact/care status rather than creating duplicate contacts.
 
-## 7. Events, public registration and transport
-- Authorized staff create events with date, location and capacity.
-- Registration may be enabled or disabled per event.
-- Transport reservations may optionally be enabled as part of registration.
-- Visitors register through the public event page only when registration is enabled.
-- Staff record attendance through event check-in.
-- Event workspaces support assigned follow-up, event-specific team assignments and event closeout.
-- Public event links and QR codes are shareable.
+## 7. Events and staff attendance
+- Authorised staff create and manage events with title, description, date, time, location and optional flyer.
+- Published public Events are discoverable without sign-in and show only approved event details.
+- Public visitors cannot RSVP, self-register, submit attendee details or use QR registration.
+- Event workspaces retain staff assignment, team assignment, attendance/check-in and closeout workflows.
+- Attendance records and operational notes remain private to authorised staff.
 - Event-scoped staff access must not expose unrelated event records.
 
-**Acceptance:** Registration-disabled events do not accept public registrations; registration-enabled events respect configured capacity and transport options; check-in records are associated with the correct event and attendee.
+**Acceptance:** Anonymous visitors can read only published event details and flyer previews; visitor write/registration routes are unavailable. Authorised staff can manage event assignments, record attendance/check-in and complete closeout within their event scope.
 
-## 8. Calendar
-- Display church services, events, scheduled follow-up and prayer follow-ups.
-- Authorized users can create/update service calendar entries with service and location details.
-- Calendar scheduling respects team and assignment scope.
-
-## 9. Announcements and SMS communications
-
-### Announcements
-- Authorized staff can create announcements for church, team or event audiences within their permitted scope.
-- Audience membership, publication and delivery actions are permission-controlled and revalidated when the announcement is sent or published.
-- Display delivery state only for channels that are actually configured; announcement creation is not proof of delivery.
+## 8. SMS communications
+- No standalone announcement authoring, publishing or public announcement feed is included.
 - Contact communication actions must respect the recipient's preferences and the sender's access scope.
 
-### 9.1 Manual one-to-one SMS
+### 8.1 Manual one-to-one SMS
 - Authorized staff may compose an individual SMS only after the provider, lawful basis/consent, opt-out, sender identity, role capability and cost controls are approved and enabled. The feature is disabled by default.
 - Show the destination number, message preview and any available segment/cost estimate before send.
 - Respect contact scope, consent, opt-out/suppression status and configured sending limits.
 - Record the sender, recipient reference, timestamp, message status and provider reference.
 
-### 9.2 Bulk SMS campaigns
+### 8.2 Bulk SMS campaigns
 - Authorized users may create scoped campaign drafts after provider and policy setup. Dispatch remains disabled by default; creator and approver must be different active users.
 - Revalidate audience membership and consent at send time; exclude opted-out, invalid and suppressed numbers.
 - Show recipient count, message preview, segment estimate and provider cost estimate where available.
 - Require explicit final confirmation; record campaign creator, approver (if required), audience criteria, template/content version and send outcome.
 - Support queued, scheduled, sending, partially sent, completed, paused, cancelled and failed campaign states. Provide safe retry without duplicate delivery.
 
-### 9.3 Automated SMS
+### 8.3 Automated SMS
 - The automated trigger catalogue starts empty and all rules are disabled. A trigger may be enabled only after its recipient class, lawful purpose, template, timing, caps and idempotency are approved.
 - Every automation rule must declare its recipient class (visitor/contact/staff assignee), trigger source, eligibility conditions and timing. A follow-up reminder must identify whether it targets the assigned staff member or the contact; do not infer the recipient.
 - Each trigger has an approved template, enable/disable control, timing rule, recipient eligibility check and audit trail.
@@ -102,7 +91,7 @@ When enabled, queued captures sync when connection returns. Provide visible pend
 - Prevent duplicate messages using idempotency keys; retry transient provider failures with bounded backoff.
 - Allow authorized administrators to pause automation and inspect failed sends.
 
-### 9.4 Shared requirements
+### 8.4 Shared requirements
 - Integrate with an SMS provider from trusted server-side code; never expose provider credentials in the client.
 - Track queued, submitted, delivered, failed and undeliverable statuses separately; provider acceptance is not proof of delivery.
 - Store consent source/time and opt-out/suppression state. Process opt-outs and block future non-essential messages.
@@ -113,33 +102,32 @@ When enabled, queued captures sync when connection returns. Provide visible pend
 
 **Acceptance:** Unauthorized users cannot send or broaden audiences; opted-out contacts are excluded; campaigns require confirmation; automated triggers send only when enabled; retries do not duplicate messages; delivery outcomes and failures are visible to authorized staff.
 
-## 10. Sermons and daily words
-- Create drafts with title, content and applicable date.
-- Drafts remain private until an authorized administrator publishes them.
-- Authorized staff can publish or hide content from visitor-content administration.
-- Published items are visible on the public church site; unpublished drafts are not public.
+## 9. Daily Word and digital resources
+- Retain the Daily Word and digital-resource content that the public visitor site is intended to display.
+- Sermon drafting, publishing and sermon feeds are excluded.
+- Content shown publicly must be explicitly published and limited to approved public fields.
 
-## 11. Public visitor site and digital tracts
-- Public site is separate from staff workspace and requires no staff sign-in.
-- Display configured church profile, visitor description, upcoming active events, welcome messages, published sermons/daily words, digital tracts and configured contact/social links.
-- Event pages link to registration and configured transport reservation.
-- Authorized staff manage visitor-facing profile, WhatsApp contact and social links.
-- Digital tracts are mobile-friendly public content with shareable links and QR codes.
-- Optional PDF references point to existing public HTTPS files. PDF hosting is not provided.
+## 10. Public visitor site and public Events
+- Public site is separate from the staff workspace and requires no staff sign-in.
+- Display the configured church profile, a simple welcome introduction, upcoming published Events, the retained Daily Word, digital resources and configured contact/social links.
+- Public event detail may show title, description, date, time, venue and flyer when published.
+- Public visitor pages do not provide RSVP, self-registration, attendee forms, transport reservations or QR registration.
+- Public visitors never receive staff assignments, attendee lists, contact details or private event metadata.
+- Optional digital-resource PDF references point to existing public HTTPS files. PDF hosting is not provided.
 
-**Acceptance:** Anonymous visitors can access only published/public content and enabled registration routes; staff drafts, contacts, prayer requests and reports remain private.
+**Acceptance:** Anonymous visitors can access only published/allowlisted public information. No public announcement/sermon feed or attendee write endpoint is available. Staff-only records remain private.
 
-## 12. Reports
-- Support daily evangelism, event evangelism and weekly ministry reports.
-- Depending on permission, users can submit, review, approve or return reports for changes.
-- Provide scoped report views and event report/closeout for attendance and operations.
-- Exports, where provided, obey the same scope as the report view.
+## 11. Operational visibility
+- Provide concise operational counts and workload indicators from retained contact, follow-up, event and attendance records.
+- Preserve staff notification and audit history needed to operate and secure the retained workflows.
+- Do not provide a standalone typed Ministry Reports authoring, submission, review or export module.
 
-## 13. Team administration and church settings
-- Team page lists active and inactive members.
-- Authorized administrators add members, assign roles and area coverage, edit access and deactivate accounts.
+## 12. Team administration and church settings
+- The Teams page provides the minimum roster and active-membership tools required for follow-up assignment, team-scoped permissions and event staffing.
+- Authorised administrators add/remove members, maintain membership roles and deactivate/reactivate team memberships.
 - Event workspace supports event-specific team assignments and event roles.
-- Administrators maintain church profile, service areas, visitor-facing content and other configured settings.
+- Service-area coverage administration, territory maps and area-planning features are excluded.
+- Administrators maintain the church profile and public visitor information.
 
 ## 14. Explicitly held / unavailable functionality
 Do not implement or market as currently available without a separately approved change:
@@ -161,6 +149,6 @@ Do not implement or market as currently available without a separately approved 
 5. Public visitor routes cannot retrieve staff-only or unpublished content.
 6. Offline retries do not duplicate records.
 7. Contact merge preserves history and is auditable.
-8. SMS manual, bulk and automated flows enforce consent, scope, opt-out, approval, idempotency and delivery tracking; WhatsApp automation is not enabled.
-9. Reports and exports apply the same authorization rules.
+8. SMS manual and approved automated follow-up flows enforce consent, scope, opt-out, idempotency and delivery tracking; no announcement broadcast channel or WhatsApp automation is enabled.
+9. Operational summary counts respect the same role and record scope as their source records; there is no Ministry Reports module.
 10. Every workflow has loading, empty, validation, failure and success states.
