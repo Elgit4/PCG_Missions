@@ -38,12 +38,10 @@ it("clears the pagination loading state when a fresh report list supersedes it",
   expect(loadStart).toContain("setLoadingMore(false)");
 });
 
-it("uses the canonical Cloudflare scoped report capabilities throughout the UI", () => {
-  expect(source).toContain('hasCapability(session, "report.submit.scoped", branchId)');
-  expect(source).toContain('hasCapability(session, "report.review.scoped", branchId)');
-  expect(capabilitySource).toContain('hasCapability(session, "report.read.scoped", branchId)');
-  expect(capabilitySource).not.toContain('hasCapability(session, "report.submit.scoped", branchId)');
-  expect(capabilitySource).toContain('hasCapability(session, "report.review.scoped", branchId)');
+it("keeps the retired Ministry Reports page out of staff navigation", () => {
+  expect(capabilitySource).toContain('const EXCLUDED_STAFF_PAGES = new Set<StaffPage>([');
+  expect(capabilitySource).toContain('"Reports"');
+  expect(capabilitySource).toContain("if (EXCLUDED_STAFF_PAGES.has(page)) return false;");
   expect(source).not.toContain("report.submit.own");
   expect(source).not.toContain("report.review.branch");
   expect(source).not.toContain("report.review.team");
