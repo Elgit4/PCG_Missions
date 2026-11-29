@@ -341,7 +341,6 @@ export interface ContactCreateInput {
   email_normalized?: string | null;
   age_range?: string | null;
   preferred_language?: string | null;
-  service_area_id?: string | null;
   team_id?: string | null;
   source_metadata?: Record<string, unknown>;
 }
@@ -352,7 +351,6 @@ export interface ContactUpdateInput {
   preferred_name?: string | null;
   age_range?: string | null;
   preferred_language?: string | null;
-  service_area_id?: string | null;
   phone_e164?: string | null;
   phone_display?: string | null;
   email_normalized?: string | null;
@@ -674,7 +672,6 @@ export class CmiApiClient {
       email: input.email_normalized,
       age_range: input.age_range,
       preferred_language: input.preferred_language,
-      service_area_id: input.service_area_id,
       source_metadata: input.source_metadata,
     };
     return this.request<ContactRecord>("staff-operations", "/contacts", {
@@ -685,9 +682,6 @@ export class CmiApiClient {
     });
   }
   updateContact(branchId: string, contactId: string, input: ContactUpdateInput) {
-    if (input.service_area_id !== undefined) {
-      throw new TypeError("Service-area changes must use the dedicated service-area assignment workflow.");
-    }
     const body = {
       first_name: input.first_name,
       last_name: input.last_name,
