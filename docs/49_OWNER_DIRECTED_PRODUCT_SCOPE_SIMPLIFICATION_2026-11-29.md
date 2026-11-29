@@ -95,7 +95,7 @@ The baseline public visitor site rendered Church updates, Recent messages and a 
 
 The public-content client types, methods and result shape are now simplified to church profile, Daily Word, digital resources and public Events.
 
-The baseline staff workspace exposed Calendar, Announcements, Content and Reports as separate pages. The current `StaffPage` type and capability resolver now contain only retained pages; a legacy grant alone cannot restore a removed page. The Worker returns a consistent 404 before database access for the retired Calendar, Announcements, Sermons/Welcome-message content, Ministry Reports and Service-Area API prefixes. The corresponding Cloudflare Worker handler implementations, frontend API methods/types and standalone Reports component have been removed. Historical D1 tables, migrations and capability catalogue rows are intentionally preserved for data retention and forward-only migration review; no destructive database migration is part of this PR.
+The baseline staff workspace exposed Calendar, Announcements, Content and Reports as separate pages. The current `StaffPage` type and capability resolver now contain only retained pages; a legacy grant alone cannot restore a removed page. The Worker returns a consistent 404 before database access for the retired Calendar, Announcements, Sermons/Welcome-message content, Ministry Reports and Service-Area API prefixes. The corresponding Cloudflare Worker handler implementations, frontend API methods/types and standalone Reports component have been removed. Historical D1 tables, report/service-area records and old contact-capture references are intentionally preserved. Migration 0050 marks retired capability catalogue rows inactive but keeps both capability rows and existing role_capability grant history. No destructive data migration is part of this PR.
 
 The baseline team workspace combined team membership with service-area coverage management. This PR changes the visible page label and heading to **Teams**, removes service-area capabilities as a reason to expose the page, and hides the service-area workspace. Team records and memberships remain because follow-up assignment, team-scoped access and event staffing depend on them.
 
@@ -132,10 +132,12 @@ These are source-level changes, not proof of live production behaviour. CI for t
 - [x] Physically remove the retired Cloudflare Worker handlers and frontend API client surfaces.
 - [x] Remove the standalone Ministry Reports screen and the related staff page/capability navigation references.
 - [x] Rename the staff-facing Teams page and capability route from "Teams & Areas" to "Teams".
+- [x] Add forward-only migration 0050 to deactivate retired Calendar, Announcement, Sermon/Welcome-message, Ministry Reports and Service-Area capability codes while preserving capability and role-grant history.
+- [x] Preserve all existing report, service-area and contact-capture records; no historical rows are deleted by migration 0050.
 - [x] Preserve the public visitor welcome paragraph through the church profile, not a separate welcome-message manager.
 
 ### Still required
-1. Complete CI verification and resolve any compile, lint, Worker or migration-replay regressions.
+1. Complete CI verification and resolve any compile, lint, Worker or migration-replay regressions, including the schema 50 health gates.
 2. Design a direct staff attendance workflow that does not require pre-registration before removing the remaining staff attendance-registration lifecycle. Do not break check-in or closeout.
 3. Keep historical Ministry Reports tables/migrations and old capability rows until report notifications, audit retention and foreign-key dependencies have been reconciled; remove only through a separately reviewed forward-only migration.
 4. Keep historical service-area/contact references until foreign keys, assignment references and retention requirements are reviewed; the service-area UI and APIs are already removed.
