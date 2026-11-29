@@ -135,3 +135,5 @@ These are source-level findings, not proof of live production behaviour. The cha
 5. Update README, product specification, API contracts and runbooks that still advertise the removed modules.
 6. Run frontend typecheck/lint/unit/build, Worker tests, migration replay and authenticated role acceptance. No passing result is claimed yet.
 7. Treat database cleanup as a separate forward-only migration after dependency and retention review. No production data is to be deleted as part of UI cleanup.
+
+The first CI attempt caught one stale static assertion that still expected the retired Reports page to be navigable. The assertion was updated to verify the new exclusion rule; a fresh full CI run is required before this PR can be considered validated.
