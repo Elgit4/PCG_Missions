@@ -129,11 +129,8 @@ export async function loadPublicSiteContent(
 ): Promise<PublicSiteContent> {
   const resources = await Promise.allSettled([
     client.getChurchProfile(signal),
-    client.listSermons(signal),
     client.listDailyWords(signal),
     client.listTracts(signal),
-    client.listWelcomeMessages(signal),
-    client.listAnnouncements(signal),
     client.listEvents(signal),
   ] as const);
 
@@ -144,22 +141,19 @@ export async function loadPublicSiteContent(
 
   const names = [
     "church profile",
-    "sermons",
     "daily words",
     "tracts",
-    "welcome messages",
-    "announcements",
     "events",
   ];
 
   return {
     profile: value(0, null),
-    sermons: value(1, []),
-    dailyWords: value(2, []),
-    tracts: value(3, []),
-    welcomeMessages: value(4, []),
-    announcements: value(5, []),
-    events: value(6, []),
+    sermons: [],
+    dailyWords: value(1, []),
+    tracts: value(2, []),
+    welcomeMessages: [],
+    announcements: [],
+    events: value(3, []),
     failedResources: resources.flatMap((result, index) =>
       result.status === "rejected" ? [names[index]] : []
     ),
