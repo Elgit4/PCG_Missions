@@ -53,12 +53,12 @@ export function TeamAdministrationWorkspace({
   onSessionExpired,
 }: TeamAdministrationWorkspaceProps) {
   const canManageTeams = hasCapability(session, "team.manage", branchId);
-  const canManageAreas = hasCapability(session, "area.manage", branchId);
+  const canManageAreas = false;
   const canViewTeams = canManageTeams || hasCapability(session, "team.read", branchId);
-  const canViewAreas = canManageAreas || hasCapability(session, "area.read", branchId);
+  const canViewAreas = false;
   const canReadStaff = hasCapability(session, "staff.directory.read", branchId);
 
-  const [tab, setTab] = useState<WorkspaceTab>(canViewTeams ? "teams" : "areas");
+  const [tab, setTab] = useState<WorkspaceTab>("teams");
   const [teams, setTeams] = useState<TeamRecord[]>([]);
   const [areas, setAreas] = useState<ServiceAreaRecord[]>([]);
   const [staff, setStaff] = useState<StaffDirectoryEntry[]>([]);
@@ -292,8 +292,8 @@ export function TeamAdministrationWorkspace({
         <div className="cmi-panel-heading cmi-structure-heading">
           <div>
             <p className="cmi-eyebrow">PEOPLE & MINISTRY STRUCTURE</p>
-            <h3>Teams & Service Areas</h3>
-            <p>View the team and service-area information available to your role. Administrative changes remain restricted to authorised staff.</p>
+            <h3>Teams</h3>
+            <p>Manage the team membership used for follow-up assignment and event staffing. Changes remain restricted to authorised staff.</p>
           </div>
           <button
             type="button"
@@ -334,7 +334,7 @@ export function TeamAdministrationWorkspace({
 
         {error && <div className="cmi-alert" role="alert">{error}<button type="button" onClick={() => setError("")} aria-label="Dismiss error">×</button></div>}
         {notice && <div className="cmi-success-note" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Dismiss notice">×</button></div>}
-        {loading && <div className="cmi-loading" role="status">Loading teams and service areas…</div>}
+        {loading && <div className="cmi-loading" role="status">Loading teams…</div>}
 
         {tab === "teams" && canViewTeams && (
           <div className="cmi-structure-grid">
@@ -555,8 +555,8 @@ export function TeamAdministrationWorkspace({
           </div>
         )}
 
-        {!canViewTeams && !canViewAreas && (
-          <div className="cmi-empty-state"><ShieldCheck size={22} /><strong>Directory access is not authorised.</strong><p>Your current role does not grant access to the team or service-area directory.</p></div>
+        {!canViewTeams && (
+          <div className="cmi-empty-state"><ShieldCheck size={22} /><strong>Directory access is not authorised.</strong><p>Your current role does not grant access to the team directory.</p></div>
         )}
       </section>
     </div>
