@@ -5404,17 +5404,21 @@ async function sendArkeselSandboxTest(
     return mapCapabilityFailure(access.state, requestId, origin);
   }
 
-  if (!env.ARKESEL_API_KEY || env.ARKESEL_API_KEY.trim().length < 8 ||
-      !env.ARKESEL_WEBHOOK_SECRET || env.ARKESEL_WEBHOOK_SECRET.trim().length < 16) {
-    return json(503, { ok: false, error: { code: "SMS_SANDBOX_NOT_CONFIGURED", message: "The preview Arkesel sandbox API key and callback signing secret must both be configured." } }, requestId, origin);
+  if (!env.ARKESEL_API_KEY || env.ARKESEL_API_KEY.trim().length < 8) {
+    return json(503, { ok: false, error: { code: "SMS_SANDBOX_NOT_CONFIGURED", message: "The preview Arkesel sandbox API key must be configured." } }, requestId, origin);
   }
-  let callbackUrl: string;
-  try {
-    const callbackBase = new URL(env.BETTER_AUTH_URL ?? "");
-    if (callbackBase.protocol !== "https:") throw new Error("HTTPS_REQUIRED");
-    callbackUrl = new URL("/api/v1/webhooks/arkesel/sms-delivery", callbackBase).toString();
-  } catch {
-    return json(503, { ok: false, error: { code: "SMS_SANDBOX_CALLBACK_NOT_CONFIGURED" } }, requestId, origin);
+  // Callback signing is optional for a sandbox send. If no webhook secret exists,
+  // omit callback_url rather than blocking the sandbox API test or provoking
+  // unsigned callbacks that this handler correctly rejects.
+  let callbackUrl: string | undefined;
+  if ((env.ARKESEL_WEBHOOK_SECRET?.trim().length ?? 0) >= 16) {
+    try {
+      const callbackBase = new URL(env.BETTER_AUTH_URL ?? "");
+      if (callbackBase.protocol !== "https:") throw new Error("HTTPS_REQUIRED");
+      callbackUrl = new URL(ARKESEL_SMS_DELIVERY_CALLBACK_PATH, callbackBase).toString();
+    } catch {
+      return json(503, { ok: false, error: { code: "SMS_SANDBOX_CALLBACK_NOT_CONFIGURED" } }, requestId, origin);
+    }
   }
 
   const body = await readJsonBody(request, 4096);
@@ -5513,7 +5517,7 @@ async function sendArkeselSandboxTest(
         message,
         recipients: [recipient],
         sandbox: true,
-        callback_url: callbackUrl,
+        ...(callbackUrl ? { callback_url: callbackUrl } : {}),
       }),
       signal: AbortSignal.timeout(10000),
     });
