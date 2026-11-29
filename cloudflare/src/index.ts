@@ -5757,6 +5757,80 @@ async function receiveArkeselSmsDeliveryCallback(
   }
 }
 
+async function checkArkeselSandboxConnection(
+  request: Request,
+  env: Env,
+  requestId: string,
+  origin?: string,
+): Promise<Response> {
+  if (env.APP_ENV !== "non-production") {
+    return json(404, { ok: false, error: { code: "SMS_SANDBOX_DISABLED" } }, requestId, origin);
+  }
+  if (request.method !== "GET") {
+    return json(405, { ok: false, error: { code: "METHOD_NOT_ALLOWED" } }, requestId, origin);
+  }
+  const access = await authorizeRequestCapability(request, env, "sms.sandbox.test");
+  if (access.state !== "authorized") {
+    return mapCapabilityFailure(access.state, requestId, origin);
+  }
+
+  const arkeselApiKey = env.ARKESEL_API_KEY?.trim() ?? "";
+  if (arkeselApiKey.length < 8) {
+    return json(503, { ok: false, error: { code: "SMS_SANDBOX_NOT_CONFIGURED" } }, requestId, origin);
+  }
+
+  let providerResponse: Response;
+  let providerPayload: Record<string, unknown> | null = null;
+  try {
+    providerResponse = await fetch("https://sms.arkesel.com/api/v2/clients/balance-details", {
+      method: "GET",
+      headers: {
+        "api-key": arkeselApiKey,
+        "Accept": "application/json",
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    const parsed: unknown = await providerResponse.json().catch(() => null);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      providerPayload = parsed as Record<string, unknown>;
+    }
+  } catch {
+    return json(502, {
+      ok: false,
+      error: { code: "ARKESEL_PROVIDER_UNAVAILABLE", message: "Arkesel could not be reached. No SMS was sent." },
+    }, requestId, origin);
+  }
+
+  if (providerResponse.status === 401) {
+    return json(502, {
+      ok: false,
+      error: { code: "ARKESEL_API_KEY_REJECTED", message: "Arkesel rejected the preview API key. No SMS was sent." },
+    }, requestId, origin);
+  }
+  if (providerResponse.status === 403) {
+    return json(502, {
+      ok: false,
+      error: { code: "ARKESEL_API_KEY_FORBIDDEN", message: "Arkesel recognised the request but denied access to the account details endpoint. No SMS was sent." },
+    }, requestId, origin);
+  }
+  if (!providerResponse.ok || providerPayload?.status !== "success") {
+    return json(502, {
+      ok: false,
+      error: { code: "ARKESEL_PROVIDER_CHECK_FAILED", message: "Arkesel did not confirm the API connection. No SMS was sent." },
+    }, requestId, origin);
+  }
+
+  return json(200, {
+    ok: true,
+    data: {
+      connected: true,
+      provider: "Arkesel",
+      checked_at: new Date().toISOString(),
+      message: "Arkesel accepted the preview API key. This read-only check did not send an SMS or retrieve account balance details.",
+    },
+  }, requestId, origin);
+}
+
 async function listArkeselSandboxDeliveries(
   request: Request,
   env: Env,
@@ -6814,6 +6888,9 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
 
     if (url.pathname === ARKESEL_SMS_DELIVERY_CALLBACK_PATH) {
       return receiveArkeselSmsDeliveryCallback(request, env, requestId);
+    }
+    if (url.pathname === "/api/v1/sms/provider-check" && request.method === "GET") {
+      return checkArkeselSandboxConnection(request, env, requestId, origin);
     }
     if (url.pathname === "/api/v1/sms/sandbox-test" && request.method === "POST") {
       return sendArkeselSandboxTest(request, env, requestId, origin);
