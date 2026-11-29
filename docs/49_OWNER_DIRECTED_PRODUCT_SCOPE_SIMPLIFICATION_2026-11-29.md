@@ -93,9 +93,9 @@ The current `main` source still exposes separate staff navigation entries for Ev
 
 The baseline public visitor site rendered Church updates, Recent messages and a welcome area alongside Upcoming gatherings in `web/src/components/PublicVisitorSite.tsx`. This PR removes the announcement and sermon feed sections, removes the Messages navigation anchor, and keeps a simple welcome paragraph sourced from the church profile with a static fallback. Public Events remain visible.
 
-The baseline public-content client requested sermons, welcome messages and announcements. This PR stops requesting those three resources; it continues to request the church profile, daily words, tracts and public events. Empty compatibility fields remain in the client result temporarily so this UI-only change does not force an immediate broad type migration.
+The public-content client no longer requests sermons, welcome messages or announcements. The Worker public-content projection now allowlists only church profile, daily words, tracts and public events; requests for the retired public feeds return 404 without querying their tables. Empty compatibility fields remain temporarily in the frontend result shape until the public-content types are simplified.
 
-The baseline staff workspace exposed Calendar, Announcements, Content and Reports as separate pages. This PR excludes those pages from `getAvailableStaffPages` and adds regression assertions that legacy grants cannot put them back into navigation. Their backend endpoints, capability catalogue entries, components and database objects are not removed yet.
+The baseline staff workspace exposed Calendar, Announcements, Content and Reports as separate pages. This PR excludes those pages from `getAvailableStaffPages` and adds regression assertions that legacy grants cannot put them back into navigation. The Worker now returns a consistent 404 before database access for the retired Calendar, Announcements, Sermons/Welcome-message content, Ministry Reports and Service-Area API prefixes. The legacy handler implementations and capability catalogue rows are still present in source/schema and are queued for dependency-aware code and permission cleanup; this is not a destructive database migration.
 
 The baseline team workspace combined team membership with service-area coverage management. This PR changes the visible page label and heading to **Teams**, removes service-area capabilities as a reason to expose the page, and hides the service-area workspace. Team records and memberships remain because follow-up assignment, team-scoped access and event staffing depend on them.
 
@@ -118,7 +118,7 @@ These are source-level findings, not proof of live production behaviour. On comm
 
 ## 9. Implementation status and remaining work
 
-### Implemented in this PR (source changes; verification pending)
+### Implemented in this PR (verification in progress)
 - [x] Hide Calendar, Announcements, Content (Sermons/Welcome messages) and Ministry Reports from staff navigation and available-page resolution.
 - [x] Remove public announcement and sermon feed sections and the public Messages navigation link.
 - [x] Stop the public-content client from requesting sermons, welcome messages and announcements.
@@ -126,9 +126,12 @@ These are source-level findings, not proof of live production behaviour. On comm
 - [x] Rename the staff-facing combined workspace to Teams and hide the service-area coverage surface.
 - [x] Keep team membership and assignment functionality.
 - [x] Add/adjust capability and public-content tests for the removed UI surfaces.
+- [x] Close the retired Calendar, Announcements, Sermons/Welcome-message, Ministry Reports and Service-Area Worker API prefixes with 404 responses before database access.
+- [x] Remove the retired sermon, welcome-message and announcement public-content query cases; keep Daily Word, tracts, church profile and public Events.
+- [x] Add Worker regression coverage for retired route denial and retained public resources.
 
 ### Still required
-1. Remove orphaned Worker routes, public-content resource cases, API client methods, capability definitions, unused components and service-area operations only after cross-reference and test coverage.
+1. Physically remove the now-unreachable Worker handler implementations, client API mappings/methods, capability definitions and unused UI components after the current route tests pass. Retired module prefixes already fail closed at the router.
 2. Decide and implement a staff attendance flow that does not require pre-registration before removing staff registration. Do not break check-in or closeout.
 3. Remove typed Ministry Reports APIs, tables and migrations only after confirming no dashboard, notification or audit dependency remains; preserve operational workload summaries.
 4. Remove service-area schema objects and coverage records only after reviewing foreign keys, assignment references, historical data and retention requirements.
