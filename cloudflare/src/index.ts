@@ -3689,7 +3689,8 @@ async function handleEventFlyer(request:Request,env:Env,eventId:string,branchId:
   return json(200,{ok:true,data:{object_path:key,mime_type:type,size_bytes:file.size,signed_url:signedUrl,signed_url_expires_in:EVENT_MEDIA_URL_TTL_SECONDS}},requestId,origin);
 }
 
-const EVENT_RESPONSE_COLUMNS="id,branch_id,title,description,starts_at,ends_at,timezone,location,capacity,status,visibility,registration_state,transport_enabled,flyer_content_type AS flyer_mime_type,flyer_size AS flyer_size_bytes,flyer_updated_at,created_at,updated_at";
+const EVENT_RESPONSE_COLUMNS="id,branch_id,title,description,starts_at,ends_at,timezone,location,capacity,status,visibility,registration_state,flyer_content_type AS flyer_mime_type,flyer_size AS flyer_size_bytes,flyer_updated_at,created_at,updated_at";
+const EVENT_CLOSEOUT_RESPONSE_COLUMNS="id,event_id,branch_id,submitted_by,submitted_at,reviewed_by,reviewed_at,status,attendee_count,registration_count,summary_notes";
 
 function eventBranchId(request:Request,url:URL):string{
   return request.headers.get("x-branch-id")??url.searchParams.get("branch_id")??"";
@@ -4045,7 +4046,7 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
   if(parts.length===5&&parts[4]==="closeout"&&request.method==="GET"){
     const canRead=eventHasScopedGrant(context,"events.manage","branch")||eventHasScopedGrant(context,"event.closeout.submit","branch")||eventHasScopedGrant(context,"event.closeout.review","branch");
     if(!canRead) return json(403,{ok:false,error:{code:"EVENT_CLOSEOUT_READ_NOT_AUTHORIZED"}},requestId,origin);
-    const closeout=await env.DB.prepare("SELECT id,event_id,branch_id,submitted_by,submitted_at,reviewed_by,reviewed_at,status,attendee_count,registration_count,transport_seat_count,summary_notes FROM event_closeout WHERE event_id=? AND branch_id=?").bind(eventId,branchId).first();
+    const closeout=await env.DB.prepare("SELECT "+EVENT_CLOSEOUT_RESPONSE_COLUMNS+" FROM event_closeout WHERE event_id=? AND branch_id=?").bind(eventId,branchId).first();
     const history=closeout?await env.DB.prepare("SELECT id,actor_user_id,action,details,created_at FROM event_closeout_event WHERE closeout_id=? ORDER BY created_at ASC").bind((closeout as Record<string,unknown>).id).all():{results:[]};
     const parsedHistory=(history.results??[]).map((row:Record<string,unknown>)=>({...row,details:typeof row.details==="string"?JSON.parse(row.details):row.details}));
     return json(200,{data:{closeout,history:parsedHistory}},requestId,origin);
@@ -4061,29 +4062,28 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     const digest=await eventDigest({summary_notes:notes});
     const replay=await eventReceiptReplay(env,eventId,"closeout_submit",key,digest,requestId,origin);
     if(replay instanceof Response) return replay;
-    if(replay){const closeout=await env.DB.prepare("SELECT * FROM event_closeout WHERE id=?").bind(replay.resource_id).first();return json(200,{data:{closeout,replayed:true,response_status:replay.response_status}},requestId,origin);}
+    if(replay){const closeout=await env.DB.prepare("SELECT "+EVENT_CLOSEOUT_RESPONSE_COLUMNS+" FROM event_closeout WHERE id=?").bind(replay.resource_id).first();return json(200,{data:{closeout,replayed:true,response_status:replay.response_status}},requestId,origin);}
     const counts=await env.DB.prepare(`SELECT
       (SELECT COUNT(*) FROM event_checkin WHERE event_id=? AND branch_id=?) AS attendee_count,
-      (SELECT COUNT(*) FROM event_registration WHERE event_id=? AND branch_id=? AND status IN ('registered','attended')) AS registration_count,
-      (SELECT COALESCE(SUM(seat_count),0) FROM transport_reservation WHERE event_id=? AND branch_id=? AND status IN ('reserved','boarded')) AS transport_seat_count`).bind(eventId,branchId,eventId,branchId,eventId,branchId).first<Record<string,number>>();
+      (SELECT COUNT(*) FROM event_registration WHERE event_id=? AND branch_id=? AND status IN ('registered','attended')) AS registration_count`).bind(eventId,branchId,eventId,branchId).first<Record<string,number>>();
     const existing=await env.DB.prepare("SELECT id,status FROM event_closeout WHERE event_id=? AND branch_id=?").bind(eventId,branchId).first<{id:string;status:string}>();
     if(existing && existing.status!=="returned") return json(409,{ok:false,error:{code:"CLOSEOUT_ALREADY_SUBMITTED"}},requestId,origin);
     const closeoutId=existing?.id??crypto.randomUUID();
     const write=existing
-      ? env.DB.prepare("UPDATE event_closeout SET submitted_by=?,submitted_at=?,reviewed_by=NULL,reviewed_at=NULL,status='submitted',attendee_count=?,registration_count=?,transport_seat_count=?,summary_notes=?,updated_at=? WHERE id=? AND status='returned'")
-        .bind(context.staff.userId,now,counts?.attendee_count??0,counts?.registration_count??0,counts?.transport_seat_count??0,notes,now,closeoutId)
-      : env.DB.prepare("INSERT INTO event_closeout(id,event_id,branch_id,submitted_by,submitted_at,status,attendee_count,registration_count,transport_seat_count,summary_notes,created_at,updated_at) VALUES(?,?,?,?,?,'submitted',?,?,?,?,?,?)")
-        .bind(closeoutId,eventId,branchId,context.staff.userId,now,counts?.attendee_count??0,counts?.registration_count??0,counts?.transport_seat_count??0,notes,now,now);
+      ? env.DB.prepare("UPDATE event_closeout SET submitted_by=?,submitted_at=?,reviewed_by=NULL,reviewed_at=NULL,status='submitted',attendee_count=?,registration_count=?,transport_seat_count=0,summary_notes=?,updated_at=? WHERE id=? AND status='returned'")
+        .bind(context.staff.userId,now,counts?.attendee_count??0,counts?.registration_count??0,notes,now,closeoutId)
+      : env.DB.prepare("INSERT INTO event_closeout(id,event_id,branch_id,submitted_by,submitted_at,status,attendee_count,registration_count,transport_seat_count,summary_notes,created_at,updated_at) VALUES(?,?,?,?,?,'submitted',?,?,0,?,?,?)")
+        .bind(closeoutId,eventId,branchId,context.staff.userId,now,counts?.attendee_count??0,counts?.registration_count??0,notes,now,now);
     const statements=[
       write,
       env.DB.prepare("INSERT INTO event_closeout_event(id,closeout_id,actor_user_id,action,details,created_at) VALUES(?,?,?,'submitted',?,?)")
-        .bind(crypto.randomUUID(),closeoutId,context.staff.userId,JSON.stringify({attendee_count:counts?.attendee_count??0,registration_count:counts?.registration_count??0,transport_seat_count:counts?.transport_seat_count??0}),now),
+        .bind(crypto.randomUUID(),closeoutId,context.staff.userId,JSON.stringify({attendee_count:counts?.attendee_count??0,registration_count:counts?.registration_count??0}),now),
       env.DB.prepare(`INSERT INTO event_idempotency_receipt(id,event_id,branch_id,operation,caller_class,actor_user_id,idempotency_key,digest_key_version,request_digest,resource_type,resource_id,response_status,created_at)
         VALUES(?,?,?,'closeout_submit','staff',?,?,1,?,'event_closeout',?,201,?)`).bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,closeoutId,now),
     ];
     try{const results=await env.DB.batch(statements);if(results.some(x=>!x.success))throw new Error("CLOSEOUT_SUBMIT_FAILED");}
     catch(error){const msg=error instanceof Error?error.message:"";if(msg.includes("UNIQUE"))return json(409,{ok:false,error:{code:"CLOSEOUT_ALREADY_SUBMITTED"}},requestId,origin);if(msg.includes("EVENT_CLOSEOUT"))return json(403,{ok:false,error:{code:"EVENT_CLOSEOUT_SUBMIT_NOT_AUTHORIZED"}},requestId,origin);throw error;}
-    const closeout=await env.DB.prepare("SELECT * FROM event_closeout WHERE id=?").bind(closeoutId).first();
+    const closeout=await env.DB.prepare("SELECT "+EVENT_CLOSEOUT_RESPONSE_COLUMNS+" FROM event_closeout WHERE id=?").bind(closeoutId).first();
     return json(201,{data:{closeout,replayed:false,response_status:201}},requestId,origin);
   }
 
@@ -4101,7 +4101,7 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     const digest=await eventDigest({decision,reason});
     const replay=await eventReceiptReplay(env,eventId,"closeout_review",key,digest,requestId,origin);
     if(replay instanceof Response) return replay;
-    if(replay){const record=await env.DB.prepare("SELECT * FROM event_closeout WHERE id=?").bind(closeout.id).first();return json(200,{data:{closeout:record,replayed:true,response_status:replay.response_status}},requestId,origin);}
+    if(replay){const record=await env.DB.prepare("SELECT "+EVENT_CLOSEOUT_RESPONSE_COLUMNS+" FROM event_closeout WHERE id=?").bind(closeout.id).first();return json(200,{data:{closeout:record,replayed:true,response_status:replay.response_status}},requestId,origin);}
     const action=decision==="approved"?"approved":"returned";
     const update=env.DB.prepare("UPDATE event_closeout SET status=?,reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=? AND status='submitted'")
       .bind(decision,context.staff.userId,now,now,closeout.id);
@@ -4111,7 +4111,7 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
       VALUES(?,?,?,'closeout_review','staff',?,?,1,?,'event_closeout',?,200,?)`).bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,closeout.id,now);
     try{const results=await env.DB.batch([update,audit,receipt]);if(results.some(x=>!x.success))throw new Error("CLOSEOUT_REVIEW_FAILED");}
     catch(error){const msg=error instanceof Error?error.message:"";if(msg.includes("EVENT_CLOSEOUT_EVENT_NOT_AUTHORIZED"))return json(403,{ok:false,error:{code:"EVENT_CLOSEOUT_REVIEW_NOT_AUTHORIZED"}},requestId,origin);throw error;}
-    const record=await env.DB.prepare("SELECT * FROM event_closeout WHERE id=?").bind(closeout.id).first();
+    const record=await env.DB.prepare("SELECT "+EVENT_CLOSEOUT_RESPONSE_COLUMNS+" FROM event_closeout WHERE id=?").bind(closeout.id).first();
     return json(200,{data:{closeout:record,replayed:false,response_status:200}},requestId,origin);
   }
   return json(404,{ok:false,error:{code:"NOT_FOUND"}},requestId,origin);
