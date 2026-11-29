@@ -609,8 +609,8 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
 
     def test_live_source_grants_and_worker_aliases_are_least_privilege(self):
         expected_counts = {
-            "admin_pastor": 56,
-            "coordinator": 25,
+            "admin_pastor": 57,
+            "coordinator": 26,
             "field_worker": 19,
             "follow_up_volunteer": 13,
             "prayer_intercessor": 1,
@@ -630,10 +630,10 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
         self.assertEqual(actual_counts, expected_counts)
-        self.assertEqual(sum(actual_counts.values()), 140)
+        self.assertEqual(sum(actual_counts.values()), 142)
         self.assertEqual(
             self.db.execute("SELECT COUNT(*) FROM capability WHERE is_active = 1").fetchone()[0],
-            89,
+            90,
         )
 
         admin = self.grants("admin_pastor")
@@ -684,18 +684,20 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
 
         # Intercessors receive only the assigned-request source capability.
         self.assertEqual(prayer, {("prayer.request.read.assigned", "assigned")})
-        # No staff role receives an SMS dispatch/configuration grant.
-        all_grants = [
-            row[0]
-            for row in self.db.execute(
-                """
-                SELECT c.code
-                FROM role_capability rc
-                JOIN capability c ON c.id = rc.capability_id
-                """
-            )
-        ]
-        self.assertFalse(any(code.startswith("sms.") for code in all_grants))
+        # Only Admin/Pastor and Coordinator receive the non-production
+        # sandbox test grant. Live dispatch/configuration remains ungranted.
+        expected_sms_sandbox = {("sms.sandbox.test", "branch")}
+        self.assertEqual(admin & expected_sms_sandbox, expected_sms_sandbox)
+        self.assertEqual(coordinator & expected_sms_sandbox, expected_sms_sandbox)
+        for grants in (field_worker, follow_up, prayer, team_leader):
+            self.assertFalse(grants & expected_sms_sandbox)
+        self.assertFalse({
+            code for grants in (admin, coordinator, field_worker, follow_up, prayer, team_leader)
+            for code, _scope in grants
+        } & {
+            "sms.dispatch", "sms.bulk.send", "sms.individual.send.scoped",
+            "sms.campaign.send.scoped", "sms.provider.configure", "sms.automation.configure",
+        })
 
     def test_all_canonical_grants_match_the_live_source_policy(self):
         migration = (MIGRATIONS / "0041_align_live_authorization_catalogue.sql").read_text(encoding="utf-8")
@@ -776,15 +778,31 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         }
         self.assertEqual(actual, declared, "Worker aliases must not gain unreviewed roles or wider scopes")
 
-        self.assertFalse(
+        self.assertEqual(
             self.db.execute(
                 """
-                SELECT 1 FROM role_capability rc
+                SELECT COUNT(*) FROM role_capability rc
                 JOIN capability c ON c.id = rc.capability_id
-                WHERE c.code LIKE 'sms.%' LIMIT 1
+                WHERE c.code IN ('sms.dispatch','sms.bulk.send','sms.individual.send.scoped',
+                                 'sms.campaign.send.scoped','sms.provider.configure')
                 """
-            ).fetchone(),
-            "SMS must remain ungranted while the provider integration is disabled",
+            ).fetchone()[0],
+            0,
+            "Live and bulk SMS capabilities remain ungranted",
+        )
+        self.assertEqual(
+            self.db.execute(
+                """
+                SELECT COUNT(*) FROM role_capability rc
+                JOIN role r ON r.id=rc.role_id
+                JOIN capability c ON c.id=rc.capability_id
+                WHERE c.code='sms.sandbox.test'
+                  AND r.code IN ('admin_pastor','coordinator')
+                  AND rc.scope_mode='branch'
+                """
+            ).fetchone()[0],
+            2,
+            "Only Admin/Pastor and Coordinator receive the preview sandbox capability",
         )
         self.assertFalse(
             self.db.execute(
