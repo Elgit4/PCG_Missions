@@ -256,10 +256,12 @@ export interface AssignedPrayerInbox {
 
 export interface StaffNotificationRecord {
   id: string;
-  category: "followup_assigned" | "event_assigned" | "system";
+  // Preserve older notification rows; Reports is not an active workspace or navigation target.
+  category: "followup_assigned" | "event_assigned" | "report_reviewed" | "system";
   title: string;
   body: string;
-  target_type: "followup_task" | "event" | null;
+  // Historical ministry_report targets remain representable but resolve to no staff page.
+  target_type: "followup_task" | "event" | "ministry_report" | null;
   target_id: string | null;
   created_at: string;
   read_at: string | null;
