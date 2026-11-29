@@ -785,7 +785,7 @@ if (closeoutSubmit.status !== 201) throw new Error(`Event closeout submission fa
 const closeoutReturn = await api(reviewerCookie, `/api/v1/events/${eventId}/closeout/review`, "POST", {
   idempotency_key: `qa-closeout-return-${runId}`,
   decision: "returned",
-  reason: "Synthetic acceptance return: clarify final attendance and transport counts.",
+  reason: "Synthetic acceptance return: clarify final attendance count.",
 });
 if (closeoutReturn.status !== 200 || closeoutReturn.payload?.data?.closeout?.status !== "returned") {
   throw new Error(`Event closeout return failed: ${closeoutReturn.status} ${JSON.stringify(closeoutReturn.payload)}`);
