@@ -89,19 +89,19 @@ No production migration, production deployment, secret change, credential rotati
 
 ## 7. Current source observations (29 November 2026)
 
-The current `main` source still exposes separate staff navigation entries for Events, Calendar, Announcements, Content, Teams & Areas, Prayer and Reports in `web/src/components/StaffWorkspace.tsx`.
+The original `main` baseline exposed separate staff navigation entries for Events, Calendar, Announcements, Content, Teams & Areas, Prayer and Reports. This PR removes the retired pages from the current staff page type, capability resolver and navigation.
 
 The baseline public visitor site rendered Church updates, Recent messages and a welcome area alongside Upcoming gatherings in `web/src/components/PublicVisitorSite.tsx`. This PR removes the announcement and sermon feed sections, removes the Messages navigation anchor, and keeps a simple welcome paragraph sourced from the church profile with a static fallback. Public Events remain visible.
 
-The public-content client no longer requests sermons, welcome messages or announcements. The Worker public-content projection now allowlists only church profile, daily words, tracts and public events; requests for the retired public feeds return 404 without querying their tables. Empty compatibility fields remain temporarily in the frontend result shape until the public-content types are simplified.
+The public-content client types, methods and result shape are now simplified to church profile, Daily Word, digital resources and public Events.
 
-The baseline staff workspace exposed Calendar, Announcements, Content and Reports as separate pages. This PR excludes those pages from `getAvailableStaffPages` and adds regression assertions that legacy grants cannot put them back into navigation. The Worker now returns a consistent 404 before database access for the retired Calendar, Announcements, Sermons/Welcome-message content, Ministry Reports and Service-Area API prefixes. The legacy handler implementations and capability catalogue rows are still present in source/schema and are queued for dependency-aware code and permission cleanup; this is not a destructive database migration.
+The baseline staff workspace exposed Calendar, Announcements, Content and Reports as separate pages. The current `StaffPage` type and capability resolver now contain only retained pages; a legacy grant alone cannot restore a removed page. The Worker returns a consistent 404 before database access for the retired Calendar, Announcements, Sermons/Welcome-message content, Ministry Reports and Service-Area API prefixes. The corresponding Cloudflare Worker handler implementations, frontend API methods/types and standalone Reports component have been removed. Historical D1 tables, migrations and capability catalogue rows are intentionally preserved for data retention and forward-only migration review; no destructive database migration is part of this PR.
 
 The baseline team workspace combined team membership with service-area coverage management. This PR changes the visible page label and heading to **Teams**, removes service-area capabilities as a reason to expose the page, and hides the service-area workspace. Team records and memberships remain because follow-up assignment, team-scoped access and event staffing depend on them.
 
 The event workspace still contains staff-controlled registration, check-in and closeout. Public self-registration is not exposed by the public visitor site. Staff attendance registration is retained temporarily because check-in and closeout currently depend on its records; replacing that lifecycle requires a separate direct-attendance design and migration.
 
-These are source-level findings, not proof of live production behaviour. On commit `5abfc20010228e9fa124c79164a9ad40dca6085a`, both CMI frontend CI and CMI web CI passed type-check, lint, unit tests and production build. Authenticated browser acceptance has not yet been performed.
+These are source-level changes, not proof of live production behaviour. CI for the latest branch revision is being rerun after removal of the client API types and backend handlers. Authenticated browser acceptance has not yet been performed.
 
 ## 8. Acceptance criteria
 
@@ -121,7 +121,7 @@ These are source-level findings, not proof of live production behaviour. On comm
 ### Implemented in this PR (verification in progress)
 - [x] Hide Calendar, Announcements, Content (Sermons/Welcome messages) and Ministry Reports from staff navigation and available-page resolution.
 - [x] Remove public announcement and sermon feed sections and the public Messages navigation link.
-- [x] Stop the public-content client from requesting sermons, welcome messages and announcements.
+- [x] Remove the public-content client methods, types and result fields for sermons, welcome messages and announcements.
 - [x] Replace the dynamic welcome-message fallback with the church-profile welcome text and a static default.
 - [x] Rename the staff-facing combined workspace to Teams and hide the service-area coverage surface.
 - [x] Keep team membership and assignment functionality.
@@ -129,14 +129,18 @@ These are source-level findings, not proof of live production behaviour. On comm
 - [x] Close the retired Calendar, Announcements, Sermons/Welcome-message, Ministry Reports and Service-Area Worker API prefixes with 404 responses before database access.
 - [x] Remove the retired sermon, welcome-message and announcement public-content query cases; keep Daily Word, tracts, church profile and public Events.
 - [x] Add Worker regression coverage for retired route denial and retained public resources.
+- [x] Physically remove the retired Cloudflare Worker handlers and frontend API client surfaces.
+- [x] Remove the standalone Ministry Reports screen and the related staff page/capability navigation references.
+- [x] Rename the staff-facing Teams page and capability route from "Teams & Areas" to "Teams".
+- [x] Preserve the public visitor welcome paragraph through the church profile, not a separate welcome-message manager.
 
 ### Still required
-1. Physically remove the now-unreachable Worker handler implementations, client API mappings/methods, capability definitions and unused UI components after the current route tests pass. Retired module prefixes already fail closed at the router.
-2. Decide and implement a staff attendance flow that does not require pre-registration before removing staff registration. Do not break check-in or closeout.
-3. Remove typed Ministry Reports APIs, tables and migrations only after confirming no dashboard, notification or audit dependency remains; preserve operational workload summaries.
-4. Remove service-area schema objects and coverage records only after reviewing foreign keys, assignment references, historical data and retention requirements.
-5. Update README, product specification, API contracts and runbooks that still advertise the removed modules.
-6. Run frontend typecheck/lint/unit/build, Worker tests, migration replay and authenticated role acceptance. No passing result is claimed yet.
-7. Treat database cleanup as a separate forward-only migration after dependency and retention review. No production data is to be deleted as part of UI cleanup.
+1. Complete CI verification and resolve any compile, lint, Worker or migration-replay regressions.
+2. Design a direct staff attendance workflow that does not require pre-registration before removing the remaining staff attendance-registration lifecycle. Do not break check-in or closeout.
+3. Keep historical Ministry Reports tables/migrations and old capability rows until report notifications, audit retention and foreign-key dependencies have been reconciled; remove only through a separately reviewed forward-only migration.
+4. Keep historical service-area/contact references until foreign keys, assignment references and retention requirements are reviewed; the service-area UI and APIs are already removed.
+5. Reconcile remaining historical runbooks and Supabase-era source artifacts so they are clearly marked non-deployable/archived rather than active product contracts.
+6. Complete authenticated role acceptance for the retained workflows. No production deployment or production migration is authorised by this PR.
+7. No production data is to be deleted as part of this UI/API cleanup.
 
 The first CI attempt caught a stale static assertion that expected the retired Reports page to remain navigable. The assertion was updated to verify the new exclusion rule. The subsequent full CMI frontend CI and CMI web CI runs passed on the recorded commit above.
