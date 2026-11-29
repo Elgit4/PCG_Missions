@@ -37,7 +37,7 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
 
     def test_restore_rehearsal_verifies_schema_52_bookmark_and_migration_ledger(self):
         self.assertIn('if [ "$SCHEMA" = "52" ]', self.restore)
-        self.assertIn('[ "$MIGRATIONS" = "50" ]', self.restore)
+        self.assertIn('[ "$MIGRATIONS" = "52" ]', self.restore)
         self.assertNotIn('if [ "$SCHEMA" = "49" ]', self.restore)
         self.assertIn("schema 52 and all 52 migration records preserved", self.restore)
 
