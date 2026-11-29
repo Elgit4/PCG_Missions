@@ -95,6 +95,7 @@ function navigationIcon(item: Page, size = 18) {
 function navigationLabel(item: Page): string {
   if (item === "Follow-up") return "Follow-up tasks";
   if (item === "Content") return "Visitor content";
+  if (item === "Teams & Areas") return "Teams";
   if (item === "Prayer") return "Prayer requests";
   return item;
 }
@@ -283,7 +284,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
   ]);
 
   const availablePages = useMemo(() => {
-    const pages: Page[] = getAvailableStaffPages(session, branchId).filter((item) => !["Calendar", "Announcements", "Content", "Reports"].includes(item));
+    const pages: Page[] = getAvailableStaffPages(session, branchId);
     if (canCreateContacts && !pages.includes("Contacts")) pages.push("Contacts");
     if (canReadStaffDirectory) pages.push("Staff");
     if (canManagePasswordResets) pages.push("Access requests");
