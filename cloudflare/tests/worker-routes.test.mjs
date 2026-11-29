@@ -254,6 +254,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
   const capabilityRows = roleCode === "admin_pastor"
     ? [
         ["team.read", "branch"],
+        ["team.manage", "branch"],
         ["staff.directory.read", "branch"],
       ]
     : roleCode === "coordinator"
