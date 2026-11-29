@@ -50,12 +50,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
 
-    def test_full_migration_chain_reaches_schema_49(self):
+    def test_full_migration_chain_reaches_schema_50(self):
         self.assertEqual(
             self.db.execute(
                 "SELECT schema_version, environment FROM app_meta WHERE id = 1"
             ).fetchone(),
-            (49, "non-production"),
+            (50, "non-production"),
         )
         self.assertEqual(
             self.role_codes(),
@@ -69,6 +69,35 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             },
         )
 
+
+
+    def test_sms_sandbox_permission_is_limited_to_admin_and_coordinator(self):
+        expected = {("sms.sandbox.test", "branch")}
+        self.assertEqual(self.grants("admin_pastor") & expected, expected)
+        self.assertEqual(self.grants("coordinator") & expected, expected)
+        for role in ("team_leader", "field_worker", "follow_up_volunteer", "prayer_intercessor"):
+            self.assertFalse(self.grants(role) & expected)
+        self.assertEqual(
+            self.db.execute(
+                """SELECT COUNT(*) FROM role_capability rc
+                   JOIN capability c ON c.id=rc.capability_id
+                   WHERE c.code IN ('sms.dispatch','sms.bulk.send')"""
+            ).fetchone()[0],
+            0,
+        )
+
+    def test_sms_sandbox_audit_is_append_only_and_stores_no_message_body_column(self):
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(sms_sandbox_test_audit)")}
+        self.assertNotIn("message", columns)
+        self.assertNotIn("recipient", columns)
+        self.assertIn("recipient_masked", columns)
+        trigger_names = {
+            row[0] for row in self.db.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger'"
+            )
+        }
+        self.assertIn("sms_sandbox_test_audit_no_update", trigger_names)
+        self.assertIn("sms_sandbox_test_audit_no_delete", trigger_names)
 
     def test_branch_admin_can_deactivate_audited_staff_profile_without_active_role(self):
         now = "2026-11-23T12:00:00.000Z"
