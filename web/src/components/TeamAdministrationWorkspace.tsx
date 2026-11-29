@@ -29,10 +29,10 @@ interface TeamAdministrationWorkspaceProps {
 function apiMessage(error: unknown): string {
   if (error instanceof CmiApiError) {
     if (error.code === "TEAM_LEADER_ROLE_REQUIRED") return "Assign this staff member the Team Leader role before adding them as a team leader.";
-    if (error.code === "ACTIVE_ASSIGNMENTS_EXIST") return "This team or service area still has active assignments. Reassign or revoke those assignments before deactivating it.";
-    if (error.code === "DUPLICATE_RECORD") return "A team, service-area code or membership with these details already exists. Review the existing records and try again.";
+    if (error.code === "ACTIVE_ASSIGNMENTS_EXIST") return "This team still has active assignments. Reassign or revoke those assignments before deactivating it.";
+    if (error.code === "DUPLICATE_RECORD") return "A team or membership with these details already exists. Review the existing records and try again.";
   }
-  return formatApplicationError(error, "We could not save the team or service-area change. Please try again.");
+  return formatApplicationError(error, "We could not save the team change. Please try again.");
 } 
 function isLeader(staff: StaffDirectoryEntry | undefined): boolean {
   return !!staff?.roles.some((role) => role.code === "team_leader");
