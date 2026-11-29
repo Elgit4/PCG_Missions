@@ -2,7 +2,7 @@
 
 **Decision source:** Product-owner discussion recovered from 29 November 2026 conversation history  
 **Repository baseline:** `main` at `62e91971cd4a577cfced469b4d5ef827d913c472`  
-**Status:** Scope reconciliation for implementation; no production or database changes  
+**Status:** Owner-directed product scope; PR #218 source-only, with no production mutation  
 **Purpose:** Remove unnecessary standalone product areas without breaking the core missions, contact, follow-up, staff, prayer and public-events workflows.
 
 ## 1. Product purpose
@@ -101,7 +101,7 @@ The baseline team workspace combined team membership with service-area coverage 
 
 The event workspace still contains staff-controlled registration, check-in and closeout. Public self-registration is not exposed by the public visitor site. Staff attendance registration is retained temporarily because check-in and closeout currently depend on its records; replacing that lifecycle requires a separate direct-attendance design and migration.
 
-These are source-level changes, not proof of live production behaviour. The latest fully completed exact-head CI checkpoint before the preview-trigger change was `40212478fe1c248e330d22e6393701aeda4d61fa`: Cloudflare D1 Foundation, CMI web CI and CMI frontend CI all passed. The Cloudflare D1 Foundation suite includes the Worker type-check and tests plus the full SQLite/D1 migration/security suite. Authenticated browser acceptance has not yet been performed.
+These are source-level changes, not proof of live production behaviour. The latest exact-head CI checkpoint is `8539a7d218f819e076ac70fd7d663cdfecf4b973`. Cloudflare D1 Foundation (run `46311787472`), CMI web CI (run `46311787413`) and CMI frontend CI (run `46311787476`) all passed. The D1 Foundation job includes Worker type-check/tests and the full SQLite/D1 migration/security suite. Authenticated browser acceptance has not yet been performed.
 
 ## 8. Acceptance criteria
 
@@ -145,7 +145,7 @@ The latest code-bearing checkpoint verified on this branch is 6f4cb06740cd9839a0
 
 The schema-50 restore-rehearsal assertion verifies return to schema 50 with 50 migration records. The Worker route test fixture syntax error found during an earlier run was corrected. A new regression test confirms that retained Events/closeout no longer query Transport reservations or expose transport fields; the legacy D1 field remains zeroed for compatibility.
 
-Authenticated browser acceptance remains pending. The preview D1 is now at schema 51 because PR #217's Arkesel migrations 0050 and 0051 were applied to the shared preview database while PR #217 is still open and draft. PR #218 independently uses migration number 0050 and expects schema 49, so its preview migration is blocked by a real version/ledger collision. Its automatic preview branch trigger has been removed. The failed/in-progress attempt must not be bypassed or forced; PR #218 needs to be stacked after PR #217 and its scope migration renumbered to 0052 with precondition schema 51 before preview validation.
+Authenticated browser acceptance remains pending. The preview D1 is now at schema 51 because PR #217's Arkesel migrations 0050 and 0051 were applied to the shared preview database while PR #217 is still open and draft. This preview database change was made by the separate PR #217 preview release, not by PR #218. PR #218 independently uses migration number 0050 and expects schema 49, so its preview migration is blocked by a real version/ledger collision. Its automatic preview branch trigger has been removed. The failed/in-progress attempt must not be bypassed or forced; PR #218 needs to be stacked after PR #217 and its scope migration renumbered to 0052 with precondition schema 51 before preview validation.
 ### Still required
 
 1. Design and test direct staff attendance entry before removing the current staff attendee-registration dependency. Do not break check-in or closeout.
