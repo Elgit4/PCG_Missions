@@ -301,7 +301,7 @@ export function OperationsWorkspace({
                       }
                     })()}>Remove current flyer</button>}
                 </div>
-                <p className="cmi-field-wide cmi-scope-note">The server saves this as a private draft with registration closed. Public registration, capacity and attendance are intentionally unavailable.</p>
+                <p className="cmi-field-wide cmi-scope-note">The server saves this as a private event draft. Public visitor registration is not available; authorised staff manage event operations separately.</p>
             </>
             <div className="cmi-form-actions cmi-field-wide">
               <button type="button" className="cmi-button cmi-button-secondary" onClick={cancelEdit} disabled={saving}><X size={15} />Cancel</button>
