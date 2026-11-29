@@ -420,6 +420,13 @@ export interface ServiceAreaCreateInput {
 export type ServiceAreaPatchInput = Partial<Pick<ServiceAreaCreateInput, "name" | "code">> & { is_active?: boolean };
 export interface AreaCoverageCreateInput { staff_profile_id: string }
 
+export interface ContactCurrentAssignment {
+  assignee_type: "staff" | "team";
+  label: string;
+  starts_at: string;
+  assigned_to_me: boolean;
+}
+
 export interface ContactRecord {
   id: string;
   branch_id: string;
@@ -434,6 +441,7 @@ export interface ContactRecord {
   service_area_id?: string | null;
   contact_status: string;
   identity_redacted?: boolean;
+  current_assignment?: ContactCurrentAssignment | null;
   created_at?: string;
   updated_at?: string;
 }
