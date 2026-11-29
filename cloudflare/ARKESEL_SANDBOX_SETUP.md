@@ -4,7 +4,8 @@ This feature provides a single-message **sandbox-only** test path in the non-pro
 
 ## What it does
 
-- Uses Arkesel API v2 `POST https://sms.arkesel.com/api/v2/sms/send`.
+- Provides a staff-authorised, read-only API-key check via Arkesel API v2 `GET https://sms.arkesel.com/api/v2/clients/balance-details`; the Worker returns only connection status and never exposes account balances.
+- Uses Arkesel API v2 `POST https://sms.arkesel.com/api/v2/sms/send` for the separate sandbox message test.
 - Forces `sandbox: true` on the server. The browser cannot change the sender, sandbox flag, callback URL or recipients.
 - Accepts one Ghanaian E.164 recipient (`+233XXXXXXXXX`) and one message of 1–320 characters.
 - Uses the fixed sandbox sender ID `PCGMissions` (11 characters).
@@ -34,9 +35,10 @@ Arkesel documents that sandbox submissions are not billed or forwarded to mobile
    ```
 
 5. Paste each credential only into its secure Wrangler prompt. Do not configure either as a Pages/Vite variable or a production secret.
-6. Apply migrations through the controlled preview D1 procedure. Deploy to preview only after review and explicit release approval. Verify sandbox acceptance, signature rejection, stale timestamp rejection, replay handling and role denial.
+6. Use **Check Arkesel API key** in the preview SMS sandbox workspace first. This performs a GET request only; it does not send an SMS, return account balances or rotate credentials. If it succeeds, the stored key is accepted by Arkesel. If it returns 401, Arkesel rejected the stored key. A successful key check does not prove that the sender ID is approved.
+7. Apply migrations through the controlled preview D1 procedure. Deploy to preview only after review and explicit release approval. Verify sandbox acceptance, signature rejection, stale timestamp rejection, replay handling and role denial.
 
-The Worker requires only the preview API key to submit a sandbox test. If a valid-length webhook secret is configured, it also registers the signed callback URL; otherwise it omits the callback URL and still permits the sandbox submission. Callback requests fail closed until the webhook signing secret is configured. This guide does not authorize production setup or deployment.
+The Worker requires only the preview API key to perform the read-only connection check and submit a sandbox test. If a valid-length webhook secret is configured, it also registers the signed callback URL; otherwise it omits the callback URL and still permits the sandbox submission. Callback requests fail closed until the webhook signing secret is configured. This guide does not authorize production setup or deployment.
 
 ## Callback contract
 
