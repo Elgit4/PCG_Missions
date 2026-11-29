@@ -256,10 +256,10 @@ export interface AssignedPrayerInbox {
 
 export interface StaffNotificationRecord {
   id: string;
-  category: "followup_assigned" | "event_assigned" | "report_reviewed" | "system";
+  category: "followup_assigned" | "event_assigned" | "system";
   title: string;
   body: string;
-  target_type: "followup_task" | "event" | "ministry_report" | null;
+  target_type: "followup_task" | "event" | null;
   target_id: string | null;
   created_at: string;
   read_at: string | null;
