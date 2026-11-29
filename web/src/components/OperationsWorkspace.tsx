@@ -74,14 +74,10 @@ export function OperationsWorkspace({
 
   const canRead = hasCapability(session, "event.read.scoped", branchId);
 
-  const canManageRegistrations = section === "Events" &&
-    hasCapability(session, "event.registration.manage.scoped", branchId);
-  const canCheckIn = section === "Events" &&
-    hasCapability(session, "event.checkin.scoped", branchId);
-  const canSubmitCloseout = section === "Events" &&
-    hasCapability(session, "event.closeout.submit", branchId);
-  const canReviewCloseout = section === "Events" &&
-    hasCapability(session, "event.closeout.review", branchId);
+  const canManageRegistrations = hasCapability(session, "event.registration.manage.scoped", branchId);
+  const canCheckIn = hasCapability(session, "event.checkin.scoped", branchId);
+  const canSubmitCloseout = hasCapability(session, "event.closeout.submit", branchId);
+  const canReviewCloseout = hasCapability(session, "event.closeout.review", branchId);
 
   const canManage = hasCapability(session, "event.manage.scoped", branchId);
 
