@@ -57,6 +57,10 @@ The production cutover does **not** require six production users or all six role
 
 **Do not run the production release workflow until the owner gate and the isolated authenticated acceptance and restore rehearsal have succeeded.** A green CI result or healthy Worker endpoint is not a substitute for those checks.
 
+## SMS / Arkesel status
+
+The current release baseline still has SMS dispatch disabled. The source branch implementing Arkesel adds only a non-production single-message sandbox test: `sandbox: true`, no bulk or scheduled sends, no contact-triggered sends, and no production route. The new `sms.sandbox.test` capability is preview-only for Admin/Pastor and Coordinator. Its audit records mask phone numbers and do not persist message bodies. See [Arkesel sandbox setup](ARKESEL_SANDBOX_SETUP.md). The preview secret must be provisioned separately; no provider key is stored in Git or the browser.
+
 ## Development and verification
 
 From the repository root:
