@@ -2462,7 +2462,7 @@ async function signedArkeselCallbackRequest({
 
 test("Coordinator submits one server-forced Arkesel sandbox message with masked immutable audit", async (t) => {
   const fixture = authorizedDirectoryEnv("coordinator", [["sms.sandbox.test", "branch"]]);
-  fixture.env.ARKESEL_API_KEY = "synthetic-preview-sandbox-key";
+  fixture.env.ARKESEL_API_KEY = "  synthetic-preview-sandbox-key  \n";
   fixture.env.ARKESEL_WEBHOOK_SECRET = "synthetic-preview-webhook-secret";
   const auditEvents = [];
   let providerPayload = null;
