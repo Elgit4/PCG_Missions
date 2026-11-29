@@ -1464,10 +1464,10 @@ async function createContact(
   if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
   const payload = body.value as {
     first_name?: unknown; last_name?: unknown; preferred_name?: unknown; phone_e164?: unknown;
-    email?: unknown; age_range?: unknown; preferred_language?: unknown; service_area_id?: unknown;
+    email?: unknown; age_range?: unknown; preferred_language?: unknown;
     source_metadata?: unknown;
   };
-  const allowed = new Set(["first_name","last_name","preferred_name","phone_e164","email","age_range","preferred_language","service_area_id","source_metadata"]);
+  const allowed = new Set(["first_name","last_name","preferred_name","phone_e164","email","age_range","preferred_language","source_metadata"]);
   if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
       Object.keys(payload).some((key) => !allowed.has(key))) {
     return json(400, { ok: false, error: { code: "INVALID_CONTACT_BODY" } }, requestId, origin);
@@ -1479,7 +1479,6 @@ async function createContact(
   const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() || null : null;
   const ageRange = typeof payload.age_range === "string" ? payload.age_range.trim() || null : null;
   const preferredLanguage = typeof payload.preferred_language === "string" ? payload.preferred_language.trim() || null : null;
-  const serviceAreaId = typeof payload.service_area_id === "string" ? payload.service_area_id.trim() || null : null;
   const metadata = payload.source_metadata === undefined ? {} : payload.source_metadata;
   const metadataAllowed = new Set(["app_version","form_version","device_type","locale"]);
   if (
@@ -1490,7 +1489,6 @@ async function createContact(
     (email !== null && (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 254)) ||
     (ageRange !== null && ageRange.length > 50) ||
     (preferredLanguage !== null && preferredLanguage.length > 60) ||
-    (serviceAreaId !== null && serviceAreaId.length > 128) ||
     !metadata || typeof metadata !== "object" || Array.isArray(metadata) ||
     Object.keys(metadata as Record<string, unknown>).length > 4 ||
     Object.keys(metadata as Record<string, unknown>).some((key) => !metadataAllowed.has(key)) ||
@@ -1506,17 +1504,11 @@ async function createContact(
     }
   }
 
-  if (serviceAreaId) {
-    const area = await env.DB.prepare(
-      "SELECT id FROM service_area WHERE id = ? AND branch_id = ? AND is_active = 1 LIMIT 1",
-    ).bind(serviceAreaId, access.activeBranch.branchId).first<{ id: string }>();
-    if (!area) return json(400, { ok: false, error: { code: "SERVICE_AREA_NOT_AVAILABLE" } }, requestId, origin);
-  }
 
   const digestPayload = {
     first_name: firstName, last_name: lastName, preferred_name: preferredName,
     phone_e164: phone, email, age_range: ageRange, preferred_language: preferredLanguage,
-    service_area_id: serviceAreaId, source_metadata: metadata,
+    source_metadata: metadata,
   };
   const digestHex = await sha256Hex(JSON.stringify(digestPayload));
   const respondWithContact = async (
@@ -1593,7 +1585,7 @@ async function createContact(
         VALUES (?, ?, ?, ?, 'staff_manual', ?, ?, 1, ?, ?, ?, ?)
       `).bind(
         captureId, contactId, access.activeBranch.branchId, access.staff.userId,
-        serviceAreaId, idempotencyKey, digestBytes, now, JSON.stringify(metadata), now,
+        null, idempotencyKey, digestBytes, now, JSON.stringify(metadata), now,
       ),
       env.DB.prepare(`
         INSERT INTO contact_assignment
