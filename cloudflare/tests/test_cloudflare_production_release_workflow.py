@@ -12,6 +12,7 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
     def setUpClass(cls):
         cls.production = (WORKFLOWS / "cloudflare-production-worker-deploy.yml").read_text(encoding="utf-8")
         cls.preview = (WORKFLOWS / "cloudflare-preview-deploy.yml").read_text(encoding="utf-8")
+        cls.restore = (WORKFLOWS / "cloudflare-d1-restore-rehearsal.yml").read_text(encoding="utf-8")
 
     def test_production_requires_full_restore_and_authenticated_acceptance(self):
         self.assertIn("uses: ./.github/workflows/cloudflare-d1-restore-rehearsal.yml", self.production)
@@ -33,6 +34,12 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("Number(row.schema_version) !== 50", self.production)
         self.assertIn("Number(row.migration_count) !== 50", self.production)
         self.assertIn("![45, 46, 47, 48, 49, 50].includes(Number(row.schema_version))", self.production)
+
+    def test_restore_rehearsal_verifies_schema_50_bookmark_and_migration_ledger(self):
+        self.assertIn('if [ "$SCHEMA" = "50" ]', self.restore)
+        self.assertIn('[ "$MIGRATIONS" = "50" ]', self.restore)
+        self.assertNotIn('if [ "$SCHEMA" = "49" ]', self.restore)
+        self.assertIn("schema 50 and all 50 migration records preserved", self.restore)
 
     def test_owner_directed_staff_cleanup_runs_after_schema_50_and_before_worker_deploy(self):
         self.assertIn("owner_directed_orphan_profiles", self.production)
