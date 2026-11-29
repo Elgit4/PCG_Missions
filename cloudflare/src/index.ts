@@ -5404,7 +5404,10 @@ async function sendArkeselSandboxTest(
     return mapCapabilityFailure(access.state, requestId, origin);
   }
 
-  if (!env.ARKESEL_API_KEY || env.ARKESEL_API_KEY.trim().length < 8) {
+  // Wrangler secrets can accidentally include pasted leading/trailing whitespace.
+  // Normalize once so the provider receives only the credential bytes.
+  const arkeselApiKey = env.ARKESEL_API_KEY?.trim() ?? "";
+  if (arkeselApiKey.length < 8) {
     return json(503, { ok: false, error: { code: "SMS_SANDBOX_NOT_CONFIGURED", message: "The preview Arkesel sandbox API key must be configured." } }, requestId, origin);
   }
   // Callback signing is optional for a sandbox send. If no webhook secret exists,
@@ -5508,7 +5511,7 @@ async function sendArkeselSandboxTest(
     providerResponse = await fetch("https://sms.arkesel.com/api/v2/sms/send", {
       method: "POST",
       headers: {
-        "api-key": env.ARKESEL_API_KEY,
+        "api-key": arkeselApiKey,
         "Content-Type": "application/json",
         "Accept": "application/json",
       },
@@ -5575,9 +5578,23 @@ async function sendArkeselSandboxTest(
     }, requestId, origin);
   }
   if (!accepted) {
+    const publicCode = providerResponse.status === 401
+      ? "ARKESEL_API_KEY_REJECTED"
+      : providerResponse.status === 403
+        ? "ARKESEL_GATEWAY_INACTIVE"
+        : providerResponse.status === 422
+          ? "ARKESEL_REQUEST_REJECTED"
+          : "SMS_SANDBOX_PROVIDER_REJECTED";
+    const publicMessage = providerResponse.status === 401
+      ? "Arkesel rejected the API key. Verify that the preview secret contains the active SMS API key, without whitespace."
+      : providerResponse.status === 403
+        ? "Arkesel reports that the SMS gateway is inactive for this account."
+        : providerResponse.status === 422
+          ? "Arkesel rejected the sandbox request fields. Check sender ID approval and request validation."
+          : "Arkesel did not accept the sandbox test request.";
     return json(502, {
       ok: false,
-      error: { code: "SMS_SANDBOX_PROVIDER_REJECTED", message: "Arkesel did not accept the sandbox test request. Check the sandbox key and sender configuration." },
+      error: { code: publicCode, message: publicMessage },
     }, requestId, origin);
   }
 
