@@ -72,6 +72,12 @@ describe("public content client", () => {
 
     const result = await loadPublicSiteContent(client);
 
+    expect(client.listSermons).not.toHaveBeenCalled();
+    expect(client.listWelcomeMessages).not.toHaveBeenCalled();
+    expect(client.listAnnouncements).not.toHaveBeenCalled();
+    expect(result.sermons).toEqual([]);
+    expect(result.welcomeMessages).toEqual([]);
+    expect(result.announcements).toEqual([]);
     expect(result.tracts).toEqual([]);
     expect(result.failedResources).toEqual(["tracts"]);
     expect(JSON.stringify(result)).not.toContain("internal database detail");
