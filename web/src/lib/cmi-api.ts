@@ -424,6 +424,12 @@ export interface SmsSandboxTestInput {
   recipient: string;
   message: string;
 }
+export interface SmsSandboxConnectionResult {
+  connected: true;
+  provider: "Arkesel";
+  checked_at: string;
+  message: string;
+}
 export interface SmsSandboxTestResult {
   accepted: true;
   provider: "Arkesel";
@@ -673,6 +679,7 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
   if (functionName === "staff-session" && suffix === "") return "/api/v1/me";
 
   if (functionName === "sms-sandbox") {
+    if (suffix === "/provider-check" && verb === "GET") return "/api/v1/sms/provider-check";
     if (suffix === "/sandbox-test" && verb === "POST") return "/api/v1/sms/sandbox-test";
     if (suffix === "/sandbox-deliveries" && verb === "GET") return "/api/v1/sms/sandbox-deliveries";
     return null;
@@ -880,6 +887,13 @@ export class CmiApiClient {
   }
 
   getStaffSession() { return this.request<StaffSession>("staff-session", ""); }
+
+  checkSmsSandboxConnection(branchId: string) {
+    return this.request<SmsSandboxConnectionResult>("sms-sandbox", "/provider-check", {
+      method: "GET",
+      branchId,
+    });
+  }
 
   sendSmsSandboxTest(branchId: string, input: SmsSandboxTestInput) {
     const recipient = input.recipient.trim();
