@@ -29,6 +29,8 @@ test("direct attendance remains branch-scoped, idempotent and protected by the D
   assert.match(migration, /CREATE TRIGGER event_checkin_authorize_insert[\s\S]*NEW\.recorded_by[\s\S]*EVENT_CHECKIN_NOT_AUTHORIZED/i);
   assert.match(worker, /if\(parts\.length===5&&parts\[4\]==="attendance"&&request\.method==="GET"\)/);
   assert.match(worker, /FROM event_checkin WHERE event_id=\? AND branch_id=\?/);
+  assert.match(worker, /total_count:total\?\.total\?\?0/);
+  assert.doesNotMatch(worker, /const EVENT_CLOSEOUT_RESPONSE_COLUMNS="[^"]*registration_count/);
   assert.doesNotMatch(worker, /parts\[4\]==="registrations"/);
   assert.doesNotMatch(worker, /parts\[4\]==="staff-registration"/);
 });
