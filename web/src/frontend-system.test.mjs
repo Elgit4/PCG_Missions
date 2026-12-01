@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync(new URL("./frontend-system.css", import.meta.url), "utf8");
+const publicCss = readFileSync(new URL("./components/PublicVisitorSite.css", import.meta.url), "utf8");
+const entry = readFileSync(new URL("./main.tsx", import.meta.url), "utf8");
 
 function token(block, name) {
   return block.match(new RegExp("--" + name + ":\\s*(#[0-9a-f]{6})", "i"))?.[1] ?? null;
@@ -63,6 +65,16 @@ describe("PCG frontend system", () => {
     expect(token(light, "cmi-accent")).toBe("#e31b23");
     expect(css).not.toContain("#173f38");
     expect(css).not.toContain("#9cc8ad");
+  });
+
+  it("loads the self-hosted Inter font and applies PCG identity to the visitor site", () => {
+    expect(entry).toContain('@fontsource-variable/inter');
+    expect(publicCss).toContain('"Inter"');
+    expect(publicCss).toContain("--visitor-forest: #1e3a8a");
+    expect(publicCss).toContain("--visitor-red: #e31b23");
+    expect(publicCss).toContain(".visitor-quick-strip");
+    expect(publicCss).not.toContain("#123a35");
+    expect(publicCss).not.toContain("#17352e");
   });
 
   it("does not introduce purple palette values or force a single color scheme", () => {
