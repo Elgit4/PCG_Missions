@@ -46,7 +46,7 @@ Refresh the staff workspace navigation using the spatial clarity of Telegram's d
 ## Accessibility and security
 
 - Preserve semantic navigation landmarks, aria-current, visible focus, keyboard reachability and reduced-motion support.
-- All icon-only controls have explicit accessible names and titles.
+- All icon-only controls have explicit accessible names and titles; primary sidebar controls and nav rows target 44px touch/click height.
 - Drawer open/close state is exposed with aria-expanded; Escape and scrim close are supported.
 - Do not derive access from role names. Continue to use the server session capability helpers and the existing availablePages list as the sole navigation source.
 - The frontend remains presentation-only; backend authorization is unchanged and authoritative.
@@ -61,4 +61,5 @@ Refresh the staff workspace navigation using the spatial clarity of Telegram's d
 - Mobile drawer opens, closes by destination, scrim and Escape; bottom navigation still works.
 - Light and dark themes retain readable contrast.
 - Keyboard focus, accessible labels, reduced motion and safe-area padding are preserved.
+- Primary/secondary sidebar text meets WCAG AA contrast against its assigned surface.
 - Typecheck, lint, frontend tests, build and preview/browser checks pass before merge.
