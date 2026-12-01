@@ -13,7 +13,7 @@ PCG Missions runs on Cloudflare Pages, a Cloudflare Worker, Cloudflare D1 and pr
 
 | Component | Production | Isolated preview |
 |---|---|---|
-| Pages | `pcg-missions.pages.dev`; latest recorded deployment `026ff1cf` (25 Nov, older main commit) | `b2f748e7.pcg-missions.pages.dev` (29 Nov feature-branch build; not PR #222) |
+| Pages | `pcg-missions.pages.dev`; latest production deployment record `026ff1cf` is idle (25 Nov); latest successful canonical deployment `4090c3fb` is also from 25 Nov | `b2f748e7.pcg-missions.pages.dev` (29 Nov feature-branch build; not PR #222) |
 | Pages production branch | main; automatic production deployment disabled | Preview build currently older than the merged Worker |
 | API Worker | pcg-missions-api-production; not promoted to PR #222 | pcg-missions-api-preview; merged-source deployment at 08:41 UTC on 1 Dec |
 | Authentication | Better Auth on Worker | Better Auth on Worker |
