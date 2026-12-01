@@ -1140,7 +1140,7 @@ async function deleteStaffAccount(
   `).bind(target.id, branchId, now).all<{
     id: string; starts_at: string; role_code: string;
   }>();
-  if (!roleAssignments.success) {
+  if (!Array.isArray(roleAssignments.results)) {
     return json(500, { ok: false, error: { code: "STAFF_ACCOUNT_DELETE_CHECK_FAILED" } }, requestId, origin);
   }
   if ((roleAssignments.results ?? []).some((assignment) => assignment.role_code === "admin_pastor")) {
