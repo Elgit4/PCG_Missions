@@ -170,7 +170,7 @@ export function PublicVisitorSite() {
       .then((result) => {
         if (controller.signal.aborted) return;
         setContent(result);
-        if (result.failedResources.length === 7) {
+        if (result.failedResources.length === 4) {
           setLoadError("Public information is temporarily unavailable. Please try again.");
         }
       })
@@ -192,13 +192,13 @@ export function PublicVisitorSite() {
     const description = document.querySelector('meta[name="description"]');
     description?.setAttribute(
       "content",
-      `Welcome to ${name}. Explore church events, messages and ways to connect.`,
+      `Welcome to ${name}. Explore public church events and ways to connect.`,
     );
   }, [content.profile?.public_name]);
 
   const churchName = content.profile?.public_name?.trim() || "PCG Missions";
   const welcomeText = content.profile?.welcome_content?.trim() ||
-    "Discover upcoming gatherings, read the Daily Word, explore digital resources, and find practical ways to connect with our church community.";
+    "Discover upcoming gatherings and practical ways to connect with our church community.";
   const upcomingEvents = useMemo(
     () => getUpcomingEvents(content.events),
     [content.events],
