@@ -128,7 +128,6 @@ export interface EventCheckinRecord {
   registration_id: string | null;
   attendee_name_snapshot: string;
   checked_in_at: string;
-  recorded_by: string;
   source: "staff" | "event_workspace";
 }
 export interface EventAttendanceWorkspace {
