@@ -9,7 +9,7 @@ const styles = readFileSync(new URL('../../production.css', import.meta.url), 'u
 
 describe('staff workspace shell layout contract', () => {
   it('keeps the attribution in the desktop sidebar and out of the page footer', () => {
-    const sidebar = workspace.match(/<aside className="cmi-sidebar">([\s\S]*?)<\/aside>/)?.[1] ?? '';
+    const sidebar = workspace.match(/<aside\s+id="cmi-workspace-sidebar"[\s\S]*?<\/aside>/)?.[0] ?? '';
     expect(sidebar).toContain('cmi-sidebar-attribution');
     expect(workspace).not.toContain('cmi-footer');
     expect(workspace).not.toMatch(/<footer[\s>]/);
@@ -131,4 +131,42 @@ it('uses the authenticated DELETE endpoint for staff accounts', () => {
   expect(apiClient).toContain('method: "DELETE"');
   expect(apiClient).toContain('/accounts');
   expect(apiClient).not.toMatch(/deactivate\|reactivate/);
+});
+
+
+describe('Telegram-inspired workspace navigation', () => {
+  const sidebarStyles = readFileSync(new URL('../sidebar-redesign.css', import.meta.url), 'utf8');
+
+  it('keeps the new sidebar capability-filtered and grouped', () => {
+    expect(workspace).toContain('availablePages.filter((item)');
+    expect(workspace).toContain('const filteredNavigationSections = navigationSections');
+    expect(workspace).toContain('navigationLabel(item).toLowerCase().includes');
+    expect(workspace).toContain('cmi-sidebar-no-results');
+    expect(workspace).toContain('aria-current={page === item ? "page" : undefined}');
+  });
+
+  it('provides a local navigation-only search and reversible desktop collapse', () => {
+    expect(workspace).toContain('aria-label="Filter navigation"');
+    expect(workspace).toContain('aria-label="Clear navigation filter"');
+    expect(workspace).toContain('setSidebarCollapsed((value) => !value)');
+    expect(sidebarStyles).toContain('.cmi-telegram-shell.is-sidebar-collapsed');
+    expect(sidebarStyles).toContain('.cmi-sidebar-search');
+  });
+
+  it('opens an accessible mobile drawer and closes it by Escape, scrim or destination', () => {
+    expect(workspace).toContain('role={mobileSidebarOpen ? "dialog" : undefined}');
+    expect(workspace).toContain('aria-modal={mobileSidebarOpen || undefined}');
+    expect(workspace).toContain('event.key === "Escape"');
+    expect(workspace).toContain('className="cmi-sidebar-scrim"');
+    expect(workspace).toContain('setMobileSidebarOpen(false)');
+    expect(workspace).toContain('className="cmi-mobile-nav"');
+    expect(sidebarStyles).toContain('.cmi-telegram-sidebar.is-mobile-open');
+  });
+
+  it('retains the PCG colour system and reduced-motion support', () => {
+    expect(sidebarStyles).toContain('background: #172638');
+    expect(sidebarStyles).toContain('#72a6e2');
+    expect(sidebarStyles).toContain('@media (prefers-reduced-motion: reduce)');
+    expect(sidebarStyles).not.toContain('purple');
+  });
 });
