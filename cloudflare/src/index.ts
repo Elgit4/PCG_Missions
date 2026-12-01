@@ -3960,7 +3960,7 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
   }
 
   if(parts.length===5&&parts[4]==="attendance"&&request.method==="POST"){
-    const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now,"checkin");
+    const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now);
     if(!allowed) return json(403,{ok:false,error:{code:"EVENT_CHECKIN_NOT_AUTHORIZED"}},requestId,origin);
     if(event.status!=="published"||Date.parse(String(event.ends_at))<=Date.parse(now)) return json(409,{ok:false,error:{code:"EVENT_NOT_OPEN_FOR_ATTENDANCE"}},requestId,origin);
     const parsed=await readJsonBody(request,2048);
