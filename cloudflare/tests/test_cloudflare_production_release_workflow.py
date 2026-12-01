@@ -13,6 +13,7 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         cls.production = (WORKFLOWS / "cloudflare-production-worker-deploy.yml").read_text(encoding="utf-8")
         cls.preview = (WORKFLOWS / "cloudflare-preview-deploy.yml").read_text(encoding="utf-8")
         cls.restore = (WORKFLOWS / "cloudflare-d1-restore-rehearsal.yml").read_text(encoding="utf-8")
+        cls.restore_trigger = (WORKFLOWS / "cloudflare-d1-restore-rehearsal-trigger.yml").read_text(encoding="utf-8")
         cls.production_data_restore = (WORKFLOWS / "cloudflare-production-data-restore-rehearsal.yml").read_text(encoding="utf-8")
 
     def test_production_requires_full_restore_and_authenticated_acceptance(self):
@@ -28,6 +29,17 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("production-worker:\n    needs: [restore-rehearsal, production-data-restore-rehearsal]", self.production)
         self.assertIn("needs.production-data-restore-rehearsal.result == 'success'", self.production)
         self.assertIn("Require active Admin/Pastor owner and verify owner-directed deletion candidates before restore rehearsal", self.production)
+
+    def test_expensive_remote_restore_rehearsal_is_manual_only_unless_called_by_guarded_release(self):
+        self.assertIn("workflow_dispatch:", self.restore_trigger)
+        self.assertNotIn("\n  push:", self.restore_trigger)
+        self.assertNotIn("\n  pull_request:", self.restore_trigger)
+        self.assertIn("workflow_call:", self.restore)
+        self.assertIn("workflow_dispatch:", self.restore)
+        self.assertNotIn("\n  push:", self.restore)
+        self.assertNotIn("\n  pull_request:", self.restore)
+        self.assertIn("uses: ./.github/workflows/cloudflare-d1-restore-rehearsal.yml", self.production)
+        self.assertIn("needs: restore-rehearsal", self.production)
 
     def test_preview_and_production_health_gates_require_schema_53(self):
         self.assertIn("schema_version!==53", self.preview)
