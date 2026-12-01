@@ -79,6 +79,9 @@ class WebVisualPolishTests(unittest.TestCase):
         self.assertIn("height: 100dvh !important;", mobile)
         self.assertIn("border-radius: 0 16px 16px 0 !important;", mobile)
         self.assertIn("transform: translateX(-102%) !important;", mobile)
+        self.assertIn(".cmi-telegram-shell .cmi-telegram-sidebar", mobile)
+        self.assertIn("display: none !important;", mobile)
+        self.assertIn("width: 100% !important;", mobile)
         self.assertNotIn("backdrop-filter: blur", mobile)
         for effect in ("linear-gradient(", "radial-gradient(", "conic-gradient("):
             self.assertNotIn(effect, mobile)
