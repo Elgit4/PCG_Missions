@@ -1102,9 +1102,9 @@ async function deleteStaffAccount(
       (SELECT COUNT(*) FROM staff_team_membership
        WHERE staff_profile_id = ? AND revoked_at IS NULL
          AND (ends_at IS NULL OR ends_at > ?)) AS active_team_memberships,
-      (SELECT COUNT(*) FROM staff_area_coverage
+      (SELECT COUNT(*) FROM staff_team_membership
        WHERE staff_profile_id = ? AND revoked_at IS NULL
-         AND (ends_at IS NULL OR ends_at > ?)) AS active_area_coverages
+         AND (ends_at IS NULL OR ends_at > ?)) AS active_team_memberships
   `).bind(
     target.auth_user_id,
     target.auth_user_id, now,
@@ -1114,11 +1114,10 @@ async function deleteStaffAccount(
     target.id, now,
     target.id, branchId, now,
     target.id, now,
-    target.id, now,
   ).first<{
     open_followup_tasks: number; active_contact_assignments: number; active_event_assignments: number;
     active_prayer_assignments: number; active_care_assignments: number; active_sensitive_shares: number;
-    active_other_branch_roles: number; active_team_memberships: number; active_area_coverages: number;
+    active_other_branch_roles: number; active_team_memberships: number;
   }>();
   if (!responsibilities) {
     return json(500, { ok: false, error: { code: "STAFF_ACCOUNT_DELETE_CHECK_FAILED" } }, requestId, origin);
@@ -1143,7 +1142,7 @@ async function deleteStaffAccount(
     identity_anonymized: true,
     historical_references_preserved: true,
     active_team_memberships_revoked: Number(responsibilities.active_team_memberships),
-    active_service_area_coverages_revoked: Number(responsibilities.active_area_coverages),
+    historical_service_area_references_preserved: true,
   };
   const statements = [
     // Revoke memberships/coverage before account anonymization. Future-dated starts
@@ -1154,13 +1153,6 @@ async function deleteStaffAccount(
       WHERE staff_profile_id = ? AND revoked_at IS NULL
         AND (ends_at IS NULL OR ends_at > ?)
     `).bind(now, now, target.id, now),
-    env.DB.prepare(`
-      UPDATE staff_area_coverage
-      SET revoked_at = CASE WHEN starts_at > ? THEN starts_at ELSE ? END,
-          revoked_by = ?
-      WHERE staff_profile_id = ? AND revoked_at IS NULL
-        AND (ends_at IS NULL OR ends_at > ?)
-    `).bind(now, now, access.staff.profileId, target.id, now),
     env.DB.prepare(`
       UPDATE staff_invitation
       SET email = ?, full_name = 'Deleted staff member', phone_e164 = NULL
