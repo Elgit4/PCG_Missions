@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
@@ -64,6 +65,16 @@ test("authenticated acceptance exercises direct event attendance, branch denial,
   const d1Calls = [];
   const d1 = async (sql, params) => {
     d1Calls.push({ sql, params });
+    if (sql.includes("FROM event_idempotency_receipt")) {
+      assert.deepEqual(params, [eventId, "qa-attendance-test-123"]);
+      return [{
+        digest_type: "blob",
+        digest_length: 32,
+        digest_hex: createHash("sha256")
+          .update(JSON.stringify({ attendee_name: "Synthetic QA Guest", operation: "direct_event_attendance" }))
+          .digest("hex"),
+      }];
+    }
     assert.match(sql, /FROM event_checkin WHERE event_id=\? AND branch_id=\?/);
     assert.deepEqual(params, [eventId, branchId]);
     return [{ count: attendance.length }];
@@ -90,7 +101,7 @@ test("authenticated acceptance exercises direct event attendance, branch denial,
   assert.equal(calls[2].body.attendee_name, "Synthetic QA Guest");
   assert.equal(calls[4].body.attendee_name, "Synthetic QA Guest");
   assert.equal(calls[5].body.attendee_name, "Changed name for replay conflict");
-  assert.equal(d1Calls.length, 2);
+  assert.equal(d1Calls.length, 3);
 });
 
 test("authenticated event fixture no longer uses retired registration or capacity fields", () => {
