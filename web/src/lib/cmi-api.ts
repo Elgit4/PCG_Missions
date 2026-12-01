@@ -143,11 +143,23 @@ export interface EventCheckinRecord {
   id: string;
   event_id: string;
   branch_id: string;
-  registration_id: string;
+  registration_id: string | null;
   attendee_name_snapshot: string;
   checked_in_at: string;
   recorded_by: string;
-  source: "staff";
+  source: "staff" | "event_workspace";
+}
+export interface EventAttendanceWorkspace {
+  attendance: EventCheckinRecord[];
+}
+export interface EventAttendanceResult {
+  checkin: EventCheckinRecord;
+  replayed: boolean;
+  response_status: number;
+}
+export interface EventAttendanceInput {
+  idempotency_key: string;
+  attendee_name: string;
 }
 export interface EventStaffCheckinResult {
   checkin: EventCheckinRecord;
@@ -494,12 +506,13 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
     if (suffix === "/events" && (verb === "GET" || verb === "POST")) return "/api/v1/events";
     if (/^\/events\/[^/]+$/.test(suffix) && (verb === "GET" || verb === "PATCH")) return "/api/v1" + suffix;
     if (/^\/events\/[^/]+\/cancel$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
-    if (/^\/events\/[^/]+\/registrations$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
+    if (/^\/events\/[^/]+\/attendance$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
+
     if (/^\/events\/[^/]+\/assignments$/.test(suffix) && verb === "GET") return "/api/v1" + suffix;
     if (/^\/events\/[^/]+\/(staff-assignments|team-assignments)$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     if (/^\/events\/[^/]+\/(staff-assignments|team-assignments)\/[^/]+\/revoke$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
-    if (/^\/events\/[^/]+\/staff-registration\/(open|close)$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
-    if (/^\/events\/[^/]+\/registrations\/[^/]+\/(check-in|cancel)$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
+
+
     if (/^\/events\/[^/]+\/closeout$/.test(suffix) && verb === "GET") return "/api/v1" + suffix;
     if (/^\/events\/[^/]+\/closeout\/(submit|review)$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     return null;
@@ -939,41 +952,24 @@ export class CmiApiClient {
   }
 
 
-  openStaffEventRegistration(branchId: string, eventId: string) {
-    return this.request<EventDraftRecord>(
+  listEventAttendance(branchId: string, eventId: string) {
+    return this.request<EventAttendanceWorkspace>(
       "event-operations",
-      "/events/" + encodeURIComponent(eventId) + "/staff-registration/open",
-      { method: "POST", query: { branch_id: branchId } },
-    );
-  }
-  closeStaffEventRegistration(branchId: string, eventId: string) {
-    return this.request<EventDraftRecord>(
-      "event-operations",
-      "/events/" + encodeURIComponent(eventId) + "/staff-registration/close",
-      { method: "POST", query: { branch_id: branchId } },
-    );
-  }
-  listEventRegistrations(branchId: string, eventId: string) {
-    return this.request<EventRegistrationWorkspace>(
-      "event-operations",
-      "/events/" + encodeURIComponent(eventId) + "/registrations",
+      "/events/" + encodeURIComponent(eventId) + "/attendance",
       { query: { branch_id: branchId } },
     );
   }
-  registerEventAttendee(
+  recordEventAttendance(
     branchId: string,
     eventId: string,
-    input: EventStaffRegistrationInput,
+    input: EventAttendanceInput,
   ) {
-    return this.request<EventStaffRegistrationResult>(
+    return this.request<EventAttendanceResult>(
       "event-operations",
-      "/events/" + encodeURIComponent(eventId) + "/registrations",
+      "/events/" + encodeURIComponent(eventId) + "/attendance",
       { method: "POST", query: { branch_id: branchId }, body: input },
     );
   }
-
-
-
 
   getEventCloseout(branchId: string, eventId: string) {
     return this.request<EventCloseoutWorkspace>(
