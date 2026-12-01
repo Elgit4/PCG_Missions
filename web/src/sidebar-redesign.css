@@ -72,10 +72,10 @@
 }
 .cmi-telegram-shell .cmi-sidebar-layout-toggle {
   display: inline-flex;
-  width: 39px;
-  min-width: 39px;
-  height: 39px;
-  min-height: 39px;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
   align-items: center;
   justify-content: center;
   border: 1px solid #34485f;
@@ -93,7 +93,7 @@
 .cmi-telegram-shell .cmi-sidebar-search {
   display: flex;
   min-width: 0;
-  height: 39px;
+  height: 44px;
   flex: 1 1 auto;
   align-items: center;
   gap: 7px;
@@ -173,7 +173,7 @@
 .cmi-telegram-shell .cmi-nav button {
   display: flex;
   width: 100%;
-  min-height: 42px;
+  min-height: 44px;
   align-items: center;
   gap: 11px;
   padding: 0 11px;
@@ -269,10 +269,10 @@
   font-size: 9px;
 }
 .cmi-telegram-shell .cmi-user-card > button {
-  width: 34px;
-  min-width: 34px;
-  height: 34px;
-  min-height: 34px;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
   border: 1px solid transparent;
   border-radius: 10px;
   background: transparent;
@@ -327,6 +327,14 @@
 }
 .cmi-telegram-shell .cmi-sidebar-scrim {
   display: none;
+}
+.cmi-telegram-shell .cmi-nav button:focus-visible,
+.cmi-telegram-shell .cmi-sidebar-layout-toggle:focus-visible,
+.cmi-telegram-shell .cmi-sidebar-search-clear:focus-visible,
+.cmi-telegram-shell .cmi-sidebar-mobile-trigger:focus-visible,
+.cmi-telegram-shell .cmi-user-card > button:focus-visible {
+  outline: 2px solid #9bc5f1;
+  outline-offset: 2px;
 }
 
 .cmi-telegram-shell.is-sidebar-collapsed .cmi-telegram-sidebar {
@@ -466,10 +474,10 @@
   }
   .cmi-telegram-shell .cmi-sidebar-mobile-trigger {
     display: inline-flex;
-    width: 40px;
-    min-width: 40px;
-    height: 40px;
-    min-height: 40px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
     align-items: center;
     justify-content: center;
     border: 1px solid var(--cmi-stroke);
@@ -528,8 +536,8 @@
     z-index: 90;
   }
   .cmi-telegram-shell .cmi-sidebar-layout-toggle {
-    width: 39px;
-    min-width: 39px;
+    width: 44px;
+    min-width: 44px;
   }
 }
 
