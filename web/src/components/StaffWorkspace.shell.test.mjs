@@ -170,3 +170,23 @@ describe('Telegram-inspired workspace navigation', () => {
     expect(sidebarStyles).not.toContain('purple');
   });
 });
+
+
+function luminance(hex) {
+  const values = hex.replace("#", "").match(/../g).map((part) => parseInt(part, 16) / 255)
+    .map((value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * values[0] + 0.7152 * values[1] + 0.0722 * values[2];
+}
+
+function contrastRatio(foreground, background) {
+  const [lighter, darker] = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+it('meets WCAG AA contrast for primary and secondary sidebar text', () => {
+  expect(contrastRatio("#c0ccda", "#172638")).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio("#8fa2b8", "#172638")).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio("#9aacc0", "#203247")).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio("#f5f9ff", "#263f5b")).toBeGreaterThanOrEqual(4.5);
+  expect(sidebarStyles).toContain(":focus-visible");
+});
