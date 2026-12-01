@@ -3,11 +3,11 @@ import { describe, expect, it } from "vitest";
 
 const css = readFileSync(new URL("./frontend-system.css", import.meta.url), "utf8");
 
-function token(block: string, name: string): string | null {
+function token(block, name) {
   return block.match(new RegExp("--" + name + ":\\s*(#[0-9a-f]{6})", "i"))?.[1] ?? null;
 }
 
-function luminance(hex: string): number {
+function luminance(hex) {
   const channels = [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16) / 255);
   const linear = channels.map((value) =>
     value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4,
@@ -15,7 +15,7 @@ function luminance(hex: string): number {
   return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
 }
 
-function contrast(foreground: string, background: string): number {
+function contrast(foreground, background) {
   const a = luminance(foreground);
   const b = luminance(background);
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
@@ -40,9 +40,9 @@ describe("PCG frontend system", () => {
     expect(ink).toBeTruthy();
     expect(copy).toBeTruthy();
     expect(copySoft).toBeTruthy();
-    expect(contrast(ink!, "#ffffff")).toBeGreaterThanOrEqual(7);
-    expect(contrast(copy!, "#ffffff")).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(copySoft!, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(ink, "#ffffff")).toBeGreaterThanOrEqual(7);
+    expect(contrast(copy, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(copySoft, "#ffffff")).toBeGreaterThanOrEqual(4.5);
   });
 
   it("keeps dark-mode normal and secondary copy at WCAG AA contrast", () => {
@@ -52,9 +52,9 @@ describe("PCG frontend system", () => {
     expect(ink).toBeTruthy();
     expect(copy).toBeTruthy();
     expect(copySoft).toBeTruthy();
-    expect(contrast(ink!, "#17251e")).toBeGreaterThanOrEqual(7);
-    expect(contrast(copy!, "#17251e")).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(copySoft!, "#17251e")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(ink, "#17251e")).toBeGreaterThanOrEqual(7);
+    expect(contrast(copy, "#17251e")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(copySoft, "#17251e")).toBeGreaterThanOrEqual(4.5);
   });
 
   it("does not introduce purple palette values or force a single color scheme", () => {
