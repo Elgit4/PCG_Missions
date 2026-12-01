@@ -1,104 +1,301 @@
--- Reconcile only staff records already marked by the owner-directed account-reset audit.
--- This script never deletes or anonymizes a staff profile or ministry history.
--- It is safe to rerun: status updates are conditional and audit IDs are deterministic.
+-- Reconcile only the two owner-directed account-reset identities verified by the
+-- production preflight. Match the application deletion contract: remove credentials and
+-- personal identifiers, revoke access, and preserve non-identifying ministry/audit history.
+-- This script is intentionally idempotent. The release workflow rechecks active work
+-- immediately before execution; schema-53 triggers independently reject unsafe deletion.
 
+-- Revoke the only permitted legacy assignment: the owner-audited Team Leader grant.
+-- Any other active role remains in place and causes the schema-53 deletion guard to fail closed.
+UPDATE staff_role_assignment
+SET revoked_at = CASE
+      WHEN starts_at > strftime('%Y-%m-%dT%H:%M:%fZ','now') THEN starts_at
+      ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now')
+    END,
+    revoked_by = (
+      SELECT aa.actor_profile_id
+      FROM staff_access_audit aa
+      WHERE aa.target_profile_id = staff_role_assignment.staff_profile_id
+        AND aa.action = 'account_deactivated'
+        AND json_extract(aa.metadata, '$.operation') = 'owner_directed_account_reset'
+      ORDER BY aa.created_at DESC, aa.id DESC
+      LIMIT 1
+    ),
+    reason = 'Owner-directed permanent account deletion; preserve ministry audit history.'
+WHERE revoked_at IS NULL
+  AND (ends_at IS NULL OR ends_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  AND role_id = (SELECT id FROM role WHERE code = 'team_leader')
+  AND EXISTS (
+    SELECT 1 FROM staff_profile target
+    JOIN staff_access_audit owner_audit ON owner_audit.target_profile_id = target.id
+    WHERE target.id = staff_role_assignment.staff_profile_id
+      AND owner_audit.action = 'account_deactivated'
+      AND json_extract(owner_audit.metadata, '$.operation') = 'owner_directed_account_reset'
+  );
+
+-- Preserve an immutable audit event for the role assignment retired above.
+INSERT OR IGNORE INTO staff_access_audit
+  (id, branch_id, actor_profile_id, target_profile_id, action, reason, metadata, created_at)
+SELECT
+  'owner-reset-deletion-role-revoked-' || assignment.id,
+  assignment.branch_id,
+  assignment.revoked_by,
+  assignment.staff_profile_id,
+  'role_revoked',
+  'Owner-directed permanent account deletion; preserve ministry audit history.',
+  json_object(
+    'operation', 'owner_directed_account_deletion_reconciled',
+    'assignment_id', assignment.id,
+    'role_code', role.code,
+    'identity_anonymized', 1
+  ),
+  strftime('%Y-%m-%dT%H:%M:%fZ','now')
+FROM staff_role_assignment assignment
+JOIN role ON role.id = assignment.role_id AND role.code = 'team_leader'
+WHERE assignment.revoked_at IS NOT NULL
+  AND assignment.revoked_by IS NOT NULL
+  AND assignment.reason = 'Owner-directed permanent account deletion; preserve ministry audit history.'
+  AND EXISTS (
+    SELECT 1 FROM staff_access_audit owner_audit
+    WHERE owner_audit.target_profile_id = assignment.staff_profile_id
+      AND owner_audit.action = 'account_deactivated'
+      AND json_extract(owner_audit.metadata, '$.operation') = 'owner_directed_account_reset'
+  );
+
+-- Retire any active memberships before anonymizing the staff profile.
+UPDATE staff_team_membership
+SET revoked_at = CASE
+      WHEN starts_at > strftime('%Y-%m-%dT%H:%M:%fZ','now') THEN starts_at
+      ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now')
+    END
+WHERE revoked_at IS NULL
+  AND (ends_at IS NULL OR ends_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  AND EXISTS (
+    SELECT 1 FROM staff_access_audit owner_audit
+    WHERE owner_audit.target_profile_id = staff_team_membership.staff_profile_id
+      AND owner_audit.action = 'account_deactivated'
+      AND json_extract(owner_audit.metadata, '$.operation') = 'owner_directed_account_reset'
+  );
+
+-- Mark the account deleted before anonymizing accepted invitation PII. Migration 0053
+-- deliberately permits invitation PII changes only after this deletion tombstone exists.
 UPDATE staff_profile
 SET account_status = 'inactive',
     deactivated_at = COALESCE(deactivated_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     account_status_changed_by = (
-      SELECT aa.actor_profile_id FROM staff_access_audit aa
+      SELECT aa.actor_profile_id
+      FROM staff_access_audit aa
       WHERE aa.target_profile_id = staff_profile.id
         AND aa.action = 'account_deactivated'
         AND json_extract(aa.metadata, '$.operation') = 'owner_directed_account_reset'
-      ORDER BY aa.created_at DESC LIMIT 1
+      ORDER BY aa.created_at DESC, aa.id DESC
+      LIMIT 1
     ),
     account_status_changed_branch_id = (
-      SELECT aa.branch_id FROM staff_access_audit aa
+      SELECT aa.branch_id
+      FROM staff_access_audit aa
       WHERE aa.target_profile_id = staff_profile.id
         AND aa.action = 'account_deactivated'
         AND json_extract(aa.metadata, '$.operation') = 'owner_directed_account_reset'
-      ORDER BY aa.created_at DESC LIMIT 1
+      ORDER BY aa.created_at DESC, aa.id DESC
+      LIMIT 1
     ),
-    account_status_reason = 'Owner-directed removal of login access; preserve ministry history.',
+    account_status_reason = 'Owner-directed permanent account deletion; preserve ministry audit history.',
+    deleted_at = COALESCE(deleted_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    deleted_by_profile_id = (
+      SELECT aa.actor_profile_id
+      FROM staff_access_audit aa
+      WHERE aa.target_profile_id = staff_profile.id
+        AND aa.action = 'account_deactivated'
+        AND json_extract(aa.metadata, '$.operation') = 'owner_directed_account_reset'
+      ORDER BY aa.created_at DESC, aa.id DESC
+      LIMIT 1
+    ),
+    deletion_branch_id = (
+      SELECT aa.branch_id
+      FROM staff_access_audit aa
+      WHERE aa.target_profile_id = staff_profile.id
+        AND aa.action = 'account_deactivated'
+        AND json_extract(aa.metadata, '$.operation') = 'owner_directed_account_reset'
+      ORDER BY aa.created_at DESC, aa.id DESC
+      LIMIT 1
+    ),
+    full_name = 'Deleted staff member',
+    email = NULL,
+    phone_e164 = NULL,
+    last_active_at = NULL,
+    must_change_password = 0,
+    password_setup_expires_at = NULL,
+    password_changed_at = NULL,
     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-WHERE account_status = 'active'
-  AND deactivated_at IS NULL
-  AND must_change_password = 1
-  AND (password_setup_expires_at IS NULL OR datetime(password_setup_expires_at) < datetime('now'))
-  AND NOT EXISTS (
-    SELECT 1 FROM staff_role_assignment a
-    WHERE a.staff_profile_id = staff_profile.id AND a.revoked_at IS NULL
-      AND datetime(a.starts_at) <= datetime('now')
-      AND (a.ends_at IS NULL OR datetime(a.ends_at) > datetime('now'))
-  )
-  AND NOT EXISTS (SELECT 1 FROM session se WHERE se.userId = staff_profile.auth_user_id)
+WHERE deleted_at IS NULL
   AND EXISTS (
-    SELECT 1 FROM staff_access_audit aa
-    WHERE aa.target_profile_id = staff_profile.id AND aa.action = 'account_deactivated'
-      AND json_extract(aa.metadata, '$.operation') = 'owner_directed_account_reset'
+    SELECT 1 FROM staff_access_audit owner_audit
+    WHERE owner_audit.target_profile_id = staff_profile.id
+      AND owner_audit.action = 'account_deactivated'
+      AND json_extract(owner_audit.metadata, '$.operation') = 'owner_directed_account_reset'
   );
 
--- Correct the earlier access-audit claim without erasing the identity or ministry history.
-INSERT OR IGNORE INTO staff_access_audit
+-- Remove accepted invitation identity fields only after the staff deletion tombstone exists.
+UPDATE staff_invitation
+SET email = 'deleted+' || lower(hex(randomblob(16))) || '@deleted.invalid',
+    full_name = 'Deleted staff member',
+    phone_e164 = NULL
+WHERE accepted_profile_id IN (
+  SELECT target.id
+  FROM staff_profile target
+  WHERE target.deleted_at IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM staff_access_audit owner_audit
+      WHERE owner_audit.target_profile_id = target.id
+        AND owner_audit.action = 'account_deactivated'
+        AND json_extract(owner_audit.metadata, '$.operation') = 'owner_directed_account_reset'
+    )
+);
+
+-- Scrub pending reset-request PII, then remove all authentication and delivery credentials.
+UPDATE staff_password_reset_request
+SET target_profile_id = NULL,
+    email_normalized = NULL,
+    email_fingerprint = lower(hex(randomblob(32)))
+WHERE target_profile_id IN (
+  SELECT target.id FROM staff_profile target
+  WHERE target.deleted_at IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM staff_access_audit owner_audit
+      WHERE owner_audit.target_profile_id = target.id
+        AND owner_audit.action = 'account_deactivated'
+        AND json_extract(owner_audit.metadata, '$.operation') = 'owner_directed_account_reset'
+    )
+);
+
+DELETE FROM staff_notification
+WHERE recipient_user_id IN (
+  SELECT target.auth_user_id FROM staff_profile target
+  WHERE target.deleted_at IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM staff_access_audit owner_audit
+      WHERE owner_audit.target_profile_id = target.id
+        AND owner_audit.action = 'account_deactivated'
+        AND json_extract(owner_audit.metadata, '$.operation') = 'owner_directed_account_reset'
+    )
+);
+
+DELETE FROM staff_push_subscription
+WHERE staff_profile_id IN (
+  SELECT target.id FROM staff_profile target
+  WHERE target.deleted_at IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM staff_access_audit owner_audit
+      WHERE owner_audit.target_profile_id = target.id
+        AND owner_audit.action = 'account_deactivated'
+        AND json_extract(owner_audit.metadata, '$.operation') = 'owner_directed_account_reset'
+    )
+);
+
+DELETE FROM verification
+WHERE lower(identifier) IN (
+  SELECT lower(COALESCE(target.email, owner_audit_email.email))
+  FROM staff_profile target
+  LEFT JOIN (
+    SELECT target_profile_id, MAX(created_at) AS latest_at
+    FROM staff_access_audit
+    WHERE action = 'account_deactivated'
+      AND json_extract(metadata, '$.operation') = 'owner_directed_account_reset'
+    GROUP BY target_profile_id
+  ) latest ON latest.target_profile_id = target.id
+  LEFT JOIN staff_access_audit owner_audit_email
+    ON owner_audit_email.target_profile_id = target.id
+   AND owner_audit_email.created_at = latest.latest_at
+   AND owner_audit_email.action = 'account_deactivated'
+   AND json_extract(owner_audit_email.metadata, '$.operation') = 'owner_directed_account_reset'
+  WHERE target.deleted_at IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM staff_access_audit owner_audit
+      WHERE owner_audit.target_profile_id = target.id
+        AND owner_audit.action = 'account_deactivated'
+        AND json_extract(owner_audit.metadata, '$.operation') = 'owner_directed_account_reset'
+    )
+);
+
+DELETE FROM session
+WHERE userId IN (
+  SELECT target.auth_user_id FROM staff_profile target
+  WHERE target.deleted_at IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM staff_access_audit owner_audit
+      WHERE owner_audit.target_profile_id = target.id
+        AND owner_audit.action = 'account_deactivated'
+        AND json_extract(owner_audit.metadata, '$.operation') = 'owner_directed_account_reset'
+    )
+);
+
+DELETE FROM account
+WHERE userId IN (
+  SELECT target.auth_user_id FROM staff_profile target
+  WHERE target.deleted_at IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM staff_access_audit owner_audit
+      WHERE owner_audit.target_profile_id = target.id
+        AND owner_audit.action = 'account_deactivated'
+        AND json_extract(owner_audit.metadata, '$.operation') = 'owner_directed_account_reset'
+    )
+);
+
+-- Keep only a non-routable, non-identifying auth-user tombstone for historical references.
+UPDATE "user"
+SET name = 'Deleted staff member',
+    email = 'deleted+' || lower(hex(randomblob(16))) || '@deleted.invalid',
+    emailVerified = 0,
+    image = NULL,
+    updatedAt = CAST(strftime('%s','now') AS INTEGER) * 1000
+WHERE id IN (
+  SELECT target.auth_user_id FROM staff_profile target
+  WHERE target.deleted_at IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM staff_access_audit owner_audit
+      WHERE owner_audit.target_profile_id = target.id
+        AND owner_audit.action = 'account_deactivated'
+        AND json_extract(owner_audit.metadata, '$.operation') = 'owner_directed_account_reset'
+    )
+);
+
+-- Append a deletion audit exactly once per affected owner-directed account.
+INSERT OR IGNORE INTO staff_account_deletion_audit
   (id, branch_id, actor_profile_id, target_profile_id, action, reason, metadata, created_at)
 SELECT
-  'owner-reset-reconciled-' || s.id, sa.branch_id, sa.actor_profile_id, s.id,
-  'account_deactivated',
-  'Reconciled owner-directed login removal; identity retained for ministry history.',
-  json_object('operation','owner_directed_account_reset_reconciled',
-              'identity_anonymized',0,
-              'identity_retained_for_ministry_history',1,
-              'prior_audit_id',aa.id),
-  strftime('%Y-%m-%dT%H:%M:%fZ','now')
-FROM staff_profile s
-JOIN staff_account_audit sa
-  ON sa.target_profile_id=s.id AND sa.action='account_deactivated'
- AND sa.reason='Owner-directed removal of login access; preserve ministry history.'
- AND sa.created_at=s.updated_at
-JOIN staff_access_audit aa
-  ON aa.target_profile_id=s.id AND aa.action='account_deactivated'
- AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset'
-WHERE s.account_status='inactive' AND s.deactivated_at IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM staff_access_audit existing WHERE existing.id='owner-reset-reconciled-'||s.id);
-
--- Revoke only the still-effective team_leader assignment of an already inactive,
--- owner-audited profile with no session. No other role or staff record is touched.
-UPDATE staff_role_assignment
-SET revoked_at=COALESCE(revoked_at,strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-    revoked_by=(
-      SELECT aa.actor_profile_id FROM staff_access_audit aa
-      WHERE aa.target_profile_id=staff_role_assignment.staff_profile_id
-        AND aa.action='account_deactivated'
-        AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset'
-      ORDER BY aa.created_at DESC LIMIT 1
-    ),
-    reason='Owner-directed removal of login access; preserve ministry history.'
-WHERE revoked_at IS NULL
-  AND role_id=(SELECT id FROM role WHERE code='team_leader')
-  AND EXISTS (SELECT 1 FROM staff_profile s WHERE s.id=staff_role_assignment.staff_profile_id
-    AND (s.account_status<>'active' OR s.deactivated_at IS NOT NULL))
-  AND NOT EXISTS (SELECT 1 FROM session se JOIN staff_profile s ON s.auth_user_id=se.userId
-    WHERE s.id=staff_role_assignment.staff_profile_id)
-  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=staff_role_assignment.staff_profile_id
-    AND aa.action='account_deactivated'
-    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset');
-
--- Preserve an immutable audit event for the stale role grant that was revoked.
-INSERT OR IGNORE INTO staff_access_audit
-  (id, branch_id, actor_profile_id, target_profile_id, action, reason, metadata, created_at)
-SELECT
-  'owner-reset-role-revoked-'||a.id, a.branch_id, a.revoked_by, a.staff_profile_id,
-  'role_revoked',
-  'Reconciled owner-directed login removal by revoking the remaining team_leader assignment.',
-  json_object('operation','owner_directed_account_reset_reconciled',
-              'assignment_id',a.id,'role_code',r.code),
-  strftime('%Y-%m-%dT%H:%M:%fZ','now')
-FROM staff_role_assignment a
-JOIN role r ON r.id=a.role_id AND r.code='team_leader'
-WHERE a.revoked_at IS NOT NULL
-  AND a.reason='Owner-directed removal of login access; preserve ministry history.'
-  AND a.revoked_by IS NOT NULL
-  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=a.staff_profile_id
-    AND aa.action='account_deactivated'
-    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')
-  AND NOT EXISTS (SELECT 1 FROM staff_access_audit existing WHERE existing.id='owner-reset-role-revoked-'||a.id);
+  'owner-reset-deletion-audit-' || target.id,
+  (
+    SELECT aa.branch_id FROM staff_access_audit aa
+    WHERE aa.target_profile_id = target.id
+      AND aa.action = 'account_deactivated'
+      AND json_extract(aa.metadata, '$.operation') = 'owner_directed_account_reset'
+    ORDER BY aa.created_at DESC, aa.id DESC
+    LIMIT 1
+  ),
+  (
+    SELECT aa.actor_profile_id FROM staff_access_audit aa
+    WHERE aa.target_profile_id = target.id
+      AND aa.action = 'account_deactivated'
+      AND json_extract(aa.metadata, '$.operation') = 'owner_directed_account_reset'
+    ORDER BY aa.created_at DESC, aa.id DESC
+    LIMIT 1
+  ),
+  target.id,
+  'account_deleted',
+  'Owner-directed permanent account deletion; preserve ministry audit history.',
+  json_object(
+    'operation', 'owner_directed_account_deletion_reconciled',
+    'credentials_removed', 1,
+    'sessions_revoked', 1,
+    'identity_anonymized', 1,
+    'historical_references_preserved', 1
+  ),
+  COALESCE(target.deleted_at, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+FROM staff_profile target
+WHERE target.deleted_at IS NOT NULL
+  AND EXISTS (
+    SELECT 1 FROM staff_access_audit owner_audit
+    WHERE owner_audit.target_profile_id = target.id
+      AND owner_audit.action = 'account_deactivated'
+      AND json_extract(owner_audit.metadata, '$.operation') = 'owner_directed_account_reset'
+  );

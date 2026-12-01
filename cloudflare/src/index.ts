@@ -1186,16 +1186,39 @@ async function deleteStaffAccount(
         AND (ends_at IS NULL OR ends_at > ?)
     `).bind(now, now, target.id, now),
     env.DB.prepare(`
-      UPDATE staff_invitation
-      SET email = ?, full_name = 'Deleted staff member', phone_e164 = NULL
-      WHERE accepted_profile_id = ?
-    `).bind(tombstoneEmail, target.id),
-    env.DB.prepare(`
       UPDATE staff_password_reset_request
       SET target_profile_id = NULL, email_normalized = NULL,
           email_fingerprint = lower(hex(randomblob(32)))
       WHERE target_profile_id = ?
     `).bind(target.id),
+    env.DB.prepare(`
+      UPDATE staff_profile
+      SET account_status = 'inactive',
+          deactivated_at = ?,
+          account_status_changed_by = ?,
+          account_status_changed_branch_id = ?,
+          account_status_reason = ?,
+          deleted_at = ?,
+          deleted_by_profile_id = ?,
+          deletion_branch_id = ?,
+          full_name = 'Deleted staff member',
+          email = NULL,
+          phone_e164 = NULL,
+          last_active_at = NULL,
+          must_change_password = 0,
+          password_setup_expires_at = NULL,
+          password_changed_at = NULL,
+          updated_at = ?
+      WHERE id = ? AND deleted_at IS NULL
+    `).bind(
+      now, access.staff.profileId, branchId, reason,
+      now, access.staff.profileId, branchId, now, target.id,
+    ),
+    env.DB.prepare(`
+      UPDATE staff_invitation
+      SET email = ?, full_name = 'Deleted staff member', phone_e164 = NULL
+      WHERE accepted_profile_id = ?
+    `).bind(tombstoneEmail, target.id),
     env.DB.prepare("DELETE FROM staff_notification WHERE recipient_user_id = ?").bind(target.auth_user_id),
     env.DB.prepare("DELETE FROM staff_push_subscription WHERE staff_profile_id = ?").bind(target.id),
     env.DB.prepare("DELETE FROM verification WHERE lower(identifier) = lower(?)").bind(target.login_email ?? ""),
