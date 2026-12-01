@@ -128,6 +128,11 @@ jobs:
               (SELECT COUNT(DISTINCT aa.target_profile_id) FROM staff_access_audit aa
                 WHERE aa.action='account_deactivated'
                   AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset') AS owner_directed_targets,
+              (SELECT COUNT(*) FROM staff_profile s
+                WHERE s.deleted_at IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
+                    AND aa.action='account_deactivated'
+                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_deleted_profiles,
               (SELECT COUNT(*) FROM staff_role_assignment a
                 JOIN staff_profile s ON s.id=a.staff_profile_id
                 JOIN role r ON r.id=a.role_id
@@ -205,6 +210,7 @@ jobs:
             owner_directed_stale_assignments: Number(row.owner_directed_stale_assignments),
             production_event_flyer_references: Number(row.production_event_flyer_references),
             owner_directed_targets: Number(row.owner_directed_targets),
+            owner_directed_deleted_profiles: Number(row.owner_directed_deleted_profiles),
             owner_directed_non_team_leader_roles: Number(row.owner_directed_non_team_leader_roles),
             owner_directed_team_leader_roles: Number(row.owner_directed_team_leader_roles),
             owner_directed_active_responsibilities: Number(row.owner_directed_active_responsibilities),
@@ -222,7 +228,7 @@ jobs:
           const ownerDirectedCleanupIsExact =
             summary.owner_directed_orphan_profiles <= 1 &&
             summary.owner_directed_stale_assignments <= 1 &&
-            summary.owner_directed_targets === summary.owner_directed_orphan_profiles + summary.owner_directed_stale_assignments &&
+            summary.owner_directed_targets === summary.owner_directed_orphan_profiles + summary.owner_directed_stale_assignments + summary.owner_directed_deleted_profiles &&
             summary.active_profiles_without_role === summary.owner_directed_orphan_profiles &&
             summary.invalid_first_login_setups === summary.owner_directed_orphan_profiles &&
             summary.assignments_on_inactive_profiles === summary.owner_directed_stale_assignments &&

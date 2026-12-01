@@ -603,7 +603,25 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         script = (Path(__file__).resolve().parents[1] / "scripts" /
                   "reconcile_owner_directed_staff_cleanup.sql").read_text(encoding="utf-8")
         self.db.executescript(script)
+        first_tombstones = self.db.execute(
+            'SELECT email FROM "user" WHERE id IN (\'cleanup-orphan-user\',\'cleanup-inactive-user\') ORDER BY id'
+        ).fetchall()
+        first_invitations = self.db.execute(
+            "SELECT email FROM staff_invitation WHERE id='cleanup-inactive-invitation'"
+        ).fetchone()
         self.db.executescript(script)
+        self.assertEqual(
+            self.db.execute(
+                'SELECT email FROM "user" WHERE id IN (\'cleanup-orphan-user\',\'cleanup-inactive-user\') ORDER BY id'
+            ).fetchall(),
+            first_tombstones,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT email FROM staff_invitation WHERE id='cleanup-inactive-invitation'"
+            ).fetchone(),
+            first_invitations,
+        )
 
         for profile_id in ("cleanup-orphan-profile", "cleanup-inactive-profile"):
             self.assertEqual(

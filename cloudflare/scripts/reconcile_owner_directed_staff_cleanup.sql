@@ -150,6 +150,14 @@ WHERE accepted_profile_id IN (
         AND owner_audit.action = 'account_deactivated'
         AND json_extract(owner_audit.metadata, '$.operation') = 'owner_directed_account_reset'
     )
+)
+AND NOT (
+  full_name = 'Deleted staff member'
+  AND phone_e164 IS NULL
+  AND length(email) = 56
+  AND substr(email, 1, 8) = 'deleted+'
+  AND substr(email, 9, 32) NOT GLOB '*[^0-9a-f]*'
+  AND substr(email, -16) = '@deleted.invalid'
 );
 
 -- Scrub pending reset-request PII, then remove all authentication and delivery credentials.
@@ -246,6 +254,15 @@ WHERE id IN (
         AND owner_audit.action = 'account_deactivated'
         AND json_extract(owner_audit.metadata, '$.operation') = 'owner_directed_account_reset'
     )
+)
+AND NOT (
+  name = 'Deleted staff member'
+  AND emailVerified = 0
+  AND image IS NULL
+  AND length(email) = 56
+  AND substr(email, 1, 8) = 'deleted+'
+  AND substr(email, 9, 32) NOT GLOB '*[^0-9a-f]*'
+  AND substr(email, -16) = '@deleted.invalid'
 );
 
 -- Append a deletion audit exactly once per affected owner-directed account.
