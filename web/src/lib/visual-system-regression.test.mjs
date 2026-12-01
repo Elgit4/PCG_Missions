@@ -28,8 +28,9 @@ describe('visual system regression contracts', () => {
   });
 
   it('keeps the actual sidebar layout toggle compact', () => {
-    expect(stylesheet).toMatch(/\\.cmi-sidebar-layout-toggle\\s*\\{[^}]*width:\\s*34px/s);
-    expect(stylesheet).toMatch(/\\.cmi-sidebar-layout-toggle\\s*\\{[^}]*min-height:\\s*34px/s);
+    const sidebarToggle = stylesheet.split(".cmi-sidebar-layout-toggle {")[1]?.split("}")[0] ?? "";
+    expect(sidebarToggle).toContain("width: 34px !important;");
+    expect(sidebarToggle).toContain("min-height: 34px !important;");
   });
 });
 
