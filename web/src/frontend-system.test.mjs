@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const css = readFileSync(new URL("../frontend-system.css", import.meta.url), "utf8");
+const css = readFileSync(new URL("./frontend-system.css", import.meta.url), "utf8");
 
 function token(block: string, name: string): string | null {
   return block.match(new RegExp("--" + name + ":\\s*(#[0-9a-f]{6})", "i"))?.[1] ?? null;
