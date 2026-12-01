@@ -92,7 +92,14 @@ test("authenticated acceptance exercises direct event attendance, branch denial,
     workerCookie: "assigned",
   });
 
-  assert.deepEqual(result, { attendanceId: attendeeId, attendanceCount: 1 });
+  assert.deepEqual(result, {
+    attendanceId: attendeeId,
+    attendanceCount: 1,
+    crossBranchDenied: true,
+    unassignedDenied: true,
+    sameKeyReplayPassed: true,
+    conflictingKeyRejected: true,
+  });
   assert.equal(attendance.length, 1);
   assert.equal(calls.length, 6);
   assert.deepEqual(calls.map((call) => call.method), ["POST", "POST", "POST", "GET", "POST", "POST"]);
@@ -102,6 +109,15 @@ test("authenticated acceptance exercises direct event attendance, branch denial,
   assert.equal(calls[4].body.attendee_name, "Synthetic QA Guest");
   assert.equal(calls[5].body.attendee_name, "Changed name for replay conflict");
   assert.equal(d1Calls.length, 3);
+});
+
+test("authenticated acceptance summary records direct attendance outcomes without retired registration variables", () => {
+  const runner = readFileSync(new URL("../scripts/run_authenticated_acceptance.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(runner, /unassignedRegistration|unassignedCheckin/);
+  assert.match(runner, /crossBranchAttendanceDenied: eventAttendance\.crossBranchDenied === true/);
+  assert.match(runner, /unassignedAttendanceDenied: eventAttendance\.unassignedDenied === true/);
+  assert.match(runner, /directAttendanceReplayPassed: eventAttendance\.sameKeyReplayPassed === true/);
+  assert.match(runner, /conflictingAttendanceKeyRejected: eventAttendance\.conflictingKeyRejected === true/);
 });
 
 test("authenticated event fixture no longer uses retired registration or capacity fields", () => {
