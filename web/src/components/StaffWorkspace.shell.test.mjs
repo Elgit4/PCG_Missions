@@ -170,6 +170,11 @@ describe('Telegram-inspired workspace navigation', () => {
     expect(sidebarStyles).toContain('@media (prefers-reduced-motion: reduce)');
     expect(sidebarStyles).not.toContain('purple');
   });
+
+  it('uses a valid non-interactive wrapper for the navigation search controls', () => {
+    expect(workspace).toContain('<div className="cmi-sidebar-search">');
+    expect(workspace).not.toMatch(/<label className="cmi-sidebar-search">[\\s\\S]*?<\\/label>/);
+  });
 });
 
 
