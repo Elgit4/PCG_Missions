@@ -46,7 +46,7 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("owner_directed_orphan_profiles", self.production)
         self.assertIn("owner_directed_stale_assignments", self.production)
         self.assertIn("scripts/reconcile_owner_directed_staff_cleanup.sql", self.production)
-        self.assertIn("staff_account_audit", self.production)
+        self.assertIn("staff_account_deletion_audit", self.production)
         self.assertIn("owner_directed_role_revocation_audits", self.production)
         self.assertIn("owner_directed_deletion_audits", self.production)
         self.assertIn("owner_directed_credentials_remaining", self.production)
@@ -82,6 +82,7 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
             self.assertIn(statement, cleanup)
         self.assertNotIn("identity_retained_for_ministry_history", cleanup)
         self.assertIn("summary.owner_directed_non_team_leader_roles === 0", self.production)
+        self.assertIn("summary.owner_directed_team_leader_roles === summary.owner_directed_stale_assignments", self.production)
         self.assertIn("summary.owner_directed_active_responsibilities === 0", self.production)
         self.assertIn("summary.owner_directed_sessions === 0", self.production)
 

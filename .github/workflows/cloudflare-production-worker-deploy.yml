@@ -137,6 +137,13 @@ jobs:
                     AND aa.action='account_deactivated'
                     AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')
                   AND r.code<>'team_leader') AS owner_directed_non_team_leader_roles,
+              (SELECT COUNT(*) FROM staff_role_assignment a
+                JOIN staff_profile s ON s.id=a.staff_profile_id
+                JOIN role r ON r.id=a.role_id AND r.code='team_leader'
+                WHERE a.revoked_at IS NULL AND (a.ends_at IS NULL OR datetime(a.ends_at)>datetime('now'))
+                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
+                    AND aa.action='account_deactivated'
+                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_team_leader_roles,
               (SELECT COUNT(*) FROM staff_profile s
                 WHERE EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
                   AND aa.action='account_deactivated'
@@ -156,6 +163,7 @@ jobs:
                     OR EXISTS (SELECT 1 FROM staff_team_membership tm WHERE tm.staff_profile_id=s.id
                       AND tm.revoked_at IS NULL AND (tm.ends_at IS NULL OR datetime(tm.ends_at)>datetime('now')))
                     OR EXISTS (SELECT 1 FROM staff_role_assignment a JOIN branch b ON b.id=a.branch_id AND b.is_active=1
+                      JOIN role r ON r.id=a.role_id AND r.code<>'team_leader'
                       WHERE a.staff_profile_id=s.id AND a.revoked_at IS NULL
                         AND (a.ends_at IS NULL OR datetime(a.ends_at)>datetime('now')))
                   )) AS owner_directed_active_responsibilities,
@@ -198,6 +206,7 @@ jobs:
             production_event_flyer_references: Number(row.production_event_flyer_references),
             owner_directed_targets: Number(row.owner_directed_targets),
             owner_directed_non_team_leader_roles: Number(row.owner_directed_non_team_leader_roles),
+            owner_directed_team_leader_roles: Number(row.owner_directed_team_leader_roles),
             owner_directed_active_responsibilities: Number(row.owner_directed_active_responsibilities),
             owner_directed_sessions: Number(row.owner_directed_sessions),
           };
@@ -218,6 +227,7 @@ jobs:
             summary.invalid_first_login_setups === summary.owner_directed_orphan_profiles &&
             summary.assignments_on_inactive_profiles === summary.owner_directed_stale_assignments &&
             summary.owner_directed_non_team_leader_roles === 0 &&
+            summary.owner_directed_team_leader_roles === summary.owner_directed_stale_assignments &&
             summary.owner_directed_active_responsibilities === 0 &&
             summary.owner_directed_sessions === 0;
           const rosterReady =
@@ -548,6 +558,12 @@ jobs:
                   AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
                     AND aa.action='account_deactivated'
                     AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_non_team_leader_roles,
+              (SELECT COUNT(*) FROM staff_role_assignment a JOIN staff_profile s ON s.id=a.staff_profile_id
+                JOIN role r ON r.id=a.role_id AND r.code='team_leader'
+                WHERE a.revoked_at IS NULL AND (a.ends_at IS NULL OR datetime(a.ends_at)>datetime('now'))
+                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
+                    AND aa.action='account_deactivated'
+                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_team_leader_roles,
               (SELECT COUNT(*) FROM staff_profile s
                 JOIN session se ON se.userId=s.auth_user_id
                 WHERE EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
@@ -592,6 +608,7 @@ jobs:
           if (!row ||
               Number(row.owner_directed_targets) !== 2 ||
               Number(row.owner_directed_non_team_leader_roles) !== 0 ||
+              Number(row.owner_directed_team_leader_roles) !== 1 ||
               Number(row.owner_directed_sessions) !== 0 ||
               Number(row.owner_directed_active_responsibilities) !== 0) {
             console.error("Production owner-directed deletion target set changed or contains active work; credentials and identities will not be modified.");
