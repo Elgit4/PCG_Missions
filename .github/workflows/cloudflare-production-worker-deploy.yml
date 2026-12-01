@@ -832,9 +832,12 @@ jobs:
           node --input-type=module <<'NODE'
           import fs from "node:fs";
           const response = JSON.parse(fs.readFileSync("/tmp/pcg-production-worker-schedules.json", "utf8"));
-          const schedules = response?.result ?? [];
+          const schedules = response?.result?.schedules;
+          if (response?.success !== true || !Array.isArray(schedules)) {
+            throw new Error("Production Worker Cron API response is invalid: expected result.schedules to be an array.");
+          }
           const actual = schedules.map(item => item.cron).filter(Boolean).sort();
-          if (response?.success !== true || actual.length !== 1 || actual[0] !== "*/15 * * * *") {
+          if (actual.length !== 1 || actual[0] !== "*/15 * * * *") {
             throw new Error("Production Worker Cron schedule is missing or differs from the verified 15-minute follow-up reminder schedule.");
           }
           console.log("Production follow-up reminder Cron is active at */15 * * * *.");
