@@ -639,6 +639,13 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             2,
         )
         self.assertEqual(
+            self.db.execute("""SELECT COUNT(DISTINCT target_profile_id) FROM staff_account_audit
+                               WHERE target_profile_id IN ('cleanup-orphan-profile','cleanup-inactive-profile')
+                                 AND action='account_deactivated'
+                                 AND reason=?""", (deletion_reason,)).fetchone()[0],
+            2,
+        )
+        self.assertEqual(
             self.db.execute('SELECT name,emailVerified,image FROM "user" WHERE id=?', ("cleanup-orphan-user",)).fetchone(),
             ("Deleted staff member", 0, None),
         )

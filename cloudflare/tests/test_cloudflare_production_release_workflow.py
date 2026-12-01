@@ -86,6 +86,12 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("summary.owner_directed_active_responsibilities === 0", self.production)
         self.assertIn("summary.owner_directed_sessions === 0", self.production)
 
+    def test_owner_deletion_preflight_is_compatible_with_schema_45(self):
+        preflight = self.production.split("restore-rehearsal:", 1)[0]
+        self.assertIn("staff_account_audit deletion_audit", preflight)
+        self.assertIn("owner_directed_deleted_profiles", preflight)
+        self.assertNotIn("s.deleted_at", preflight)
+
     def test_current_source_gates_accept_successful_main_or_migration_branch_runs(self):
         self.assertIn("for source_branch in main migration/cloudflare-auth-consolidation; do", self.production)
         self.assertIn('branch="$source_branch"', self.production)
