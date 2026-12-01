@@ -4379,3 +4379,93 @@ html[data-theme="dark"] .staff-login-visitor-link { color: #b6d7ef; }
   .cmi-contact-responsibility-current { grid-template-columns: 1fr; }
   .cmi-contact-responsibility-current span { text-align: left; }
 }
+
+/* Mobile workspace refinement: prioritize thumb reach, readable density and safe areas. */
+@media (max-width: 680px) {
+  .cmi-workspace-main, .cmi-main-content, .cmi-content-area, .cmi-page-content { min-width: 0; width: 100%; }
+  .cmi-workspace-main { padding-left: clamp(12px, 3.5vw, 18px) !important; padding-right: clamp(12px, 3.5vw, 18px) !important; }
+  .cmi-mobile-topbar { padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); }
+  .cmi-mobile-brand, .cmi-mobile-brand span { min-width: 0; }
+  .cmi-mobile-brand strong { font-size: 14px; } .cmi-mobile-brand small { letter-spacing: .06em; font-size: 9px; }
+  .cmi-mobile-topbar button, .cmi-mobile-topbar .cmi-button { min-width: 42px; min-height: 42px; }
+  .cmi-dashboard-columns, .cmi-dashboard-grid, .cmi-dashboard-stats, .cmi-dashboard-metrics, .cmi-dashboard-queue, .cmi-dashboard-side { min-width: 0; }
+  .cmi-dashboard-columns { grid-template-columns: minmax(0, 1fr) !important; }
+  .cmi-dashboard-metrics, .cmi-dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 9px !important; }
+  .cmi-dashboard-metric, .cmi-overview-card, .cmi-panel, .cmi-card { min-width: 0; }
+  .cmi-dashboard-metric { padding: 12px !important; } .cmi-dashboard-metric > div > strong { font-size: clamp(21px, 7vw, 27px); }
+  .cmi-panel, .cmi-overview-card { border-radius: 16px !important; }
+  .cmi-panel-heading, .cmi-operations-heading, .cmi-dashboard-section-heading { align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+  .cmi-panel-heading h2, .cmi-panel-heading h3 { overflow-wrap: anywhere; }
+  .cmi-operations-actions, .cmi-panel-heading .cmi-button-group { flex-wrap: wrap; width: 100%; }
+  .cmi-operations-actions > button, .cmi-panel-heading .cmi-button-group > button { flex: 1 1 auto; min-height: 44px; }
+  .cmi-form-grid, .cmi-form-row, .cmi-contact-form-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  input, select, textarea, .cmi-input, .cmi-select { max-width: 100%; font-size: 16px !important; }
+  .cmi-button, button.cmi-button, .cmi-form-actions button { min-height: 44px; }
+  .cmi-task-row, .cmi-contact-row, .cmi-staff-row, .cmi-task-copy, .cmi-contact-copy, .cmi-staff-copy { min-width: 0; overflow-wrap: anywhere; }
+  .cmi-task-row, .cmi-contact-row { align-items: flex-start; }
+  .cmi-table-wrap, .cmi-table-container, .cmi-data-table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .cmi-mobile-bottom-nav { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .cmi-mobile-more { max-width: calc(100vw - 24px); }
+  .cmi-dialog, [role="dialog"] { max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; }
+}
+@media (max-width: 380px) {
+  .cmi-dashboard-metrics, .cmi-dashboard-stats { gap: 7px !important; }
+  .cmi-dashboard-metric { padding: 10px !important; }
+  .cmi-mobile-brand img { width: 30px; height: 30px; } .cmi-mobile-brand strong { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cmi-mobile-bottom-nav, .cmi-mobile-more, .cmi-mobile-drawer { transition-duration: 0ms !important; animation-duration: 0ms !important; }
+}
+
+
+/* Requested polish before release: stronger light surfaces and simplified phone header. */
+html:not([data-theme="dark"]) .cmi-workspace .cmi-panel,
+html:not([data-theme="dark"]) .cmi-workspace .cmi-overview-card,
+html:not([data-theme="dark"]) .cmi-workspace .cmi-dashboard-metric,
+html:not([data-theme="dark"]) .cmi-workspace .cmi-dashboard-queue,
+html:not([data-theme="dark"]) .cmi-workspace .cmi-dashboard-side,
+html:not([data-theme="dark"]) .cmi-workspace .cmi-dashboard-quick-actions,
+html:not([data-theme="dark"]) .cmi-workspace .cmi-dashboard-access,
+html:not([data-theme="dark"]) .cmi-workspace .cmi-card {
+  box-shadow: 0 2px 5px rgb(20 35 55 / 5%), 0 10px 26px rgb(20 35 55 / 9%), 0 1px 0 rgb(255 255 255 / 80%) inset !important;
+}
+@media (max-width: 680px) {
+  .cmi-breadcrumb, .breadcrumbs, .cmi-mobile-breadcrumb { display: none !important; }
+  .cmi-mobile-topbar, .cmi-topbar, .cmi-mobile-header {
+    min-height: 58px !important; padding-top: max(8px, env(safe-area-inset-top)) !important;
+    padding-bottom: 8px !important; gap: 8px !important;
+  }
+  .cmi-mobile-topbar, .cmi-mobile-header { align-items: center !important; }
+  .cmi-topbar-heading h1, .cmi-mobile-topbar h1, .cmi-mobile-header h1 { font-size: 19px !important; line-height: 1.2 !important; }
+  .cmi-mobile-topbar .cmi-mobile-brand, .cmi-mobile-header .cmi-mobile-brand { gap: 8px !important; }
+  .cmi-mobile-topbar .cmi-mobile-brand img, .cmi-mobile-header .cmi-mobile-brand img { width: 32px !important; height: 32px !important; }
+  .cmi-mobile-topbar-actions, .cmi-topbar-actions { gap: 6px !important; }
+}
+
+
+/* Release polish: unified brand palette, clean welcome panel, compact collapse control and viewport stability. */
+:root { --cmi-brand: #24447f; --cmi-accent: #c43b4b; --cmi-focus-color: #355f96; }
+.staff-login-aside {
+  background: #f4f6fa !important; color: #20324a !important;
+  border-right: 0 !important; position: relative; overflow: hidden;
+}
+.staff-login-aside-content { max-width: 520px; }
+.staff-login-overline { color: #52647d !important; letter-spacing: .08em !important; font-size: 12px !important; font-weight: 700 !important; }
+.staff-login-aside-content h1 { color: #20324a !important; font-size: clamp(34px, 4vw, 48px) !important; line-height: 1.12 !important; }
+.staff-login-aside-content h1 em { color: #c43b4b !important; font-style: normal; }
+.staff-login-aside-description { color: #52647d !important; font-size: 15px !important; line-height: 1.7 !important; }
+.staff-login-service-list { display: grid !important; gap: 10px !important; }
+.staff-login-service-list > div { display: flex !important; align-items: center !important; border: 0 !important; border-radius: 12px !important; background: #fff !important; box-shadow: 0 3px 12px rgb(26 43 66 / 5%) !important; padding: 13px 15px !important; }
+.staff-login-service-list > div small, .staff-login-aside-foot, .staff-login-orbit { display: none !important; }
+.staff-login-service-list > div::before { content: ""; display: block; width: 7px; height: 7px; border-radius: 50%; margin-right: 12px; background: #c43b4b; }
+.staff-login-aside-content > *, .staff-login-service-list > div { border-top: 0 !important; border-bottom: 0 !important; }
+.staff-login-aside-content hr, .staff-login-aside-content p::after, .staff-login-aside-content p::before { border: 0 !important; content: none !important; }
+.cmi-sidebar-collapse-button, .cmi-sidebar-toggle, .cmi-collapse-control { padding: 5px !important; min-width: 34px !important; min-height: 34px !important; width: 34px !important; height: 34px !important; border-radius: 9px !important; }
+@media (max-width: 680px) { .staff-login-aside { display: none !important; } }
+/* Prevent horizontal drift; scrolling stays inside intended content regions. */
+html, body, #root { max-width: 100%; overflow-x: clip; }
+.cmi-workspace, .cmi-main, .cmi-content, .cmi-workspace-main { min-width: 0; max-width: 100%; }
+.cmi-workspace { height: 100svh; overflow: clip; }
+.cmi-main { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
+
+:root { --cmi-subtle: #596579; --cmi-muted: #52647d; --cmi-brand-accent: #24447f; }
