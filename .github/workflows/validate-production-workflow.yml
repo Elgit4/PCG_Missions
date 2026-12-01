@@ -11,6 +11,12 @@ on:
       - ".github/workflows/cloudflare-production-release-trigger.yml"
       - ".github/workflows/cloudflare-preview-deploy.yml"
       - ".github/workflows/validate-production-workflow.yml"
+  pull_request:
+    paths:
+      - ".github/workflows/cloudflare-production-worker-deploy.yml"
+      - ".github/workflows/cloudflare-production-release-trigger.yml"
+      - ".github/workflows/cloudflare-preview-deploy.yml"
+      - ".github/workflows/validate-production-workflow.yml"
 
 permissions:
   contents: read
