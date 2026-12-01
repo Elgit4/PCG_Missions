@@ -1,0 +1,490 @@
+/* PCG Missions mobile workspace shell.
+   One document scroll, a compact page header, an off-canvas navigation drawer,
+   and a stable bottom tab bar. Keep surfaces opaque for reliable readability. */
+
+@media (max-width: 820px) {
+  html,
+  body,
+  #root {
+    min-width: 320px;
+    min-height: 100%;
+  }
+
+  body {
+    overflow-x: hidden;
+  }
+
+  .cmi-telegram-shell {
+    display: block !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    width: 100%;
+    max-width: 100%;
+    min-height: 100dvh;
+    height: auto !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: var(--cmi-page) !important;
+  }
+
+  .cmi-telegram-shell .cmi-main {
+    display: block !important;
+    width: 100%;
+    min-width: 0;
+    min-height: 100dvh;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .cmi-telegram-shell .cmi-topbar {
+    position: sticky !important;
+    top: 0;
+    z-index: 70;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand actions"
+      "title title";
+    align-items: center;
+    gap: 7px 10px;
+    width: 100%;
+    min-height: 0;
+    padding: max(10px, env(safe-area-inset-top)) 14px 12px;
+    border: 0;
+    border-bottom: 1px solid var(--cmi-stroke);
+    border-radius: 0;
+    background: var(--cmi-panel) !important;
+    box-shadow: 0 2px 10px rgb(23 36 59 / 5%);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .cmi-telegram-shell .cmi-topbar-heading {
+    display: contents !important;
+  }
+
+  .cmi-telegram-shell .cmi-topbar-brand-row {
+    display: flex !important;
+    grid-area: brand;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .cmi-telegram-shell .cmi-sidebar-mobile-trigger {
+    display: inline-flex !important;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    flex: 0 0 44px;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--cmi-stroke);
+    border-radius: 12px;
+    background: var(--cmi-panel-soft);
+    color: var(--cmi-ink);
+  }
+
+  .cmi-telegram-shell .cmi-mobile-brand {
+    display: flex !important;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-brand img {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    border: 1px solid var(--cmi-stroke);
+    border-radius: 9px;
+    background: #fff;
+    object-fit: contain;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-brand span {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-brand strong {
+    overflow: hidden;
+    color: var(--cmi-ink);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .035em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-brand small {
+    color: var(--cmi-copy-soft);
+    font-size: 8px;
+    font-weight: 750;
+    letter-spacing: .09em;
+  }
+
+  .cmi-telegram-shell .cmi-breadcrumb {
+    display: none !important;
+  }
+
+  .cmi-telegram-shell .cmi-topbar-heading > h1 {
+    display: block !important;
+    grid-area: title;
+    min-width: 0;
+    margin: 0;
+    padding-top: 1px;
+    color: var(--cmi-ink);
+    font-size: clamp(18px, 4.8vw, 22px) !important;
+    font-weight: 760;
+    line-height: 1.22;
+    letter-spacing: -.03em;
+    overflow-wrap: anywhere;
+  }
+
+  .cmi-telegram-shell .cmi-topbar-actions {
+    display: flex !important;
+    grid-area: actions;
+    width: auto !important;
+    min-width: 0;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px !important;
+    margin-left: auto;
+  }
+
+  .cmi-telegram-shell .cmi-theme-toggle,
+  .cmi-telegram-shell .cmi-icon-action {
+    display: inline-grid;
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    min-height: 40px;
+    flex: 0 0 40px;
+    place-items: center;
+    border-radius: 11px;
+  }
+
+  .cmi-telegram-shell .cmi-content {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    min-height: 0 !important;
+    margin: 0;
+    padding: 16px 14px calc(102px + env(safe-area-inset-bottom)) !important;
+    overflow: visible !important;
+  }
+
+  .cmi-telegram-shell .cmi-content > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Keep the drawer out of the document flow; the page itself remains scrollable. */
+  .cmi-telegram-shell .cmi-telegram-sidebar {
+    position: fixed !important;
+    top: 12px;
+    right: auto;
+    bottom: 12px;
+    left: 12px;
+    z-index: 121;
+    display: flex !important;
+    width: min(320px, calc(100vw - 24px));
+    height: auto !important;
+    max-height: calc(100dvh - 24px);
+    min-height: 0;
+    flex-direction: column;
+    padding: 14px 12px 12px;
+    overflow: hidden;
+    border: 1px solid #30445a !important;
+    border-radius: 18px;
+    background: #172638 !important;
+    box-shadow: 0 18px 48px rgb(10 22 35 / 28%);
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    transform: translateX(calc(-100% - 30px));
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform .2s ease, visibility .2s ease;
+  }
+
+  .cmi-telegram-shell .cmi-telegram-sidebar.is-mobile-open {
+    display: flex !important;
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+  }
+
+  .cmi-telegram-shell .cmi-sidebar-navigation {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding-bottom: 8px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .cmi-telegram-shell .cmi-sidebar-scrim {
+    position: fixed !important;
+    inset: 0;
+    z-index: 120;
+    display: block !important;
+    width: 100%;
+    height: 100dvh;
+    min-height: 100%;
+    padding: 0;
+    border: 0;
+    background: rgb(12 23 36 / 48%);
+    cursor: pointer;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-nav {
+    position: fixed !important;
+    z-index: 90;
+    right: auto;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    left: 50%;
+    display: block !important;
+    width: min(520px, calc(100vw - 20px));
+    max-width: calc(100vw - 20px);
+    padding: 5px;
+    border: 1px solid var(--cmi-stroke);
+    border-radius: 17px;
+    background: var(--cmi-panel) !important;
+    box-shadow: 0 8px 28px rgb(23 36 59 / 15%);
+    transform: translateX(-50%);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-nav-items {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-nav-items > button {
+    display: flex;
+    min-width: 0;
+    min-height: 50px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 4px 2px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--cmi-copy-soft);
+    font: 650 10px/1.1 var(--cmi-font-ui);
+  }
+
+  .cmi-telegram-shell .cmi-mobile-nav-items > button svg {
+    flex: 0 0 auto;
+    color: currentColor;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-nav-items > button span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-nav-items > button.active {
+    background: var(--cmi-accent-soft);
+    color: #982237;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-more {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 9px);
+    left: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    max-width: calc(100vw - 20px);
+    max-height: min(56dvh, 420px);
+    padding: 9px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    border: 1px solid var(--cmi-stroke);
+    border-radius: 16px;
+    background: var(--cmi-panel);
+    box-shadow: 0 12px 32px rgb(23 36 59 / 17%);
+  }
+
+  .cmi-telegram-shell .cmi-mobile-more > button {
+    display: flex;
+    min-width: 0;
+    min-height: 44px;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 9px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: var(--cmi-panel-soft);
+    color: var(--cmi-copy);
+    text-align: left;
+    font-size: 11px;
+    font-weight: 650;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-more > button.active {
+    border-color: #efd0d6;
+    background: var(--cmi-accent-soft);
+    color: #982237;
+  }
+
+  /* A solid surface is clearer on phones and avoids expensive blur/repaint work. */
+  .cmi-telegram-shell .cmi-content .cmi-overview-card,
+  .cmi-telegram-shell .cmi-content .cmi-stat-card,
+  .cmi-telegram-shell .cmi-content .cmi-panel,
+  .cmi-telegram-shell .cmi-content .cmi-structure-index-card,
+  .cmi-telegram-shell .cmi-content .ministry-report-card,
+  .cmi-telegram-shell .cmi-content .cmi-reset-card,
+  .cmi-telegram-shell .cmi-content .cmi-task-prerequisite,
+  .cmi-telegram-shell .cmi-content .cmi-overview-disclosure,
+  .cmi-telegram-shell .cmi-content .cmi-operations-prerequisite {
+    border-color: var(--cmi-stroke) !important;
+    background: var(--cmi-panel) !important;
+    box-shadow: var(--cmi-shadow-soft);
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .cmi-telegram-shell .cmi-dashboard-metrics,
+  .cmi-telegram-shell .cmi-dashboard-columns,
+  .cmi-telegram-shell .cmi-overview-tools,
+  .cmi-telegram-shell .cmi-overview-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cmi-telegram-shell .cmi-form-grid,
+  .cmi-telegram-shell .cmi-operations-form,
+  .cmi-telegram-shell .cmi-detail-form-grid,
+  .cmi-telegram-shell .cmi-structure-form,
+  .cmi-telegram-shell .cmi-structure-assignment-form,
+  .cmi-telegram-shell .ministry-report-form-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .cmi-telegram-shell .cmi-field-wide {
+    grid-column: 1 / -1;
+  }
+
+  .cmi-telegram-shell .cmi-form-grid > *,
+  .cmi-telegram-shell .cmi-operations-form > *,
+  .cmi-telegram-shell .cmi-detail-form-grid > *,
+  .cmi-telegram-shell .ministry-report-form-grid > * {
+    min-width: 0;
+  }
+
+  .cmi-telegram-shell .cmi-form-actions,
+  .cmi-telegram-shell .cmi-detail-form-actions,
+  .cmi-telegram-shell .cmi-detail-form-footer,
+  .cmi-telegram-shell .ministry-report-form-footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .cmi-telegram-shell .cmi-form-actions > button,
+  .cmi-telegram-shell .cmi-detail-form-actions > button,
+  .cmi-telegram-shell .cmi-detail-form-footer > button,
+  .cmi-telegram-shell .ministry-report-form-footer > button {
+    min-height: 44px;
+  }
+
+  .cmi-telegram-shell .cmi-table-wrap,
+  .cmi-telegram-shell .cmi-table-scroll,
+  .cmi-telegram-shell .cmi-directory-table-wrap,
+  .cmi-telegram-shell .cmi-data-table-wrap {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .cmi-telegram-shell :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    min-width: 0;
+    font-size: 16px;
+  }
+
+  .cmi-telegram-shell :is(button, [role="button"]) {
+    touch-action: manipulation;
+  }
+
+  .cmi-telegram-shell :is(button, input, select, textarea):focus-visible {
+    scroll-margin-block: 100px;
+  }
+
+  html[data-theme="dark"] .cmi-telegram-shell .cmi-topbar,
+  html[data-theme="dark"] .cmi-telegram-shell .cmi-mobile-nav,
+  html[data-theme="dark"] .cmi-telegram-shell .cmi-mobile-more {
+    border-color: var(--cmi-stroke);
+    background: var(--cmi-panel) !important;
+  }
+
+  html[data-theme="dark"] .cmi-telegram-shell .cmi-topbar-heading > h1,
+  html[data-theme="dark"] .cmi-telegram-shell .cmi-mobile-brand strong {
+    color: var(--cmi-ink);
+  }
+
+  html[data-theme="dark"] .cmi-telegram-shell .cmi-mobile-nav-items > button {
+    color: var(--cmi-copy-soft);
+  }
+
+  html[data-theme="dark"] .cmi-telegram-shell .cmi-mobile-nav-items > button.active,
+  html[data-theme="dark"] .cmi-telegram-shell .cmi-mobile-more > button.active {
+    background: var(--cmi-accent-soft);
+    color: #ffd9de;
+  }
+}
+
+@media (max-width: 420px) {
+  .cmi-telegram-shell .cmi-topbar {
+    padding-right: 11px;
+    padding-left: 11px;
+  }
+
+  .cmi-telegram-shell .cmi-content {
+    padding-right: 11px !important;
+    padding-left: 11px !important;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-nav {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+  }
+
+  .cmi-telegram-shell .cmi-mobile-nav-items > button {
+    min-height: 48px;
+    font-size: 9px;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-brand strong {
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cmi-telegram-shell .cmi-telegram-sidebar,
+  .cmi-telegram-shell .cmi-mobile-nav,
+  .cmi-telegram-shell .cmi-mobile-more {
+    transition-duration: .01ms !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .cmi-telegram-shell .cmi-telegram-sidebar,
+  .cmi-telegram-shell .cmi-mobile-nav,
+  .cmi-telegram-shell .cmi-mobile-more {
+    border: 1px solid CanvasText;
+  }
+}

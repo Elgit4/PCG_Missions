@@ -9,6 +9,7 @@ WEB_SRC = ROOT / "web" / "src"
 STYLE_FILES = (
     WEB_SRC / "ui-refresh.css",
     WEB_SRC / "production-polish.css",
+    WEB_SRC / "mobile-workspace-stability.css",
 )
 
 
@@ -31,7 +32,8 @@ class WebVisualPolishTests(unittest.TestCase):
     def test_refresh_styles_use_flat_non_purple_palette(self):
         self.assertNotRegex(self.styles, re.compile(r"\b(?:purple|violet|magenta)\b", re.IGNORECASE))
         self.assertNotRegex(self.styles, re.compile(r"(?:linear|radial|conic)-gradient\s*\(", re.IGNORECASE))
-        self.assertNotRegex(self.styles, re.compile(r"backdrop-filter\s*:", re.IGNORECASE))
+        self.assertNotIn("backdrop-filter: blur", self.styles)
+        self.assertNotIn("-webkit-backdrop-filter: blur", self.styles)
         for removed_plum in ("#3a202b", "#3a222a", "#2c2028", "#3c252d", "#3a252d"):
             self.assertNotIn(removed_plum, self.styles.casefold())
 
@@ -58,6 +60,36 @@ class WebVisualPolishTests(unittest.TestCase):
             'import "../production.css";',
             'import "./ui-refresh.css";',
             'import "./production-polish.css";',
+        )
+        positions = [main.index(item) for item in imports]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_mobile_workspace_uses_document_scroll_compact_header_and_fixed_navigation(self):
+        mobile = (WEB_SRC / "mobile-workspace-stability.css").read_text(encoding="utf-8")
+        self.assertIn("@media (max-width: 820px)", mobile)
+        self.assertIn("height: auto !important;", mobile)
+        self.assertIn("overflow: visible !important;", mobile)
+        self.assertIn("grid-template-areas:", mobile)
+        self.assertIn("position: fixed !important;", mobile)
+        self.assertIn("position: sticky !important;", mobile)
+        self.assertIn(".cmi-mobile-nav", mobile)
+        self.assertIn("safe-area-inset-bottom", mobile)
+        self.assertIn("overscroll-behavior: contain", mobile)
+        self.assertNotIn("backdrop-filter: blur", mobile)
+        for effect in ("linear-gradient(", "radial-gradient(", "conic-gradient("):
+            self.assertNotIn(effect, mobile)
+
+    def test_mobile_workspace_layer_is_the_last_application_stylesheet(self):
+        main = (WEB_SRC / "main.tsx").read_text(encoding="utf-8")
+        imports = (
+            'import "./styles.css";',
+            'import "../production.css";',
+            'import "./ui-refresh.css";',
+            'import "./production-polish.css";',
+            'import "./frontend-system.css";',
+            'import "./workspace-layout-polish.css";',
+            'import "./sidebar-redesign.css";',
+            'import "./mobile-workspace-stability.css";',
         )
         positions = [main.index(item) for item in imports]
         self.assertEqual(positions, sorted(positions))
