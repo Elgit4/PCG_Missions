@@ -99,10 +99,8 @@ export interface EventDraftRecord {
   ends_at: string;
   timezone: string;
   location: string | null;
-  capacity: number | null;
   status: "draft" | "published" | "cancelled" | "completed";
   visibility: "private" | "staff" | "public";
-  registration_state: "closed" | "open";
   created_at: string;
   updated_at: string;
   flyer_mime_type?: "image/jpeg" | "image/png" | "image/webp" | null;
@@ -117,7 +115,6 @@ export interface EventDraftCreateInput {
   ends_at: string;
   timezone: string;
   location: string | null;
-  capacity?: number | null;
 }
 export type EventDraftPatchInput = Partial<Omit<EventDraftCreateInput, "branch_id">>;
 
