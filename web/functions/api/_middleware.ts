@@ -1,7 +1,7 @@
 interface PagesEnv { PCG_MISSIONS_API_ORIGIN?: string; }
 interface PagesContext { request: Request; env: PagesEnv; next: () => Promise<Response>; }
 const ALLOWED_METHODS = new Set(["GET", "HEAD", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"]);
-const FORWARDED_HEADERS = ["accept", "content-type", "cookie", "origin", "user-agent", "x-branch-id", "idempotency-key", "authorization"];
+const FORWARDED_HEADERS = ["accept", "content-type", "cookie", "cf-connecting-ip", "origin", "user-agent", "x-branch-id", "idempotency-key", "authorization"];
 
 function json(status: number, code: string, message: string, requestId: string): Response {
   return new Response(JSON.stringify({ ok: false, error: { code, message }, request_id: requestId }), {
