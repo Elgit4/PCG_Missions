@@ -28,7 +28,7 @@ describe("PCG frontend system", () => {
   const dark = css.match(/html\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
 
   it("provides the shared font stack, responsive staff shell and touch-sized controls", () => {
-    expect(css).toContain('"Inter"');
+    expect(css).toContain('"Inter Variable"');
     expect(css).not.toContain('"DM Sans Variable"');
     expect(css).not.toContain('"Bricolage Grotesque Variable"');
     expect(css).toContain("grid-template-columns: 264px minmax(0, 1fr)");
@@ -65,16 +65,24 @@ describe("PCG frontend system", () => {
     expect(token(light, "cmi-accent")).toBe("#e31b23");
     expect(css).not.toContain("#173f38");
     expect(css).not.toContain("#9cc8ad");
+    expect(css).not.toContain("rgb(23 63 56");
+    expect(css).not.toContain("rgb(23 37 30");
+    expect(css).not.toContain("rgb(24 45 35");
   });
 
   it("loads the self-hosted Inter font and applies PCG identity to the visitor site", () => {
     expect(entry).toContain('@fontsource-variable/inter');
-    expect(publicCss).toContain('"Inter"');
+    expect(css).not.toContain('"Inter"');
+    expect(publicCss).not.toContain('"Inter"');
+    expect(publicCss).toContain('"Inter Variable"');
     expect(publicCss).toContain("--visitor-forest: #1e3a8a");
     expect(publicCss).toContain("--visitor-red: #e31b23");
     expect(publicCss).toContain(".visitor-quick-strip");
     expect(publicCss).not.toContain("#123a35");
     expect(publicCss).not.toContain("#17352e");
+    expect(publicCss).not.toContain("rgb(18 58 53");
+    expect(publicCss).not.toContain("rgb(4 20 15");
+    expect(publicCss).toContain("--visitor-brand: #1e3a8a");
   });
 
   it("does not introduce purple palette values or force a single color scheme", () => {
