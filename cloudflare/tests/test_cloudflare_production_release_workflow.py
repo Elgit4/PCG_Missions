@@ -12,6 +12,7 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
     def setUpClass(cls):
         cls.production = (WORKFLOWS / "cloudflare-production-worker-deploy.yml").read_text(encoding="utf-8")
         cls.preview = (WORKFLOWS / "cloudflare-preview-deploy.yml").read_text(encoding="utf-8")
+        cls.restore = (WORKFLOWS / "cloudflare-d1-restore-rehearsal.yml").read_text(encoding="utf-8")
 
     def test_production_requires_full_restore_and_authenticated_acceptance(self):
         self.assertIn("uses: ./.github/workflows/cloudflare-d1-restore-rehearsal.yml", self.production)
