@@ -56,9 +56,11 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
       const value = upstream.headers.get(name);
       if (value) responseHeaders.set(name, value);
     }
-    const cookieHeaders = typeof upstream.headers.getSetCookie === "function"
-      ? upstream.headers.getSetCookie()
-      : (upstream.headers.get("set-cookie") ? [upstream.headers.get("set-cookie")] : []);
+    const cookieHeaders = (
+      typeof upstream.headers.getSetCookie === "function"
+        ? upstream.headers.getSetCookie()
+        : [upstream.headers.get("set-cookie")]
+    ).filter((cookie): cookie is string => typeof cookie === "string" && cookie.length > 0);
     for (const cookie of cookieHeaders) responseHeaders.append("Set-Cookie", cookie);
     responseHeaders.set("Cache-Control", "no-store, max-age=0");
     responseHeaders.set("X-Content-Type-Options", "nosniff");
