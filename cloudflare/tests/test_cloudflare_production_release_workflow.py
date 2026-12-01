@@ -115,6 +115,12 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("owner_directed_deleted_profiles", preflight)
         self.assertNotIn("s.deleted_at", preflight)
 
+    def test_production_marker_check_uses_repository_root_from_cloudflare_working_directory(self):
+        self.assertIn('marker_file="$GITHUB_WORKSPACE/.github/production/DEPLOY-PRODUCTION"', self.production)
+        self.assertIn('test -f "$marker_file"', self.production)
+        self.assertIn('test "$(cat "$marker_file")" = "DEPLOY-PRODUCTION"', self.production)
+        self.assertNotIn("test -f .github/production/DEPLOY-PRODUCTION", self.production)
+
     def test_current_source_gates_accept_successful_main_or_migration_branch_runs(self):
         self.assertIn("for source_branch in main migration/cloudflare-auth-consolidation; do", self.production)
         self.assertIn('branch="$source_branch"', self.production)
