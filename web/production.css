@@ -4441,3 +4441,29 @@ html:not([data-theme="dark"]) .cmi-workspace .cmi-card {
   .cmi-mobile-topbar .cmi-mobile-brand img, .cmi-mobile-header .cmi-mobile-brand img { width: 32px !important; height: 32px !important; }
   .cmi-mobile-topbar-actions, .cmi-topbar-actions { gap: 6px !important; }
 }
+
+
+/* Release polish: unified brand palette, clean welcome panel, compact collapse control and viewport stability. */
+:root { --cmi-brand: #24447f; --cmi-accent: #c43b4b; --cmi-focus-color: #355f96; }
+.staff-login-aside {
+  background: #f4f6fa !important; color: #20324a !important;
+  border-right: 0 !important; position: relative; overflow: hidden;
+}
+.staff-login-aside-content { max-width: 520px; }
+.staff-login-overline { color: #52647d !important; letter-spacing: .08em !important; font-size: 12px !important; font-weight: 700 !important; }
+.staff-login-aside-content h1 { color: #20324a !important; font-size: clamp(34px, 4vw, 48px) !important; line-height: 1.12 !important; }
+.staff-login-aside-content h1 em { color: #c43b4b !important; font-style: normal; }
+.staff-login-aside-description { color: #52647d !important; font-size: 15px !important; line-height: 1.7 !important; }
+.staff-login-service-list { display: grid !important; gap: 10px !important; }
+.staff-login-service-list > div { display: flex !important; align-items: center !important; border: 0 !important; border-radius: 12px !important; background: #fff !important; box-shadow: 0 3px 12px rgb(26 43 66 / 5%) !important; padding: 13px 15px !important; }
+.staff-login-service-list > div small, .staff-login-aside-foot, .staff-login-orbit { display: none !important; }
+.staff-login-service-list > div::before { content: ""; display: block; width: 7px; height: 7px; border-radius: 50%; margin-right: 12px; background: #c43b4b; }
+.staff-login-aside-content > *, .staff-login-service-list > div { border-top: 0 !important; border-bottom: 0 !important; }
+.staff-login-aside-content hr, .staff-login-aside-content p::after, .staff-login-aside-content p::before { border: 0 !important; content: none !important; }
+.cmi-sidebar-collapse-button, .cmi-sidebar-toggle, .cmi-collapse-control { padding: 5px !important; min-width: 34px !important; min-height: 34px !important; width: 34px !important; height: 34px !important; border-radius: 9px !important; }
+@media (max-width: 680px) { .staff-login-aside { display: none !important; } }
+/* Prevent horizontal drift; scrolling stays inside intended content regions. */
+html, body, #root { max-width: 100%; overflow-x: clip; }
+.cmi-workspace, .cmi-main, .cmi-content, .cmi-workspace-main { min-width: 0; max-width: 100%; }
+.cmi-workspace { height: 100svh; overflow: clip; }
+.cmi-main { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
