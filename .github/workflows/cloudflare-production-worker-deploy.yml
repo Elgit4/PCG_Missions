@@ -118,7 +118,8 @@ jobs:
                   AND NOT EXISTS (SELECT 1 FROM session se WHERE se.userId=s.auth_user_id)
                   AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
                     AND aa.action='account_deactivated'
-                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_stale_assignments
+                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_stale_assignments,
+              (SELECT COUNT(*) FROM event WHERE flyer_key IS NOT NULL AND trim(flyer_key)<>'') AS production_event_flyer_references
           " > /tmp/pcg-production-staff-roster.json
 
           node - /tmp/pcg-production-staff-roster.json <<'NODE'
@@ -150,8 +151,13 @@ jobs:
             invalid_first_login_setups: Number(row.invalid_first_login_setups),
             owner_directed_orphan_profiles: Number(row.owner_directed_orphan_profiles),
             owner_directed_stale_assignments: Number(row.owner_directed_stale_assignments),
+            production_event_flyer_references: Number(row.production_event_flyer_references),
           };
           console.log(JSON.stringify(summary, null, 2));
+          if (summary.production_event_flyer_references !== 0) {
+            console.error("Production cutover blocked: event records still reference Supabase-hosted flyer objects. Migrate those files into the EU EVENT_MEDIA namespace and verify every reference before removing Supabase runtime access.");
+            process.exit(1);
+          }
           if (summary.configured_role_catalogue !== 6 || summary.active_admin_pastor_ready < 1) {
             console.error("Production cutover blocked: six role definitions and one credential-ready active Admin/Pastor account are required.");
             process.exit(1);
@@ -592,6 +598,59 @@ jobs:
 
       - name: Deploy reviewed Worker code to production
         run: npx wrangler deploy --env production
+
+      - name: Remove retired Supabase credentials and verify Cloudflare-only production bindings
+        shell: bash
+        run: |
+          set -euo pipefail
+          settings_url="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/pcg-missions-api-production/settings"
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "$settings_url" > /tmp/pcg-production-worker-settings-before-cleanup.json
+
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const response = JSON.parse(fs.readFileSync("/tmp/pcg-production-worker-settings-before-cleanup.json", "utf8"));
+          const bindings = response?.result?.bindings ?? [];
+          const byName = new Map(bindings.map(binding => [binding.name, binding]));
+          const expected = {
+            APP_ENV: value => value?.type === "plain_text" && value.text === "production",
+            BETTER_AUTH_SECRET: value => value?.type === "secret_text",
+            DB: value => value?.type === "d1" && value.database_id === "2bbfb04f-9182-427d-b269-d050b8a9403f",
+            EVENT_MEDIA: value => value?.type === "kv_namespace" && value.namespace_id === "4c1b4d0c6066440ebdabfa75fd935dfe",
+          };
+          for (const [name, predicate] of Object.entries(expected)) {
+            if (!predicate(byName.get(name))) throw new Error("Production Worker binding mismatch: " + name);
+          }
+          if (byName.has("SUPABASE_URL")) {
+            throw new Error("Supabase URL binding remained after Cloudflare-native Worker deployment; refusing to complete the production cutover.");
+          }
+          console.log("Production Worker is bound to the production D1 and EU EVENT_MEDIA KV namespace; Supabase URL binding is absent.");
+          NODE
+
+          if jq -e 'any(.result.bindings[]?; .name == "SUPABASE_SERVICE_ROLE_KEY")' /tmp/pcg-production-worker-settings-before-cleanup.json >/dev/null; then
+            curl --fail-with-body --silent --show-error \
+              -X DELETE "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/pcg-missions-api-production/secrets/SUPABASE_SERVICE_ROLE_KEY" \
+              -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" | jq -e '.success == true' >/dev/null
+            echo "Retired the unused Supabase service-role secret after deploying the Worker that no longer references it."
+          fi
+
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "$settings_url" > /tmp/pcg-production-worker-settings-after-cleanup.json
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const response = JSON.parse(fs.readFileSync("/tmp/pcg-production-worker-settings-after-cleanup.json", "utf8"));
+          const bindings = response?.result?.bindings ?? [];
+          const names = new Set(bindings.map(binding => binding.name));
+          for (const retired of ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]) {
+            if (names.has(retired)) throw new Error("Retired Supabase Worker binding remains: " + retired);
+          }
+          if (!names.has("BETTER_AUTH_SECRET") || !names.has("DB") || !names.has("EVENT_MEDIA")) {
+            throw new Error("Required Better Auth, D1, or EVENT_MEDIA production binding is missing after secret cleanup.");
+          }
+          console.log("Production Worker secret inventory is Cloudflare-only: Better Auth remains; Supabase URL and service-role bindings are absent.");
+          NODE
 
       - name: Deploy reviewed frontend and Pages Functions to production
         working-directory: web
