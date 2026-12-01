@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync(new URL("./frontend-system.css", import.meta.url), "utf8");
+const publicCss = readFileSync(new URL("./components/PublicVisitorSite.css", import.meta.url), "utf8");
+const entry = readFileSync(new URL("./main.tsx", import.meta.url), "utf8");
 
 function token(block, name) {
   return block.match(new RegExp("--" + name + ":\\s*(#[0-9a-f]{6})", "i"))?.[1] ?? null;
@@ -26,9 +28,10 @@ describe("PCG frontend system", () => {
   const dark = css.match(/html\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
 
   it("provides the shared font stack, responsive staff shell and touch-sized controls", () => {
-    expect(css).toContain('"DM Sans Variable"');
-    expect(css).toContain('"Bricolage Grotesque Variable"');
-    expect(css).toContain("grid-template-columns: 252px minmax(0, 1fr)");
+    expect(css).toContain('"Inter"');
+    expect(css).not.toContain('"DM Sans Variable"');
+    expect(css).not.toContain('"Bricolage Grotesque Variable"');
+    expect(css).toContain("grid-template-columns: 264px minmax(0, 1fr)");
     expect(css).toContain("@media (max-width: 760px)");
     expect(css).toMatch(/min-height:\s*44px/);
   });
@@ -52,9 +55,26 @@ describe("PCG frontend system", () => {
     expect(ink).toBeTruthy();
     expect(copy).toBeTruthy();
     expect(copySoft).toBeTruthy();
-    expect(contrast(ink, "#17251e")).toBeGreaterThanOrEqual(7);
-    expect(contrast(copy, "#17251e")).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(copySoft, "#17251e")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(ink, "#17243a")).toBeGreaterThanOrEqual(7);
+    expect(contrast(copy, "#17243a")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(copySoft, "#17243a")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("uses the PCG blue and red identity without the green patch palette", () => {
+    expect(token(light, "cmi-brand")).toBe("#1e3a8a");
+    expect(token(light, "cmi-accent")).toBe("#e31b23");
+    expect(css).not.toContain("#173f38");
+    expect(css).not.toContain("#9cc8ad");
+  });
+
+  it("loads the self-hosted Inter font and applies PCG identity to the visitor site", () => {
+    expect(entry).toContain('@fontsource-variable/inter');
+    expect(publicCss).toContain('"Inter"');
+    expect(publicCss).toContain("--visitor-forest: #1e3a8a");
+    expect(publicCss).toContain("--visitor-red: #e31b23");
+    expect(publicCss).toContain(".visitor-quick-strip");
+    expect(publicCss).not.toContain("#123a35");
+    expect(publicCss).not.toContain("#17352e");
   });
 
   it("does not introduce purple palette values or force a single color scheme", () => {

@@ -599,6 +599,34 @@ export function PublicVisitorSite() {
           </div>
         </section>
 
+        {(content.profile?.address_text || content.profile?.public_phone || content.profile?.public_email) && (
+          <section className="visitor-quick-strip" aria-label="Church information">
+            <div className="visitor-container visitor-quick-strip-inner">
+              {content.profile?.address_text && (
+                <a className="visitor-quick-item" href={addressDirections ?? "#contact"} target={addressDirections ? "_blank" : undefined} rel={addressDirections ? "noopener noreferrer" : undefined}>
+                  <span className="visitor-quick-icon"><MapPin size={19} aria-hidden="true" /></span>
+                  <span><small>FIND US</small><strong>{content.profile.address_text}</strong></span>
+                  <ArrowUpRight size={15} aria-hidden="true" />
+                </a>
+              )}
+              {(content.profile?.public_phone && phoneHref) && (
+                <a className="visitor-quick-item" href={phoneHref}>
+                  <span className="visitor-quick-icon"><Phone size={19} aria-hidden="true" /></span>
+                  <span><small>CALL THE CHURCH</small><strong>{content.profile.public_phone}</strong></span>
+                  <ArrowUpRight size={15} aria-hidden="true" />
+                </a>
+              )}
+              {content.profile?.public_email && (
+                <a className="visitor-quick-item" href={"mailto:" + encodeURIComponent(content.profile.public_email)}>
+                  <span className="visitor-quick-icon"><Mail size={19} aria-hidden="true" /></span>
+                  <span><small>EMAIL US</small><strong>{content.profile.public_email}</strong></span>
+                  <ArrowUpRight size={15} aria-hidden="true" />
+                </a>
+              )}
+            </div>
+          </section>
+        )}
+
         <div className="visitor-container visitor-main-content">
           {loadError && (
             <div className="visitor-alert" role="alert">
