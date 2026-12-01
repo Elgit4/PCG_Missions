@@ -1,11 +1,13 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import "@fontsource-variable/dm-sans";
+import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/fraunces";
 import "./styles.css";
 import "../production.css";
 import "./ui-refresh.css";
 import "./production-polish.css";
+import "./frontend-system.css";
 import App from "./App";
 import { ThemeProvider } from "./lib/theme";
 
