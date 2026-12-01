@@ -17,7 +17,8 @@ describe("direct event attendance mutation concurrency", () => {
   });
 
   it("keeps the idempotency key stable after an ambiguous attendance failure", () => {
-    const submit = source.slice(source.indexOf("const submit"), source.indexOf("return ("));
+    const submitStart = source.indexOf("const submit");
+    const submit = source.slice(submitStart, source.indexOf("  return (", submitStart));
     expect(submit).toContain("idempotency_key: requestKey");
     expect(submit).toContain("setRequestKey(createRequestKey())");
     expect(submit.indexOf("setRequestKey(createRequestKey())")).toBeLessThan(submit.indexOf("} catch (cause)"));
