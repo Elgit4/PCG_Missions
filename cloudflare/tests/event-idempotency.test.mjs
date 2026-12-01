@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { digestBytesEqual } from "../src/event-idempotency.ts";
+import { digestArrayBuffer, digestBytesEqual } from "../src/event-idempotency.ts";
 
 const expected = new Uint8Array([0, 1, 2, 127, 128, 254, 255]);
 
@@ -46,4 +46,15 @@ test("rejects malformed or truncated SQLite digest hex", () => {
   assert.equal(digestBytesEqual("not-a-digest", expected), false);
   assert.equal(digestBytesEqual("00".repeat(expected.length - 1), expected), false);
   assert.equal(digestBytesEqual("0g".repeat(expected.length), expected), false);
+});
+
+test("copies digests into an exact-sized ArrayBuffer for D1 BLOB writes", () => {
+  const backing = new Uint8Array([99, ...expected, 98]);
+  const view = backing.subarray(1, 1 + expected.length);
+  const buffer = digestArrayBuffer(view);
+  assert.ok(buffer instanceof ArrayBuffer);
+  assert.equal(buffer.byteLength, expected.byteLength);
+  assert.deepEqual(new Uint8Array(buffer), expected);
+  backing.fill(0);
+  assert.deepEqual(new Uint8Array(buffer), expected, "the D1 bind buffer must not alias a mutable source view");
 });
