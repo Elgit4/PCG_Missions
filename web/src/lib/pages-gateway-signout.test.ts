@@ -54,14 +54,18 @@ describe("Pages API gateway sign-out fallback", () => {
     expect(payload.device_cookie_cleared).toBe(true);
     expect(payload.error.code).toBe("SESSION_REVOCATION_DEFERRED");
     expect(payload.error.message).toContain("Other copies");
-    expect(cookies).toHaveLength(1);
+    expect(cookies).toHaveLength(2);
     expect(cookies[0]).toContain("__Secure-better-auth.session_token=;");
-    expect(cookies[0]).toContain("Max-Age=0");
-    expect(cookies[0]).toContain("Path=/");
-    expect(cookies[0]).toContain("HttpOnly");
-    expect(cookies[0]).toContain("Secure");
-    expect(cookies[0]).toContain("SameSite=Lax");
-    expect(cookies[0]).not.toContain("private-session-token");
+    expect(cookies[1]).toContain("better-auth.session_token=;");
+    for (const cookie of cookies) {
+      expect(cookie).toContain("Max-Age=0");
+      expect(cookie).toContain("Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+      expect(cookie).toContain("Path=/");
+      expect(cookie).toContain("HttpOnly");
+      expect(cookie).toContain("Secure");
+      expect(cookie).toContain("SameSite=Lax");
+      expect(cookie).not.toContain("private-session-token");
+    }
     expect(JSON.stringify(payload)).not.toContain("private-session-token");
   });
 
@@ -78,17 +82,52 @@ describe("Pages API gateway sign-out fallback", () => {
     expect(setCookies(response)[0]).toContain("Max-Age=0");
   });
 
-  it("does not claim sign-out when no recognized Better Auth cookie is present", async () => {
+  it("clears both supported session-cookie names even when the browser omits its Cookie header", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(
       JSON.stringify({ ok: false, error: { code: "AUTH_SERVICE_UNAVAILABLE" } }),
       { status: 503, headers: { "Content-Type": "application/json" } },
     )));
 
-    const response = await onRequest(makeContext(makeRequest("/api/auth/sign-out", "theme=dark")));
-    const payload = await response.json() as { error: { code: string } };
+    const response = await onRequest(makeContext(makeRequest("/api/auth/sign-out", "")));
+    const payload = await response.json() as { session_revoked: boolean; device_cookie_cleared: boolean };
 
-    expect(response.status).toBe(503);
-    expect(payload.error.code).toBe("AUTH_SERVICE_UNAVAILABLE");
+    expect(response.status).toBe(202);
+    expect(payload).toMatchObject({ session_revoked: false, device_cookie_cleared: true });
+    const cookies = setCookies(response);
+    expect(cookies).toHaveLength(2);
+    expect(cookies[0]).toContain("__Secure-better-auth.session_token=;");
+    expect(cookies[1]).toContain("better-auth.session_token=;");
+  });
+
+  it("clears the current browser after a non-5xx Better Auth sign-out rejection", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(
+      JSON.stringify({ error: { code: "UNAUTHENTICATED" } }),
+      { status: 401, headers: { "Content-Type": "application/json" } },
+    )));
+
+    const response = await onRequest(makeContext(makeRequest()));
+    expect(response.status).toBe(202);
+    expect(setCookies(response)).toHaveLength(2);
+  });
+
+  it("uses the same safe fallback when the Pages Worker origin is not configured", async () => {
+    const context = {
+      request: makeRequest("/api/auth/sign-out", ""),
+      env: {},
+    } as Parameters<typeof onRequest>[0];
+    const response = await onRequest(context);
+    expect(response.status).toBe(202);
+    expect(setCookies(response)).toHaveLength(2);
+  });
+
+  it("does not clear cookies for a cross-origin sign-out request", async () => {
+    const request = new Request("https://pcg-missions.pages.dev/api/auth/sign-out", {
+      method: "POST",
+      headers: { Origin: "https://attacker.example", Cookie: sessionCookie },
+      body: "{}",
+    });
+    const response = await onRequest(makeContext(request));
+    expect(response.status).toBe(403);
     expect(setCookies(response)).toHaveLength(0);
   });
 
