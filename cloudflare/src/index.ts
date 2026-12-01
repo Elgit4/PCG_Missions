@@ -3955,7 +3955,7 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
   if(parts.length===5&&parts[4]==="attendance"&&request.method==="GET"){
     const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now,"checkin");
     if(!allowed) return json(403,{ok:false,error:{code:"EVENT_CHECKIN_NOT_AUTHORIZED"}},requestId,origin);
-    const rows=await env.DB.prepare(`SELECT id,event_id,branch_id,attendee_name_snapshot,checked_in_at,recorded_by,source
+    const rows=await env.DB.prepare(`SELECT id,event_id,branch_id,attendee_name_snapshot,checked_in_at,source
       FROM event_checkin WHERE event_id=? AND branch_id=? ORDER BY checked_in_at DESC,id DESC LIMIT 200`)
       .bind(eventId,branchId).all();
     return json(200,{data:{attendance:rows.results??[]}},requestId,origin);
@@ -3974,13 +3974,13 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     const replay=await eventReceiptReplay(env,eventId,"event_checkin",key,digest,requestId,origin);
     if(replay instanceof Response) return replay;
     if(replay){
-      const checkin=await env.DB.prepare("SELECT id,event_id,branch_id,registration_id,attendee_name_snapshot,checked_in_at,recorded_by,source FROM event_checkin WHERE id=?")
+      const checkin=await env.DB.prepare("SELECT id,event_id,branch_id,registration_id,attendee_name_snapshot,checked_in_at,source FROM event_checkin WHERE id=?")
         .bind(replay.resource_id).first();
       return json(200,{data:{checkin,replayed:true,response_status:replay.response_status}},requestId,origin);
     }
     const id=crypto.randomUUID();
     const statements=[
-      env.DB.prepare("INSERT INTO event_checkin(id,event_id,branch_id,registration_id,contact_id,attendee_name_snapshot,checked_in_at,recorded_by,source,client_request_id) VALUES(?,?,?,NULL,NULL,?,?,?,'staff',?)")
+      env.DB.prepare("INSERT INTO event_checkin(id,event_id,branch_id,registration_id,contact_id,attendee_name_snapshot,checked_in_at,source,client_request_id) VALUES(?,?,?,NULL,NULL,?,?,?,'staff',?)")
         .bind(id,eventId,branchId,name,now,context.staff.userId,key),
       env.DB.prepare(`INSERT INTO event_idempotency_receipt(id,event_id,branch_id,operation,caller_class,actor_user_id,idempotency_key,digest_key_version,request_digest,resource_type,resource_id,response_status,created_at)
         VALUES(?,?,?,'event_checkin','staff',?,?,1,?,'event_checkin',?,201,?)`)
@@ -3995,7 +3995,7 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
       if(msg.includes("UNIQUE")) return json(409,{ok:false,error:{code:"ATTENDANCE_ALREADY_RECORDED"}},requestId,origin);
       throw error;
     }
-    const checkin=await env.DB.prepare("SELECT id,event_id,branch_id,registration_id,attendee_name_snapshot,checked_in_at,recorded_by,source FROM event_checkin WHERE id=?")
+    const checkin=await env.DB.prepare("SELECT id,event_id,branch_id,registration_id,attendee_name_snapshot,checked_in_at,source FROM event_checkin WHERE id=?")
       .bind(id).first();
     return json(201,{data:{checkin,replayed:false,response_status:201}},requestId,origin);
   }
