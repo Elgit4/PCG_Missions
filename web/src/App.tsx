@@ -254,7 +254,7 @@ function StaffApp() {
         );
       }
       if (outcome === "device-only") {
-        setNotice("This browser has been signed out and its session cookie cleared. The secure service could not revoke the stored session, so any copy of this session on another device may remain valid until it expires. Retry sign-out when the service is available to confirm server revocation.");
+        setNotice("This browser has been signed out and its session cookie cleared. The secure service could not revoke the stored session, so any copy on another device may remain valid until it expires. An authorised Admin/Pastor must complete an approved password reset after the service recovers to revoke the remaining sessions.");
       }
     } catch (cause) {
       setError(messageFor(cause));
