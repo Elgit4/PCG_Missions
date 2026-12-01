@@ -3952,95 +3952,52 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     return json(200,{ok:true,data:{event_id:eventId,status:"cancelled"}},requestId,origin);
   }
 
-  if(parts.length===6&&parts[4]==="staff-registration"&&request.method==="POST"){
-    if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
-    const action=parts[5]==="open"?"open":parts[5]==="close"?"close":null;
-    if(!action) return json(404,{ok:false,error:{code:"NOT_FOUND"}},requestId,origin);
-    const state=action==="open"?"open":"closed";
-    const result=await env.DB.prepare("UPDATE event SET registration_state=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=?")
-      .bind(state,context.staff.userId,now,eventId,branchId).run();
-    if((result.meta?.changes??0)<1) return json(404,{ok:false,error:{code:"EVENT_NOT_FOUND"}},requestId,origin);
-    return json(200,{data:{...event,registration_state:state,updated_at:now}},requestId,origin);
-  }
-
-  if(parts.length===5&&parts[4]==="registrations"&&request.method==="GET"){
+  if(parts.length===5&&parts[4]==="attendance"&&request.method==="GET"){
     const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now,"checkin");
-    if(!allowed) return json(403,{ok:false,error:{code:"EVENT_REGISTRATION_READ_NOT_AUTHORIZED"}},requestId,origin);
-    const rows=await env.DB.prepare(`SELECT er.id,er.event_id,er.branch_id,er.attendee_name_snapshot,er.attendee_phone_snapshot,er.status,er.registered_at,
-      (SELECT ec.checked_in_at FROM event_checkin ec WHERE ec.event_id=er.event_id AND ec.registration_id=er.id ORDER BY ec.checked_in_at DESC LIMIT 1) AS checked_in_at
-      FROM event_registration er WHERE er.event_id=? AND er.branch_id=? ORDER BY er.registered_at DESC,er.id DESC`).bind(eventId,branchId).all();
-    const active=await env.DB.prepare("SELECT COUNT(*) AS total FROM event_registration WHERE event_id=? AND branch_id=? AND status IN ('registered','attended')").bind(eventId,branchId).first<{total:number}>();
-    return json(200,{data:{registrations:rows.results??[],active_count:active?.total??0}},requestId,origin);
+    if(!allowed) return json(403,{ok:false,error:{code:"EVENT_CHECKIN_NOT_AUTHORIZED"}},requestId,origin);
+    const rows=await env.DB.prepare(`SELECT id,event_id,branch_id,attendee_name_snapshot,checked_in_at,recorded_by,source
+      FROM event_checkin WHERE event_id=? AND branch_id=? ORDER BY checked_in_at DESC,id DESC LIMIT 200`)
+      .bind(eventId,branchId).all();
+    return json(200,{data:{attendance:rows.results??[]}},requestId,origin);
   }
 
-  if(parts.length===5&&parts[4]==="registrations"&&request.method==="POST"){
-    const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now,"register");
-    if(!allowed) return json(403,{ok:false,error:{code:"EVENT_REGISTRATION_NOT_AUTHORIZED"}},requestId,origin);
-    const parsed=await readJsonBody(request,4096);
-    if(!parsed.ok||!isPlainObject(parsed.value)||Object.keys(parsed.value).some(k=>!["idempotency_key","attendee_name","attendee_phone"].includes(k))) return json(parsed.ok?400:parsed.status,{ok:false,error:{code:"INVALID_REGISTRATION"}},requestId,origin);
+  if(parts.length===5&&parts[4]==="attendance"&&request.method==="POST"){
+    const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now,"checkin");
+    if(!allowed) return json(403,{ok:false,error:{code:"EVENT_CHECKIN_NOT_AUTHORIZED"}},requestId,origin);
+    if(event.status!=="published") return json(409,{ok:false,error:{code:"EVENT_NOT_OPEN_FOR_ATTENDANCE"}},requestId,origin);
+    const parsed=await readJsonBody(request,2048);
+    if(!parsed.ok||!isPlainObject(parsed.value)||Object.keys(parsed.value).some(k=>![ "idempotency_key","attendee_name" ].includes(k))) return json(parsed.ok?400:parsed.status,{ok:false,error:{code:"INVALID_EVENT_ATTENDANCE"}},requestId,origin);
     const key=typeof parsed.value.idempotency_key==="string"?parsed.value.idempotency_key.trim():"";
     const name=typeof parsed.value.attendee_name==="string"?parsed.value.attendee_name.trim():"";
-    const phone=parsed.value.attendee_phone===null?null:typeof parsed.value.attendee_phone==="string"?parsed.value.attendee_phone.trim():null;
-    if(key.length<8||key.length>128||name.length<2||name.length>180||(phone!==null&&!/^\+[1-9]\d{7,14}$/.test(phone))) return json(400,{ok:false,error:{code:"INVALID_REGISTRATION"}},requestId,origin);
-    const digest=await eventDigest({attendee_name:name,attendee_phone:phone});
-    const replay=await eventReceiptReplay(env,eventId,"staff_registration",key,digest,requestId,origin);
+    if(key.length<8||key.length>128||name.length<2||name.length>180) return json(400,{ok:false,error:{code:"INVALID_EVENT_ATTENDANCE"}},requestId,origin);
+    const digest=await eventDigest({attendee_name:name,operation:"direct_event_attendance"});
+    const replay=await eventReceiptReplay(env,eventId,"event_checkin",key,digest,requestId,origin);
     if(replay instanceof Response) return replay;
     if(replay){
-      const registration=await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,attendee_phone_snapshot,status,registered_at FROM event_registration WHERE id=?").bind(replay.resource_id).first();
-      return json(200,{data:{registration,replayed:true,response_status:replay.response_status}},requestId,origin);
+      const checkin=await env.DB.prepare("SELECT id,event_id,branch_id,registration_id,attendee_name_snapshot,checked_in_at,recorded_by,source FROM event_checkin WHERE id=?")
+        .bind(replay.resource_id).first();
+      return json(200,{data:{checkin,replayed:true,response_status:replay.response_status}},requestId,origin);
     }
     const id=crypto.randomUUID();
     const statements=[
-      env.DB.prepare(`INSERT INTO event_registration(id,event_id,branch_id,attendee_name_snapshot,attendee_phone_snapshot,registration_source,status,registered_at,client_request_id,created_by)
-        VALUES(?,?,?,?,?,'staff','registered',?,?,?)`).bind(id,eventId,branchId,name,phone,now,key,context.staff.userId),
+      env.DB.prepare("INSERT INTO event_checkin(id,event_id,branch_id,registration_id,contact_id,attendee_name_snapshot,checked_in_at,recorded_by,source,client_request_id) VALUES(?,?,?,NULL,NULL,?,?,?,'staff',?)")
+        .bind(id,eventId,branchId,name,now,context.staff.userId,key),
       env.DB.prepare(`INSERT INTO event_idempotency_receipt(id,event_id,branch_id,operation,caller_class,actor_user_id,idempotency_key,digest_key_version,request_digest,resource_type,resource_id,response_status,created_at)
-        VALUES(?,?,?,'staff_registration','staff',?,?,1,?,'event_registration',?,201,?)`).bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,id,now),
+        VALUES(?,?,?,'event_checkin','staff',?,?,1,?,'event_checkin',?,201,?)`)
+        .bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,id,now),
     ];
-    try{const results=await env.DB.batch(statements);if(results.some(x=>!x.success)) throw new Error("EVENT_REGISTRATION_WRITE_FAILED");}
-    catch(error){const msg=error instanceof Error?error.message:"";if(msg.includes("EVENT_REGISTRATION_CLOSED"))return json(409,{ok:false,error:{code:"EVENT_REGISTRATION_CLOSED"}},requestId,origin);if(msg.includes("EVENT_CAPACITY_REACHED"))return json(409,{ok:false,error:{code:"EVENT_CAPACITY_REACHED"}},requestId,origin);if(msg.includes("UNIQUE"))return json(409,{ok:false,error:{code:"REGISTRATION_ALREADY_EXISTS"}},requestId,origin);throw error;}
-    const registration=await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,attendee_phone_snapshot,status,registered_at FROM event_registration WHERE id=?").bind(id).first();
-    return json(201,{data:{registration,replayed:false,response_status:201}},requestId,origin);
-  }
-
-  const registrationIndex=parts.indexOf("registrations");
-  const registrationId=registrationIndex>=0?parts[registrationIndex+1]:"";
-  const cancel=registrationIndex>=0&&parts[registrationIndex+2]==="cancel";
-  const checkin=registrationIndex>=0&&parts[registrationIndex+2]==="check-in";
-  if((cancel||checkin)&&request.method==="POST"&&isUuidValue(registrationId)){
-    const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now,checkin?"checkin":"register");
-    if(!allowed) return json(403,{ok:false,error:{code:checkin?"EVENT_CHECKIN_NOT_AUTHORIZED":"EVENT_REGISTRATION_NOT_AUTHORIZED"}},requestId,origin);
-    const parsed=await readJsonBody(request,2048);
-    if(!parsed.ok||!isPlainObject(parsed.value)||Object.keys(parsed.value).some(k=>k!=="idempotency_key")) return json(parsed.ok?400:parsed.status,{ok:false,error:{code:"INVALID_EVENT_OPERATION"}},requestId,origin);
-    const key=typeof parsed.value.idempotency_key==="string"?parsed.value.idempotency_key.trim():"";
-    if(key.length<8||key.length>128) return json(400,{ok:false,error:{code:"INVALID_IDEMPOTENCY_KEY"}},requestId,origin);
-    const op=checkin?"event_checkin":"registration_cancel";
-    const digest=await eventDigest({registration_id:registrationId,operation:op});
-    const replay=await eventReceiptReplay(env,eventId,op,key,digest,requestId,origin);
-    if(replay instanceof Response) return replay;
-    if(replay){
-      const resource=checkin?await env.DB.prepare("SELECT id,event_id,branch_id,registration_id,attendee_name_snapshot,checked_in_at,recorded_by,source FROM event_checkin WHERE id=?").bind(replay.resource_id).first():await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,attendee_phone_snapshot,status,registered_at FROM event_registration WHERE id=?").bind(replay.resource_id).first();
-      return json(200,{data:checkin?{checkin:resource,replayed:true,response_status:replay.response_status}:{registration:resource,replayed:true,response_status:replay.response_status}},requestId,origin);
+    try{
+      const results=await env.DB.batch(statements);
+      if(results.some(x=>!x.success)) throw new Error("EVENT_ATTENDANCE_WRITE_FAILED");
+    }catch(error){
+      const msg=error instanceof Error?error.message:"";
+      if(msg.includes("EVENT_CHECKIN_NOT_AUTHORIZED")) return json(403,{ok:false,error:{code:"EVENT_CHECKIN_NOT_AUTHORIZED"}},requestId,origin);
+      if(msg.includes("UNIQUE")) return json(409,{ok:false,error:{code:"ATTENDANCE_ALREADY_RECORDED"}},requestId,origin);
+      throw error;
     }
-    const registration=await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,status FROM event_registration WHERE id=? AND event_id=? AND branch_id=?").bind(registrationId,eventId,branchId).first<Record<string,unknown>>();
-    if(!registration) return json(404,{ok:false,error:{code:"REGISTRATION_NOT_FOUND"}},requestId,origin);
-    if(registration.status!=="registered") return json(409,{ok:false,error:{code:checkin?"REGISTRATION_NOT_ACTIVE":"REGISTRATION_NOT_CANCELLABLE"}},requestId,origin);
-    const resourceId=crypto.randomUUID();
-    const stmts=checkin?[
-      env.DB.prepare("INSERT INTO event_checkin(id,event_id,branch_id,registration_id,attendee_name_snapshot,checked_in_at,recorded_by,source,client_request_id) VALUES(?,?,?,?,?,?,?,'staff',?)")
-        .bind(resourceId,eventId,branchId,registrationId,registration.attendee_name_snapshot,now,context.staff.userId,key),
-      env.DB.prepare("UPDATE event_registration SET status='attended' WHERE id=? AND status='registered'").bind(registrationId),
-      env.DB.prepare(`INSERT INTO event_idempotency_receipt(id,event_id,branch_id,operation,caller_class,actor_user_id,idempotency_key,digest_key_version,request_digest,resource_type,resource_id,response_status,created_at)
-        VALUES(?,?,?,'event_checkin','staff',?,?,1,?,'event_checkin',?,201,?)`).bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,resourceId,now),
-    ]:[
-      env.DB.prepare("UPDATE event_registration SET status='cancelled',cancelled_by=?,cancelled_at=?,cancellation_request_key=? WHERE id=? AND status='registered'")
-        .bind(context.staff.userId,now,key,registrationId),
-      env.DB.prepare(`INSERT INTO event_idempotency_receipt(id,event_id,branch_id,operation,caller_class,actor_user_id,idempotency_key,digest_key_version,request_digest,resource_type,resource_id,response_status,created_at)
-        VALUES(?,?,?,'registration_cancel','staff',?,?,1,?,'event_registration',?,200,?)`).bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,registrationId,now),
-    ];
-    try{const results=await env.DB.batch(stmts);if(results.some(x=>!x.success))throw new Error("EVENT_OPERATION_WRITE_FAILED");}
-    catch(error){const msg=error instanceof Error?error.message:"";if(msg.includes("EVENT_CHECKIN_NOT_AUTHORIZED"))return json(403,{ok:false,error:{code:"EVENT_CHECKIN_NOT_AUTHORIZED"}},requestId,origin);if(msg.includes("UNIQUE"))return json(409,{ok:false,error:{code:checkin?"ALREADY_CHECKED_IN":"REGISTRATION_ALREADY_CANCELLED"}},requestId,origin);throw error;}
-    const resource=checkin?await env.DB.prepare("SELECT id,event_id,branch_id,registration_id,attendee_name_snapshot,checked_in_at,recorded_by,source FROM event_checkin WHERE id=?").bind(resourceId).first():await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,attendee_phone_snapshot,status,registered_at FROM event_registration WHERE id=?").bind(registrationId).first();
-    return json(checkin?201:200,{data:checkin?{checkin:resource,replayed:false,response_status:201}:{registration:resource,replayed:false,response_status:200}},requestId,origin);
+    const checkin=await env.DB.prepare("SELECT id,event_id,branch_id,registration_id,attendee_name_snapshot,checked_in_at,recorded_by,source FROM event_checkin WHERE id=?")
+      .bind(id).first();
+    return json(201,{data:{checkin,replayed:false,response_status:201}},requestId,origin);
   }
 
   if(parts.length===5&&parts[4]==="closeout"&&request.method==="GET"){
