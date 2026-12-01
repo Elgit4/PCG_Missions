@@ -26,6 +26,7 @@ export function EventAttendancePanel({
   onSessionExpired,
 }: EventAttendancePanelProps) {
   const [attendance, setAttendance] = useState<EventCheckinRecord[]>([]);
+  const [attendanceCount, setAttendanceCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [attendeeName, setAttendeeName] = useState("");
@@ -41,7 +42,10 @@ export function EventAttendancePanel({
     setError("");
     try {
       const result = await api.listEventAttendance(branchId, event.id);
-      if (requestId === requestVersion.current) setAttendance(result.data.attendance);
+      if (requestId === requestVersion.current) {
+        setAttendance(result.data.attendance);
+        setAttendanceCount(result.data.total_count);
+      }
     } catch (cause) {
       if (requestId !== requestVersion.current) return;
       if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired();
@@ -53,6 +57,7 @@ export function EventAttendancePanel({
 
   useEffect(() => {
     setAttendance([]);
+    setAttendanceCount(0);
     void load();
     return () => { requestVersion.current += 1; };
   }, [load]);
@@ -104,7 +109,7 @@ export function EventAttendancePanel({
       {notice && <div className="cmi-success-note" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Dismiss notice">×</button></div>}
 
       <div className="cmi-registration-summary">
-        <span><strong>{attendance.length}</strong> recorded check-ins</span>
+        <span><strong>{attendanceCount}</strong> recorded check-ins</span>
         <span>Latest 200 records · Times in {timeZone}</span>
       </div>
 
