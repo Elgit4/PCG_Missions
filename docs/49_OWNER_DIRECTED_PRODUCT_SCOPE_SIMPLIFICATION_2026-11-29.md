@@ -35,7 +35,7 @@ These are product-area decisions. They do not authorise deleting shared data or 
 | Welcome messages | Remove the separate welcome-message content manager and its CRUD workflow. | Keep one simple, static welcome/introduction area on the public visitor site, sourced from the church profile or a safe default. |
 | Teams & Service Areas | Remove the broad standalone team/service-area administration product area and service-area coverage management. | Retain the minimum team and active-membership primitives required for follow-up assignment, team-scoped permissions and event staffing. Keep team roster administration only to the extent required to maintain those assignments. No territory maps or service-area planning. |
 | Ministry Reports | Remove the standalone typed ministry-report submission, review and reporting module. | Keep operational dashboard counts, follow-up workload, overdue indicators, event attendance totals and security/audit history where they support retained workflows. Do not retain a general ministry-report authoring system. |
-| Event Registration | Remove public visitor self-registration/RSVP and registration-oriented public calls to action. | Retain public event discovery. Keep staff-controlled attendance/check-in records needed for event operations and closeout, but do not expose attendee lists or registration endpoints publicly. Reassess any staff-only pre-registration flow separately before removal. |
+| Event Registration | Remove public visitor self-registration/RSVP and the separate staff registration, capacity and cancellation workflow. | Retain public event discovery and staff-controlled direct attendance/check-in and closeout. Preserve old registration records as historical data; do not expose attendee lists or registration endpoints publicly. |
 
 ## 4. Public Events are explicitly retained
 
@@ -99,7 +99,7 @@ The baseline staff workspace exposed Calendar, Announcements, Content and Report
 
 The baseline team workspace combined team membership with service-area coverage management. This PR changes the visible page label and heading to **Teams**, removes service-area capabilities as a reason to expose the page, and hides the service-area workspace. Team records and memberships remain because follow-up assignment, team-scoped access and event staffing depend on them.
 
-The event workspace still contains staff-controlled registration, check-in and closeout. Public self-registration is not exposed by the public visitor site. Staff attendance registration is retained temporarily because check-in and closeout currently depend on its records; replacing that lifecycle requires a separate direct-attendance design and migration.
+The event workspace now uses staff-controlled direct attendance entry, check-in and closeout. The separate registration, capacity and cancellation UI/API are retired. New attendance records store an attendee-name snapshot with the authenticated actor and idempotency receipt; they do not require a registration or create a CRM contact. Existing registration and linked check-in records remain preserved as historical data. Public self-registration and attendee intake remain disabled.
 
 These are source-level changes, not proof of live production behaviour. The latest exact-head CI checkpoint is `8539a7d218f819e076ac70fd7d663cdfecf4b973`. Cloudflare D1 Foundation (run `46311787472`), CMI web CI (run `46311787413`) and CMI frontend CI (run `46311787476`) all passed. The D1 Foundation job includes Worker type-check/tests and the full SQLite/D1 migration/security suite. Authenticated browser acceptance has not yet been performed.
 
@@ -149,7 +149,7 @@ The schema-52 restore-rehearsal assertion verifies return to schema 52 with 52 m
 Authenticated browser acceptance remains pending. The preview D1 is at schema 51 because the separate PR #217 preview release applied Arkesel migrations 0050 and 0051. PR #218 preserves those exact migration files and moves scope retirement to migration 0052 with a schema-51 precondition. The PR branch remains Draft and excluded from automatic shared preview deployment until the migration-lineage update passes CI and is reviewed.
 ### Still required
 
-1. Design and test direct staff attendance entry before removing the current staff attendee-registration dependency. Do not break check-in or closeout.
+1. Complete isolated preview acceptance for direct staff attendance, branch/event assignment authorization, idempotency, closeout totals and preservation of historical registration records.
 2. Keep historical Ministry Reports tables/migrations and old capability rows until notification, audit retention and foreign-key dependencies have been reconciled. Remove only through a separately reviewed forward-only migration.
 3. Keep historical Service-Area/contact references until foreign keys, assignment references and retention requirements are reviewed. The Service-Area UI, capabilities and API routes are removed from this PR.
 4. Complete authenticated acceptance across the six roles and retained workflows, including negative authorization tests.
