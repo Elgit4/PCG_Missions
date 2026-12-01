@@ -49,7 +49,6 @@ JOIN role_capability rc ON rc.role_id = r.id
 JOIN capability c ON c.id = rc.capability_id AND c.is_active = 1
 WHERE sp.id = ?
   AND sp.account_status = 'active'
-  AND sp.deleted_at IS NULL
   AND b.is_active = 1
   AND c.code = ?
   AND sra.revoked_at IS NULL
