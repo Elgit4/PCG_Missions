@@ -28,21 +28,21 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("needs.production-data-restore-rehearsal.result == 'success'", self.production)
         self.assertIn("Require active Admin/Pastor owner and verify owner-directed cleanup candidates before restore rehearsal", self.production)
 
-    def test_preview_and_production_health_gates_require_schema_52(self):
-        self.assertIn("schema_version!==52", self.preview)
-        self.assertIn("schema_version!==52", self.production)
-        self.assertIn("Number(row.schema_version) !== 52", self.production)
-        self.assertIn("Number(row.migration_count) !== 52", self.production)
+    def test_preview_and_production_health_gates_require_schema_53(self):
+        self.assertIn("schema_version!==53", self.preview)
+        self.assertIn("schema_version!==53", self.production)
+        self.assertIn("Number(row.schema_version) !== 53", self.production)
+        self.assertIn("Number(row.migration_count) !== 53", self.production)
 
-    def test_restore_rehearsal_verifies_schema_52_bookmark_and_migration_ledger(self):
-        self.assertIn('if [ "$SCHEMA" = "52" ]', self.restore)
-        self.assertIn('[ "$MIGRATIONS" = "52" ]', self.restore)
-        self.assertIn("schema_version=52", self.restore)
+    def test_restore_rehearsal_verifies_schema_53_bookmark_and_migration_ledger(self):
+        self.assertIn('if [ "$SCHEMA" = "53" ]', self.restore)
+        self.assertIn('[ "$MIGRATIONS" = "53" ]', self.restore)
+        self.assertIn("schema_version=53", self.restore)
 
-    def test_production_preflight_accepts_schema_52_as_the_latest_release_candidate(self):
-        self.assertIn("[45, 46, 47, 48, 49, 50, 51, 52]", self.production)
+    def test_production_preflight_accepts_schema_53_as_the_latest_release_candidate(self):
+        self.assertIn("[45, 46, 47, 48, 49, 50, 51, 52, 53]", self.production)
 
-    def test_owner_directed_staff_cleanup_runs_after_schema_52_and_before_worker_deploy(self):
+    def test_owner_directed_staff_cleanup_runs_after_schema_53_and_before_worker_deploy(self):
         self.assertIn("owner_directed_orphan_profiles", self.production)
         self.assertIn("owner_directed_stale_assignments", self.production)
         self.assertIn("scripts/reconcile_owner_directed_staff_cleanup.sql", self.production)

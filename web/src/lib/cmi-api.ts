@@ -557,8 +557,8 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
   }
 
   if (functionName === "staff-access-operations") {
-    const statusMatch = suffix.match(/^\/staff\/([^/]+)\/accounts\/(deactivate|reactivate)$/);
-    if (statusMatch && verb === "POST") return `/api/v1/staff/${statusMatch[1]}/${statusMatch[2]}`;
+    const deleteMatch = suffix.match(/^\/staff\/([^/]+)\/accounts$/);
+    if (deleteMatch && verb === "DELETE") return `/api/v1/staff/${deleteMatch[1]}`;
     return null;
   }
 
@@ -905,22 +905,17 @@ export class CmiApiClient {
     }>("staff-auth", "/admin/staff", { method: "POST", body: input });
   }
 
-    setStaffAccountStatus(
-    staffProfileId: string,
-    branchId: string,
-    status: "active" | "inactive",
-    reason: string,
-  ) {
-    const action = status === "active" ? "reactivate" : "deactivate";
+  deleteStaffAccount(staffProfileId: string, branchId: string, reason: string) {
     return this.request<{
       staff_profile_id: string;
-      branch_id: string;
-      account_status: "active" | "inactive";
-      no_change?: boolean;
+      account_deleted: true;
+      credentials_removed: true;
+      identity_anonymized: true;
+      historical_references_preserved: true;
     }>(
       "staff-access-operations",
-      `/staff/${encodeURIComponent(staffProfileId)}/accounts/${action}`,
-      { method: "POST", query: { branch_id: branchId }, body: { reason } },
+      `/staff/${encodeURIComponent(staffProfileId)}/accounts`,
+      { method: "DELETE", query: { branch_id: branchId }, body: { reason } },
     );
   }
 

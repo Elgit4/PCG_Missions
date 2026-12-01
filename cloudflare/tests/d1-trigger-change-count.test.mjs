@@ -29,8 +29,14 @@ test("staff role review and account-status audit triggers are accepted as additi
   const elevation = section("async function reviewAdminElevationRequest(", "async function requestStaffPasswordReset(");
   assert.match(elevation, /results\[0\]\?\.meta\?\.changes \?\? 0\) < 1/);
   assert.match(elevation, /results\[1\]\?\.meta\?\.changes \?\? 0\) < 1/);
-  const status = section("async function changeStaffAccountStatus(", "async function createAdminRevocationRequest(");
-  assert.match(status, /result\.meta\?\.changes \?\? 0\) < 1/);
+  const deletion = section("async function deleteStaffAccount(", "async function listAdminRevocationRequests(");
+  assert.match(deletion, /await env\.DB\.batch\(statements\)/);
+  assert.match(deletion, /results\.length !== statements\.length/);
+  assert.match(deletion, /results\.some\(\(result\) => !result\.success\)/);
+  assert.match(deletion, /DELETE FROM session WHERE userId = \?/);
+  assert.match(deletion, /DELETE FROM account WHERE userId = \?/);
+  assert.match(deletion, /INSERT INTO staff_account_deletion_audit/);
+  assert.doesNotMatch(source, /async function changeStaffAccountStatus\(/);
   const revocation = section("async function reviewAdminRevocationRequest(", "function bestScope(");
   assert.match(revocation, /results\[0\]\?\.meta\?\.changes \?\? 0\) < 1/);
   assert.match(revocation, /results\[2\]\?\.meta\?\.changes \?\? 0\) < 1/);
