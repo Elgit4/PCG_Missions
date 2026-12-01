@@ -133,6 +133,7 @@ jobs:
           echo "Created temporary EU D1 recovery clone: $DB_NAME"
 
       - name: Import the full production export into the isolated D1 clone
+        id: clone-config
         env:
           DB_NAME: ${{ steps.database.outputs.name }}
           DB_ID: ${{ steps.database.outputs.id }}
@@ -140,7 +141,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cat > /tmp/pcg-production-clone.wrangler.toml <<EOF
+          CLONE_CONFIG="$GITHUB_WORKSPACE/cloudflare/.wrangler-production-clone-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.toml"
+          cat > "$CLONE_CONFIG" <<EOF
           name = "pcg-missions-production-data-clone-rehearsal"
           main = "src/index.ts"
           account_id = "${CLOUDFLARE_ACCOUNT_ID}"
@@ -154,8 +156,9 @@ jobs:
           migrations_dir = "migrations"
           remote = true
           EOF
+          echo "config_path=$CLONE_CONFIG" >> "$GITHUB_OUTPUT"
           set +e
-          npx wrangler d1 execute "$DB_NAME" --remote --config /tmp/pcg-production-clone.wrangler.toml --file=/tmp/pcg-production-clone.sql --yes 2>&1 | tee /tmp/pcg-production-clone-import.log
+          npx wrangler d1 execute "$DB_NAME" --remote --config "$CLONE_CONFIG" --file=/tmp/pcg-production-clone.sql --yes 2>&1 | tee /tmp/pcg-production-clone-import.log
           import_status=${PIPESTATUS[0]}
           set -e
           if [[ "$import_status" -ne 0 ]] && grep -Eiq "7500|daily row write limit|free tier" /tmp/pcg-production-clone-import.log; then
@@ -168,11 +171,12 @@ jobs:
       - name: Compare production and clone manifests and enforce referential integrity
         env:
           DB_NAME: ${{ steps.database.outputs.name }}
+          CLONE_CONFIG: ${{ steps.clone-config.outputs.config_path }}
         working-directory: cloudflare
         shell: bash
         run: |
           set -euo pipefail
-          npx wrangler d1 execute "$DB_NAME" --remote --config /tmp/pcg-production-clone.wrangler.toml --json --command "
+          npx wrangler d1 execute "$DB_NAME" --remote --config "$CLONE_CONFIG" --json --command "
             SELECT json_object(
               'schema_version',(SELECT schema_version FROM app_meta WHERE id=1),
               'environment',(SELECT environment FROM app_meta WHERE id=1),
@@ -189,7 +193,7 @@ jobs:
               'care_records',(SELECT COUNT(*) FROM care_record)
             ) AS manifest
           " > /tmp/pcg-production-clone-manifest.json
-          npx wrangler d1 execute "$DB_NAME" --remote --config /tmp/pcg-production-clone.wrangler.toml --json --command "PRAGMA foreign_key_check" > /tmp/pcg-production-clone-foreign-keys.json
+          npx wrangler d1 execute "$DB_NAME" --remote --config "$CLONE_CONFIG" --json --command "PRAGMA foreign_key_check" > /tmp/pcg-production-clone-foreign-keys.json
           node --input-type=module <<'NODE'
           import fs from "node:fs";
           const source=JSON.parse(fs.readFileSync("/tmp/pcg-production-source-manifest.normalized.json","utf8"));
@@ -214,6 +218,186 @@ jobs:
           console.log("Production-data clone matches the production schema, migration ledger and ministry row counts; foreign_key_check is clean.");
           NODE
 
+
+      - name: Apply the full forward-only migration chain to the production-data clone
+        env:
+          DB_NAME: ${{ steps.database.outputs.name }}
+          CLONE_CONFIG: ${{ steps.clone-config.outputs.config_path }}
+        working-directory: cloudflare
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler d1 migrations apply "$DB_NAME" --remote --config "$CLONE_CONFIG" 2>&1 | tee /tmp/pcg-production-clone-migrations.log
+          npx wrangler d1 execute "$DB_NAME" --remote --config "$CLONE_CONFIG" --json --command "
+            SELECT schema_version, environment,
+              (SELECT COUNT(*) FROM d1_migrations) AS migration_count,
+              (SELECT MIN(id) FROM d1_migrations) AS first_migration_id,
+              (SELECT MAX(id) FROM d1_migrations) AS latest_migration_id,
+              (SELECT SUM(id) FROM d1_migrations) AS migration_id_sum
+            FROM app_meta WHERE id=1
+          " > /tmp/pcg-production-clone-migrated-schema.json
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const p=JSON.parse(fs.readFileSync("/tmp/pcg-production-clone-migrated-schema.json","utf8"));
+          const rows=[];
+          const visit=v=>{if(Array.isArray(v))return v.forEach(visit);if(!v||typeof v!=="object")return;if(Object.hasOwn(v,"schema_version"))rows.push(v);Object.values(v).forEach(visit)};
+          visit(p);
+          const row=rows[0];
+          if(!row||Number(row.schema_version)!==53||row.environment!=="production"||
+             Number(row.migration_count)!==53||Number(row.first_migration_id)!==1||
+             Number(row.latest_migration_id)!==53||Number(row.migration_id_sum)!==1431) {
+            throw new Error("The migrated production-data clone did not reach the exact schema-53 migration ledger.");
+          }
+          console.log("Production-data clone migrated from the live production schema to schema 53 with a consistent 53-entry ledger.");
+          NODE
+
+      - name: Preflight owner-directed deletion on the migrated production-data clone
+        env:
+          DB_NAME: ${{ steps.database.outputs.name }}
+          CLONE_CONFIG: ${{ steps.clone-config.outputs.config_path }}
+        working-directory: cloudflare
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler d1 execute "$DB_NAME" --remote --config "$CLONE_CONFIG" --json --command "
+            SELECT
+              (SELECT COUNT(DISTINCT s.id) FROM staff_profile s
+                WHERE EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
+                  AND aa.action='account_deactivated'
+                  AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_targets,
+              (SELECT COUNT(*) FROM staff_role_assignment a JOIN staff_profile s ON s.id=a.staff_profile_id
+                JOIN role r ON r.id=a.role_id
+                WHERE a.revoked_at IS NULL AND (a.ends_at IS NULL OR datetime(a.ends_at)>datetime('now'))
+                  AND r.code<>'team_leader'
+                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
+                    AND aa.action='account_deactivated'
+                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS non_team_leader_roles,
+              (SELECT COUNT(*) FROM staff_role_assignment a JOIN staff_profile s ON s.id=a.staff_profile_id
+                JOIN role r ON r.id=a.role_id AND r.code='team_leader'
+                WHERE a.revoked_at IS NULL AND (a.ends_at IS NULL OR datetime(a.ends_at)>datetime('now'))
+                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
+                    AND aa.action='account_deactivated'
+                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS team_leader_roles,
+              (SELECT COUNT(*) FROM staff_profile s JOIN session se ON se.userId=s.auth_user_id
+                WHERE EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
+                  AND aa.action='account_deactivated'
+                  AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS sessions,
+              (SELECT COUNT(*) FROM staff_profile s
+                WHERE EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
+                  AND aa.action='account_deactivated'
+                  AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')
+                AND (
+                  EXISTS (SELECT 1 FROM followup_task f WHERE f.assignee_user_id=s.auth_user_id AND f.status IN ('open','in_progress'))
+                  OR EXISTS (SELECT 1 FROM contact_assignment c WHERE c.assignee_user_id=s.auth_user_id
+                    AND (c.ends_at IS NULL OR datetime(c.ends_at)>datetime('now')))
+                  OR EXISTS (SELECT 1 FROM event_staff_assignment e WHERE e.staff_auth_user_id=s.auth_user_id
+                    AND e.revoked_at IS NULL AND (e.ends_at IS NULL OR datetime(e.ends_at)>datetime('now')))
+                  OR EXISTS (SELECT 1 FROM prayer_assignment p WHERE p.intercessor_user_id=s.auth_user_id
+                    AND p.revoked_at IS NULL AND (p.ends_at IS NULL OR datetime(p.ends_at)>datetime('now')))
+                  OR EXISTS (SELECT 1 FROM care_assignment c WHERE c.assignee_user_id=s.auth_user_id
+                    AND c.revoked_at IS NULL AND (c.ends_at IS NULL OR datetime(c.ends_at)>datetime('now')))
+                  OR EXISTS (SELECT 1 FROM staff_record_share sh WHERE sh.staff_profile_id=s.id
+                    AND sh.revoked_at IS NULL AND (sh.ends_at IS NULL OR datetime(sh.ends_at)>datetime('now')))
+                  OR EXISTS (SELECT 1 FROM staff_team_membership tm WHERE tm.staff_profile_id=s.id
+                    AND tm.revoked_at IS NULL AND (tm.ends_at IS NULL OR datetime(tm.ends_at)>datetime('now')))
+                )) AS active_responsibilities
+          " > /tmp/pcg-production-clone-delete-preflight.json
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const p=JSON.parse(fs.readFileSync("/tmp/pcg-production-clone-delete-preflight.json","utf8"));
+          const rows=[];
+          const visit=v=>{if(Array.isArray(v))return v.forEach(visit);if(!v||typeof v!=="object")return;if(Object.hasOwn(v,"owner_directed_targets"))rows.push(v);Object.values(v).forEach(visit)};
+          visit(p);
+          const row=rows[0];
+          if(!row||Number(row.owner_directed_targets)!==2||Number(row.non_team_leader_roles)!==0||
+             Number(row.team_leader_roles)!==1||Number(row.sessions)!==0||
+             Number(row.active_responsibilities)!==0) {
+            throw new Error("The production-data clone does not match the exact, inactive, responsibility-free owner-directed deletion target set.");
+          }
+          console.log("The actual-data clone has exactly two owner-audited deletion targets, one stale Team Leader grant, no other live roles, no sessions and no active ministry responsibilities.");
+          NODE
+
+      - name: Rehearse the exact owner-directed permanent-deletion SQL on the clone
+        env:
+          DB_NAME: ${{ steps.database.outputs.name }}
+          CLONE_CONFIG: ${{ steps.clone-config.outputs.config_path }}
+        working-directory: cloudflare
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler d1 execute "$DB_NAME" --remote --config "$CLONE_CONFIG" --file scripts/reconcile_owner_directed_staff_cleanup.sql
+          npx wrangler d1 execute "$DB_NAME" --remote --config "$CLONE_CONFIG" --json --command "
+            SELECT
+              (SELECT COUNT(*) FROM staff_profile s WHERE s.deleted_at IS NOT NULL
+                AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
+                  AND aa.action='account_deactivated'
+                  AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS deleted_profiles,
+              (SELECT COUNT(*) FROM staff_account_deletion_audit a WHERE a.action='account_deleted'
+                AND json_extract(a.metadata,'$.operation')='owner_directed_account_deletion_reconciled') AS deletion_audits,
+              (SELECT COUNT(*) FROM staff_profile s JOIN account a ON a.userId=s.auth_user_id
+                WHERE s.deleted_at IS NOT NULL AND EXISTS (SELECT 1 FROM staff_access_audit aa
+                  WHERE aa.target_profile_id=s.id AND aa.action='account_deactivated'
+                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS credentials_remaining,
+              (SELECT COUNT(*) FROM staff_profile s JOIN session se ON se.userId=s.auth_user_id
+                WHERE s.deleted_at IS NOT NULL AND EXISTS (SELECT 1 FROM staff_access_audit aa
+                  WHERE aa.target_profile_id=s.id AND aa.action='account_deactivated'
+                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS sessions_remaining,
+              (SELECT COUNT(*) FROM staff_profile s JOIN verification v ON lower(v.identifier)=lower((SELECT u.email FROM "user" u WHERE u.id=s.auth_user_id))
+                WHERE s.deleted_at IS NOT NULL AND EXISTS (SELECT 1 FROM staff_access_audit aa
+                  WHERE aa.target_profile_id=s.id AND aa.action='account_deactivated'
+                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS verifications_remaining,
+              (SELECT COUNT(*) FROM staff_profile s WHERE s.account_status='active' AND s.deactivated_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM staff_role_assignment a WHERE a.staff_profile_id=s.id
+                  AND a.revoked_at IS NULL AND datetime(a.starts_at)<=datetime('now')
+                  AND (a.ends_at IS NULL OR datetime(a.ends_at)>datetime('now')))) AS active_profiles_without_role,
+              (SELECT COUNT(*) FROM staff_role_assignment a JOIN staff_profile s ON s.id=a.staff_profile_id
+                WHERE a.revoked_at IS NULL AND datetime(a.starts_at)<=datetime('now')
+                  AND (a.ends_at IS NULL OR datetime(a.ends_at)>datetime('now'))
+                  AND (s.account_status<>'active' OR s.deactivated_at IS NOT NULL)) AS assignments_on_inactive_profiles,
+              (SELECT COUNT(*) FROM staff_profile s WHERE s.account_status='active' AND s.deactivated_at IS NULL
+                AND s.must_change_password=1 AND (s.password_setup_expires_at IS NULL
+                  OR datetime(s.password_setup_expires_at)<datetime('now'))) AS invalid_first_login_setups,
+              (SELECT COUNT(*) FROM staff_access_audit WHERE action='role_revoked'
+                AND json_extract(metadata,'$.operation')='owner_directed_account_deletion_reconciled') AS role_revocation_audits,
+              (SELECT COUNT(*) FROM staff_profile s WHERE s.deleted_at IS NOT NULL
+                AND (s.full_name<>'Deleted staff member' OR s.email IS NOT NULL OR s.phone_e164 IS NOT NULL)) AS profile_pii_remaining,
+              (SELECT COUNT(*) FROM staff_profile s JOIN "user" u ON u.id=s.auth_user_id
+                WHERE s.deleted_at IS NOT NULL AND (u.name<>'Deleted staff member' OR u.emailVerified<>0
+                  OR u.image IS NOT NULL OR length(u.email)<>56 OR substr(u.email,1,8)<>'deleted+'
+                  OR substr(u.email,9,32) GLOB '*[^0-9a-f]*' OR substr(u.email,-16)<>'@deleted.invalid')) AS auth_pii_remaining,
+              (SELECT COUNT(*) FROM staff_invitation i JOIN staff_profile s ON s.id=i.accepted_profile_id
+                WHERE s.deleted_at IS NOT NULL AND (i.full_name<>'Deleted staff member' OR i.phone_e164 IS NOT NULL
+                  OR length(i.email)<>56 OR substr(i.email,1,8)<>'deleted+'
+                  OR substr(i.email,9,32) GLOB '*[^0-9a-f]*' OR substr(i.email,-16)<>'@deleted.invalid')) AS invitation_pii_remaining,
+              (SELECT COUNT(*) FROM staff_password_reset_request r JOIN staff_profile s ON s.id=r.target_profile_id
+                WHERE s.deleted_at IS NOT NULL) AS reset_requests_remaining,
+              (SELECT COUNT(*) FROM staff_notification n JOIN staff_profile s ON s.auth_user_id=n.recipient_user_id
+                WHERE s.deleted_at IS NOT NULL) AS notifications_remaining,
+              (SELECT COUNT(*) FROM staff_push_subscription p JOIN staff_profile s ON s.id=p.staff_profile_id
+                WHERE s.deleted_at IS NOT NULL) AS push_subscriptions_remaining
+          " > /tmp/pcg-production-clone-delete-verification.json
+          npx wrangler d1 execute "$DB_NAME" --remote --config "$CLONE_CONFIG" --json --command "PRAGMA foreign_key_check" > /tmp/pcg-production-clone-delete-foreign-keys.json
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const p=JSON.parse(fs.readFileSync("/tmp/pcg-production-clone-delete-verification.json","utf8"));
+          const rows=[];
+          const visit=v=>{if(Array.isArray(v))return v.forEach(visit);if(!v||typeof v!=="object")return;if(Object.hasOwn(v,"deleted_profiles"))rows.push(v);Object.values(v).forEach(visit)};
+          visit(p);
+          const r=rows[0];
+          const expected={deleted_profiles:2,deletion_audits:2,credentials_remaining:0,sessions_remaining:0,
+            verifications_remaining:0,active_profiles_without_role:0,assignments_on_inactive_profiles:0,
+            invalid_first_login_setups:0,role_revocation_audits:1,profile_pii_remaining:0,
+            auth_pii_remaining:0,invitation_pii_remaining:0,reset_requests_remaining:0,
+            notifications_remaining:0,push_subscriptions_remaining:0};
+          if(!r||Object.entries(expected).some(([key,value])=>Number(r[key])!==value))
+            throw new Error("The production-data clone failed exact deletion, credential, PII, assignment or audit verification.");
+          const fk=JSON.parse(fs.readFileSync("/tmp/pcg-production-clone-delete-foreign-keys.json","utf8"));
+          if((fk?.[0]?.results??[]).length!==0)
+            throw new Error("The production-data clone has foreign-key violations after permanent account deletion rehearsal.");
+          console.log(JSON.stringify(Object.fromEntries(Object.keys(expected).map(key=>[key,Number(r[key])])),null,2));
+          console.log("Production-data clone permanent-deletion rehearsal and foreign-key verification passed.");
+          NODE
+
       - name: Capture clone bookmark, write a controlled probe, restore and recheck
         id: clone-bookmark
         env:
@@ -229,12 +413,12 @@ jobs:
           echo "$RESPONSE" | jq -e '.success == true' >/dev/null
           BOOKMARK="$(echo "$RESPONSE" | jq -r '.result.bookmark')"
           test -n "$BOOKMARK" && test "$BOOKMARK" != "null"
-          npx wrangler d1 execute "$DB_NAME" --remote --config /tmp/pcg-production-clone.wrangler.toml --command "CREATE TABLE restore_rehearsal_probe(id TEXT PRIMARY KEY,marker TEXT NOT NULL); INSERT INTO restore_rehearsal_probe VALUES('production-clone-probe','before-restore');"
+          npx wrangler d1 execute "$DB_NAME" --remote --config "$CLONE_CONFIG" --command "CREATE TABLE restore_rehearsal_probe(id TEXT PRIMARY KEY,marker TEXT NOT NULL); INSERT INTO restore_rehearsal_probe VALUES('production-clone-probe','before-restore');"
           RESTORE="$(curl --fail-with-body --silent --show-error -X POST \
             "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${DB_ID}/time_travel/restore?bookmark=${BOOKMARK}" \
             -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}")"
           echo "$RESTORE" | jq -e '.success == true' >/dev/null
-          npx wrangler d1 execute "$DB_NAME" --remote --config /tmp/pcg-production-clone.wrangler.toml --json --command "
+          npx wrangler d1 execute "$DB_NAME" --remote --config "$CLONE_CONFIG" --json --command "
             SELECT (SELECT schema_version FROM app_meta WHERE id=1) AS schema_version,
                    (SELECT environment FROM app_meta WHERE id=1) AS environment,
                    (SELECT COUNT(*) FROM d1_migrations) AS migration_count,
@@ -251,8 +435,8 @@ jobs:
           const src=JSON.parse(fs.readFileSync("/tmp/pcg-production-source-manifest.normalized.json","utf8"));
           const p=JSON.parse(fs.readFileSync("/tmp/pcg-production-clone-after-restore.json","utf8"));
           const r=p?.[0]?.results?.[0];
-          if(!r||Number(r.schema_version)!==Number(src.schema_version)||r.environment!==src.environment||
-             Number(r.migration_count)!==Number(src.migration_count)||Number(r.probe_tables)!==0||
+          if(!r||Number(r.schema_version)!==53||r.environment!==src.environment||
+             Number(r.migration_count)!==53||Number(r.probe_tables)!==0||
              Number(r.staff_profiles)!==Number(src.staff_profiles)||Number(r.contacts)!==Number(src.contacts)||
              Number(r.followup_tasks)!==Number(src.followup_tasks)||Number(r.events)!==Number(src.events)||
              Number(r.reports)!==Number(src.ministry_reports)||Number(r.prayer_requests)!==Number(src.prayer_requests)) {
@@ -265,6 +449,7 @@ jobs:
         if: always()
         env:
           DB_ID: ${{ steps.database.outputs.id }}
+          CLONE_CONFIG: ${{ steps.clone-config.outputs.config_path }}
         shell: bash
         run: |
           set -euo pipefail
@@ -273,8 +458,11 @@ jobs:
               -X DELETE "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${DB_ID}" \
               -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" | jq -e '.success == true' >/dev/null
           fi
-          rm -f /tmp/pcg-production-clone.sql /tmp/pcg-production-clone.wrangler.toml \
+          rm -f /tmp/pcg-production-clone.sql 
             /tmp/pcg-production-source-manifest.json /tmp/pcg-production-source-manifest.normalized.json \
             /tmp/pcg-production-clone-manifest.json /tmp/pcg-production-clone-foreign-keys.json \
-            /tmp/pcg-production-clone-after-restore.json
+            /tmp/pcg-production-clone-after-restore.json /tmp/pcg-production-clone-migrated-schema.json \
+            /tmp/pcg-production-clone-delete-preflight.json /tmp/pcg-production-clone-delete-verification.json \
+            /tmp/pcg-production-clone-delete-foreign-keys.json
+          if [[ -n "${CLONE_CONFIG:-}" ]]; then rm -f "$CLONE_CONFIG"; fi
           echo "The temporary clone was deleted and the production export removed. No production data or SQL export was uploaded as an artifact."
