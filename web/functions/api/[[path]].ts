@@ -33,6 +33,57 @@ function json(status: number, code: string, message: string, requestId: string):
   });
 }
 
+
+/**
+ * D1 can temporarily reject Better Auth's server-side session deletion (for
+ * example, after the account-wide free-tier row-write allowance is exhausted).
+ * In that narrow case, clear only the current browser's HttpOnly session
+ * cookie. This does NOT revoke the database session or copies on other devices.
+ */
+function deviceOnlySignOut(request: Request, requestId: string): Response | null {
+  if (request.method !== "POST" || new URL(request.url).pathname !== "/api/auth/sign-out") {
+    return null;
+  }
+
+  const cookieHeader = request.headers.get("Cookie") ?? "";
+  const sessionCookieNames = new Set<string>();
+  for (const part of cookieHeader.split(";")) {
+    const separator = part.indexOf("=");
+    if (separator <= 0) continue;
+    const name = part.slice(0, separator).trim();
+    if (/^(?:__Secure-)?better-auth\.session_token$/i.test(name)) {
+      sessionCookieNames.add(name);
+    }
+  }
+  if (sessionCookieNames.size === 0) return null;
+
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  const headers = new Headers({
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store, max-age=0",
+    "Pragma": "no-cache",
+    "X-Content-Type-Options": "nosniff",
+    "X-Request-ID": requestId,
+  });
+  for (const name of sessionCookieNames) {
+    headers.append(
+      "Set-Cookie",
+      `${name}=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure}`,
+    );
+  }
+
+  return new Response(JSON.stringify({
+    ok: true,
+    session_revoked: false,
+    device_cookie_cleared: true,
+    error: {
+      code: "SESSION_REVOCATION_DEFERRED",
+      message: "This browser has been signed out locally, but the server could not revoke the stored session. Other copies of this session may remain valid until they expire.",
+    },
+    request_id: requestId,
+  }), { status: 202, headers });
+}
+
 /**
  * This must be a real Pages route, not middleware alone.
  * The [[path]] segment makes every /api/* request match this function,
@@ -114,12 +165,20 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
     responseHeaders.set("X-Content-Type-Options", "nosniff");
     responseHeaders.set("X-Request-ID", requestId);
 
+    if (upstream.status >= 500) {
+      const localSignOut = deviceOnlySignOut(request, requestId);
+      if (localSignOut) return localSignOut;
+    }
+
     return new Response(upstream.body, {
       status: upstream.status,
       statusText: upstream.statusText,
       headers: responseHeaders,
     });
   } catch (error) {
+    const localSignOut = deviceOnlySignOut(request, requestId);
+    if (localSignOut) return localSignOut;
+
     console.error("PCG Missions Cloudflare API gateway failed", {
       requestId,
       path: url.pathname,
