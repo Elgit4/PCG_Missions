@@ -42,6 +42,48 @@ BEGIN
       OR NEW.deleted_by_profile_id IS NULL
       OR NEW.deletion_branch_id IS NULL
     THEN RAISE(ABORT, 'STAFF_DELETION_ANONYMIZATION_REQUIRED') END;
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM staff_role_assignment assignment
+    JOIN branch active_branch ON active_branch.id = assignment.branch_id AND active_branch.is_active = 1
+    WHERE assignment.staff_profile_id = NEW.id
+      AND assignment.revoked_at IS NULL
+      AND (assignment.ends_at IS NULL OR assignment.ends_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  ) THEN RAISE(ABORT, 'STAFF_DELETION_ACTIVE_ROLE_ASSIGNMENTS') END;
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM staff_team_membership membership
+    WHERE membership.staff_profile_id = NEW.id
+      AND membership.revoked_at IS NULL
+      AND (membership.ends_at IS NULL OR membership.ends_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  ) THEN RAISE(ABORT, 'STAFF_DELETION_ACTIVE_TEAM_MEMBERSHIPS') END;
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM followup_task
+    WHERE assignee_user_id = NEW.auth_user_id
+      AND status IN ('open','in_progress')
+  ) OR EXISTS (
+    SELECT 1 FROM contact_assignment
+    WHERE assignee_user_id = NEW.auth_user_id
+      AND (ends_at IS NULL OR ends_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  ) OR EXISTS (
+    SELECT 1 FROM event_staff_assignment
+    WHERE staff_auth_user_id = NEW.auth_user_id
+      AND revoked_at IS NULL
+      AND (ends_at IS NULL OR ends_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  ) OR EXISTS (
+    SELECT 1 FROM prayer_assignment
+    WHERE intercessor_user_id = NEW.auth_user_id
+      AND revoked_at IS NULL
+      AND (ends_at IS NULL OR ends_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  ) OR EXISTS (
+    SELECT 1 FROM care_assignment
+    WHERE assignee_user_id = NEW.auth_user_id
+      AND revoked_at IS NULL
+      AND (ends_at IS NULL OR ends_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  ) OR EXISTS (
+    SELECT 1 FROM staff_record_share
+    WHERE staff_profile_id = NEW.id
+      AND revoked_at IS NULL
+      AND (ends_at IS NULL OR ends_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  ) THEN RAISE(ABORT, 'STAFF_DELETION_ACTIVE_RESPONSIBILITIES') END;
 END;
 
 CREATE TRIGGER staff_profile_deleted_identity_immutable
