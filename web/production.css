@@ -4468,4 +4468,8 @@ html, body, #root { max-width: 100%; overflow-x: clip; }
 .cmi-workspace { height: 100svh; overflow: clip; }
 .cmi-main { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
 
-:root { --cmi-subtle: #596579; --cmi-muted: #52647d; --cmi-brand-accent: #24447f; }
+:root {
+  --cmi-subtle: #596579;
+  --cmi-muted: #52647d;
+  --cmi-brand-accent: #a62f42;
+}
