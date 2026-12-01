@@ -32,7 +32,8 @@ class WebVisualPolishTests(unittest.TestCase):
     def test_refresh_styles_use_flat_non_purple_palette(self):
         self.assertNotRegex(self.styles, re.compile(r"\b(?:purple|violet|magenta)\b", re.IGNORECASE))
         self.assertNotRegex(self.styles, re.compile(r"(?:linear|radial|conic)-gradient\s*\(", re.IGNORECASE))
-        self.assertNotRegex(self.styles, re.compile(r"(?:-webkit-)?backdrop-filter\\s*:\\s*(?!none\\b)", re.IGNORECASE))
+        self.assertNotIn("backdrop-filter: blur", self.styles)
+        self.assertNotIn("-webkit-backdrop-filter: blur", self.styles)
         for removed_plum in ("#3a202b", "#3a222a", "#2c2028", "#3c252d", "#3a252d"):
             self.assertNotIn(removed_plum, self.styles.casefold())
 
@@ -75,7 +76,8 @@ class WebVisualPolishTests(unittest.TestCase):
         self.assertIn("safe-area-inset-bottom", mobile)
         self.assertIn("overscroll-behavior: contain", mobile)
         self.assertNotIn("backdrop-filter: blur", mobile)
-        for effect in ("linear-gradient(", "radial-gradient(", "conic-gradient(", "-webkit-backdrop-filter: blur"):\n            self.assertNotIn(effect, mobile)
+        for effect in ("linear-gradient(", "radial-gradient(", "conic-gradient("):
+            self.assertNotIn(effect, mobile)
 
     def test_mobile_workspace_layer_is_the_last_application_stylesheet(self):
         main = (WEB_SRC / "main.tsx").read_text(encoding="utf-8")
