@@ -45,18 +45,9 @@ function deviceOnlySignOut(request: Request, requestId: string): Response | null
     return null;
   }
 
-  const cookieHeader = request.headers.get("Cookie") ?? "";
-  const sessionCookieNames = new Set<string>();
-  for (const part of cookieHeader.split(";")) {
-    const separator = part.indexOf("=");
-    if (separator <= 0) continue;
-    const name = part.slice(0, separator).trim();
-    if (/^(?:__Secure-)?better-auth\.session_token$/i.test(name)) {
-      sessionCookieNames.add(name);
-    }
-  }
-  if (sessionCookieNames.size === 0) return null;
-
+  // Expire both Better Auth cookie variants. Do not depend on the browser echoing
+  // Cookie: some clients/proxies omit it when the failure occurs, but Set-Cookie
+  // can still clear the current browser cookie jar.
   const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
   const headers = new Headers({
     "Content-Type": "application/json; charset=utf-8",
@@ -65,11 +56,8 @@ function deviceOnlySignOut(request: Request, requestId: string): Response | null
     "X-Content-Type-Options": "nosniff",
     "X-Request-ID": requestId,
   });
-  for (const name of sessionCookieNames) {
-    headers.append(
-      "Set-Cookie",
-      `${name}=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure}`,
-    );
+  for (const name of ["__Secure-better-auth.session_token", "better-auth.session_token"]) {
+    headers.append("Set-Cookie", `${name}=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure}`);
   }
 
   return new Response(JSON.stringify({
@@ -83,7 +71,6 @@ function deviceOnlySignOut(request: Request, requestId: string): Response | null
     request_id: requestId,
   }), { status: 202, headers });
 }
-
 /**
  * This must be a real Pages route, not middleware alone.
  * The [[path]] segment makes every /api/* request match this function,
@@ -117,10 +104,12 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
       upstreamOrigin.hostname !== "localhost" &&
       upstreamOrigin.hostname !== "127.0.0.1"
     ) {
-      return json(500, "INVALID_WORKER_ORIGIN", "The configured API origin must use HTTPS.", requestId);
+      const localSignOut = deviceOnlySignOut(request, requestId);
+      return localSignOut ?? json(500, "INVALID_WORKER_ORIGIN", "The configured API origin must use HTTPS.", requestId);
     }
   } catch {
-    return json(503, "WORKER_PROXY_NOT_CONFIGURED", "The PCG Missions Cloudflare API origin is not configured.", requestId);
+    const localSignOut = deviceOnlySignOut(request, requestId);
+    return localSignOut ?? json(503, "WORKER_PROXY_NOT_CONFIGURED", "The PCG Missions Cloudflare API origin is not configured.", requestId);
   }
 
   const target = new URL(url.pathname + url.search, upstreamOrigin);
@@ -165,7 +154,7 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
     responseHeaders.set("X-Content-Type-Options", "nosniff");
     responseHeaders.set("X-Request-ID", requestId);
 
-    if (upstream.status >= 500) {
+    if (!upstream.ok) {
       const localSignOut = deviceOnlySignOut(request, requestId);
       if (localSignOut) return localSignOut;
     }
