@@ -126,6 +126,21 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn('branch="$source_branch"', self.production)
         self.assertIn("sort -u", self.production)
 
+    def test_production_data_clone_accepts_pending_or_already_reconciled_team_leader_cleanup(self):
+        workflow = self.production_data_restore
+        self.assertIn("const teamLeaderRoles = Number(row?.team_leader_roles)", workflow)
+        self.assertIn("![0,1].includes(teamLeaderRoles)", workflow)
+        self.assertIn("deletionAudits+teamLeaderRoles!==2", workflow)
+        self.assertIn("roleRevocationAudits+teamLeaderRoles!==1", workflow)
+        self.assertNotIn("Number(row.team_leader_roles)!==1", workflow)
+        self.assertIn("idempotent owner-directed deletion reconciliation", workflow)
+
+    def test_production_cron_verification_reads_cloudflare_schedules_envelope(self):
+        self.assertIn("const schedules = response?.result?.schedules", self.production)
+        self.assertIn("!Array.isArray(schedules)", self.production)
+        self.assertIn('actual[0] !== "*/15 * * * *"', self.production)
+        self.assertNotIn("const schedules = response?.result ?? []", self.production)
+
     def test_production_accepts_null_for_anonymous_better_auth_session(self):
         self.assertIn(
             'if(p!==null && (typeof p!=="object" || Array.isArray(p) || p.error)) process.exit(1)',

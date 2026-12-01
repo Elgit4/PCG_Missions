@@ -300,7 +300,19 @@ jobs:
                     AND sh.revoked_at IS NULL AND (sh.ends_at IS NULL OR datetime(sh.ends_at)>datetime('now')))
                   OR EXISTS (SELECT 1 FROM staff_team_membership tm WHERE tm.staff_profile_id=s.id
                     AND tm.revoked_at IS NULL AND (tm.ends_at IS NULL OR datetime(tm.ends_at)>datetime('now')))
-                )) AS active_responsibilities
+                )) AS active_responsibilities,
+              (SELECT COUNT(*) FROM staff_account_audit d JOIN staff_profile s ON s.id=d.target_profile_id
+                WHERE d.action='account_deactivated'
+                  AND d.reason='Owner-directed permanent account deletion; preserve ministry audit history.'
+                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
+                    AND aa.action='account_deactivated'
+                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS deletion_audits,
+              (SELECT COUNT(*) FROM staff_access_audit ra JOIN staff_profile s ON s.id=ra.target_profile_id
+                WHERE ra.action='role_revoked'
+                  AND json_extract(ra.metadata,'$.operation')='owner_directed_account_deletion_reconciled'
+                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
+                    AND aa.action='account_deactivated'
+                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS role_revocation_audits
           " > /tmp/pcg-production-clone-delete-preflight.json
           node --input-type=module <<'NODE'
           import fs from "node:fs";
@@ -309,12 +321,34 @@ jobs:
           const visit=v=>{if(Array.isArray(v))return v.forEach(visit);if(!v||typeof v!=="object")return;if(Object.hasOwn(v,"owner_directed_targets"))rows.push(v);Object.values(v).forEach(visit)};
           visit(p);
           const row=rows[0];
+          const teamLeaderRoles = Number(row?.team_leader_roles);
+          const deletionAudits = Number(row?.deletion_audits);
+          const roleRevocationAudits = Number(row?.role_revocation_audits);
           if(!row||Number(row.owner_directed_targets)!==2||Number(row.non_team_leader_roles)!==0||
-             Number(row.team_leader_roles)!==1||Number(row.sessions)!==0||
+             ![0,1].includes(teamLeaderRoles)||deletionAudits+teamLeaderRoles!==2||
+             roleRevocationAudits+teamLeaderRoles!==1||Number(row.sessions)!==0||
              Number(row.active_responsibilities)!==0) {
-            throw new Error("The production-data clone does not match the exact, inactive, responsibility-free owner-directed deletion target set.");
+            console.error(JSON.stringify({
+              owner_directed_targets:Number(row?.owner_directed_targets),
+              non_team_leader_roles:Number(row?.non_team_leader_roles),
+              team_leader_roles:teamLeaderRoles,
+              deletion_audits:deletionAudits,
+              role_revocation_audits:roleRevocationAudits,
+              sessions:Number(row?.sessions),
+              active_responsibilities:Number(row?.active_responsibilities)
+            },null,2));
+            throw new Error("The production-data clone does not match the owner-audited deletion lifecycle: exactly two targets, no non-Team-Leader roles, no sessions or active work, and exactly one Team Leader revocation still pending or already audited.");
           }
-          console.log("The actual-data clone has exactly two owner-audited deletion targets, one stale Team Leader grant, no other live roles, no sessions and no active ministry responsibilities.");
+          console.log(JSON.stringify({
+            owner_directed_targets:2,
+            non_team_leader_roles:0,
+            team_leader_roles:teamLeaderRoles,
+            deletion_audits:deletionAudits,
+            role_revocation_audits:roleRevocationAudits,
+            sessions:0,
+            active_responsibilities:0
+          },null,2));
+          console.log("The clone is safe for an idempotent owner-directed deletion reconciliation whether the single legacy Team Leader revocation is still pending or was already completed.");
           NODE
 
       - name: Rehearse the exact owner-directed permanent-deletion SQL on the clone
