@@ -518,3 +518,17 @@ html[data-theme="dark"] .visitor-quick-icon { border-color: var(--visitor-line);
   .visitor-container { width: min(100% - 32px, 1180px); }
   .visitor-quick-item strong { font-size: 12px; }
 }
+
+/* Public-site type scale: comfortable reading across the homepage and article dialog. */
+.visitor-brand small { font-size: 10px; }
+.visitor-section-kicker, .visitor-card-eyebrow { font-size: 11px; }
+.visitor-section-heading p, .visitor-featured-event > p { font-size: 16px; }
+.visitor-event-copy h3 { font-size: 18px; }
+.visitor-event-when, .visitor-event-description { font-size: 14px; }
+.visitor-contact-details, .visitor-contact-details a, .visitor-contact-details p { font-size: 14px; }
+.visitor-footer-copy, .visitor-footer-nav a, .visitor-footer-staff { font-size: 12px; }
+.visitor-dialog-body { font-size: 16px; line-height: 1.8; }
+@media (max-width: 600px) {
+  .visitor-section-heading p, .visitor-featured-event > p { font-size: 15px; }
+  .visitor-dialog-body { font-size: 15px; }
+}
