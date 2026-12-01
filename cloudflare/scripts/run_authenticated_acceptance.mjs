@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { hash } from "bcryptjs";
 import { processDueFollowupReminders } from "../src/scheduled-followup-reminders.ts";
+import { runDirectAttendanceAcceptance } from "./event-attendance-acceptance.mjs";
 
 const databaseId = process.env.DB_ID;
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
@@ -723,58 +724,17 @@ const assignment = await api(adminCookie, `/api/v1/events/${eventId}/staff-assig
 });
 if (assignment.status !== 201) throw new Error(`Event assignment failed: ${assignment.status} ${JSON.stringify(assignment.payload)}`);
 
-const crossBranchEventRegistration = await api(
-  otherBranchWorkerCookie,
-  "/api/v1/events/" + eventId + "/registrations",
-  "POST",
-  {
-    idempotency_key: "qa-cross-branch-register-" + runId,
-    attendee_name: "Cross-branch unauthorized guest",
-    attendee_phone: null,
-  },
-  "qa-cross-branch-register-" + runId,
+const eventAttendance = await runDirectAttendanceAcceptance({
+  api,
+  d1,
+  eventId,
+  runId,
+  branchId,
   otherBranchId,
-);
-if (![403, 404].includes(crossBranchEventRegistration.status)) {
-  throw new Error("Other-branch worker registered an attendee for an event outside their branch.");
-}
-const crossBranchEventRegistrationCount = (await d1(
-  "SELECT COUNT(*) AS count FROM event_registration WHERE event_id=?",
-  [eventId],
-))[0]?.count;
-if (Number(crossBranchEventRegistrationCount) !== 0) {
-  throw new Error("Cross-branch event registration denial still created a registration.");
-}
-
-const unassignedRegistration = await api(unassignedCookie, `/api/v1/events/${eventId}/registrations`, "POST", {
-  idempotency_key: `qa-unassigned-register-${runId}`,
-  attendee_name: "Unauthorized QA Guest",
-  attendee_phone: null,
+  otherBranchWorkerCookie,
+  unassignedCookie,
+  workerCookie,
 });
-if (unassignedRegistration.status !== 403 || unassignedRegistration.payload?.error?.code !== "EVENT_REGISTRATION_NOT_AUTHORIZED") {
-  throw new Error(`Unassigned Field Worker registration was not denied: ${unassignedRegistration.status} ${JSON.stringify(unassignedRegistration.payload)}`);
-}
-
-const registration = await api(workerCookie, `/api/v1/events/${eventId}/registrations`, "POST", {
-  idempotency_key: `qa-register-${runId}`,
-  attendee_name: "Synthetic QA Guest",
-  attendee_phone: null,
-});
-if (registration.status !== 201) throw new Error(`Event registration failed: ${registration.status} ${JSON.stringify(registration.payload)}`);
-const registrationId = registration.payload?.data?.registration?.id;
-if (!registrationId) throw new Error("Event registration response did not include a registration id");
-
-const unassignedCheckin = await api(unassignedCookie, `/api/v1/events/${eventId}/registrations/${registrationId}/check-in`, "POST", {
-  idempotency_key: `qa-unassigned-checkin-${runId}`,
-});
-if (unassignedCheckin.status !== 403 || unassignedCheckin.payload?.error?.code !== "EVENT_CHECKIN_NOT_AUTHORIZED") {
-  throw new Error(`Unassigned Field Worker check-in was not denied: ${unassignedCheckin.status} ${JSON.stringify(unassignedCheckin.payload)}`);
-}
-
-const checkin = await api(workerCookie, `/api/v1/events/${eventId}/registrations/${registrationId}/check-in`, "POST", {
-  idempotency_key: `qa-checkin-${runId}`,
-});
-if (checkin.status !== 201) throw new Error(`Event check-in failed: ${checkin.status} ${JSON.stringify(checkin.payload)}`);
 
 const closeoutSubmit = await api(adminCookie, `/api/v1/events/${eventId}/closeout/submit`, "POST", {
   idempotency_key: `qa-closeout-submit-${runId}`,
@@ -808,9 +768,8 @@ if (closeoutReview.status !== 200 || closeoutReview.payload?.data?.closeout?.sta
   throw new Error(`Event closeout review failed: ${closeoutReview.status} ${JSON.stringify(closeoutReview.payload)}`);
 }
 
-console.log("EVENT_REGISTRATION_CHECKIN_CLOSEOUT_RETURN_RESUBMIT_PASSED");
+console.log("EVENT_DIRECT_ATTENDANCE_CLOSEOUT_RETURN_RESUBMIT_PASSED");
 
-const registrationState = (await d1("SELECT status FROM event_registration WHERE id=?", [registrationId]))[0];
 const checkinCount = (await d1("SELECT COUNT(*) AS count FROM event_checkin WHERE event_id=?", [eventId]))[0]?.count;
 const closeoutState = (await d1("SELECT status FROM event_closeout WHERE event_id=?", [eventId]))[0];
 const closeoutHistory = (await d1("SELECT action FROM event_closeout_event e JOIN event_closeout c ON c.id=e.closeout_id WHERE c.event_id=? ORDER BY e.created_at ASC", [eventId])).map((row) => row.action);
@@ -1473,7 +1432,7 @@ console.log("TEAM_AND_MEMBERSHIP_ADMINISTRATION_PASSED");
 
 const checks = {
   privateEventFlyerStorageLifecycle: flyerUploadPayload?.data?.object_path?.startsWith("events/") === true && flyerDownloadVerified && flyerRemovePayload?.status === 200 && flyerRemovePayload?.payload?.data?.removed === true && flyerAfterRemoval.status === 404,
-  eventRegistrationAttended: registrationState?.status === "attended",
+  eventDirectAttendanceRecorded: eventAttendance.attendanceId.length > 0 && eventAttendance.attendanceCount === 1,
   eventCheckinPersisted: Number(checkinCount) === 1,
   eventCloseoutApproved: closeoutState?.status === "approved",
   eventCloseoutReturnedAndResubmitted: closeoutHistory.length === 4 &&
