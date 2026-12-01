@@ -31,7 +31,7 @@ concurrency:
 
 jobs:
   production-roster-preflight:
-    name: Require active Admin/Pastor owner and verify owner-directed cleanup candidates before restore rehearsal
+    name: Require active Admin/Pastor owner and verify owner-directed deletion candidates before restore rehearsal
     if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || ((github.ref == 'refs/heads/migration/cloudflare-auth-consolidation' || github.ref == 'refs/heads/main') && inputs.confirm_production == 'DEPLOY-PRODUCTION')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -642,7 +642,8 @@ jobs:
                     AND aa.action='account_deactivated'
                     AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_sessions_remaining,
               (SELECT COUNT(*) FROM staff_profile s
-                JOIN verification v ON lower(v.identifier)=lower(s.email)
+                JOIN "user" u ON u.id=s.auth_user_id
+                JOIN verification v ON lower(v.identifier)=lower(u.email)
                 WHERE s.deleted_at IS NOT NULL
                   AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
                     AND aa.action='account_deactivated'

@@ -194,20 +194,9 @@ WHERE staff_profile_id IN (
 
 DELETE FROM verification
 WHERE lower(identifier) IN (
-  SELECT lower(COALESCE(target.email, owner_audit_email.email))
+  SELECT lower(u.email)
   FROM staff_profile target
-  LEFT JOIN (
-    SELECT target_profile_id, MAX(created_at) AS latest_at
-    FROM staff_access_audit
-    WHERE action = 'account_deactivated'
-      AND json_extract(metadata, '$.operation') = 'owner_directed_account_reset'
-    GROUP BY target_profile_id
-  ) latest ON latest.target_profile_id = target.id
-  LEFT JOIN staff_access_audit owner_audit_email
-    ON owner_audit_email.target_profile_id = target.id
-   AND owner_audit_email.created_at = latest.latest_at
-   AND owner_audit_email.action = 'account_deactivated'
-   AND json_extract(owner_audit_email.metadata, '$.operation') = 'owner_directed_account_reset'
+  JOIN "user" u ON u.id = target.auth_user_id
   WHERE target.deleted_at IS NOT NULL
     AND EXISTS (
       SELECT 1 FROM staff_access_audit owner_audit
