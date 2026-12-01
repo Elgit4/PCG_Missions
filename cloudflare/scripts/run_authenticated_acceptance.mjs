@@ -1429,6 +1429,82 @@ if (!membershipState?.revoked_at ||
 
 console.log("TEAM_AND_MEMBERSHIP_ADMINISTRATION_PASSED");
 
+// Exercise permanent staff deletion through the authenticated API using a fresh,
+// disposable identity with no open work or sensitive assignments.
+const deletionTarget = await insertUser("field_worker", "deletion-target", admin.profileId);
+const deletionCookie = await signIn(deletionTarget, "Permanent deletion target");
+const deletionTargetMe = await api(deletionCookie, "/api/v1/me");
+if (deletionTargetMe.status !== 200 || deletionTargetMe.payload?.data?.staff?.id !== deletionTarget.profileId) {
+  throw new Error("Synthetic deletion target could not establish its expected staff session.");
+}
+const deletionResponse = await api(
+  adminCookie,
+  "/api/v1/staff/" + deletionTarget.profileId,
+  "DELETE",
+  { reason: "Approved isolated acceptance deletion of synthetic test staff account" },
+);
+if (deletionResponse.status !== 200 || deletionResponse.payload?.data?.account_deleted !== true) {
+  throw new Error("Permanent staff deletion API failed: HTTP " + deletionResponse.status + " " + JSON.stringify(deletionResponse.payload));
+}
+const deletedProfile = (await d1(
+  "SELECT full_name,email,phone_e164,account_status,deleted_at,deleted_by_profile_id,deletion_branch_id FROM staff_profile WHERE id=?",
+  [deletionTarget.profileId],
+))[0];
+const deletedUser = (await d1(
+  'SELECT name,email,emailVerified,image FROM "user" WHERE id=?',
+  [deletionTarget.userId],
+))[0];
+const deletedCredentials = await d1(
+  "SELECT (SELECT COUNT(*) FROM account WHERE userId=?) AS account_count, (SELECT COUNT(*) FROM session WHERE userId=?) AS session_count, (SELECT COUNT(*) FROM verification WHERE lower(identifier)=lower(?)) AS verification_count",
+  [deletionTarget.userId, deletionTarget.userId, deletionTarget.email],
+);
+const deletedAssignments = await d1(
+  "SELECT revoked_at,revoked_by,reason FROM staff_role_assignment WHERE staff_profile_id=? AND branch_id=?",
+  [deletionTarget.profileId, branchId],
+);
+const deletedRoleAudit = await d1(
+  "SELECT action FROM staff_access_audit WHERE target_profile_id=? AND action='role_revoked'",
+  [deletionTarget.profileId],
+);
+const deletedAccountAudit = await d1(
+  "SELECT action,metadata FROM staff_account_deletion_audit WHERE target_profile_id=?",
+  [deletionTarget.profileId],
+);
+const revokedTargetSession = await api(deletionCookie, "/api/v1/me");
+const deletionReplay = await api(
+  adminCookie,
+  "/api/v1/staff/" + deletionTarget.profileId,
+  "DELETE",
+  { reason: "Approved isolated acceptance deletion of synthetic staff account replay" },
+);
+if (
+  deletedProfile?.full_name !== "Deleted staff member" ||
+  deletedProfile?.email !== null ||
+  deletedProfile?.phone_e164 !== null ||
+  deletedProfile?.account_status !== "inactive" ||
+  !deletedProfile?.deleted_at ||
+  deletedProfile?.deleted_by_profile_id !== admin.profileId ||
+  deletedProfile?.deletion_branch_id !== branchId ||
+  deletedUser?.name !== "Deleted staff member" ||
+  deletedUser?.email?.endsWith("@deleted.invalid") !== true ||
+  Number(deletedUser?.emailVerified) !== 0 ||
+  deletedUser?.image !== null ||
+  Number(deletedCredentials[0]?.account_count) !== 0 ||
+  Number(deletedCredentials[0]?.session_count) !== 0 ||
+  Number(deletedCredentials[0]?.verification_count) !== 0 ||
+  deletedAssignments.length === 0 ||
+  !deletedAssignments.every((assignment) => assignment.revoked_at && assignment.revoked_by === admin.profileId) ||
+  !deletedRoleAudit.some((entry) => entry.action === "role_revoked") ||
+  deletedAccountAudit.length !== 1 ||
+  deletedAccountAudit[0]?.action !== "account_deleted" ||
+  revokedTargetSession.status !== 401 ||
+  deletionReplay.status !== 409 ||
+  deletionReplay.payload?.error?.code !== "STAFF_ACCOUNT_ALREADY_DELETED"
+) {
+  throw new Error("Permanent staff deletion did not remove identity/access and preserve its anonymized audit history.");
+}
+console.log("PERMANENT_STAFF_ACCOUNT_DELETION_PASSED");
+
 const checks = {
   privateEventFlyerStorageLifecycle: flyerUploadPayload?.data?.object_path?.startsWith("events/") === true && flyerDownloadVerified && flyerRemovePayload?.status === 200 && flyerRemovePayload?.payload?.data?.removed === true && flyerAfterRemoval.status === 404,
   eventDirectAttendanceRecorded: eventAttendance.attendanceId.length > 0 && eventAttendance.attendanceCount === 1,
@@ -1475,6 +1551,12 @@ const checks = {
   serverConfirmedSignOut: signOutResponse.ok && afterSignOut.status === 401,
   teamAndMembershipAdministration: membershipState?.revoked_at !== null &&
     ["team.member.added", "team.member.role_changed", "team.member.revoked"].every((action) => membershipAudit.some((item) => item.action === action)),
+  permanentStaffAccountDeletion: deletionResponse.status === 200 &&
+    deletedProfile?.full_name === "Deleted staff member" &&
+    Number(deletedCredentials[0]?.account_count) === 0 &&
+    Number(deletedCredentials[0]?.session_count) === 0 &&
+    deletedAssignments.length > 0 && deletedAssignments.every((assignment) => Boolean(assignment.revoked_at)) &&
+    deletedAccountAudit[0]?.action === "account_deleted" && revokedTargetSession.status === 401,
 };
 const failed = Object.entries(checks).filter(([, value]) => !value).map(([key]) => key);
 if (failed.length) throw new Error(`Authenticated API acceptance failed: ${failed.join(", ")}`);
