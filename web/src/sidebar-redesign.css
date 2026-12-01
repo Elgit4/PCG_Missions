@@ -643,6 +643,11 @@
 }
 .cmi-telegram-shell .cmi-content .cmi-overview-card,
 .cmi-telegram-shell .cmi-content .cmi-stat-card,
+.cmi-telegram-shell .cmi-content .cmi-panel,
+.cmi-telegram-shell .cmi-content .cmi-structure-index-card,
+.cmi-telegram-shell .cmi-content .ministry-report-card,
+.cmi-telegram-shell .cmi-content .cmi-reset-card,
+.cmi-telegram-shell .cmi-content .cmi-task-prerequisite,
 .cmi-telegram-shell .cmi-content .cmi-overview-disclosure,
 .cmi-telegram-shell .cmi-content .cmi-operations-prerequisite {
   border-color: color-mix(in srgb, var(--cmi-border) 78%, transparent) !important;
@@ -660,6 +665,11 @@
   .cmi-telegram-shell .cmi-topbar,
   .cmi-telegram-shell .cmi-content .cmi-overview-card,
   .cmi-telegram-shell .cmi-content .cmi-stat-card,
+  .cmi-telegram-shell .cmi-content .cmi-panel,
+  .cmi-telegram-shell .cmi-content .cmi-structure-index-card,
+  .cmi-telegram-shell .cmi-content .ministry-report-card,
+  .cmi-telegram-shell .cmi-content .cmi-reset-card,
+  .cmi-telegram-shell .cmi-content .cmi-task-prerequisite,
   .cmi-telegram-shell .cmi-content .cmi-overview-disclosure,
   .cmi-telegram-shell .cmi-content .cmi-operations-prerequisite {
     background: var(--cmi-surface) !important;
