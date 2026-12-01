@@ -4416,3 +4416,28 @@ html[data-theme="dark"] .staff-login-visitor-link { color: #b6d7ef; }
 @media (prefers-reduced-motion: reduce) {
   .cmi-mobile-bottom-nav, .cmi-mobile-more, .cmi-mobile-drawer { transition-duration: 0ms !important; animation-duration: 0ms !important; }
 }
+
+
+/* Requested polish before release: stronger light surfaces and simplified phone header. */
+html:not([data-theme="dark"]) .cmi-workspace .cmi-panel,
+html:not([data-theme="dark"]) .cmi-workspace .cmi-overview-card,
+html:not([data-theme="dark"]) .cmi-workspace .cmi-dashboard-metric,
+html:not([data-theme="dark"]) .cmi-workspace .cmi-dashboard-queue,
+html:not([data-theme="dark"]) .cmi-workspace .cmi-dashboard-side,
+html:not([data-theme="dark"]) .cmi-workspace .cmi-dashboard-quick-actions,
+html:not([data-theme="dark"]) .cmi-workspace .cmi-dashboard-access,
+html:not([data-theme="dark"]) .cmi-workspace .cmi-card {
+  box-shadow: 0 2px 5px rgb(20 35 55 / 5%), 0 10px 26px rgb(20 35 55 / 9%), 0 1px 0 rgb(255 255 255 / 80%) inset !important;
+}
+@media (max-width: 680px) {
+  .cmi-breadcrumb, .breadcrumbs, .cmi-mobile-breadcrumb { display: none !important; }
+  .cmi-mobile-topbar, .cmi-topbar, .cmi-mobile-header {
+    min-height: 58px !important; padding-top: max(8px, env(safe-area-inset-top)) !important;
+    padding-bottom: 8px !important; gap: 8px !important;
+  }
+  .cmi-mobile-topbar, .cmi-mobile-header { align-items: center !important; }
+  .cmi-topbar-heading h1, .cmi-mobile-topbar h1, .cmi-mobile-header h1 { font-size: 19px !important; line-height: 1.2 !important; }
+  .cmi-mobile-topbar .cmi-mobile-brand, .cmi-mobile-header .cmi-mobile-brand { gap: 8px !important; }
+  .cmi-mobile-topbar .cmi-mobile-brand img, .cmi-mobile-header .cmi-mobile-brand img { width: 32px !important; height: 32px !important; }
+  .cmi-mobile-topbar-actions, .cmi-topbar-actions { gap: 6px !important; }
+}
