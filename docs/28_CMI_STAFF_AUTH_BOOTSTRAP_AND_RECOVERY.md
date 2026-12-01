@@ -16,7 +16,7 @@
 - Administrators never see, choose or store a staff member's permanent password.
 - Password-reset requests are reviewed by an authorized Admin/Pastor. Approval issues a temporary password to the staff member's registered address; it does not reveal the user's permanent password.
 - Passwords, temporary credentials, reset tokens, service-role keys and provider secrets must never be written to logs, audit metadata, browser bundles or repository files.
-- Every account creation, deactivation/reactivation, role change and reset-review operation must be authorized server-side and audited.
+- Every account creation/deletion, role change and reset-review operation must be authorized server-side and audited.
 
 ## 2. First Admin/Pastor bootstrap
 
@@ -87,7 +87,7 @@ The bootstrap bearer token must be protected and short-lived operationally. Reta
 3. The server sends the generated temporary password to the staff member's registered email address.
 4. The staff member signs in and must change the temporary password before using any business operation.
 5. The account, role assignment and branch scope are checked server-side on every request.
-6. Admin/Pastor may deactivate or reactivate an account with a required reason. Self-deactivation and deactivation of the last active Admin/Pastor in a branch are blocked by database safeguards.
+6. Admin/Pastor may permanently delete a staff account with a required reason and typed confirmation. Self-deletion is blocked. Active work, confidential assignments, and active roles in other branches must be resolved first. An Admin/Pastor role must go through the existing two-person revocation approval before account deletion; the last active Admin/Pastor cannot be removed. Credentials/sessions and personal identifiers are purged, while anonymized tombstones preserve foreign-key and audit history.
 
 The browser response and administrative activity feed must not include the generated temporary password.
 
