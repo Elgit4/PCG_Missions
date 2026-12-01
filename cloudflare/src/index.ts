@@ -3689,7 +3689,7 @@ async function handleEventFlyer(request:Request,env:Env,eventId:string,branchId:
 }
 
 const EVENT_RESPONSE_COLUMNS="id,branch_id,title,description,starts_at,ends_at,timezone,location,status,visibility,flyer_content_type AS flyer_mime_type,flyer_size AS flyer_size_bytes,flyer_updated_at,created_at,updated_at";
-const EVENT_CLOSEOUT_RESPONSE_COLUMNS="id,event_id,branch_id,submitted_by,submitted_at,reviewed_by,reviewed_at,status,attendee_count,registration_count,summary_notes";
+const EVENT_CLOSEOUT_RESPONSE_COLUMNS="id,event_id,branch_id,submitted_by,submitted_at,reviewed_by,reviewed_at,status,attendee_count,summary_notes";
 
 function eventBranchId(request:Request,url:URL):string{
   return request.headers.get("x-branch-id")??url.searchParams.get("branch_id")??"";
