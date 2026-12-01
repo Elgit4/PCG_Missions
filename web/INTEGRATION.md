@@ -1,92 +1,78 @@
 # PCG Missions frontend integration and release boundary
 
-**Product baseline:** CMI Follow-up v2.1  
-**Last reconciled:** 12 November 2026
+**Last reconciled:** 1 December 2026
 
-This file distinguishes deployed functionality, source-controlled implementation and capabilities still held behind release/security gates. It must not be used to imply that a schema, API contract or draft function is a complete operational feature.
+This document describes the active Cloudflare application. Older Supabase/Vercel delivery notes are historical and must not be used to configure or release the current application.
 
-## Current production boundary
+## Active runtime
 
-The production PWA is hosted at [https://pcg-missions.vercel.app](https://pcg-missions.vercel.app). The React frontend is in `web/` and uses Supabase Auth plus the typed `CmiApiClient`. Staff business data is served through authenticated Supabase Edge Functions; the browser does not query protected Postgres tables directly.
+- **Frontend:** React, TypeScript and Vite PWA hosted on Cloudflare Pages.
+- **API:** Cloudflare Worker, reached through the same-origin Pages Functions gateway at `/api/*`.
+- **Authentication:** Better Auth with HttpOnly, Secure cookies and D1-backed sessions.
+- **Application data:** Cloudflare D1 in the EU.
+- **Private event media:** private EU Workers KV binding `EVENT_MEDIA`; media retrieval uses short-lived Worker-signed URLs.
+- **Authorization:** six active roles and branch/team/event-scoped capability checks enforced by the Worker and D1 constraints/triggers.
 
-The deployed staff UI currently provides:
-- Overview and branch selection;
-- scoped Contacts listing, search, pagination and online capture;
-- scoped Follow-up task listing, pagination and status updates;
-- staff directory/account operations where capability is granted;
-- password-reset request review where capability is granted;
-- first-login mandatory password replacement.
+Supabase Auth, Supabase Edge Functions, Supabase PostgreSQL and Vercel are not part of the active runtime. The legacy Supabase source tree and migration/import artifacts are retained for historical traceability only. They are not deployable application services.
 
-The staff workspace only mounts after a Supabase Auth session and a server-issued `GET /staff-session` response confirm an active staff profile and branch. A pending temporary-password change blocks normal workspace access.
+## Browser-to-Worker contract
 
-The initial Admin/Pastor identity and role assignment have been provisioned in the hosted Supabase project. Authentication responses were accepted by Supabase during the latest troubleshooting, but the full browser transition from sign-in to the staff workspace has not yet been confirmed. A Vercel READY deployment or a successful Auth token response alone is not end-to-end login verification.
+The browser uses the typed adapter in `src/lib/cmi-api.ts`. Staff API calls use same-origin `/api/v1/*` and `/api/auth/*` URLs with browser-managed HttpOnly cookies. The browser does not store bearer tokens, service-role keys, provider credentials or private database connection strings.
 
-## Core staff workflow enhancement in this feature branch
+The Pages Functions gateway:
 
-This branch adds the next practical workflow around the existing contact/follow-up foundation:
-- a contact-detail dialog that refreshes the server-authorised contact projection;
-- permission-gated ordinary contact notes;
-- chronological call/visit/message/meeting interaction history;
-- server-derived note author, branch, team and visibility;
-- contact-note scope intersected with the actor's current contact-read scope;
-- interaction writes intersected with current visible-contact scope;
-- follow-up status filters and explicit Start/Complete actions;
-- overview counts clearly labelled as loaded records rather than branch totals;
-- improved mobile capture fields and responsive detail layout.
+- accepts only supported HTTP methods and rejects a mismatched browser Origin before proxying;
+- forwards the session cookie, exact Origin, branch context, idempotency key and Cloudflare client-IP header;
+- forwards request bodies without logging them;
+- relays all upstream `Set-Cookie` headers;
+- returns private responses as `no-store`, with request correlation and safe response headers;
+- fails closed when `PCG_MISSIONS_API_ORIGIN` is missing or invalid.
 
-The browser API methods and Edge Function routes are source-controlled on this feature branch. **They are not live in production until the updated `staff-operations` Edge Function is deployed and its authenticated endpoints are verified.** Vercel frontend preview success is not proof that the corresponding Supabase function has been deployed.
+The nested `web/functions/api/_middleware.ts` performs the proxy for matched `/api/*` routes. The catch-all `web/functions/api/[[path]].ts` is retained to ensure arbitrary API paths match a real Pages Function. Keep their method, Origin and forwarded-header behavior aligned; the gateway test suite exercises both paths.
 
-## Authentication boundary
+UI capability checks only decide which controls are presented. The Worker independently authenticates every request, resolves current role and branch assignments, enforces capability scope and applies D1 authorization triggers. A hidden button is not an authorization control.
 
-Authentication uses Supabase Auth email/password. The frontend does not implement a custom PIN verifier, browser-side token issuer, PIN-as-password shortcut or administrator-known permanent password.
+## Retained application workflows
 
-In the email-free onboarding feature branch (PR #83), staff account creation does not send invitation email. An authorised administrator provisions the account using the staff member's login email as the Supabase Auth identifier, then receives a cryptographically random, short-lived temporary password in the authenticated one-time response. The administrator must hand it to the intended staff member through a private, verified channel; the plaintext temporary password is not written to application tables or logs (Supabase Auth stores only its password hash), and the handoff panel clears it when closed. The first authenticated step is permanent-password replacement. The administrator never sees, chooses or stores a staff member's permanent password. Password-reset notifications and any other recovery email remain separate from staff onboarding. This source change is not live until the PR is reviewed, merged and deployed. Do not recreate existing accounts or expose credentials in support messages.
+The active product includes staff sign-in and account lifecycle, contact capture and responsibility, follow-up assignment/handoff/workload, restricted prayer access and audit, minimum Teams membership, internal notifications, public Events, Daily Word and digital resources.
 
-## API adapter and authorization
+Event operations now use this lifecycle:
 
-`src/lib/cmi-api.ts` is the typed browser adapter for CMI Edge Function contracts. It:
-- sends the publishable key and the current Supabase Auth bearer token;
-- calls `/functions/v1/{function-name}`, or the same-origin auth/session proxy where configured;
-- preserves safe backend error codes and request correlation IDs;
-- never connects directly to Postgres;
-- uses no browser service-role key or provider secrets;
-- bounds list requests to server-supported limits.
+1. An authorised staff member creates a private event draft.
+2. An authorised manager publishes the event to the public Events page.
+3. Managers assign staff or teams to the event.
+4. Assigned staff record direct attendance against the event. This does not create a contact or public registration.
+5. The event closeout is submitted and independently reviewed under its scoped capabilities.
 
-`src/lib/capabilities.ts` controls only what the UI offers. It requires an explicit branch ID included in the server-issued session and exact capability grants. Role names do not grant access. Edge Functions must independently authenticate each request, resolve current staff/branch assignments and enforce record scope.
+The retired Event Registration product, public RSVP/self-registration, attendee intake forms and registration-capacity controls are not active. Historical registration and linked check-in data remain in D1 for audit/history; they must not be exposed as live registration endpoints or deleted as part of cleanup.
 
-## Data protection and scope
+The standalone Calendar, Announcements, Sermons, Welcome-message manager, Service-Area administration and standalone Ministry Reports modules are retired. Do not restore their UI, routes or capability grants from historical source trees. Operational counts, follow-up workload, event attendance and audit history remain where they support retained workflows.
 
-- Public/authenticated browser roles do not have direct access to protected business tables.
-- Identity fields are returned only through server projections authorised for the identity capability; the UI must preserve redaction.
-- Contact, note and interaction operations must be restricted to the active branch and current contact visibility.
-- Note author, visibility, branch and team scope are server-derived. Note visibility must not exceed the intersection of the current contact scope and note-specific capability scope.
-- Ordinary notes and task notes are not places for prayer requests, pastoral care narratives, credentials or secrets.
-- Contact interaction actor identity is derived from the verified Auth user.
-- Contact and pastoral data must not be written to local storage, analytics or URLs.
+## Data protection
 
-## Capabilities deliberately unavailable
+- Public visitor content is served through an explicit allowlisted projection. Public Events include only approved public event details; staff attendance, branch identifiers, private flyer keys and internal audit fields are not returned.
+- Event flyers remain private staff media. The public Events projection does not expose the KV object key or signed staff preview URL.
+- Contact identity fields are returned only through server-side projections guarded by the relevant capability.
+- Prayer and pastoral records remain restricted; assigned access and any privileged oversight are separately authorized and audited.
+- Branch and event context supplied by the browser is treated as a selector, never as proof of access.
+- Ordinary notes and follow-up task notes must not contain prayer narratives, pastoral-care details, credentials or secrets.
 
-Do not present these as operational until their contracts, authorization, testing and production release gates are complete:
-- prayer/care lists, creation, assignment or mutation; the restricted pastoral function remains held for independent security review;
-- duplicate contact merge/reversal and the complete note/assignment/outcome lifecycle where not yet surfaced;
-- public event publication, registration, capacity, transport reservation, check-in and closeout;
-- announcement publication, scheduled delivery and channel dispatch;
-- published Daily Word, tract authoring and full public-content administration;
-- ministry reports, review/approval and exports;
-- manual/bulk/automated SMS dispatch, consent/suppression, campaigns and delivery receipts;
-- offline capture and synchronization.
+## Build, test and release
 
-Private draft APIs for events, announcements, sermons/welcome messages and branch calendar entries do not implement the full visitor-facing or ministry workflow. A provider adapter is not an SMS dispatcher. Database tables are not user-facing screens.
+The web project scripts are:
 
-## Verification and release gates
+```sh
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
 
-The feature branch must pass:
-1. frontend TypeScript typecheck, ESLint, Vitest and Vite production build;
-2. backend Deno format, lint, type-check and staff-operations tests;
-3. the repository's isolated Supabase migration/pgTAP workflow;
-4. preview deployment checks and responsive UI review;
-5. authenticated positive/negative scope tests for note and interaction endpoints.
+Cloudflare Worker validation and migration/security checks run through the Cloudflare D1 Foundation workflow. The expanded isolated release rehearsal applies the complete ordered schema to a temporary EU D1 database, exercises authenticated role and scope workflows, checks browser behavior, restores to its pre-acceptance Time Travel bookmark and deletes the scratch database.
 
-Before production rollout, deploy the updated `staff-operations` Edge Function separately from the Vercel frontend, then verify the exact endpoints with approved test accounts and the current hosted schema. Do not change production schema or grants for this workflow. Maintain staging/UAT, restore rehearsal, monitoring and data-protection gates for the broader release.
+Preview release must keep the Pages build and its Functions gateway paired with the preview Worker. Production Pages automatic deployment remains disabled; production migration and deployment require the protected release workflow, the explicit `DEPLOY-PRODUCTION` approval and a verified restore/rollback decision.
 
-See [DESIGN.md](DESIGN.md), [UX-CONTRACT.md](UX-CONTRACT.md), [Master Product Specification](../docs/00_MASTER_PRODUCT_SPECIFICATION.md), [Owner-Directed Safe Defaults](../docs/31_CMI_OWNER_DIRECTED_SAFE_DEFAULT_DECISIONS.md) and [Backend Implementation Status](../supabase-cmi/IMPLEMENTATION_STATUS.md).
+Live SMS, email, push and scheduled reminders remain disabled in production until their individual provider, consent, delivery and operational gates are explicitly completed. The Arkesel integration is preview-only and forces sandbox mode.
+
+Use [Cloudflare Pages deployment notes](CLOUDFLARE_PAGES.md), [the Cloudflare operations runbook](../cloudflare/OPERATIONS_RUNBOOK.md), [migration status](../cloudflare/MIGRATION_STATUS.md) and [production readiness](../cloudflare/PRODUCTION_READINESS.md) as the operating sources of truth.
