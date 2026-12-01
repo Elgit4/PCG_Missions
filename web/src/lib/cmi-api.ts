@@ -124,21 +124,6 @@ export type EventDraftPatchInput = Partial<Omit<EventDraftCreateInput, "branch_i
 
 export type EventStaffAssignmentRole = "owner" | "organizer" | "checkin" | "support";
 
-export interface EventRegistrationRecord {
-  id: string;
-  event_id: string;
-  branch_id: string;
-  attendee_name_snapshot: string;
-  attendee_phone_snapshot: string | null;
-  status: "registered" | "cancelled" | "attended" | "no_show";
-  registered_at: string;
-  checked_in_at: string | null;
-}
-export interface EventRegistrationWorkspace {
-  registrations: EventRegistrationRecord[];
-  active_count: number;
-}
-
 export interface EventCheckinRecord {
   id: string;
   event_id: string;
@@ -161,23 +146,6 @@ export interface EventAttendanceInput {
   idempotency_key: string;
   attendee_name: string;
 }
-export interface EventStaffCheckinResult {
-  checkin: EventCheckinRecord;
-  replayed: boolean;
-  response_status: number;
-}
-
-export interface EventStaffRegistrationInput {
-  idempotency_key: string;
-  attendee_name: string;
-  attendee_phone: string | null;
-}
-export interface EventStaffRegistrationResult {
-  registration: EventRegistrationRecord;
-  replayed: boolean;
-  response_status: number;
-}
-
 export type EventTeamAssignmentRole = "organizer" | "ushering" | "support";
 export interface EventStaffAssignmentInput {
   staff_auth_user_id: string;
