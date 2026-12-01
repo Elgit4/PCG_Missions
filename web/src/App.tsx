@@ -32,21 +32,22 @@ function StaffApp() {
 
   const messageFor = useCallback((cause: unknown): string => cause instanceof AuthClientError ? cause.message : formatApplicationError(cause, "We could not complete the sign-in request. Please try again."), []);
 
-  const clearAuthentication = useCallback(async (clearLocalOnFailure = true): Promise<boolean> => {
-    let serverConfirmed = false;
+  const clearAuthentication = useCallback(async (clearLocalOnFailure = true): Promise<"server-confirmed" | "device-only" | "unconfirmed"> => {
+    let outcome: "server-confirmed" | "device-only" | "unconfirmed" = "server-confirmed";
     try {
-      await auth.signOut();
-      serverConfirmed = true;
+      const result = await auth.signOut();
+      if (!result.serverRevoked && result.deviceCookieCleared) outcome = "device-only";
     } catch {
-      // HttpOnly Better Auth cookies cannot be cleared by JavaScript. Explicit
-      // sign-out keeps the authenticated workspace open until the server confirms.
-      if (!clearLocalOnFailure) return false;
+      // HttpOnly Better Auth cookies cannot be cleared by JavaScript. Keep the
+      // workspace visible unless the Pages gateway confirms a device-only clear.
+      outcome = "unconfirmed";
+      if (!clearLocalOnFailure) return outcome;
     }
     setStaffSession(null);
     setView("sign-in");
     setNotice("");
     setWorkspaceRetryAvailable(false);
-    return serverConfirmed;
+    return outcome;
   }, [auth]);
 
   const loadStaffSession = useCallback(async () => {
@@ -244,13 +245,16 @@ function StaffApp() {
     setBusy(true);
     setError("");
     try {
-      const confirmed = await clearAuthentication(false);
-      if (!confirmed) {
+      const outcome = await clearAuthentication(false);
+      if (outcome === "unconfirmed") {
         throw new AuthClientError(
           0,
           "SIGN_OUT_NOT_CONFIRMED",
-          "We could not confirm sign-out with the secure service. Your session may still be active. Check your connection and retry; do not leave this device unattended.",
+          "We could not confirm sign-out or clear this browser's session cookie. Your session may still be active. Check your connection and keep this device attended.",
         );
+      }
+      if (outcome === "device-only") {
+        setNotice("This browser has been signed out and its session cookie cleared. The secure service could not revoke the stored session, so any copy of this session on another device may remain valid until it expires. Retry sign-out when the service is available to confirm server revocation.");
       }
     } catch (cause) {
       setError(messageFor(cause));
