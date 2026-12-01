@@ -75,7 +75,7 @@ describe("PCG frontend system", () => {
     expect(css).not.toContain('"Inter"');
     expect(publicCss).not.toContain('"Inter"');
     expect(publicCss).toContain('"Inter Variable"');
-    expect(publicCss).toContain("--visitor-forest: #1e3a8a");
+    expect(publicCss).toContain("--visitor-brand: #1e3a8a");
     expect(publicCss).toContain("--visitor-red: #e31b23");
     expect(publicCss).toContain(".visitor-quick-strip");
     expect(publicCss).not.toContain("#123a35");
