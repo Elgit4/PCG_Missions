@@ -4022,9 +4022,8 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     if(replay){const closeout=await env.DB.prepare("SELECT "+EVENT_CLOSEOUT_RESPONSE_COLUMNS+" FROM event_closeout WHERE id=?").bind(replay.resource_id).first();return json(200,{data:{closeout,replayed:true,response_status:replay.response_status}},requestId,origin);}
     const counts=await env.DB.prepare(`SELECT
       (SELECT COUNT(*) FROM event_checkin WHERE event_id=? AND branch_id=?) AS attendee_count,
-      ((SELECT COUNT(*) FROM event_registration WHERE event_id=? AND branch_id=? AND status IN ('registered','attended'))
-       + (SELECT COUNT(*) FROM event_checkin WHERE event_id=? AND branch_id=? AND registration_id IS NULL)) AS registration_count`)
-      .bind(eventId,branchId,eventId,branchId,eventId,branchId).first<Record<string,number>>();
+      (SELECT COUNT(*) FROM event_checkin WHERE event_id=? AND branch_id=?) AS registration_count`)
+      .bind(eventId,branchId,eventId,branchId).first<Record<string,number>>();
     const existing=await env.DB.prepare("SELECT id,status FROM event_closeout WHERE event_id=? AND branch_id=?").bind(eventId,branchId).first<{id:string;status:string}>();
     if(existing && existing.status!=="returned") return json(409,{ok:false,error:{code:"CLOSEOUT_ALREADY_SUBMITTED"}},requestId,origin);
     const closeoutId=existing?.id??crypto.randomUUID();
