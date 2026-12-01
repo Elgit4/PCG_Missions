@@ -70,6 +70,92 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         )
 
 
+    def test_deleted_staff_profile_is_anonymized_and_cannot_be_reactivated(self):
+        self.db.execute(
+            "INSERT INTO church (id,name,created_at,updated_at) VALUES ('delete-church','Deletion Test','2026-01-01','2026-01-01')"
+        )
+        self.db.execute(
+            "INSERT INTO branch (id,church_id,name,created_at,updated_at) VALUES ('delete-branch','delete-church','Main','2026-01-01','2026-01-01')"
+        )
+        for user_id, name, email, profile_id in (
+            ('delete-actor-user','Authorised Admin','admin-delete@example.test','delete-actor'),
+            ('delete-target-user','Staff Member','target-delete@example.test','delete-target'),
+        ):
+            self.db.execute(
+                'INSERT INTO "user" (id,name,email,createdAt,updatedAt) VALUES (?,?,?,?,?)',
+                (user_id,name,email,1,1),
+            )
+            self.db.execute(
+                """INSERT INTO staff_profile
+                   (id,auth_user_id,full_name,email,account_status,created_at,updated_at)
+                   VALUES (?,?,?,?,'active','2026-01-01','2026-01-01')""",
+                (profile_id,user_id,name,email),
+            )
+
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "STAFF_DELETION_ANONYMIZATION_REQUIRED"):
+            self.db.execute(
+                "UPDATE staff_profile SET deleted_at='2026-01-02' WHERE id='delete-target'"
+            )
+
+        # The Worker uses one authorised D1 batch. Drop only the SQL permission
+        # trigger here to isolate the tombstone invariants from role fixture setup.
+        self.db.execute("DROP TRIGGER staff_profile_account_status_authorize")
+        self.db.execute(
+            """UPDATE staff_profile
+               SET account_status='inactive',deactivated_at='2026-01-02',
+                   account_status_changed_by='delete-actor',
+                   account_status_changed_branch_id='delete-branch',
+                   account_status_reason='Approved permanent staff deletion',
+                   deleted_at='2026-01-02',deleted_by_profile_id='delete-actor',
+                   deletion_branch_id='delete-branch',
+                   full_name='Deleted staff member',email=NULL,phone_e164=NULL,
+                   last_active_at=NULL,must_change_password=0,
+                   password_setup_expires_at=NULL,password_changed_at=NULL,
+                   updated_at='2026-01-02'
+               WHERE id='delete-target'"""
+        )
+        anonymized = self.db.execute(
+            "SELECT full_name,email,phone_e164,account_status,deleted_at FROM staff_profile WHERE id='delete-target'"
+        ).fetchone()
+        self.assertEqual(anonymized, ('Deleted staff member',None,None,'inactive','2026-01-02'))
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "STAFF_ACCOUNT_PERMANENTLY_DELETED"):
+            self.db.execute(
+                "UPDATE staff_profile SET account_status='active',deactivated_at=NULL WHERE id='delete-target'"
+            )
+
+    def test_staff_account_deletion_audit_is_append_only(self):
+        self.db.execute(
+            "INSERT INTO church (id,name,created_at,updated_at) VALUES ('audit-delete-church','Audit Test','2026-01-01','2026-01-01')"
+        )
+        self.db.execute(
+            "INSERT INTO branch (id,church_id,name,created_at,updated_at) VALUES ('audit-delete-branch','audit-delete-church','Main','2026-01-01','2026-01-01')"
+        )
+        for user_id, name, email, profile_id in (
+            ('audit-delete-actor-user','Audit Actor','audit-delete-actor@example.test','audit-delete-actor'),
+            ('audit-delete-target-user','Deleted staff member','deleted+audit-delete@example.invalid','audit-delete-target'),
+        ):
+            self.db.execute(
+                'INSERT INTO "user" (id,name,email,createdAt,updatedAt) VALUES (?,?,?,?,?)',
+                (user_id,name,email,1,1),
+            )
+            self.db.execute(
+                """INSERT INTO staff_profile
+                   (id,auth_user_id,full_name,account_status,created_at,updated_at)
+                   VALUES (?,?,?,'active','2026-01-01','2026-01-01')""",
+                (profile_id,user_id,name),
+            )
+        self.db.execute(
+            """INSERT INTO staff_account_deletion_audit
+               (id,branch_id,actor_profile_id,target_profile_id,action,reason,metadata,created_at)
+               VALUES ('delete-audit-1','audit-delete-branch','audit-delete-actor',
+                       'audit-delete-target','account_deleted','Approved account deletion',
+                       '{"credentials_removed":true}','2026-01-02')"""
+        )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "STAFF_ACCOUNT_DELETION_AUDIT_APPEND_ONLY"):
+            self.db.execute("UPDATE staff_account_deletion_audit SET reason='Tampered' WHERE id='delete-audit-1'")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "STAFF_ACCOUNT_DELETION_AUDIT_APPEND_ONLY"):
+            self.db.execute("DELETE FROM staff_account_deletion_audit WHERE id='delete-audit-1'")
+
     def test_sms_sandbox_permission_is_limited_to_admin_and_coordinator(self):
         expected = {("sms.sandbox.test", "branch")}
         self.assertEqual(self.grants("admin_pastor") & expected, expected)
