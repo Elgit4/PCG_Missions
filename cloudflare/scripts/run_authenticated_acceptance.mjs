@@ -10,7 +10,33 @@ const apiToken = process.env.CLOUDFLARE_API_TOKEN;
 const workerUrl = (process.env.WORKER_URL || "http://127.0.0.1:8787").replace(/\/$/, "");
 const origin = "http://localhost:8787";
 const runId = process.env.GITHUB_RUN_ID || "local";
-const fetchWithTimeout = (url, init = {}) => fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
+const fetchWithTimeout = async (url, init = {}) => {
+  const method = String(init.method ?? "GET").toUpperCase();
+  const target = new URL(url);
+  const isD1 = target.pathname.includes("/d1/database/");
+  const safePath = isD1
+    ? "Cloudflare D1 query"
+    : target.pathname.replace(
+        /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+        ":id",
+      );
+  const label = isD1 ? `D1 ${method}` : `${method} ${safePath}`;
+  const startedAt = Date.now();
+  console.log("ACCEPTANCE_FETCH_START", label);
+  try {
+    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
+    console.log("ACCEPTANCE_FETCH_END", label, "status=" + response.status, "ms=" + (Date.now() - startedAt));
+    return response;
+  } catch (error) {
+    console.error(
+      "ACCEPTANCE_FETCH_ERROR",
+      label,
+      "ms=" + (Date.now() - startedAt),
+      error instanceof Error ? error.name : "UnknownError",
+    );
+    throw error;
+  }
+};
 
 if (!databaseId || !accountId || !apiToken) {
   throw new Error("Missing Cloudflare D1 acceptance credentials");
