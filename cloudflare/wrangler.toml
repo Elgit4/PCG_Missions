@@ -38,9 +38,9 @@ workers_dev = true
 
 [env.preview.vars]
 APP_ENV = "non-production"
-APP_ALLOWED_ORIGINS = "https://migration-cloudflare-auth-co.pcg-missions.pages.dev,https://b2f748e7.pcg-missions.pages.dev,https://pcg-missions-api-preview.pcg-missions-nonprod.workers.dev"
+APP_ALLOWED_ORIGINS = "https://migration-cloudflare-auth-co.pcg-missions.pages.dev,https://migration-cloudflare-auth-co-ebot.pcg-missions.pages.dev,https://b2f748e7.pcg-missions.pages.dev,https://pcg-missions-api-preview.pcg-missions-nonprod.workers.dev"
 BETTER_AUTH_URL = "https://pcg-missions-api-preview.pcg-missions-nonprod.workers.dev"
-BETTER_AUTH_TRUSTED_ORIGINS = "https://migration-cloudflare-auth-co.pcg-missions.pages.dev,https://b2f748e7.pcg-missions.pages.dev,https://pcg-missions-api-preview.pcg-missions-nonprod.workers.dev"
+BETTER_AUTH_TRUSTED_ORIGINS = "https://migration-cloudflare-auth-co.pcg-missions.pages.dev,https://migration-cloudflare-auth-co-ebot.pcg-missions.pages.dev,https://b2f748e7.pcg-missions.pages.dev,https://pcg-missions-api-preview.pcg-missions-nonprod.workers.dev"
 
 [[env.preview.kv_namespaces]]
 binding = "EVENT_MEDIA"
