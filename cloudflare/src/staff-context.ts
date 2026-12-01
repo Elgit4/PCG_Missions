@@ -61,7 +61,7 @@ export async function resolveStaffContext(
     SELECT id, auth_user_id, full_name, email, account_status,
            must_change_password, password_setup_expires_at
     FROM staff_profile
-    WHERE auth_user_id = ?
+    WHERE auth_user_id = ? AND deleted_at IS NULL
     LIMIT 1
   `).bind(user.id).first<{
     id: string;
