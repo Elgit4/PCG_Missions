@@ -990,6 +990,7 @@ async function listStaffDirectory(
           AND saa.branch_id = ?
       )
     )
+      AND sp.deleted_at IS NULL
       AND (? = '' OR sp.full_name LIKE ?)
     ORDER BY sp.full_name COLLATE NOCASE
     LIMIT ? OFFSET ?
@@ -1010,11 +1011,10 @@ async function listStaffDirectory(
   });
   return json(200, { ok: true, data: staff }, requestId, origin);
 }
-async function changeStaffAccountStatus(
+async function deleteStaffAccount(
   request: Request,
   env: Env,
   targetProfileId: string,
-  action: "deactivate" | "suspend" | "reactivate",
   requestId: string,
   origin?: string,
 ): Promise<Response> {
@@ -1023,8 +1023,11 @@ async function changeStaffAccountStatus(
   if (!targetProfileId || targetProfileId.length > 128 || targetProfileId === access.staff.profileId) {
     return json(400, { ok: false, error: { code: "INVALID_STAFF_TARGET" } }, requestId, origin);
   }
+
   const body = await readJsonBody(request);
-  if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
+  if (!body.ok) {
+    return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
+  }
   const payload = body.value as { reason?: unknown };
   if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
       Object.keys(payload).some((key) => key !== "reason")) {
@@ -1032,67 +1035,214 @@ async function changeStaffAccountStatus(
   }
   const reason = typeof payload.reason === "string" ? payload.reason.trim() : "";
   if (reason.length < 10 || reason.length > 500) {
-    return json(400, { ok: false, error: { code: "INVALID_ACCOUNT_STATUS_REASON" } }, requestId, origin);
+    return json(400, { ok: false, error: { code: "INVALID_ACCOUNT_DELETION_REASON" } }, requestId, origin);
   }
 
+  const branchId = access.activeBranch.branchId;
   const now = new Date().toISOString();
   const target = await env.DB.prepare(`
-    SELECT sp.id, sp.account_status
+    SELECT sp.id, sp.auth_user_id, sp.account_status, sp.deleted_at,
+           COALESCE(sp.email, u.email) AS login_email
     FROM staff_profile sp
+    JOIN "user" u ON u.id = sp.auth_user_id
     WHERE sp.id = ?
       AND (
         EXISTS (
-          SELECT 1 FROM staff_role_assignment target_assignment
-          WHERE target_assignment.staff_profile_id = sp.id
-            AND target_assignment.branch_id = ?
+          SELECT 1 FROM staff_role_assignment assignment
+          WHERE assignment.staff_profile_id = sp.id AND assignment.branch_id = ?
         )
         OR EXISTS (
-          SELECT 1 FROM staff_access_audit target_audit
-          WHERE target_audit.target_profile_id = sp.id
-            AND target_audit.branch_id = ?
+          SELECT 1 FROM staff_access_audit audit
+          WHERE audit.target_profile_id = sp.id AND audit.branch_id = ?
+        )
+        OR EXISTS (
+          SELECT 1 FROM staff_account_audit audit
+          WHERE audit.target_profile_id = sp.id AND audit.branch_id = ?
         )
       )
     LIMIT 1
-  `).bind(targetProfileId, access.activeBranch.branchId, access.activeBranch.branchId).first<{
-    id: string; account_status: string;
+  `).bind(targetProfileId, branchId, branchId, branchId).first<{
+    id: string; auth_user_id: string; account_status: string; deleted_at: string | null; login_email: string | null;
   }>();
-  if (!target) return json(404, { ok: false, error: { code: "STAFF_PROFILE_NOT_FOUND_IN_BRANCH" } }, requestId, origin);
-
-  const nextStatus = action === "deactivate" ? "inactive" : action === "suspend" ? "suspended" : "active";
-  const allowedCurrent = action === "reactivate" ? ["inactive", "suspended"] : ["active"];
-  if (!allowedCurrent.includes(target.account_status)) {
-    return json(409, { ok: false, error: { code: "STAFF_ACCOUNT_STATUS_CONFLICT" } }, requestId, origin);
+  if (!target) {
+    return json(404, { ok: false, error: { code: "STAFF_PROFILE_NOT_FOUND_IN_BRANCH" } }, requestId, origin);
   }
-  try {
-    const result = await env.DB.prepare(`
+  if (target.deleted_at) {
+    return json(409, { ok: false, error: { code: "STAFF_ACCOUNT_ALREADY_DELETED" } }, requestId, origin);
+  }
+  if (target.account_status === "suspended") {
+    return json(409, { ok: false, error: { code: "STAFF_ACCOUNT_DELETE_BLOCKED" } }, requestId, origin);
+  }
+
+  // Deletion is account-wide. A branch administrator must not remove an identity
+  // that still has a live or scheduled role in a different branch.
+  const responsibilities = await env.DB.prepare(`
+    SELECT
+      (SELECT COUNT(*) FROM followup_task
+       WHERE assignee_user_id = ? AND status IN ('open','in_progress')) AS open_followup_tasks,
+      (SELECT COUNT(*) FROM contact_assignment
+       WHERE assignee_user_id = ? AND (ends_at IS NULL OR ends_at > ?)) AS active_contact_assignments,
+      (SELECT COUNT(*) FROM event_staff_assignment
+       WHERE staff_auth_user_id = ? AND revoked_at IS NULL
+         AND (ends_at IS NULL OR ends_at > ?)) AS active_event_assignments,
+      (SELECT COUNT(*) FROM prayer_assignment
+       WHERE intercessor_user_id = ? AND revoked_at IS NULL
+         AND (ends_at IS NULL OR ends_at > ?)) AS active_prayer_assignments,
+      (SELECT COUNT(*) FROM care_assignment
+       WHERE assignee_user_id = ? AND revoked_at IS NULL
+         AND (ends_at IS NULL OR ends_at > ?)) AS active_care_assignments,
+      (SELECT COUNT(*) FROM staff_record_share
+       WHERE staff_profile_id = ? AND revoked_at IS NULL
+         AND (ends_at IS NULL OR ends_at > ?)) AS active_sensitive_shares,
+      (SELECT COUNT(*) FROM staff_role_assignment assignment
+       JOIN branch other_branch ON other_branch.id = assignment.branch_id AND other_branch.is_active = 1
+       WHERE assignment.staff_profile_id = ? AND assignment.branch_id <> ?
+         AND assignment.revoked_at IS NULL
+         AND (assignment.ends_at IS NULL OR assignment.ends_at > ?)) AS active_other_branch_roles,
+      (SELECT COUNT(*) FROM staff_team_membership
+       WHERE staff_profile_id = ? AND revoked_at IS NULL
+         AND (ends_at IS NULL OR ends_at > ?)) AS active_team_memberships,
+      (SELECT COUNT(*) FROM staff_area_coverage
+       WHERE staff_profile_id = ? AND revoked_at IS NULL
+         AND (ends_at IS NULL OR ends_at > ?)) AS active_area_coverages
+  `).bind(
+    target.auth_user_id,
+    target.auth_user_id, now,
+    target.auth_user_id, now,
+    target.auth_user_id, now,
+    target.auth_user_id, now,
+    target.id, now,
+    target.id, branchId, now,
+    target.id, now,
+    target.id, now,
+  ).first<{
+    open_followup_tasks: number; active_contact_assignments: number; active_event_assignments: number;
+    active_prayer_assignments: number; active_care_assignments: number; active_sensitive_shares: number;
+    active_other_branch_roles: number; active_team_memberships: number; active_area_coverages: number;
+  }>();
+  if (!responsibilities) {
+    return json(500, { ok: false, error: { code: "STAFF_ACCOUNT_DELETE_CHECK_FAILED" } }, requestId, origin);
+  }
+  if (Number(responsibilities.active_other_branch_roles) > 0) {
+    return json(409, { ok: false, error: { code: "STAFF_ACTIVE_IN_OTHER_BRANCHES" } }, requestId, origin);
+  }
+  const activeWorkCount = Number(responsibilities.open_followup_tasks) +
+    Number(responsibilities.active_contact_assignments) +
+    Number(responsibilities.active_event_assignments) +
+    Number(responsibilities.active_prayer_assignments) +
+    Number(responsibilities.active_care_assignments) +
+    Number(responsibilities.active_sensitive_shares);
+  if (activeWorkCount > 0) {
+    return json(409, { ok: false, error: { code: "STAFF_HAS_ACTIVE_RESPONSIBILITIES" } }, requestId, origin);
+  }
+
+  const tombstoneEmail = `deleted+${crypto.randomUUID().replaceAll("-", "")}@deleted.invalid`;
+  const metadata = {
+    credentials_removed: true,
+    sessions_revoked: true,
+    identity_anonymized: true,
+    historical_references_preserved: true,
+    active_team_memberships_revoked: Number(responsibilities.active_team_memberships),
+    active_service_area_coverages_revoked: Number(responsibilities.active_area_coverages),
+  };
+  const statements = [
+    // Revoke memberships/coverage before account anonymization. Future-dated starts
+    // use their own start timestamp to satisfy the database's temporal constraints.
+    env.DB.prepare(`
+      UPDATE staff_team_membership
+      SET revoked_at = CASE WHEN starts_at > ? THEN starts_at ELSE ? END
+      WHERE staff_profile_id = ? AND revoked_at IS NULL
+        AND (ends_at IS NULL OR ends_at > ?)
+    `).bind(now, now, target.id, now),
+    env.DB.prepare(`
+      UPDATE staff_area_coverage
+      SET revoked_at = CASE WHEN starts_at > ? THEN starts_at ELSE ? END,
+          revoked_by = ?
+      WHERE staff_profile_id = ? AND revoked_at IS NULL
+        AND (ends_at IS NULL OR ends_at > ?)
+    `).bind(now, now, access.staff.profileId, target.id, now),
+    env.DB.prepare(`
+      UPDATE staff_invitation
+      SET email = ?, full_name = 'Deleted staff member', phone_e164 = NULL
+      WHERE accepted_profile_id = ?
+    `).bind(tombstoneEmail, target.id),
+    env.DB.prepare(`
+      UPDATE staff_password_reset_request
+      SET target_profile_id = NULL, email_normalized = NULL,
+          email_fingerprint = lower(hex(randomblob(32)))
+      WHERE target_profile_id = ?
+    `).bind(target.id),
+    env.DB.prepare("DELETE FROM staff_notification WHERE recipient_user_id = ?").bind(target.auth_user_id),
+    env.DB.prepare("DELETE FROM staff_push_subscription WHERE staff_profile_id = ?").bind(target.id),
+    env.DB.prepare("DELETE FROM verification WHERE lower(identifier) = lower(?)").bind(target.login_email ?? ""),
+    env.DB.prepare("DELETE FROM session WHERE userId = ?").bind(target.auth_user_id),
+    env.DB.prepare("DELETE FROM account WHERE userId = ?").bind(target.auth_user_id),
+    env.DB.prepare(`
+      UPDATE "user"
+      SET name = 'Deleted staff member', email = ?, emailVerified = 0,
+          image = NULL, updatedAt = ?
+      WHERE id = ?
+    `).bind(tombstoneEmail, Date.now(), target.auth_user_id),
+    env.DB.prepare(`
       UPDATE staff_profile
-      SET account_status = ?,
+      SET account_status = 'inactive',
           deactivated_at = ?,
           account_status_changed_by = ?,
           account_status_changed_branch_id = ?,
           account_status_reason = ?,
+          deleted_at = ?,
+          deleted_by_profile_id = ?,
+          deletion_branch_id = ?,
+          full_name = 'Deleted staff member',
+          email = NULL,
+          phone_e164 = NULL,
+          last_active_at = NULL,
+          must_change_password = 0,
+          password_setup_expires_at = NULL,
+          password_changed_at = NULL,
           updated_at = ?
-      WHERE id = ? AND account_status = ?
+      WHERE id = ? AND deleted_at IS NULL
     `).bind(
-      nextStatus,
-      nextStatus === "inactive" ? now : null,
-      access.staff.profileId,
-      access.activeBranch.branchId,
-      reason,
-      now,
-      target.id,
-      target.account_status,
-    ).run();
-    if (!result.success || (result.meta?.changes ?? 0) < 1) {
-      return json(409, { ok: false, error: { code: "STAFF_ACCOUNT_STATUS_CHANGED" } }, requestId, origin);
+      now, access.staff.profileId, branchId, reason,
+      now, access.staff.profileId, branchId, now, target.id,
+    ),
+    env.DB.prepare(`
+      INSERT INTO staff_account_deletion_audit
+        (id, branch_id, actor_profile_id, target_profile_id, action, reason, metadata, created_at)
+      VALUES (?, ?, ?, ?, 'account_deleted', ?, ?, ?)
+    `).bind(
+      crypto.randomUUID(), branchId, access.staff.profileId, target.id, reason,
+      JSON.stringify(metadata), now,
+    ),
+  ];
+
+  try {
+    const results = await env.DB.batch(statements);
+    if (results.length !== statements.length || results.some((result) => !result.success)) {
+      return json(409, { ok: false, error: { code: "STAFF_ACCOUNT_DELETE_BLOCKED" } }, requestId, origin);
     }
-  } catch {
-    return json(409, {
-      ok: false,
-      error: { code: "STAFF_ACCOUNT_STATUS_CHANGE_BLOCKED", message: "The change may violate branch access or last-Admin/Pastor safeguards." },
-    }, requestId, origin);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("CANNOT_DEACTIVATE_LAST_ACTIVE_ADMIN_PASTOR")) {
+      return json(409, { ok: false, error: { code: "LAST_ACTIVE_ADMIN_PASTOR_CANNOT_BE_DELETED" } }, requestId, origin);
+    }
+    console.log("STAFF_ACCOUNT_DELETE_FAILED", JSON.stringify({
+      profile_id: target.id,
+      diagnostic: message.match(/STAFF_[A-Z_]+|CANNOT_DEACTIVATE_LAST_ACTIVE_ADMIN_PASTOR|FOREIGN KEY constraint failed|SQLITE_CONSTRAINT_[A-Z_]+|D1_ERROR/)?.[0] ?? "D1_BATCH_ERROR",
+    }));
+    return json(409, { ok: false, error: { code: "STAFF_ACCOUNT_DELETE_BLOCKED" } }, requestId, origin);
   }
-  return json(200, { ok: true, staff_profile_id: target.id, account_status: nextStatus }, requestId, origin);
+
+  return json(200, {
+    ok: true,
+    data: {
+      staff_profile_id: target.id,
+      account_deleted: true,
+      credentials_removed: true,
+      identity_anonymized: true,
+      historical_references_preserved: true,
+    },
+  }, requestId, origin);
 }
 
 async function listAdminRevocationRequests(
@@ -3128,10 +3278,18 @@ async function listStaffAudit(
       JOIN staff_profile actor ON actor.id = a.actor_profile_id
       JOIN staff_profile target ON target.id = req.target_profile_id
       WHERE a.branch_id = ? AND (a.created_at < ? OR (a.created_at = ? AND a.id < ?))
+      UNION ALL
+      SELECT a.id, 'staff_account_deletion', a.actor_profile_id, actor.full_name,
+             a.target_profile_id, target.full_name, a.action, a.reason, a.metadata, a.created_at
+      FROM staff_account_deletion_audit a
+      JOIN staff_profile actor ON actor.id = a.actor_profile_id
+      JOIN staff_profile target ON target.id = a.target_profile_id
+      WHERE a.branch_id = ? AND (a.created_at < ? OR (a.created_at = ? AND a.id < ?))
     )
     ORDER BY created_at DESC, event_id DESC
     LIMIT ?
   `).bind(
+    access.activeBranch.branchId, before, before, beforeId,
     access.activeBranch.branchId, before, before, beforeId,
     access.activeBranch.branchId, before, before, beforeId,
     access.activeBranch.branchId, before, before, beforeId,
@@ -5790,14 +5948,12 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
       return listStaffDirectory(request, env, requestId, origin);
     }
 
-    const staffStatusMatch = url.pathname.match(/^\/api\/v1\/staff\/([^/]+)\/(deactivate|suspend|reactivate)$/);
-    if (staffStatusMatch && request.method === "POST") {
+    const staffDeleteMatch = url.pathname.match(/^\/api\/v1\/staff\/([^/]+)$/);
+    if (staffDeleteMatch && request.method === "DELETE") {
       let profileId: string;
-      try { profileId = decodeURIComponent(staffStatusMatch[1]); }
+      try { profileId = decodeURIComponent(staffDeleteMatch[1]); }
       catch { return json(400, { ok: false, error: { code: "INVALID_STAFF_TARGET" } }, requestId, origin); }
-      return changeStaffAccountStatus(
-        request, env, profileId, staffStatusMatch[2] as "deactivate" | "suspend" | "reactivate", requestId, origin,
-      );
+      return deleteStaffAccount(request, env, profileId, requestId, origin);
     }
 
     if (url.pathname === "/api/v1/staff/role-revocations" && request.method === "GET") {
