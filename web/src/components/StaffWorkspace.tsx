@@ -216,6 +216,8 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
 
   useEffect(() => {
     if (!mobileSidebarOpen) return;
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const focusableSelector = 'button:not([disabled]), input:not([disabled])';
     const focusableElements = () => Array.from(
       mobileSidebarRef.current?.querySelectorAll<HTMLElement>(focusableSelector) ?? [],
@@ -243,6 +245,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     window.addEventListener("keydown", handleDrawerKeyDown);
     return () => {
       window.removeEventListener("keydown", handleDrawerKeyDown);
+      document.body.style.overflow = previousBodyOverflow;
       mobileSidebarTriggerRef.current?.focus();
     };
   }, [mobileSidebarOpen]);
