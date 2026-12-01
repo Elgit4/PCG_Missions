@@ -15,7 +15,7 @@ test("direct attendance can be recorded without a registration or contact", () =
 
   const route = worker.match(/if\(parts\.length===5&&parts\[4\]==="attendance"&&request\.method==="POST"\)\{([\s\S]*?)\n  \}/);
   assert.ok(route, "staff direct-attendance endpoint must exist");
-  assert.match(route[1], /eventAssignmentAllows\(env,context,eventId,branchId,now,"checkin"\)/);
+  assert.match(route[1], /eventAssignmentAllows\(env,context,eventId,branchId,now\)/);
   assert.match(route[1], /INSERT INTO event_checkin\(id,event_id,branch_id,registration_id,contact_id,attendee_name_snapshot,checked_in_at,recorded_by,source,client_request_id\)/);
   assert.match(route[1], /VALUES\(\?,\?,\?,NULL,NULL,\?,\?,\?,'staff',\?\)/);
   assert.match(route[1], /context\.staff\.userId/);
