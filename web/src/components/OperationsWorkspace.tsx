@@ -212,7 +212,7 @@ export function OperationsWorkspace({
       setFlyerFile(null);
       setExistingFlyerUrl(null);
       setShowForm(false);
-      setNotice("Event draft saved. The flyer, if attached, is stored privately.");
+      setNotice("Event details saved. Any attached flyer remains private to authorised staff.");
       await loadRecords();
     } catch (cause) {
       if (cause instanceof CmiApiError && cause.status === 401) {
@@ -333,7 +333,7 @@ export function OperationsWorkspace({
                     }
                   })()}><Globe size={14} />Publish publicly</button>
                 )}
-                {canManage && item.status === "draft" && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => beginEdit(item.id)} aria-label={"Edit " + item.title}><Pencil size={14} />Edit</button>}
+                {canManage && (item.status === "draft" || item.status === "published") && Date.parse(item.ends_at) > Date.now() && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => beginEdit(item.id)} aria-label={"Edit " + item.title}><Pencil size={14} />Edit</button>}
                 {canManage && item.status === "draft" && <button type="button" className="cmi-button cmi-button-danger" onClick={() => void deleteRecord(item.id,item.title)} disabled={deletingId!==null} aria-label={"Delete " + item.title}>{deletingId===item.id ? "Deleting…" : <><Trash2 size={14} />Delete</>}</button>}
               </article>
             ))}
