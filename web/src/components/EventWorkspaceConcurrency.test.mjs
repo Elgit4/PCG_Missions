@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 const panels = [
   'EventAssignmentsPanel.tsx',
-  'EventRegistrationsPanel.tsx',
+  'EventAttendancePanel.tsx',
   'EventCloseoutPanel.tsx',
 ];
 

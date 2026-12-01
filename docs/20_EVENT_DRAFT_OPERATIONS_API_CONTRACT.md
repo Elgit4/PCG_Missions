@@ -1,7 +1,10 @@
 # PCG Missions — Event Draft Operations API Contract
 
+> **Events retained — historical API implementation contract, amended 29 November 2026.** Events remain an active PCG Missions capability. Staff event draft management, public event discovery/details, event/team assignments, and authorised staff attendance/check-in/closeout are retained. Public visitor self-registration/RSVP, attendee intake and Transport are excluded. This document describes the earlier Supabase Edge Function implementation; it is not the current Cloudflare Worker route contract. Use [Document 49 — Owner-Directed Product Scope](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md) for scope and the current Worker source for runtime routing.
+
+
 **Baseline:** CMI Follow-up v2.1  
-**Status:** Merged to main in PR #15 on 2026-11-09; role grants remain approval-gated  
+**Historical implementation status:** Merged to the former Supabase-era source in PR #15 on 2026-11-09; not the current runtime API  
 **Backend workspace:** `supabase-cmi/`  
 **Related contracts:** [Event Transaction API](17_EVENT_TRANSACTION_API_CONTRACT.md), [Staff API](19_CMI_STAFF_API_CONTRACT.md)
 
@@ -10,14 +13,14 @@
 
 ## 1. Scope
 
-This API implements the narrow event-authoring operations that do not require attendee registration, capacity reservation, transport allocation, attendance check-in or closeout policy decisions.
+This historical Supabase Edge Function implemented a narrow event-authoring API. PCG Missions now retains the Events workspace in its Cloudflare Worker runtime; this text is preserved to explain the former API and must not be read as the active endpoint contract.
 
 It supports:
 - Reading events in an authorized branch or directly assigned event scope.
 - Creating private draft events.
 - Editing private draft events while registration remains closed.
 
-It deliberately does not support public publication, registration enablement, capacity changes, event staff/team assignment, registration records, transport, check-in, closeout, deletion or offline synchronization. Those operations remain governed by document 17 and the pending decisions recorded in document 11.
+The current product scope does not provide public visitor RSVP/self-registration, attendee intake or Transport. Staff-only event attendance and check-in/closeout remain retained in the current application while the direct-attendance replacement is assessed. The historical limitations below refer only to this former Supabase function, not to the current Cloudflare Worker Events workspace.
 
 ## 2. Security boundary
 

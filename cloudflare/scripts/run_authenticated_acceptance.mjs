@@ -456,7 +456,6 @@ const contactCapture = await api(workerCookie, "/api/v1/contacts", "POST", {
   email: null,
   age_range: null,
   preferred_language: null,
-  service_area_id: null,
   source_metadata: { device_type: "automated-test" },
 }, "qa-contact-" + runId);
 if (contactCapture.status !== 201) throw new Error("Field Worker contact capture failed: " + contactCapture.status + " " + JSON.stringify(contactCapture.payload));
@@ -506,7 +505,6 @@ const otherBranchContactCapture = await api(otherBranchWorkerCookie, "/api/v1/co
   email: null,
   age_range: null,
   preferred_language: null,
-  service_area_id: null,
   source_metadata: { device_type: "automated-cross-branch-test" },
 }, "qa-other-branch-contact-" + runId, otherBranchId);
 if (otherBranchContactCapture.status !== 201 || !otherBranchContactCapture.payload?.data?.id) {
@@ -787,7 +785,7 @@ if (closeoutSubmit.status !== 201) throw new Error(`Event closeout submission fa
 const closeoutReturn = await api(reviewerCookie, `/api/v1/events/${eventId}/closeout/review`, "POST", {
   idempotency_key: `qa-closeout-return-${runId}`,
   decision: "returned",
-  reason: "Synthetic acceptance return: clarify final attendance and transport counts.",
+  reason: "Synthetic acceptance return: clarify final attendance count.",
 });
 if (closeoutReturn.status !== 200 || closeoutReturn.payload?.data?.closeout?.status !== "returned") {
   throw new Error(`Event closeout return failed: ${closeoutReturn.status} ${JSON.stringify(closeoutReturn.payload)}`);
@@ -812,125 +810,11 @@ if (closeoutReview.status !== 200 || closeoutReview.payload?.data?.closeout?.sta
 
 console.log("EVENT_REGISTRATION_CHECKIN_CLOSEOUT_RETURN_RESUBMIT_PASSED");
 
-const report = await api(workerCookie, "/api/v1/reports", "POST", {
-  branch_id: branchId,
-  report_type: "daily_evangelism",
-  period_start: today,
-  period_end: today,
-  team_id: null,
-  event_id: null,
-  contacts_captured: 1,
-  gospel_presentations: 1,
-  decisions_for_christ: 1,
-  followup_required: 1,
-  followup_completed: 0,
-  visits_completed: 0,
-  calls_completed: 0,
-  events_supported: 0,
-  attendance_count: 0,
-});
-if (report.status !== 201) throw new Error(`Ministry report submission failed: ${report.status} ${JSON.stringify(report.payload)}`);
-const reportId = report.payload?.data?.id;
-if (!reportId) throw new Error("Ministry report response did not include a report id");
-
-const otherBranchReport = await api(otherBranchWorkerCookie, "/api/v1/reports", "POST", {
-  branch_id: otherBranchId,
-  report_type: "daily_evangelism",
-  period_start: today,
-  period_end: today,
-  team_id: null,
-  event_id: null,
-  contacts_captured: 1,
-  gospel_presentations: 1,
-  decisions_for_christ: 0,
-  followup_required: 1,
-  followup_completed: 0,
-  visits_completed: 0,
-  calls_completed: 0,
-  events_supported: 0,
-  attendance_count: 0,
-}, undefined, otherBranchId);
-if (otherBranchReport.status !== 201 || !otherBranchReport.payload?.data?.id) {
-  throw new Error("Other-branch ministry report creation failed: " + otherBranchReport.status + " " + JSON.stringify(otherBranchReport.payload));
-}
-const otherBranchReportId = otherBranchReport.payload.data.id;
-const otherBranchReportRead = await api(otherBranchWorkerCookie, "/api/v1/reports/" + otherBranchReportId, "GET", undefined, undefined, otherBranchId);
-if (otherBranchReportRead.status !== 200) {
-  throw new Error("Other-branch report author could not read their own submitted report.");
-}
-const primaryBranchReportRead = await api(reviewerCookie, "/api/v1/reports/" + otherBranchReportId, "GET");
-if (![403, 404].includes(primaryBranchReportRead.status)) {
-  throw new Error("Primary-branch Coordinator read a report from another branch.");
-}
-const primaryBranchReportReview = await api(reviewerCookie, "/api/v1/reports/" + otherBranchReportId + "/review", "POST", {
-  decision: "approved",
-  comment: "This cross-branch review must be rejected.",
-});
-if (![403, 404].includes(primaryBranchReportReview.status)) {
-  throw new Error("Primary-branch Coordinator reviewed a report from another branch.");
-}
-const otherBranchReportAfterDeniedReview = (await d1(
-  "SELECT status FROM ministry_report WHERE id=?",
-  [otherBranchReportId],
-))[0];
-if (otherBranchReportAfterDeniedReview?.status !== "submitted") {
-  throw new Error("Denied cross-branch report review changed the other-branch report.");
-}
-console.log("CROSS_BRANCH_REPORT_READ_AND_REVIEW_ISOLATION_PASSED");
-
-console.log("REPORT_CREATE_STATUS", report.payload?.data?.status);
-console.log("REPORT_D1_STATUS_AFTER_CREATE", JSON.stringify(await d1("SELECT status,last_action_id FROM ministry_report WHERE id=?", [reportId])));
-
-const selfReview = await api(workerCookie, `/api/v1/reports/${reportId}/review`, "POST", {
-  decision: "approved",
-  comment: "This self-review must be rejected",
-});
-if (selfReview.status !== 403 || selfReview.payload?.error?.code !== "SELF_REVIEW_FORBIDDEN") {
-  throw new Error(`Field Worker self-review was not rejected: ${selfReview.status} ${JSON.stringify(selfReview.payload)}`);
-}
-console.log("REPORT_D1_STATUS_AFTER_SELF_REVIEW", JSON.stringify(await d1("SELECT status,author_profile_id FROM ministry_report WHERE id=?", [reportId])));
-
-console.log("REPORT_SUBMIT_AND_SELF_REVIEW_BOUNDARY_PASSED");
-
-const reportReturn = await api(reviewerCookie, `/api/v1/reports/${reportId}/review`, "POST", {
-  decision: "returned",
-  comment: "Synthetic acceptance return: clarify the follow-up completion count.",
-});
-if (reportReturn.status !== 200 || reportReturn.payload?.data?.report?.status !== "returned") {
-  throw new Error(`Ministry report return failed: ${reportReturn.status} ${JSON.stringify(reportReturn.payload)}`);
-}
-
-const reportResubmit = await api(workerCookie, `/api/v1/reports/${reportId}/resubmit`, "POST", {
-  contacts_captured: 1,
-  gospel_presentations: 1,
-  decisions_for_christ: 1,
-  followup_required: 1,
-  followup_completed: 1,
-  visits_completed: 0,
-  calls_completed: 0,
-  events_supported: 0,
-  attendance_count: 0,
-});
-if (reportResubmit.status !== 200 || reportResubmit.payload?.data?.report?.status !== "submitted") {
-  throw new Error(`Ministry report resubmission failed: ${reportResubmit.status} ${JSON.stringify(reportResubmit.payload)}`);
-}
-
-const reportReview = await api(reviewerCookie, `/api/v1/reports/${reportId}/review`, "POST", {
-  decision: "approved",
-  comment: "Synthetic authenticated approval after corrected resubmission",
-});
-if (reportReview.status !== 200 || reportReview.payload?.data?.report?.status !== "approved") {
-  throw new Error(`Ministry report review failed: ${reportReview.status} ${JSON.stringify(reportReview.payload)}`);
-}
-
-const reportState = (await d1("SELECT status FROM ministry_report WHERE id=?", [reportId]))[0];
-const reviewHistory = (await d1("SELECT decision FROM report_review_event WHERE report_id=? ORDER BY created_at ASC", [reportId])).map((row) => row.decision);
 const registrationState = (await d1("SELECT status FROM event_registration WHERE id=?", [registrationId]))[0];
 const checkinCount = (await d1("SELECT COUNT(*) AS count FROM event_checkin WHERE event_id=?", [eventId]))[0]?.count;
 const closeoutState = (await d1("SELECT status FROM event_closeout WHERE event_id=?", [eventId]))[0];
 const closeoutHistory = (await d1("SELECT action FROM event_closeout_event e JOIN event_closeout c ON c.id=e.closeout_id WHERE c.event_id=? ORDER BY e.created_at ASC", [eventId])).map((row) => row.action);
 const eventNotice = (await d1("SELECT target_type,target_id FROM staff_notification WHERE recipient_user_id=? AND category='event_assigned' ORDER BY created_at DESC LIMIT 1", [worker.userId]))[0];
-const reportNotice = (await d1("SELECT target_type,target_id FROM staff_notification WHERE recipient_user_id=? AND category='report_reviewed' ORDER BY created_at DESC LIMIT 1", [worker.userId]))[0];
 const followupState = (await d1("SELECT status FROM followup_task WHERE id=?", [followupTaskId]))[0];
 const followupEventCount = (await d1("SELECT COUNT(*) AS count FROM followup_task_event WHERE task_id=?", [followupTaskId]))[0]?.count;
 const followupNotice = (await d1("SELECT target_type,target_id FROM staff_notification WHERE recipient_user_id=? AND category='followup_assigned' AND target_id=? ORDER BY created_at DESC LIMIT 1", [worker.userId, followupTaskId]))[0];
@@ -1523,7 +1407,7 @@ if (afterSignOut.status !== 401) {
 
 console.log("SERVER_CONFIRMED_SIGN_OUT_PASSED");
 
-// Exercise team and service-area administration through the same Worker routes
+// Exercise retained team and membership administration through the Worker routes
 // used by the staff workspace, including audited membership and coverage changes.
 const createdTeam = await api(adminCookie, "/api/v1/teams", "POST", {
   branch_id: branchId,
@@ -1585,183 +1469,9 @@ if (!membershipState?.revoked_at ||
   throw new Error("Team membership history or audit trail was not preserved after revocation.");
 }
 
-const createdArea = await api(adminCookie, "/api/v1/areas", "POST", {
-  branch_id: branchId,
-  name: "QA Service Area " + runId,
-  code: "QA" + String(runId).slice(-6),
-});
-if (createdArea.status !== 201 || !createdArea.payload?.data?.id) {
-  throw new Error("Admin/Pastor could not create a service area through the staff API.");
-}
-const managedAreaId = createdArea.payload.data.id;
-const listedAreas = await api(adminCookie, "/api/v1/areas?branch_id=" + branchId);
-if (listedAreas.status !== 200 ||
-    !(listedAreas.payload?.data?.areas ?? []).some((area) => area.id === managedAreaId)) {
-  throw new Error("Created service area did not appear in the authenticated service-area directory.");
-}
-const coverageAdd = await api(
-  adminCookie,
-  "/api/v1/areas/" + managedAreaId + "/coverage?branch_id=" + branchId,
-  "POST",
-  { staff_profile_id: unassigned.profileId },
-);
-if (coverageAdd.status !== 201 || !coverageAdd.payload?.data?.id) {
-  throw new Error("Active staff member could not be assigned to service-area coverage.");
-}
-const managedCoverageId = coverageAdd.payload.data.id;
-const coverageRevoke = await api(
-  adminCookie,
-  "/api/v1/areas/" + managedAreaId + "/coverage/" + managedCoverageId + "/revoke?branch_id=" + branchId,
-  "POST",
-);
-if (coverageRevoke.status !== 200) throw new Error("Service-area coverage revocation failed.");
-const coverageAudit = await d1(
-  "SELECT action FROM team_management_audit WHERE target_id=? ORDER BY created_at",
-  [managedCoverageId],
-);
-const coverageState = (await d1(
-  "SELECT revoked_at FROM staff_area_coverage WHERE id=?",
-  [managedCoverageId],
-))[0];
-if (!coverageState?.revoked_at ||
-    !["area.coverage.added", "area.coverage.revoked"].every((action) =>
-      coverageAudit.some((item) => item.action === action))) {
-  throw new Error("Service-area coverage history or audit trail was not preserved.");
-}
-console.log("TEAM_AND_SERVICE_AREA_ADMINISTRATION_PASSED");
-
-// Exercise announcements and church-content drafts end-to-end. Drafts must
-// remain private and must not be mistaken for public/published content.
-const announcementCreate = await api(adminCookie, "/api/v1/announcements", "POST", {
-  branch_id: branchId,
-  title: "QA announcement " + runId,
-  body: "Temporary announcement draft for authenticated API acceptance.",
-});
-if (announcementCreate.status !== 201 ||
-    announcementCreate.payload?.data?.status !== "draft" ||
-    announcementCreate.payload?.data?.is_public !== false) {
-  throw new Error("Announcement draft creation failed or exposed an unpublished draft.");
-}
-const announcementId = announcementCreate.payload.data.id;
-const announcementList = await api(adminCookie, "/api/v1/announcements?branch_id=" + branchId + "&limit=50&offset=0");
-if (announcementList.status !== 200 ||
-    !(announcementList.payload?.data ?? []).some((item) => item.id === announcementId)) {
-  throw new Error("Created announcement draft did not appear in the authenticated draft list.");
-}
-const announcementUpdate = await api(
-  adminCookie,
-  "/api/v1/announcements/" + announcementId + "?branch_id=" + branchId,
-  "PATCH",
-  { title: "QA announcement revised " + runId, body: "Updated synthetic announcement draft." },
-);
-if (announcementUpdate.status !== 200 ||
-    announcementUpdate.payload?.data?.status !== "draft" ||
-    announcementUpdate.payload?.data?.is_public !== false ||
-    announcementUpdate.payload?.data?.title !== "QA announcement revised " + runId) {
-  throw new Error("Announcement draft update changed publication state or failed to persist.");
-}
-
-const sermonCreate = await api(adminCookie, "/api/v1/content/sermons", "POST", {
-  branch_id: branchId,
-  title: "QA sermon draft " + runId,
-  body: "Temporary sermon content draft for API acceptance only.",
-  public_slug: "qa-acceptance-" + runId,
-});
-if (sermonCreate.status !== 201 || sermonCreate.payload?.data?.status !== "draft") {
-  throw new Error(
-    "Sermon draft creation failed: HTTP " + sermonCreate.status +
-      " code=" + (sermonCreate.payload?.error?.code ?? "unexpected_response") +
-      " data_status=" + (sermonCreate.payload?.data?.status ?? "missing") +
-      " response=" + JSON.stringify(sermonCreate.payload).slice(0, 600),
-  );
-}
-const sermonId = sermonCreate.payload.data.id;
-const sermonList = await api(adminCookie, "/api/v1/content/sermons?branch_id=" + branchId + "&limit=50&offset=0");
-if (sermonList.status !== 200 ||
-    !(sermonList.payload?.data ?? []).some((item) => item.id === sermonId && item.status === "draft")) {
-  throw new Error(
-    "Created sermon draft did not appear in the authenticated content list: HTTP " +
-      sermonList.status + " code=" + (sermonList.payload?.error?.code ?? "unexpected_response") +
-      " response=" + JSON.stringify(sermonList.payload).slice(0, 600),
-  );
-}
-const sermonUpdate = await api(
-  adminCookie,
-  "/api/v1/content/sermons/" + sermonId + "?branch_id=" + branchId,
-  "PATCH",
-  { title: "QA sermon draft revised " + runId, body: "Updated temporary sermon draft." },
-);
-if (sermonUpdate.status !== 200 || sermonUpdate.payload?.data?.status !== "draft" ||
-    sermonUpdate.payload?.data?.title !== "QA sermon draft revised " + runId) {
-  throw new Error(
-    "Sermon draft update failed: HTTP " + sermonUpdate.status +
-      " code=" + (sermonUpdate.payload?.error?.code ?? "unexpected_response") +
-      " data_status=" + (sermonUpdate.payload?.data?.status ?? "missing") +
-      " response=" + JSON.stringify(sermonUpdate.payload).slice(0, 600),
-  );
-}
-const contentState = (await d1(
-  "SELECT status,published_at FROM sermon WHERE id=?",
-  [sermonId],
-))[0];
-if (contentState?.status !== "draft" || contentState?.published_at !== null) {
-  throw new Error("Sermon draft was unexpectedly published during draft operations: " + JSON.stringify(contentState));
-}
-console.log("ANNOUNCEMENT_AND_CONTENT_DRAFT_LIFECYCLE_PASSED");
-
-// Exercise calendar entry create, update, list and reason-coded cancellation.
-const calendarStart = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-const calendarEnd = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
-const calendarCreate = await api(adminCookie, "/api/v1/calendar/entries", "POST", {
-  branch_id: branchId,
-  entry_type: "other",
-  title: "QA calendar entry " + runId,
-  starts_at: calendarStart,
-  ends_at: calendarEnd,
-});
-if (calendarCreate.status !== 201 || !calendarCreate.payload?.data?.id) {
-  throw new Error("Calendar entry creation failed.");
-}
-const calendarEntryId = calendarCreate.payload.data.id;
-const calendarList = await api(adminCookie, "/api/v1/calendar/entries?branch_id=" + branchId + "&limit=100&offset=0");
-if (calendarList.status !== 200 ||
-    !(calendarList.payload?.data ?? []).some((item) => item.id === calendarEntryId)) {
-  throw new Error("Created calendar entry did not appear in the branch calendar.");
-}
-const calendarUpdate = await api(
-  adminCookie,
-  "/api/v1/calendar/entries/" + calendarEntryId + "?branch_id=" + branchId,
-  "PATCH",
-  { title: "QA calendar entry revised " + runId },
-);
-if (calendarUpdate.status !== 200 ||
-    calendarUpdate.payload?.data?.title !== "QA calendar entry revised " + runId) {
-  throw new Error("Calendar entry update failed.");
-}
-const calendarCancel = await api(
-  adminCookie,
-  "/api/v1/calendar/entries/" + calendarEntryId + "/cancel?branch_id=" + branchId,
-  "POST",
-  { reason: "Synthetic acceptance cancellation verifies the audited calendar lifecycle." },
-);
-const calendarState = (await d1(
-  "SELECT status,cancellation_reason,cancelled_by FROM calendar_entry WHERE id=?",
-  [calendarEntryId],
-))[0];
-if (calendarCancel.status !== 200 ||
-    calendarCancel.payload?.data?.status !== "cancelled" ||
-    calendarState?.status !== "cancelled" ||
-    calendarState?.cancellation_reason !== "Synthetic acceptance cancellation verifies the audited calendar lifecycle." ||
-    !calendarState?.cancelled_by) {
-  throw new Error("Calendar cancellation did not persist its reason and actor audit fields.");
-}
-console.log("CALENDAR_ENTRY_LIFECYCLE_PASSED");
+console.log("TEAM_AND_MEMBERSHIP_ADMINISTRATION_PASSED");
 
 const checks = {
-  reportApproved: reportState?.status === "approved",
-  reportReturnedAndResubmitted: reviewHistory.length === 3 &&
-    ["returned", "resubmitted", "approved"].every((decision) => reviewHistory.includes(decision)),
-  reportReviewHistory: reviewHistory.includes("approved"),
   privateEventFlyerStorageLifecycle: flyerUploadPayload?.data?.object_path?.startsWith("events/") === true && flyerDownloadVerified && flyerRemovePayload?.status === 200 && flyerRemovePayload?.payload?.data?.removed === true && flyerAfterRemoval.status === 404,
   eventRegistrationAttended: registrationState?.status === "attended",
   eventCheckinPersisted: Number(checkinCount) === 1,
@@ -1771,7 +1481,6 @@ const checks = {
     closeoutHistory.includes("returned") && closeoutHistory.includes("approved"),
   eventCloseoutAudit: closeoutHistory.length === 4,
   eventAssignmentNotificationTargetsEvent: eventNotice?.target_type === "event" && eventNotice?.target_id === eventId,
-  reportReviewNotificationTargetsReport: reportNotice?.target_type === "ministry_report" && reportNotice?.target_id === reportId,
   followupTaskCompleted: followupState?.status === "completed" && Number(followupEventCount) === 3,
   followupNotificationTargetsTask: followupNotice?.target_type === "followup_task" && followupNotice?.target_id === followupTaskId,
   scheduledFollowupReminderIdempotency: scheduledReminderFirstRun.notifications_created === 1 &&
@@ -1792,7 +1501,6 @@ const checks = {
     !(adminInbox.payload?.data?.notifications ?? []).some((notice) => notice.id === followupNotification.id),
   notificationReadIsolation: readNotice.payload?.data?.updated === true && crossReadNotice.payload?.data?.updated === false,
   notificationReadAll: inboxAfterReadAll.payload?.data?.unread_count === 0,
-  selfReviewDenied: selfReview.status === 403,
   unassignedRegistrationDenied: unassignedRegistration.status === 403,
   unassignedCheckinDenied: unassignedCheckin.status === 403,
   authenticatedSessionRetrieved: authenticatedSessionResponse.status === 200 && Boolean(authenticatedSessionPayload?.session?.id),
@@ -1805,12 +1513,8 @@ const checks = {
   passwordResetOldPasswordRejected: resetOldCredentialAttempt.status === 401,
   passwordResetReplacementAccepted: resetUpdatedMe.status === 200,
   serverConfirmedSignOut: signOutResponse.ok && afterSignOut.status === 401,
-  teamAndServiceAreaAdministration: membershipState?.revoked_at !== null && coverageState?.revoked_at !== null &&
-    ["team.member.added", "team.member.role_changed", "team.member.revoked"].every((action) => membershipAudit.some((item) => item.action === action)) &&
-    ["area.coverage.added", "area.coverage.revoked"].every((action) => coverageAudit.some((item) => item.action === action)),
-  announcementDraftLifecycle: announcementUpdate.status === 200 && announcementUpdate.payload?.data?.status === "draft" && announcementUpdate.payload?.data?.is_public === false,
-  sermonDraftLifecycle: sermonUpdate.status === 200 && contentState?.status === "draft" && contentState?.published_at === null,
-  calendarEntryLifecycle: calendarCancel.status === 200 && calendarState?.status === "cancelled" && Boolean(calendarState?.cancelled_by),
+  teamAndMembershipAdministration: membershipState?.revoked_at !== null &&
+    ["team.member.added", "team.member.role_changed", "team.member.revoked"].every((action) => membershipAudit.some((item) => item.action === action)),
 };
 const failed = Object.entries(checks).filter(([, value]) => !value).map(([key]) => key);
 if (failed.length) throw new Error(`Authenticated API acceptance failed: ${failed.join(", ")}`);

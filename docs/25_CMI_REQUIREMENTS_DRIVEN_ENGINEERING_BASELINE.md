@@ -1,5 +1,7 @@
 # CMI Follow-up — Requirements-Driven Engineering Baseline
 
+> **Historical engineering baseline — superseded 29 November 2026.** This CMI v2.1 document predates the owner-directed removal of Calendar, Announcements, Sermons, separate Welcome-message management, Service-Area administration, Ministry Reports and public Event Registration. It also predates the active Cloudflare/Better Auth runtime. Use [Master Product Specification](00_MASTER_PRODUCT_SPECIFICATION.md), [Document 49](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md) and [Cloudflare Runtime](../cloudflare/README.md) for current implementation direction.
+
 **Baseline:** CMI Follow-up v2.1  
 **Source of truth:** `docs/00_MASTER_PRODUCT_SPECIFICATION.md`  
 **Supporting requirements:** `docs/01_FUNCTIONAL_REQUIREMENTS_AND_WORKFLOWS.md`, `docs/02_ROLES_PERMISSIONS_AND_SECURITY.md`, `docs/07_ROLE_CAPABILITY_AND_SCOPE_MATRIX_PROPOSAL.md`, `docs/08_CMI_PHYSICAL_DATABASE_SCHEMA_PROPOSAL.md`, `docs/11_CMI_STAKEHOLDER_DECISION_REGISTER.md`, `docs/12_RLS_POLICY_AND_SECURITY_TEST_PLAN.md`, `docs/16_CMI_SCHEMA_RECONCILIATION_AND_DECISION_CROSSWALK.md`.

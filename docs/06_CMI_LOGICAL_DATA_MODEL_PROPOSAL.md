@@ -1,3 +1,5 @@
+> **Historical design artifact — superseded for current implementation 29 November 2026.** This document was prepared for the earlier CMI Follow-up v2.1/Supabase/PostgreSQL proposal. It is retained for traceability and domain history only; it is not the active D1 schema, live capability matrix, current product requirement or deployment instruction. The current scope is [Document 49](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md), with active runtime guidance in [Cloudflare Runtime](../cloudflare/README.md). Do not apply SQL, RLS, role grants or workflows from this historical design to production.
+
 # CMI Follow-up — Logical Data Model (Proposal)
 
 **Version:** 0.1 | **Requirements baseline:** CMI Follow-up v2.1 | **Status:** Proposed for review  

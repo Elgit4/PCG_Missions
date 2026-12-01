@@ -1466,10 +1466,10 @@ async function createContact(
   if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
   const payload = body.value as {
     first_name?: unknown; last_name?: unknown; preferred_name?: unknown; phone_e164?: unknown;
-    email?: unknown; age_range?: unknown; preferred_language?: unknown; service_area_id?: unknown;
+    email?: unknown; age_range?: unknown; preferred_language?: unknown;
     source_metadata?: unknown;
   };
-  const allowed = new Set(["first_name","last_name","preferred_name","phone_e164","email","age_range","preferred_language","service_area_id","source_metadata"]);
+  const allowed = new Set(["first_name","last_name","preferred_name","phone_e164","email","age_range","preferred_language","source_metadata"]);
   if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
       Object.keys(payload).some((key) => !allowed.has(key))) {
     return json(400, { ok: false, error: { code: "INVALID_CONTACT_BODY" } }, requestId, origin);
@@ -1481,7 +1481,6 @@ async function createContact(
   const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() || null : null;
   const ageRange = typeof payload.age_range === "string" ? payload.age_range.trim() || null : null;
   const preferredLanguage = typeof payload.preferred_language === "string" ? payload.preferred_language.trim() || null : null;
-  const serviceAreaId = typeof payload.service_area_id === "string" ? payload.service_area_id.trim() || null : null;
   const metadata = payload.source_metadata === undefined ? {} : payload.source_metadata;
   const metadataAllowed = new Set(["app_version","form_version","device_type","locale"]);
   if (
@@ -1492,7 +1491,6 @@ async function createContact(
     (email !== null && (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 254)) ||
     (ageRange !== null && ageRange.length > 50) ||
     (preferredLanguage !== null && preferredLanguage.length > 60) ||
-    (serviceAreaId !== null && serviceAreaId.length > 128) ||
     !metadata || typeof metadata !== "object" || Array.isArray(metadata) ||
     Object.keys(metadata as Record<string, unknown>).length > 4 ||
     Object.keys(metadata as Record<string, unknown>).some((key) => !metadataAllowed.has(key)) ||
@@ -1508,17 +1506,11 @@ async function createContact(
     }
   }
 
-  if (serviceAreaId) {
-    const area = await env.DB.prepare(
-      "SELECT id FROM service_area WHERE id = ? AND branch_id = ? AND is_active = 1 LIMIT 1",
-    ).bind(serviceAreaId, access.activeBranch.branchId).first<{ id: string }>();
-    if (!area) return json(400, { ok: false, error: { code: "SERVICE_AREA_NOT_AVAILABLE" } }, requestId, origin);
-  }
 
   const digestPayload = {
     first_name: firstName, last_name: lastName, preferred_name: preferredName,
     phone_e164: phone, email, age_range: ageRange, preferred_language: preferredLanguage,
-    service_area_id: serviceAreaId, source_metadata: metadata,
+    source_metadata: metadata,
   };
   const digestHex = await sha256Hex(JSON.stringify(digestPayload));
   const respondWithContact = async (
@@ -1595,7 +1587,7 @@ async function createContact(
         VALUES (?, ?, ?, ?, 'staff_manual', ?, ?, 1, ?, ?, ?, ?)
       `).bind(
         captureId, contactId, access.activeBranch.branchId, access.staff.userId,
-        serviceAreaId, idempotencyKey, digestBytes, now, JSON.stringify(metadata), now,
+        null, idempotencyKey, digestBytes, now, JSON.stringify(metadata), now,
       ),
       env.DB.prepare(`
         INSERT INTO contact_assignment
@@ -1672,9 +1664,80 @@ async function getContact(
     contactId, access.activeBranch.branchId, ...predicate.values,
   ).first<Record<string, unknown>>();
   if (!row) return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND" } }, requestId, origin);
+
+  // Assignment labels are part of the contact workspace, but staff names and
+  // team names remain gated by their own directory capabilities. Reapply the
+  // contact record predicate inside this read to preserve assigned/team scope.
+  const assignmentPredicate = contactScopePredicate(
+    scope, "c", access.staff.userId, access.activeBranch.branchId, now,
+  );
+  const assignmentRow = await env.DB.prepare(`
+    SELECT ca.assignee_user_id, ca.team_id, ca.starts_at,
+           assigned_staff.full_name AS assignee_name,
+           assigned_staff.account_status AS assignee_status,
+           assigned_team.name AS team_name
+    FROM contact_assignment ca
+    JOIN contact c ON c.id = ca.contact_id AND c.branch_id = ca.branch_id
+    LEFT JOIN staff_profile assigned_staff ON assigned_staff.auth_user_id = ca.assignee_user_id
+    LEFT JOIN team assigned_team ON assigned_team.id = ca.team_id AND assigned_team.branch_id = ca.branch_id
+    WHERE c.id = ? AND c.branch_id = ?
+      AND (${assignmentPredicate.sql})
+      AND ca.starts_at <= ?
+      AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+    ORDER BY ca.starts_at DESC, ca.created_at DESC
+    LIMIT 1
+  `).bind(
+    contactId, access.activeBranch.branchId, ...assignmentPredicate.values, now, now,
+  ).first<{
+    assignee_user_id: string | null;
+    team_id: string | null;
+    starts_at: string;
+    assignee_name: string | null;
+    assignee_status: string | null;
+    team_name: string | null;
+  }>();
+
+  let currentAssignment: {
+    assignee_type: "staff" | "team";
+    label: string;
+    starts_at: string;
+    assigned_to_me: boolean;
+  } | null = null;
+  if (assignmentRow) {
+    const assignmentResource = {
+      type: "contact" as const,
+      recordId: contactId,
+      teamId: resource.teamId,
+    };
+    const [directoryAccess, teamAccess] = await Promise.all([
+      authorizeRequestCapability(request, env, "staff.directory.read", assignmentResource),
+      authorizeRequestCapability(request, env, "team.read", assignmentResource),
+    ]);
+    const assignedToMe = !!assignmentRow.assignee_user_id &&
+      assignmentRow.assignee_user_id === access.staff.userId;
+    const isTeamAssignment = !!assignmentRow.team_id;
+    const label = isTeamAssignment
+      ? (teamAccess.state === "authorized" ? assignmentRow.team_name || "Assigned team" : "Assigned team")
+      : assignedToMe
+      ? "You"
+      : directoryAccess.state === "authorized"
+      ? (assignmentRow.assignee_status === "active" ? assignmentRow.assignee_name || "Assigned staff member" : "Inactive staff member")
+      : "Assigned staff member";
+    currentAssignment = {
+      assignee_type: isTeamAssignment ? "team" : "staff",
+      label,
+      starts_at: assignmentRow.starts_at,
+      assigned_to_me: assignedToMe,
+    };
+  }
+
   return json(200, {
     ok: true,
-    data: { ...row, identity_redacted: !includeDetails },
+    data: {
+      ...row,
+      identity_redacted: !includeDetails,
+      current_assignment: currentAssignment,
+    },
   }, requestId, origin);
 }
 
@@ -3093,7 +3156,6 @@ async function listTeamOperationsCollection(
   env: Env,
   requestId: string,
   origin: string | undefined,
-  resource: "teams" | "areas",
 ): Promise<Response> {
   const url = new URL(request.url);
   const branchIds = url.searchParams.getAll("branch_id");
@@ -3116,7 +3178,7 @@ async function listTeamOperationsCollection(
     return json(403, { ok: false, error: { code: "BRANCH_SCOPE_MISMATCH" } }, requestId, origin);
   }
 
-  const readCapability = resource === "teams" ? "team.read" : "area.read";
+  const readCapability = "team.read";
   const grants = context.activeBranch.capabilities.filter((item) => item.code === readCapability);
   const branchRead = grants.some((item) => item.scopeMode === "branch");
   const teamRead = grants.some((item) => item.scopeMode === "team");
@@ -3132,7 +3194,7 @@ async function listTeamOperationsCollection(
   const now = new Date().toISOString();
 
   try {
-    if (resource === "teams") {
+
       const teamsResult = await env.DB.prepare(`
         SELECT t.id, t.branch_id, t.name, t.description, t.is_active, t.created_at, t.updated_at
         FROM team t
@@ -3218,140 +3280,10 @@ async function listTeamOperationsCollection(
           })) : [],
         };
       });
-      return json(200, { ok: true, data: { teams } }, requestId, origin);
-    }
-
-    // Branch readers see the branch directory. Team-scoped readers see only
-    // service areas with active coverage assigned to a current member of one
-    // of their own teams; team membership never widens to the whole branch.
-    const areasResult = await env.DB.prepare(`
-      SELECT sa.id, sa.branch_id, sa.name, sa.code, sa.is_active, sa.created_at, sa.updated_at
-      FROM service_area sa
-      WHERE sa.branch_id = ?
-        AND (
-          ? = 1
-          OR EXISTS (
-            SELECT 1
-            FROM staff_area_coverage sac
-            JOIN staff_team_membership covered_member
-              ON covered_member.staff_profile_id = sac.staff_profile_id
-             AND covered_member.branch_id = sac.branch_id
-            JOIN staff_profile covered_profile
-              ON covered_profile.id = covered_member.staff_profile_id
-             AND covered_profile.account_status = 'active'
-             AND covered_profile.deactivated_at IS NULL
-            JOIN team covered_team
-              ON covered_team.id = covered_member.team_id
-             AND covered_team.branch_id = covered_member.branch_id
-             AND covered_team.is_active = 1
-            WHERE sac.service_area_id = sa.id
-              AND sac.branch_id = sa.branch_id
-              AND sac.starts_at <= ?
-              AND sac.revoked_at IS NULL
-              AND (sac.ends_at IS NULL OR sac.ends_at > ?)
-              AND covered_member.starts_at <= ?
-              AND covered_member.revoked_at IS NULL
-              AND (covered_member.ends_at IS NULL OR covered_member.ends_at > ?)
-              AND EXISTS (
-                SELECT 1
-                FROM staff_team_membership actor_membership
-                WHERE actor_membership.team_id = covered_member.team_id
-                  AND actor_membership.branch_id = covered_member.branch_id
-                  AND actor_membership.staff_profile_id = ?
-                  AND actor_membership.membership_role = 'leader'
-                  AND actor_membership.starts_at <= ?
-                  AND actor_membership.revoked_at IS NULL
-                  AND (actor_membership.ends_at IS NULL OR actor_membership.ends_at > ?)
-              )
-          )
-        )
-      ORDER BY sa.is_active DESC, sa.name ASC
-    `).bind(
-      branchId, branchRead ? 1 : 0, now, now, now, now,
-      context.staff.profileId, now, now,
-    ).all<Record<string, unknown>>();
-    const accessibleAreas = areasResult.results ?? [];
-    const areaIds = accessibleAreas.map((area) => String(area.id));
-    let coverage: Record<string, unknown>[] = [];
-    if (areaIds.length) {
-      const placeholders = areaIds.map(() => "?").join(", ");
-      const coverageResult = await env.DB.prepare(`
-        SELECT id, service_area_id, staff_profile_id, starts_at, ends_at, created_at
-        FROM staff_area_coverage
-        WHERE branch_id = ?
-          AND service_area_id IN (${placeholders})
-          AND starts_at <= ?
-          AND revoked_at IS NULL
-          AND (ends_at IS NULL OR ends_at > ?)
-          AND (
-            ? = 1
-            OR EXISTS (
-              SELECT 1
-              FROM staff_team_membership covered_member
-              JOIN staff_profile active_member
-                ON active_member.id = covered_member.staff_profile_id
-               AND active_member.account_status = 'active'
-               AND active_member.deactivated_at IS NULL
-              JOIN team covered_team
-                ON covered_team.id = covered_member.team_id
-               AND covered_team.branch_id = covered_member.branch_id
-               AND covered_team.is_active = 1
-              WHERE covered_member.staff_profile_id = staff_area_coverage.staff_profile_id
-                AND covered_member.branch_id = staff_area_coverage.branch_id
-                AND covered_member.starts_at <= ?
-                AND covered_member.revoked_at IS NULL
-                AND (covered_member.ends_at IS NULL OR covered_member.ends_at > ?)
-                AND EXISTS (
-                  SELECT 1
-                  FROM staff_team_membership actor_membership
-                  WHERE actor_membership.team_id = covered_member.team_id
-                    AND actor_membership.branch_id = covered_member.branch_id
-                    AND actor_membership.staff_profile_id = ?
-                    AND actor_membership.membership_role = 'leader'
-                    AND actor_membership.starts_at <= ?
-                    AND actor_membership.revoked_at IS NULL
-                    AND (actor_membership.ends_at IS NULL OR actor_membership.ends_at > ?)
-                )
-            )
-          )
-        ORDER BY starts_at DESC
-      `).bind(
-        branchId, ...areaIds, now, now,
-        branchRead ? 1 : 0, now, now, context.staff.profileId, now, now,
-      ).all<Record<string, unknown>>();
-      coverage = coverageResult.results ?? [];
-    }
-    const profileIds = includeStaffNames
-      ? [...new Set(coverage.map((item) => String(item.staff_profile_id)))]
-      : [];
-    let profiles: Record<string, unknown>[] = [];
-    if (profileIds.length) {
-      const placeholders = profileIds.map(() => "?").join(", ");
-      const result = await env.DB.prepare(`
-        SELECT id, full_name, account_status
-        FROM staff_profile
-        WHERE id IN (${placeholders})
-      `).bind(...profileIds).all<Record<string, unknown>>();
-      profiles = result.results ?? [];
-    }
-    const profileById = new Map(profiles.map((profile) => [String(profile.id), profile]));
-    const areas = accessibleAreas.map((area) => {
-      const areaCoverage = coverage.filter((item) => item.service_area_id === area.id);
-      return {
-        ...area,
-        is_active: Boolean(area.is_active),
-        coverage_count: areaCoverage.length,
-        coverage: includeStaffNames ? areaCoverage.map((item) => ({
-          ...item,
-          staff: profileById.get(String(item.staff_profile_id)) ?? null,
-        })) : [],
-      };
-    });
-    return json(200, { ok: true, data: { areas } }, requestId, origin);
-  } catch {
+      return json(200, { ok: true, data: { teams } }, requestId, origin);  } catch {
     return json(500, {
       ok: false,
-      error: { code: resource === "teams" ? "TEAM_LIST_FAILED" : "SERVICE_AREA_LIST_FAILED" },
+      error: { code: "TEAM_LIST_FAILED" },
     }, requestId, origin);
   }
 }
@@ -3367,7 +3299,7 @@ function isUuidValue(value: unknown): value is string {
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
-function parseTeamAreaName(value: unknown): string | null {
+function parseTeamName(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const normalized = value.trim();
   return normalized.length >= 2 && normalized.length <= 160 ? normalized : null;
@@ -3379,16 +3311,7 @@ function parseTeamDescription(value: unknown): string | null | undefined {
   return value.trim() || null;
 }
 
-function parseAreaCode(value: unknown): string | null | undefined {
-  if (value === undefined || value === null || value === "") return null;
-  if (typeof value !== "string") return undefined;
-  const normalized = value.trim().toUpperCase();
-  if (normalized.length < 2 || normalized.length > 24 || !/^[A-Z0-9_-]+$/.test(normalized)) return undefined;
-  return normalized;
-}
-
-
-async function handleTeamMembershipOrCoverageMutation(
+async function handleTeamMembershipMutation(
   request: Request,
   env: Env,
   requestId: string,
@@ -3396,20 +3319,15 @@ async function handleTeamMembershipOrCoverageMutation(
 ): Promise<Response> {
   const url = new URL(request.url);
   const segments = url.pathname.split("/").filter(Boolean).slice(2);
-  const resource = segments[0] ?? "";
-  const isTeam = resource === "teams";
-  const isArea = resource === "areas";
-  const teamMemberCreate = isTeam && segments.length === 3 && segments[2] === "members" && request.method === "POST";
-  const teamMemberRoleUpdate = isTeam && segments.length === 4 && segments[2] === "members" && request.method === "PATCH";
-  const teamMemberRevoke = isTeam && segments.length === 5 && segments[2] === "members" && segments[4] === "revoke" && request.method === "POST";
-  const areaCoverageCreate = isArea && segments.length === 3 && segments[2] === "coverage" && request.method === "POST";
-  const areaCoverageRevoke = isArea && segments.length === 5 && segments[2] === "coverage" && segments[4] === "revoke" && request.method === "POST";
-  if (!(teamMemberCreate || teamMemberRoleUpdate || teamMemberRevoke || areaCoverageCreate || areaCoverageRevoke)) {
+  const teamMemberCreate = segments.length === 3 && segments[0] === "teams" && segments[2] === "members" && request.method === "POST";
+  const teamMemberRoleUpdate = segments.length === 4 && segments[0] === "teams" && segments[2] === "members" && request.method === "PATCH";
+  const teamMemberRevoke = segments.length === 5 && segments[0] === "teams" && segments[2] === "members" && segments[4] === "revoke" && request.method === "POST";
+  if (!(teamMemberCreate || teamMemberRoleUpdate || teamMemberRevoke)) {
     return json(404, { ok: false, error: { code: "ROUTE_NOT_FOUND" } }, requestId, origin);
   }
 
   const parentId = segments[1] ?? "";
-  const childId = teamMemberRoleUpdate || teamMemberRevoke || areaCoverageRevoke ? segments[3] ?? "" : "";
+  const childId = teamMemberRoleUpdate || teamMemberRevoke ? segments[3] ?? "" : "";
   if (!isUuidValue(parentId) || (childId && !isUuidValue(childId))) {
     return json(400, { ok: false, error: { code: "INVALID_RESOURCE_ID" } }, requestId, origin);
   }
@@ -3420,7 +3338,7 @@ async function handleTeamMembershipOrCoverageMutation(
   }
 
   let body: Record<string, unknown> = {};
-  if (!teamMemberRevoke && !areaCoverageRevoke) {
+  if (!teamMemberRevoke) {
     const bodyResult = await readJsonBody(request);
     if (!bodyResult.ok) {
       return json(bodyResult.status, { ok: false, error: { code: bodyResult.status === 413 ? "PAYLOAD_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
@@ -3429,17 +3347,13 @@ async function handleTeamMembershipOrCoverageMutation(
       return json(422, { ok: false, error: { code: "VALIDATION_ERROR" } }, requestId, origin);
     }
     body = bodyResult.value;
-    const allowed = teamMemberCreate
-      ? ["staff_profile_id", "membership_role"]
-      : teamMemberRoleUpdate
-        ? ["membership_role"]
-        : ["staff_profile_id"];
+    const allowed = teamMemberCreate ? ["staff_profile_id", "membership_role"] : ["membership_role"];
     if (Object.keys(body).length === 0 || Object.keys(body).some((key) => !allowed.includes(key))) {
       return json(422, { ok: false, error: { code: "VALIDATION_ERROR" } }, requestId, origin);
     }
   }
 
-  const capability = isTeam ? "team.manage" : "area.manage";
+  const capability = "team.manage";
   const access = await authorizeRequestCapability(request, env, capability);
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
   if (access.activeBranch.branchId !== branchId) {
@@ -3450,7 +3364,7 @@ async function handleTeamMembershipOrCoverageMutation(
   const actorProfileId = access.staff.profileId;
   const staffProfileId = body.staff_profile_id;
   const membershipRole = body.membership_role ?? "member";
-  if ((teamMemberCreate || areaCoverageCreate) && !isUuidValue(staffProfileId)) {
+  if (teamMemberCreate && !isUuidValue(staffProfileId)) {
     return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "A valid staff profile is required." } }, requestId, origin);
   }
   if ((teamMemberCreate || teamMemberRoleUpdate) && membershipRole !== "member" && membershipRole !== "leader") {
@@ -3458,17 +3372,11 @@ async function handleTeamMembershipOrCoverageMutation(
   }
 
   try {
-    if (isTeam) {
-      const parent = await env.DB.prepare("SELECT id FROM team WHERE id = ? AND branch_id = ? LIMIT 1")
-        .bind(parentId, branchId).first<{ id: string }>();
-      if (!parent) return json(404, { ok: false, error: { code: "TEAM_NOT_FOUND" } }, requestId, origin);
-    } else {
-      const parent = await env.DB.prepare("SELECT id FROM service_area WHERE id = ? AND branch_id = ? LIMIT 1")
-        .bind(parentId, branchId).first<{ id: string }>();
-      if (!parent) return json(404, { ok: false, error: { code: "SERVICE_AREA_NOT_FOUND" } }, requestId, origin);
-    }
+    const parent = await env.DB.prepare("SELECT id FROM team WHERE id = ? AND branch_id = ? LIMIT 1")
+      .bind(parentId, branchId).first<{ id: string }>();
+    if (!parent) return json(404, { ok: false, error: { code: "TEAM_NOT_FOUND" } }, requestId, origin);
 
-    if (teamMemberCreate || areaCoverageCreate) {
+    if (teamMemberCreate) {
       const staff = await env.DB.prepare(`
         SELECT sp.id
         FROM staff_profile sp
@@ -3561,57 +3469,13 @@ async function handleTeamMembershipOrCoverageMutation(
       return json(200, { ok: true, data: updated }, requestId, origin);
     }
 
-    if (areaCoverageCreate) {
-      const duplicate = await env.DB.prepare(`
-        SELECT id FROM staff_area_coverage
-        WHERE service_area_id = ? AND branch_id = ? AND staff_profile_id = ?
-          AND revoked_at IS NULL AND (ends_at IS NULL OR ends_at > ?)
-        LIMIT 1
-      `).bind(parentId, branchId, staffProfileId, now).first<{ id: string }>();
-      if (duplicate) return json(409, { ok: false, error: { code: "AREA_COVERAGE_ALREADY_ACTIVE" } }, requestId, origin);
-      const id = crypto.randomUUID();
-      const auditId = crypto.randomUUID();
-      const results = await env.DB.batch([
-        env.DB.prepare(`
-          INSERT INTO staff_area_coverage (id, staff_profile_id, service_area_id, branch_id, starts_at, ends_at, created_by, created_at, revoked_at, revoked_by)
-          VALUES (?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL)
-        `).bind(id, staffProfileId, parentId, branchId, now, actorProfileId, now),
-        env.DB.prepare(`
-          INSERT INTO team_management_audit (id, branch_id, actor_profile_id, target_type, target_id, action, metadata, created_at)
-          VALUES (?, ?, ?, 'area_coverage', ?, 'area.coverage.added', ?, ?)
-        `).bind(auditId, branchId, actorProfileId, id, JSON.stringify({ service_area_id: parentId, staff_profile_id: staffProfileId }), now),
-      ]);
-      if (results.some((result) => !result.success)) throw new Error("AREA_COVERAGE_CREATE_FAILED");
-      return json(201, { ok: true, data: { id, service_area_id: parentId, staff_profile_id: staffProfileId, starts_at: now, ends_at: null, created_at: now } }, requestId, origin);
-    }
-
-    const current = await env.DB.prepare(`
-      SELECT id FROM staff_area_coverage
-      WHERE id = ? AND service_area_id = ? AND branch_id = ? AND revoked_at IS NULL
-      LIMIT 1
-    `).bind(childId, parentId, branchId).first<{ id: string }>();
-    if (!current) return json(404, { ok: false, error: { code: "AREA_COVERAGE_NOT_FOUND" } }, requestId, origin);
-    const auditId = crypto.randomUUID();
-    const results = await env.DB.batch([
-      env.DB.prepare("UPDATE staff_area_coverage SET revoked_at = ?, revoked_by = ? WHERE id = ? AND service_area_id = ? AND branch_id = ? AND revoked_at IS NULL")
-        .bind(now, actorProfileId, childId, parentId, branchId),
-      env.DB.prepare(`
-        INSERT INTO team_management_audit (id, branch_id, actor_profile_id, target_type, target_id, action, metadata, created_at)
-        VALUES (?, ?, ?, 'area_coverage', ?, 'area.coverage.revoked', ?, ?)
-      `).bind(auditId, branchId, actorProfileId, childId, JSON.stringify({ service_area_id: parentId }), now),
-    ]);
-    if (results.some((result) => !result.success)) throw new Error("AREA_COVERAGE_REVOKE_FAILED");
-    const updated = await env.DB.prepare(`
-      SELECT id, service_area_id, staff_profile_id, starts_at, ends_at, created_at
-      FROM staff_area_coverage WHERE id = ? LIMIT 1
-    `).bind(childId).first<Record<string, unknown>>();
-    return json(200, { ok: true, data: updated }, requestId, origin);
+    return json(404, { ok: false, error: { code: "ROUTE_NOT_FOUND" } }, requestId, origin);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     const conflict = message.includes("UNIQUE") || message.includes("constraint");
     return json(conflict ? 409 : 500, {
       ok: false,
-      error: { code: conflict ? "TEAM_OR_AREA_ASSIGNMENT_CONFLICT" : "TEAM_OR_AREA_ASSIGNMENT_FAILED" },
+      error: { code: conflict ? "TEAM_MEMBERSHIP_CONFLICT" : "TEAM_MEMBERSHIP_OPERATION_FAILED" },
     }, requestId, origin);
   }
 }
@@ -3624,12 +3488,9 @@ async function handleTeamOperationsMutation(
 ): Promise<Response> {
   const url = new URL(request.url);
   const segments = url.pathname.split("/").filter(Boolean).slice(2);
-  const resource = segments[0] ?? "";
-  const isTeam = resource === "teams";
-  const isArea = resource === "areas";
-  const isCreate = segments.length === 1 && request.method === "POST";
-  const isUpdate = segments.length === 2 && request.method === "PATCH";
-  if ((!isTeam && !isArea) || (!isCreate && !isUpdate)) {
+  const isCreate = segments.length === 1 && segments[0] === "teams" && request.method === "POST";
+  const isUpdate = segments.length === 2 && segments[0] === "teams" && request.method === "PATCH";
+  if (!isCreate && !isUpdate) {
     return json(404, { ok: false, error: { code: "ROUTE_NOT_FOUND" } }, requestId, origin);
   }
 
@@ -3641,9 +3502,7 @@ async function handleTeamOperationsMutation(
     return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "A JSON object is required." } }, requestId, origin);
   }
   const body = bodyResult.value;
-  const allowedKeys = isTeam
-    ? (isCreate ? ["branch_id", "name", "description"] : ["name", "description", "is_active"])
-    : (isCreate ? ["branch_id", "name", "code"] : ["name", "code", "is_active"]);
+  const allowedKeys = isCreate ? ["branch_id", "name", "description"] : ["name", "description", "is_active"];
   if (Object.keys(body).length === 0 || Object.keys(body).some((key) => !allowedKeys.includes(key))) {
     return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "The request contains missing or unsupported fields." } }, requestId, origin);
   }
@@ -3658,14 +3517,14 @@ async function handleTeamOperationsMutation(
     return json(400, { ok: false, error: { code: "INVALID_QUERY" } }, requestId, origin);
   }
 
-  const capability = isTeam ? "team.manage" : "area.manage";
+  const capability = "team.manage";
   const access = await authorizeRequestCapability(request, env, capability);
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
   if (access.activeBranch.branchId !== branchId) {
     return json(403, { ok: false, error: { code: "BRANCH_SCOPE_MISMATCH" } }, requestId, origin);
   }
 
-  const name = Object.hasOwn(body, "name") ? parseTeamAreaName(body.name) : undefined;
+  const name = Object.hasOwn(body, "name") ? parseTeamName(body.name) : undefined;
   if (Object.hasOwn(body, "name") && name === null) {
     return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "Name must contain 2 to 160 characters." } }, requestId, origin);
   }
@@ -3678,7 +3537,6 @@ async function handleTeamOperationsMutation(
 
   try {
     if (isCreate) {
-      if (isTeam) {
         const description = parseTeamDescription(body.description);
         if (description === undefined || name === undefined) {
           return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "Invalid team name or description." } }, requestId, origin);
@@ -3696,46 +3554,22 @@ async function handleTeamOperationsMutation(
         ]);
         if (results.some((result) => !result.success)) throw new Error("TEAM_CREATE_FAILED");
         return json(201, { ok: true, data: { id: recordId, branch_id: branchId, name, description, is_active: true, created_at: now, updated_at: now } }, requestId, origin);
-      }
-
-      const code = parseAreaCode(body.code);
-      if (code === undefined || name === undefined) {
-        return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "Invalid service-area name or code." } }, requestId, origin);
-      }
-      const auditId = crypto.randomUUID();
-      const results = await env.DB.batch([
-        env.DB.prepare(`
-          INSERT INTO service_area (id, branch_id, name, code, is_active, created_at, updated_at)
-          VALUES (?, ?, ?, ?, 1, ?, ?)
-        `).bind(recordId, branchId, name, code, now, now),
-        env.DB.prepare(`
-          INSERT INTO team_management_audit (id, branch_id, actor_profile_id, target_type, target_id, action, metadata, created_at)
-          VALUES (?, ?, ?, 'service_area', ?, 'service_area.created', ?, ?)
-        `).bind(auditId, branchId, actorProfileId, recordId, JSON.stringify({ name, code }), now),
-      ]);
-      if (results.some((result) => !result.success)) throw new Error("AREA_CREATE_FAILED");
-      return json(201, { ok: true, data: { id: recordId, branch_id: branchId, name, code, is_active: true, created_at: now, updated_at: now } }, requestId, origin);
     }
 
-    const table = isTeam ? "team" : "service_area";
+    const table = "team";
     const current = await env.DB.prepare(`SELECT id FROM ${table} WHERE id = ? AND branch_id = ? LIMIT 1`)
       .bind(recordId, branchId).first<{ id: string }>();
-    if (!current) return json(404, { ok: false, error: { code: isTeam ? "TEAM_NOT_FOUND" : "SERVICE_AREA_NOT_FOUND" } }, requestId, origin);
+    if (!current) return json(404, { ok: false, error: { code: "TEAM_NOT_FOUND" } }, requestId, origin);
 
     const updates: Array<{ column: string; value: unknown }> = [];
     if (Object.hasOwn(body, "name")) {
       if (name === undefined || name === null) return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "Invalid name." } }, requestId, origin);
       updates.push({ column: "name", value: name });
     }
-    if (isTeam && Object.hasOwn(body, "description")) {
+    if (Object.hasOwn(body, "description")) {
       const description = parseTeamDescription(body.description);
       if (description === undefined) return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "Invalid description." } }, requestId, origin);
       updates.push({ column: "description", value: description });
-    }
-    if (isArea && Object.hasOwn(body, "code")) {
-      const code = parseAreaCode(body.code);
-      if (code === undefined) return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "Invalid service-area code." } }, requestId, origin);
-      updates.push({ column: "code", value: code });
     }
     if (Object.hasOwn(body, "is_active")) {
       if (typeof body.is_active !== "boolean") return json(422, { ok: false, error: { code: "VALIDATION_ERROR", message: "is_active must be a boolean." } }, requestId, origin);
@@ -3746,8 +3580,8 @@ async function handleTeamOperationsMutation(
     const setClause = updates.map((item) => `${item.column} = ?`).join(", ");
     const values = updates.map((item) => item.value);
     const auditId = crypto.randomUUID();
-    const targetType = isTeam ? "team" : "service_area";
-    const action = isTeam ? "team.updated" : "service_area.updated";
+    const targetType = "team";
+    const action = "team.updated";
     const auditMetadata = JSON.stringify({ changed_fields: updates.map((item) => item.column) });
     const results = await env.DB.batch([
       env.DB.prepare(`UPDATE ${table} SET ${setClause}, updated_at = ? WHERE id = ? AND branch_id = ?`)
@@ -3757,784 +3591,28 @@ async function handleTeamOperationsMutation(
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `).bind(auditId, branchId, actorProfileId, targetType, recordId, action, auditMetadata, now),
     ]);
-    if (results.some((result) => !result.success)) throw new Error(isTeam ? "TEAM_UPDATE_FAILED" : "AREA_UPDATE_FAILED");
+    if (results.some((result) => !result.success)) throw new Error("TEAM_UPDATE_FAILED");
 
-    const updated = await env.DB.prepare(`SELECT id, branch_id, name, ${isTeam ? "description" : "code"}, is_active, created_at, updated_at FROM ${table} WHERE id = ? AND branch_id = ? LIMIT 1`)
+    const updated = await env.DB.prepare(`SELECT id, branch_id, name, description, is_active, created_at, updated_at FROM ${table} WHERE id = ? AND branch_id = ? LIMIT 1`)
       .bind(recordId, branchId).first<Record<string, unknown>>();
-    if (!updated) return json(404, { ok: false, error: { code: isTeam ? "TEAM_NOT_FOUND" : "SERVICE_AREA_NOT_FOUND" } }, requestId, origin);
+    if (!updated) return json(404, { ok: false, error: { code: "TEAM_NOT_FOUND" } }, requestId, origin);
     return json(200, { ok: true, data: { ...updated, is_active: Boolean(updated.is_active) } }, requestId, origin);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     const conflict = message.includes("UNIQUE") || message.includes("constraint");
     return json(conflict ? 409 : 500, {
       ok: false,
-      error: { code: conflict ? (isTeam ? "TEAM_CONFLICT" : "SERVICE_AREA_CODE_EXISTS") : "TEAM_AREA_OPERATION_FAILED" },
+      error: { code: conflict ? "TEAM_CONFLICT" : "TEAM_OPERATION_FAILED" },
     }, requestId, origin);
   }
 }
 
-
-type ReportType = "daily_evangelism" | "event_evangelism" | "weekly_ministry";
-type ReportDecision = "approved" | "returned" | "comment";
-const REPORT_FIELDS = [
-  "contacts_captured", "gospel_presentations", "decisions_for_christ",
-  "followup_required", "followup_completed", "visits_completed",
-  "calls_completed", "events_supported", "attendance_count",
-] as const;
-const REPORT_COLUMNS = "id,branch_id,report_type,period_start,period_end,author_profile_id,team_id,event_id,contacts_captured,gospel_presentations,decisions_for_christ,followup_required,followup_completed,visits_completed,calls_completed,events_supported,attendance_count,status,submitted_at,created_at,updated_at";
-
-function reportInput(value: unknown, correction = false): Record<string, unknown> | null {
-  if (!isPlainObject(value)) return null;
-  const allowed = new Set([
-    ...(correction ? [] : ["branch_id", "report_type", "period_start", "period_end", "team_id", "event_id"]),
-    ...REPORT_FIELDS,
-  ]);
-  if (Object.keys(value).some((key) => !allowed.has(key))) return null;
-  const output: Record<string, unknown> = {};
-  for (const key of REPORT_FIELDS) {
-    const raw = value[key];
-    if (raw === undefined && correction) continue;
-    const number = raw === undefined ? 0 : raw;
-    if (!Number.isSafeInteger(number) || (number as number) < 0 || (number as number) > 100000) return null;
-    output[key] = number;
-  }
-  if ((output.decisions_for_christ as number) > (output.gospel_presentations as number) ||
-      (output.followup_completed as number) > (output.followup_required as number)) return null;
-  if (!correction) {
-    if (!isUuidValue(value.branch_id) ||
-        !["daily_evangelism", "event_evangelism", "weekly_ministry"].includes(String(value.report_type)) ||
-        typeof value.period_start !== "string" || typeof value.period_end !== "string" ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(value.period_start) ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(value.period_end) ||
-        value.period_end < value.period_start) return null;
-    const start = Date.parse(value.period_start + "T00:00:00Z");
-    const end = Date.parse(value.period_end + "T00:00:00Z");
-    if (!Number.isFinite(start) || !Number.isFinite(end) ||
-        new Date(start).toISOString().slice(0,10) !== value.period_start ||
-        new Date(end).toISOString().slice(0,10) !== value.period_end) return null;
-    if (value.report_type === "weekly_ministry" && end - start !== 6 * 86400000) return null;
-    if (value.report_type !== "weekly_ministry" && value.period_start !== value.period_end) return null;
-    if (value.report_type === "event_evangelism" ? !isUuidValue(value.event_id) : value.event_id != null) return null;
-    if (value.team_id != null && !isUuidValue(value.team_id)) return null;
-    output.branch_id = value.branch_id;
-    output.report_type = value.report_type;
-    output.period_start = value.period_start;
-    output.period_end = value.period_end;
-    output.team_id = value.team_id ?? null;
-    output.event_id = value.event_id ?? null;
-  }
-  if (correction && Object.keys(output).length === 0) return null;
-  return output;
-}
-
-async function reportTeamIds(env: Env, profileId: string, branchId: string, now: string): Promise<string[]> {
-  const rows = await env.DB.prepare(`
-    SELECT stm.team_id
-    FROM staff_team_membership stm
-    JOIN team t ON t.id=stm.team_id AND t.branch_id=stm.branch_id AND t.is_active=1
-    WHERE stm.staff_profile_id=? AND stm.branch_id=? AND stm.revoked_at IS NULL
-      AND stm.starts_at<=? AND (stm.ends_at IS NULL OR stm.ends_at>?)
-  `).bind(profileId, branchId, now, now).all<{team_id:string}>();
-  return [...new Set((rows.results ?? []).map(row=>row.team_id))];
-}
-
-function reportForbidden(access: Awaited<ReturnType<typeof authorizeRequestCapability>>, requestId: string, origin?: string): Response {
-  return mapCapabilityFailure(access.state, requestId, origin);
-}
-
-
-
-
-type AnnouncementDraftRow = {
-  id: string;
-  branch_id: string;
-  title: string;
-  body: string;
-  is_public: number | boolean;
-  status: "draft";
-  created_at: string;
-  updated_at: string;
-};
-
-const ANNOUNCEMENT_DRAFT_COLUMNS = "id,branch_id,title,body,is_public,status,created_at,updated_at";
-
-function parseAnnouncementDraft(value: unknown, patch = false):
-  | { ok: true; value: { branch_id?: string; title?: string; body?: string } }
-  | { ok: false } {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false };
-  const payload = value as Record<string, unknown>;
-  const allowed = patch ? new Set(["title", "body"]) : new Set(["branch_id", "title", "body"]);
-  if (Object.keys(payload).some((key) => !allowed.has(key))) return { ok: false };
-  const result: { branch_id?: string; title?: string; body?: string } = {};
-  if (!patch) {
-    if (typeof payload.branch_id !== "string" ||
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(payload.branch_id)) return { ok: false };
-    result.branch_id = payload.branch_id;
-  }
-  if (!patch || "title" in payload) {
-    if (typeof payload.title !== "string" || payload.title.trim().length < 2 || payload.title.trim().length > 180) return { ok: false };
-    result.title = payload.title.trim();
-  }
-  if (!patch || "body" in payload) {
-    if (typeof payload.body !== "string" || payload.body.trim().length < 1 || payload.body.trim().length > 20000) return { ok: false };
-    result.body = payload.body.trim();
-  }
-  if (patch && Object.keys(result).length === 0) return { ok: false };
-  return { ok: true, value: result };
-}
-
-async function handleAnnouncementCollection(request: Request, env: Env, requestId: string, origin?: string): Promise<Response> {
-  const method = request.method.toUpperCase();
-  const capability = method === "GET" ? "announcement.read.scoped" : "announcement.create.scoped";
-  const access = await authorizeRequestCapability(request, env, capability);
-  if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
-  const url = new URL(request.url);
-
-  if (method === "GET") {
-    const keys = [...url.searchParams.keys()];
-    const branchIds = url.searchParams.getAll("branch_id");
-    const limits = url.searchParams.getAll("limit");
-    const offsets = url.searchParams.getAll("offset");
-    const branchId = branchIds[0];
-    const limit = limits.length ? Number(limits[0]) : 50;
-    const offset = offsets.length ? Number(offsets[0]) : 0;
-    if (keys.some((key) => !["branch_id", "limit", "offset"].includes(key)) ||
-        branchIds.length !== 1 || limits.length > 1 || offsets.length > 1 ||
-        branchId !== access.activeBranch.branchId ||
-        !Number.isInteger(limit) || limit < 1 || limit > 50 ||
-        !Number.isInteger(offset) || offset < 0 || offset > 5000) {
-      return json(400, { ok: false, error: { code: "INVALID_ANNOUNCEMENT_QUERY" } }, requestId, origin);
-    }
-    const rows = await env.DB.prepare(`
-      SELECT ${ANNOUNCEMENT_DRAFT_COLUMNS}
-      FROM announcement
-      WHERE branch_id=? AND status='draft'
-      ORDER BY updated_at DESC, id DESC
-      LIMIT ? OFFSET ?
-    `).bind(branchId, limit, offset).all<AnnouncementDraftRow>();
-    return json(200, { ok: true, data: (rows.results ?? []).map((row) => ({ ...row, is_public: false })) }, requestId, origin);
-  }
-
-  const body = await readJsonBody(request, 24_000);
-  if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
-  const parsed = parseAnnouncementDraft(body.value);
-  if (!parsed.ok) return json(400, { ok: false, error: { code: "INVALID_ANNOUNCEMENT" } }, requestId, origin);
-  if (parsed.value.branch_id !== access.activeBranch.branchId) {
-    return json(403, { ok: false, error: { code: "BRANCH_NOT_AUTHORIZED" } }, requestId, origin);
-  }
-  const now = new Date().toISOString();
-  const id = crypto.randomUUID();
-  try {
-    const result = await env.DB.prepare(`
-      INSERT INTO announcement
-        (id,branch_id,title,body,audience_type,is_public,status,publish_at,published_at,created_by,updated_by,created_at,updated_at)
-      VALUES (?,?,?,?,'branch',0,'draft',NULL,NULL,?,?,?,?)
-    `).bind(
-      id, access.activeBranch.branchId, parsed.value.title, parsed.value.body,
-      access.staff.userId, access.staff.userId, now, now,
-    ).run();
-    if (!result.success || (result.meta?.changes ?? 0) !== 1) {
-      return json(500, { ok: false, error: { code: "ANNOUNCEMENT_CREATE_FAILED" } }, requestId, origin);
-    }
-    const row = await env.DB.prepare(`SELECT ${ANNOUNCEMENT_DRAFT_COLUMNS} FROM announcement WHERE id=? AND branch_id=?`)
-      .bind(id, access.activeBranch.branchId).first<AnnouncementDraftRow>();
-    if (!row) return json(500, { ok: false, error: { code: "ANNOUNCEMENT_CREATE_FAILED" } }, requestId, origin);
-    return json(201, { ok: true, data: { ...row, is_public: false } }, requestId, origin);
-  } catch {
-    return json(500, { ok: false, error: { code: "ANNOUNCEMENT_CREATE_FAILED" } }, requestId, origin);
-  }
-}
-
-async function handleAnnouncementItem(request: Request, env: Env, announcementId: string, requestId: string, origin?: string): Promise<Response> {
-  const method = request.method.toUpperCase();
-  if (method !== "GET" && method !== "PATCH") return json(405, { ok: false, error: { code: "METHOD_NOT_ALLOWED" } }, requestId, origin);
-  const capability = method === "GET" ? "announcement.read.scoped" : "announcement.create.scoped";
-  const access = await authorizeRequestCapability(request, env, capability);
-  if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
-  const url = new URL(request.url);
-  const branchIds = url.searchParams.getAll("branch_id");
-  const branchId = branchIds[0];
-  if (branchIds.length !== 1 || [...url.searchParams.keys()].some((key) => key !== "branch_id") ||
-      branchId !== access.activeBranch.branchId) {
-    return json(400, { ok: false, error: { code: "INVALID_ANNOUNCEMENT_QUERY" } }, requestId, origin);
-  }
-  const current = await env.DB.prepare(`
-    SELECT id,branch_id,title,body,is_public,status,created_by,created_at,updated_at
-    FROM announcement
-    WHERE id=? AND branch_id=? AND status='draft'
-  `).bind(announcementId, branchId).first<AnnouncementDraftRow & { created_by: string }>();
-  if (!current) return json(404, { ok: false, error: { code: "ANNOUNCEMENT_NOT_FOUND" } }, requestId, origin);
-  if (method === "GET") {
-    const { created_by: _createdBy, ...visible } = current;
-    return json(200, { ok: true, data: { ...visible, is_public: false } }, requestId, origin);
-  }
-  if (current.created_by !== access.staff.userId) {
-    return json(404, { ok: false, error: { code: "ANNOUNCEMENT_NOT_FOUND" } }, requestId, origin);
-  }
-  const body = await readJsonBody(request, 24_000);
-  if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
-  const parsed = parseAnnouncementDraft(body.value, true);
-  if (!parsed.ok) return json(400, { ok: false, error: { code: "INVALID_ANNOUNCEMENT" } }, requestId, origin);
-  const nextTitle = parsed.value.title ?? current.title;
-  const nextBody = parsed.value.body ?? current.body;
-  const now = new Date().toISOString();
-  const result = await env.DB.prepare(`
-    UPDATE announcement
-    SET title=?, body=?, updated_by=?, updated_at=?
-    WHERE id=? AND branch_id=? AND created_by=? AND status='draft' AND updated_at=?
-  `).bind(
-    nextTitle, nextBody, access.staff.userId, now,
-    announcementId, branchId, access.staff.userId, current.updated_at,
-  ).run();
-  if (!result.success) return json(500, { ok: false, error: { code: "ANNOUNCEMENT_UPDATE_FAILED" } }, requestId, origin);
-  if ((result.meta?.changes ?? 0) !== 1) return json(409, { ok: false, error: { code: "ANNOUNCEMENT_NOT_EDITABLE" } }, requestId, origin);
-  const updated = await env.DB.prepare(`SELECT ${ANNOUNCEMENT_DRAFT_COLUMNS} FROM announcement WHERE id=? AND branch_id=?`)
-    .bind(announcementId, branchId).first<AnnouncementDraftRow>();
-  if (!updated) return json(404, { ok: false, error: { code: "ANNOUNCEMENT_NOT_FOUND" } }, requestId, origin);
-  return json(200, { ok: true, data: { ...updated, is_public: false } }, requestId, origin);
-}
-
-type ContentDraftResource = "sermons" | "welcome-messages";
-type ContentDraftInput = {
-  branch_id?: string;
-  title?: string;
-  body?: string;
-  public_slug?: string;
-  display_order?: number;
-};
-type ContentDraftRow = {
-  id: string;
-  branch_id: string;
-  title: string;
-  body: string;
-  public_slug?: string | null;
-  display_order?: number | null;
-  status: string;
-  published_at: string | null;
-  created_by: string;
-  created_at: string;
-  updated_at: string;
-};
-
-function contentDraftTable(resource: ContentDraftResource): "sermon" | "welcome_message" {
-  return resource === "sermons" ? "sermon" : "welcome_message";
-}
-
-function contentDraftColumns(resource: ContentDraftResource): string {
-  return resource === "sermons"
-    ? "id,branch_id,title,body,public_slug,status,published_at,created_by,created_at,updated_at"
-    : "id,branch_id,title,body,display_order,status,published_at,created_by,created_at,updated_at";
-}
-
-function visibleContentDraft(row: ContentDraftRow): Omit<ContentDraftRow, "created_by"> {
-  const { created_by: _createdBy, ...visible } = row;
-  return visible;
-}
-
-function parseContentDraftInput(
-  value: unknown,
-  resource: ContentDraftResource,
-  patch = false,
-): { ok: true; value: ContentDraftInput } | { ok: false } {
-  if (!isPlainObject(value)) return { ok: false };
-  const allowed = patch
-    ? (resource === "sermons" ? ["title", "body", "public_slug"] : ["title", "body", "display_order"])
-    : (resource === "sermons"
-      ? ["branch_id", "title", "body", "public_slug"]
-      : ["branch_id", "title", "body", "display_order"]);
-  if (Object.keys(value).length === 0 || Object.keys(value).some((key) => !allowed.includes(key))) {
-    return { ok: false };
-  }
-
-  const parsed: ContentDraftInput = {};
-  if (!patch) {
-    if (!isUuidValue(value.branch_id)) return { ok: false };
-    parsed.branch_id = value.branch_id;
-  }
-  if (!patch || "title" in value) {
-    if (typeof value.title !== "string") return { ok: false };
-    const title = value.title.trim();
-    if (title.length < 2 || title.length > 180) return { ok: false };
-    parsed.title = title;
-  }
-  if (!patch || "body" in value) {
-    if (typeof value.body !== "string") return { ok: false };
-    const body = value.body.trim();
-    const maxLength = resource === "sermons" ? 30000 : 12000;
-    if (body.length < 1 || body.length > maxLength) return { ok: false };
-    parsed.body = body;
-  }
-  if (resource === "sermons" && (!patch || "public_slug" in value)) {
-    if (typeof value.public_slug !== "string") return { ok: false };
-    const slug = value.public_slug.trim();
-    if (slug.length < 2 || slug.length > 120 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
-      return { ok: false };
-    }
-    parsed.public_slug = slug;
-  }
-  if (resource === "welcome-messages" && (!patch || "display_order" in value)) {
-    const order = patch ? value.display_order : (value.display_order === undefined ? 0 : value.display_order);
-    if (typeof order !== "number" || !Number.isInteger(order) || order < 0 || order > 10000) {
-      return { ok: false };
-    }
-    parsed.display_order = order;
-  }
-  return { ok: true, value: parsed };
-}
-
-function safeContentDraftDiagnosticCode(error: unknown): string {
-  const messages: string[] = [];
-  if (typeof error === "string") messages.push(error);
-  else if (error instanceof Error) messages.push(error.message);
-  else if (error && typeof error === "object") {
-    const record = error as Record<string, unknown>;
-    if (typeof record.code === "string") messages.push(record.code);
-    if (typeof record.message === "string") messages.push(record.message);
-    if (Array.isArray(record.errors)) {
-      for (const item of record.errors) {
-        if (typeof item === "string") messages.push(item);
-        else if (item && typeof item === "object") {
-          const candidate = item as Record<string, unknown>;
-          if (typeof candidate.code === "string") messages.push(candidate.code);
-          if (typeof candidate.message === "string") messages.push(candidate.message);
-        }
-      }
-    }
-  }
-  const normalized = messages.join(" ").toUpperCase();
-  for (const code of [
-    "SERMON_CREATE_NOT_AUTHORIZED",
-    "SERMON_UPDATE_NOT_AUTHORIZED",
-    "SERMON_IMMUTABLE_OWNER",
-    "PUBLIC_CONTENT_AUDIT_APPEND_ONLY",
-    "PUBLIC_CONTENT_CREATE_NOT_AUTHORIZED",
-    "PUBLIC_CONTENT_UPDATE_NOT_AUTHORIZED",
-  ]) {
-    if (normalized.includes(code)) return code;
-  }
-  if (normalized.includes("FOREIGN KEY")) return "FOREIGN_KEY_CONSTRAINT";
-  if (normalized.includes("UNIQUE")) return "UNIQUE_CONSTRAINT";
-  if (normalized.includes("CHECK")) return "CHECK_CONSTRAINT";
-  if (normalized.includes("NOT NULL")) return "NOT_NULL_CONSTRAINT";
-  if (normalized.includes("NO SUCH COLUMN") || normalized.includes("NO SUCH TABLE")) return "SCHEMA_MISMATCH";
-  if (normalized.includes("7500") || normalized.includes("D1_RATE_LIMIT_WRITE_FAILED")) return "D1_WRITE_LIMIT";
-  if (normalized.includes("SQLITE_BUSY") || normalized.includes("LOCKED")) return "D1_BUSY";
-  return "D1_QUERY_ERROR";
-}
-
-function contentDraftFailureResponse(
-  env: Env,
-  requestId: string,
-  origin: string | undefined,
-  diagnosticCode: string,
-): Response {
-  if (env.APP_ENV === "non-production") {
-    console.warn("CONTENT_DRAFT_CREATE_FAILED", diagnosticCode);
-    return json(500, {
-      ok: false,
-      error: { code: "CONTENT_CREATE_FAILED", diagnostic_code: diagnosticCode },
-    }, requestId, origin);
-  }
-  return json(500, { ok: false, error: { code: "CONTENT_CREATE_FAILED" } }, requestId, origin);
-}
-
-function parseContentListQuery(url: URL, activeBranchId: string):
-  | { ok: true; branchId: string; limit: number; offset: number }
-  | { ok: false } {
-  const keys = [...url.searchParams.keys()];
-  const branchIds = url.searchParams.getAll("branch_id");
-  const limits = url.searchParams.getAll("limit");
-  const offsets = url.searchParams.getAll("offset");
-  const branchId = branchIds[0] ?? "";
-  const limit = limits.length ? Number(limits[0]) : 25;
-  const offset = offsets.length ? Number(offsets[0]) : 0;
-  if (
-    keys.some((key) => !["branch_id", "limit", "offset"].includes(key)) ||
-    branchIds.length !== 1 || limits.length > 1 || offsets.length > 1 ||
-    !isUuidValue(branchId) || branchId !== activeBranchId ||
-    !Number.isInteger(limit) || limit < 1 || limit > 50 ||
-    !Number.isInteger(offset) || offset < 0 || offset > 5000
-  ) return { ok: false };
-  return { ok: true, branchId, limit, offset };
-}
-
-function parseContentItemBranch(url: URL, activeBranchId: string): string | null {
-  const branchIds = url.searchParams.getAll("branch_id");
-  if (
-    branchIds.length !== 1 ||
-    [...url.searchParams.keys()].some((key) => key !== "branch_id") ||
-    !isUuidValue(branchIds[0]) ||
-    branchIds[0] !== activeBranchId
-  ) return null;
-  return branchIds[0];
-}
-
-async function handleContentCollection(
-  request: Request,
-  env: Env,
-  resource: ContentDraftResource,
-  requestId: string,
-  origin?: string,
-): Promise<Response> {
-  const method = request.method.toUpperCase();
-  if (method !== "GET" && method !== "POST") {
-    return json(405, { ok: false, error: { code: "METHOD_NOT_ALLOWED" } }, requestId, origin);
-  }
-  const access = await authorizeRequestCapability(request, env, "content.manage.draft");
-  if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
-  const table = contentDraftTable(resource);
-  const columns = contentDraftColumns(resource);
-
-  if (method === "GET") {
-    const query = parseContentListQuery(new URL(request.url), access.activeBranch.branchId);
-    if (!query.ok) return json(400, { ok: false, error: { code: "INVALID_CONTENT_QUERY" } }, requestId, origin);
-    const rows = await env.DB.prepare(
-      "SELECT " + columns + " FROM " + table +
-      " WHERE branch_id=? AND status='draft' AND created_by=?" +
-      " ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?",
-    ).bind(query.branchId, access.staff.userId, query.limit, query.offset).all<ContentDraftRow>();
-    return json(200, { ok: true, data: (rows.results ?? []).map(visibleContentDraft) }, requestId, origin);
-  }
-
-  const body = await readJsonBody(request, 32_768);
-  if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
-  const parsed = parseContentDraftInput(body.value, resource);
-  if (!parsed.ok || !parsed.value.branch_id) {
-    return json(400, { ok: false, error: { code: "INVALID_CONTENT_DRAFT" } }, requestId, origin);
-  }
-  if (parsed.value.branch_id !== access.activeBranch.branchId) {
-    return json(403, { ok: false, error: { code: "BRANCH_NOT_AUTHORIZED" } }, requestId, origin);
-  }
-
-  const id = crypto.randomUUID();
-  const now = new Date().toISOString();
-  try {
-    const insertSql = resource === "sermons"
-      ? "INSERT INTO sermon (id,branch_id,title,body,public_slug,status,published_at,created_by,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,'draft',NULL,?,?,?,?)"
-      : "INSERT INTO welcome_message (id,branch_id,title,body,display_order,status,published_at,created_by,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,'draft',NULL,?,?,?,?)";
-    const values = resource === "sermons"
-      ? [id, parsed.value.branch_id, parsed.value.title, parsed.value.body, parsed.value.public_slug, access.staff.userId, access.staff.userId, now, now]
-      : [id, parsed.value.branch_id, parsed.value.title, parsed.value.body, parsed.value.display_order, access.staff.userId, access.staff.userId, now, now];
-    const result = await env.DB.prepare(insertSql).bind(...values).run();
-    if (!result.success) {
-      return contentDraftFailureResponse(env, requestId, origin, safeContentDraftDiagnosticCode(result));
-    }
-    const row = await env.DB.prepare(
-      "SELECT " + columns + " FROM " + table + " WHERE id=? AND branch_id=? AND created_by=? AND status='draft'",
-    ).bind(id, access.activeBranch.branchId, access.staff.userId).first<ContentDraftRow>();
-    if (!row) return contentDraftFailureResponse(env, requestId, origin, "POST_INSERT_ROW_NOT_FOUND");
-    return json(201, { ok: true, data: visibleContentDraft(row) }, requestId, origin);
-  } catch (error) {
-    if (String(error).includes("UNIQUE constraint failed: sermon.public_slug")) {
-      return json(409, { ok: false, error: { code: "CONTENT_SLUG_CONFLICT" } }, requestId, origin);
-    }
-    return contentDraftFailureResponse(env, requestId, origin, safeContentDraftDiagnosticCode(error));
-  }
-}
-
-async function handleContentItem(
-  request: Request,
-  env: Env,
-  resource: ContentDraftResource,
-  contentId: string,
-  requestId: string,
-  origin?: string,
-): Promise<Response> {
-  const method = request.method.toUpperCase();
-  if (method !== "GET" && method !== "PATCH") {
-    return json(405, { ok: false, error: { code: "METHOD_NOT_ALLOWED" } }, requestId, origin);
-  }
-  if (!isUuidValue(contentId)) return json(400, { ok: false, error: { code: "INVALID_CONTENT_ID" } }, requestId, origin);
-  const access = await authorizeRequestCapability(request, env, "content.manage.draft");
-  if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
-  const branchId = parseContentItemBranch(new URL(request.url), access.activeBranch.branchId);
-  if (!branchId) return json(400, { ok: false, error: { code: "INVALID_CONTENT_QUERY" } }, requestId, origin);
-  const table = contentDraftTable(resource);
-  const columns = contentDraftColumns(resource);
-  const current = await env.DB.prepare(
-    "SELECT " + columns + " FROM " + table +
-    " WHERE id=? AND branch_id=? AND status='draft' AND created_by=? LIMIT 1",
-  ).bind(contentId, branchId, access.staff.userId).first<ContentDraftRow>();
-  if (!current) return json(404, { ok: false, error: { code: "CONTENT_NOT_FOUND" } }, requestId, origin);
-  if (method === "GET") return json(200, { ok: true, data: visibleContentDraft(current) }, requestId, origin);
-
-  const body = await readJsonBody(request, 32_768);
-  if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
-  const parsed = parseContentDraftInput(body.value, resource, true);
-  if (!parsed.ok) return json(400, { ok: false, error: { code: "INVALID_CONTENT_DRAFT" } }, requestId, origin);
-  const fields = Object.entries(parsed.value).filter(([key]) => key !== "branch_id");
-  const assignments = fields.map(([key]) => key + "=?");
-  assignments.push("updated_by=?", "updated_at=?");
-  const now = new Date().toISOString();
-  const values = fields.map(([, value]) => value);
-  values.push(access.staff.userId, now, contentId, branchId, access.staff.userId, current.updated_at);
-  let result: { success: boolean; meta?: { changes?: number } };
-  try {
-    result = await env.DB.prepare(
-      "UPDATE " + table + " SET " + assignments.join(", ") +
-      " WHERE id=? AND branch_id=? AND created_by=? AND status='draft' AND updated_at=?",
-    ).bind(...values).run();
-  } catch (error) {
-    if (String(error).includes("UNIQUE constraint failed: sermon.public_slug")) {
-      return json(409, { ok: false, error: { code: "CONTENT_SLUG_CONFLICT" } }, requestId, origin);
-    }
-    return json(500, { ok: false, error: { code: "CONTENT_UPDATE_FAILED" } }, requestId, origin);
-  }
-  if (!result.success) return json(500, { ok: false, error: { code: "CONTENT_UPDATE_FAILED" } }, requestId, origin);
-  const updated = await env.DB.prepare(
-    "SELECT " + columns + " FROM " + table + " WHERE id=? AND branch_id=? AND created_by=? AND status='draft'",
-  ).bind(contentId, branchId, access.staff.userId).first<ContentDraftRow>();
-  if (!updated) return json(404, { ok: false, error: { code: "CONTENT_NOT_FOUND" } }, requestId, origin);
-  // D1 change metadata can be zero for a persisted update; the readback is authoritative.
-  const updateMatches = fields.every(([key, value]) => {
-    switch (key) {
-      case "title": return updated.title === value;
-      case "body": return updated.body === value;
-      case "public_slug": return updated.public_slug === value;
-      case "display_order": return updated.display_order === value;
-      default: return false;
-    }
-  });
-  if (!updateMatches) return json(409, { ok: false, error: { code: "CONTENT_NOT_EDITABLE" } }, requestId, origin);
-  return json(200, { ok: true, data: visibleContentDraft(updated) }, requestId, origin);
-}
-
-type CalendarEntryRow = {
-  id: string;
-  branch_id: string;
-  entry_type: "service" | "event" | "other";
-  title: string;
-  starts_at: string;
-  ends_at: string | null;
-  scope_type: "branch";
-  status: "active" | "cancelled";
-  created_by: string;
-  created_at: string;
-  updated_at: string;
-};
-
-const CALENDAR_ENTRY_COLUMNS = "id,branch_id,entry_type,title,starts_at,ends_at,scope_type,status,created_by,created_at,updated_at";
-
-function parseCalendarTimestamp(value: unknown): string | null {
-  if (typeof value !== "string" || value.length > 50 ||
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return null;
-  const parsed = new Date(value);
-  return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
-}
-
-function parseCalendarEntryFields(value: unknown, current?: { starts_at: string; ends_at: string | null }):
-  | { ok: true; value: { entry_type?: "service" | "event" | "other"; title?: string; starts_at?: string; ends_at?: string | null } }
-  | { ok: false } {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false };
-  const payload = value as Record<string, unknown>;
-  const allowed = new Set(current
-    ? ["entry_type", "title", "starts_at", "ends_at"]
-    : ["branch_id", "entry_type", "title", "starts_at", "ends_at"]);
-  if (Object.keys(payload).some((key) => !allowed.has(key))) return { ok: false };
-  const result: { entry_type?: "service" | "event" | "other"; title?: string; starts_at?: string; ends_at?: string | null } = {};
-  if (!current || "entry_type" in payload) {
-    if (!["service", "event", "other"].includes(String(payload.entry_type))) return { ok: false };
-    result.entry_type = payload.entry_type as "service" | "event" | "other";
-  }
-  if (!current || "title" in payload) {
-    if (typeof payload.title !== "string") return { ok: false };
-    const title = payload.title.trim();
-    if (title.length < 2 || title.length > 180) return { ok: false };
-    result.title = title;
-  }
-  let startsAt = current?.starts_at ?? "";
-  let endsAt: string | null = current?.ends_at ?? null;
-  if (!current || "starts_at" in payload) {
-    const parsed = parseCalendarTimestamp(payload.starts_at);
-    if (!parsed) return { ok: false };
-    startsAt = parsed;
-    result.starts_at = parsed;
-  }
-  if (!current || "ends_at" in payload) {
-    if (payload.ends_at === null || (!current && payload.ends_at === undefined)) {
-      endsAt = null;
-      result.ends_at = null;
-    } else {
-      const parsed = parseCalendarTimestamp(payload.ends_at);
-      if (!parsed) return { ok: false };
-      endsAt = parsed;
-      result.ends_at = parsed;
-    }
-  }
-  if (endsAt !== null && Date.parse(endsAt) <= Date.parse(startsAt)) return { ok: false };
-  if (current && Object.keys(result).length === 0) return { ok: false };
-  return { ok: true, value: result };
-}
-
-async function handleCalendarCollection(request: Request, env: Env, requestId: string, origin?: string): Promise<Response> {
-  const method = request.method.toUpperCase();
-  const access = await authorizeRequestCapability(
-    request, env, method === "GET" ? "calendar.read.scoped" : "calendar.manage.scoped",
-  );
-  if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
-  const url = new URL(request.url);
-  if (method === "GET") {
-    const allowed = new Set(["branch_id", "limit", "offset"]);
-    const keys = [...url.searchParams.keys()];
-    const branchIds = url.searchParams.getAll("branch_id");
-    const limitValues = url.searchParams.getAll("limit");
-    const offsetValues = url.searchParams.getAll("offset");
-    const branchId = branchIds[0];
-    const limit = limitValues.length ? Number(limitValues[0]) : 50;
-    const offset = offsetValues.length ? Number(offsetValues[0]) : 0;
-    if (keys.some((key) => !allowed.has(key)) || branchIds.length !== 1 ||
-        limitValues.length > 1 || offsetValues.length > 1 || !branchId ||
-        branchId !== access.activeBranch.branchId ||
-        !Number.isInteger(limit) || limit < 1 || limit > 100 ||
-        !Number.isInteger(offset) || offset < 0 || offset > 10000) {
-      return json(400, { ok: false, error: { code: "INVALID_CALENDAR_QUERY" } }, requestId, origin);
-    }
-    const rows = await env.DB.prepare(`
-      SELECT ${CALENDAR_ENTRY_COLUMNS}
-      FROM calendar_entry
-      WHERE branch_id = ? AND scope_type = 'branch' AND status = 'active'
-      ORDER BY starts_at ASC, id ASC
-      LIMIT ? OFFSET ?
-    `).bind(branchId, limit, offset).all<CalendarEntryRow>();
-    return json(200, { ok: true, data: rows.results ?? [] }, requestId, origin);
-  }
-
-  const body = await readJsonBody(request, 8192);
-  if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
-  const payload = body.value as Record<string, unknown>;
-  if (typeof payload?.branch_id !== "string" || payload.branch_id !== access.activeBranch.branchId) {
-    return json(403, { ok: false, error: { code: "BRANCH_NOT_AUTHORIZED" } }, requestId, origin);
-  }
-  const parsed = parseCalendarEntryFields(body.value);
-  if (!parsed.ok) return json(400, { ok: false, error: { code: "INVALID_CALENDAR_ENTRY" } }, requestId, origin);
-  const now = new Date().toISOString();
-  const id = crypto.randomUUID();
-  try {
-    await env.DB.prepare(`
-      INSERT INTO calendar_entry
-        (id,branch_id,entry_type,title,starts_at,ends_at,scope_type,team_id,event_id,owner_user_id,created_by,updated_by,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,'branch',NULL,NULL,NULL,?,?,?,?)
-    `).bind(
-      id, access.activeBranch.branchId, parsed.value.entry_type, parsed.value.title,
-      parsed.value.starts_at, parsed.value.ends_at ?? null, access.staff.userId,
-      access.staff.userId, now, now,
-    ).run();
-    const row = await env.DB.prepare(`SELECT ${CALENDAR_ENTRY_COLUMNS} FROM calendar_entry WHERE id=? AND branch_id=?`)
-      .bind(id, access.activeBranch.branchId).first<CalendarEntryRow>();
-    if (!row) return json(500, { ok: false, error: { code: "CALENDAR_CREATE_FAILED" } }, requestId, origin);
-    return json(201, { ok: true, data: row }, requestId, origin);
-  } catch {
-    return json(500, { ok: false, error: { code: "CALENDAR_CREATE_FAILED" } }, requestId, origin);
-  }
-}
-
-async function handleCalendarEntry(request: Request, env: Env, entryId: string, requestId: string, origin?: string): Promise<Response> {
-  const method = request.method.toUpperCase();
-  if (method !== "GET" && method !== "PATCH") return json(405, { ok: false, error: { code: "METHOD_NOT_ALLOWED" } }, requestId, origin);
-  const access = await authorizeRequestCapability(
-    request, env, method === "GET" ? "calendar.read.scoped" : "calendar.manage.scoped",
-  );
-  if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
-  const url = new URL(request.url);
-  const branchIds = url.searchParams.getAll("branch_id");
-  const branchId = branchIds[0];
-  if (branchIds.length !== 1 || [...url.searchParams.keys()].some((key) => key !== "branch_id") ||
-      branchId !== access.activeBranch.branchId) {
-    return json(400, { ok: false, error: { code: "INVALID_CALENDAR_QUERY" } }, requestId, origin);
-  }
-  const current = await env.DB.prepare(`
-    SELECT ${CALENDAR_ENTRY_COLUMNS}
-    FROM calendar_entry
-    WHERE id=? AND branch_id=? AND scope_type='branch' AND status='active'
-  `).bind(entryId, branchId).first<CalendarEntryRow>();
-  if (!current) return json(404, { ok: false, error: { code: "CALENDAR_ENTRY_NOT_FOUND" } }, requestId, origin);
-  if (method === "GET") return json(200, { ok: true, data: current }, requestId, origin);
-
-  const body = await readJsonBody(request, 8192);
-  if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
-  const parsed = parseCalendarEntryFields(body.value, current);
-  if (!parsed.ok) return json(400, { ok: false, error: { code: "INVALID_CALENDAR_ENTRY" } }, requestId, origin);
-  const next = { ...current, ...parsed.value };
-  const now = new Date().toISOString();
-  const result = await env.DB.prepare(`
-    UPDATE calendar_entry
-    SET entry_type=?, title=?, starts_at=?, ends_at=?, updated_by=?, updated_at=?
-    WHERE id=? AND branch_id=? AND scope_type='branch' AND status='active' AND updated_at=?
-  `).bind(
-    next.entry_type, next.title, next.starts_at, next.ends_at,
-    access.staff.userId, now, entryId, branchId, current.updated_at,
-  ).run();
-  if (!result.success) return json(500, { ok: false, error: { code: "CALENDAR_UPDATE_FAILED" } }, requestId, origin);
-  if ((result.meta?.changes ?? 0) < 1) return json(409, { ok: false, error: { code: "CALENDAR_CONFLICT" } }, requestId, origin);
-  const updated = await env.DB.prepare(`SELECT ${CALENDAR_ENTRY_COLUMNS} FROM calendar_entry WHERE id=? AND branch_id=?`)
-    .bind(entryId, branchId).first<CalendarEntryRow>();
-  if (!updated) return json(404, { ok: false, error: { code: "CALENDAR_ENTRY_NOT_FOUND" } }, requestId, origin);
-  return json(200, { ok: true, data: updated }, requestId, origin);
-}
-
-async function handleCalendarEntryCancellation(
-  request: Request,
-  env: Env,
-  entryId: string,
-  requestId: string,
-  origin?: string,
-): Promise<Response> {
-  if (!isUuidValue(entryId)) return json(400, { ok: false, error: { code: "INVALID_CALENDAR_ENTRY_ID" } }, requestId, origin);
-  const access = await authorizeRequestCapability(request, env, "calendar.manage.scoped");
-  if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
-
-  const url = new URL(request.url);
-  const branchIds = url.searchParams.getAll("branch_id");
-  const branchId = branchIds[0];
-  if (branchIds.length !== 1 || [...url.searchParams.keys()].some((key) => key !== "branch_id") ||
-      branchId !== access.activeBranch.branchId) {
-    return json(400, { ok: false, error: { code: "INVALID_CALENDAR_QUERY" } }, requestId, origin);
-  }
-
-  const body = await readJsonBody(request, 8192);
-  if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
-  if (!isPlainObject(body.value) || Object.keys(body.value).some((key) => key !== "reason")) {
-    return json(400, { ok: false, error: { code: "INVALID_CALENDAR_CANCELLATION" } }, requestId, origin);
-  }
-  const reason = typeof body.value.reason === "string" ? body.value.reason.trim() : "";
-  if (reason.length < 10 || reason.length > 500) {
-    return json(400, { ok: false, error: { code: "INVALID_CALENDAR_CANCELLATION_REASON" } }, requestId, origin);
-  }
-
-  const current = await env.DB.prepare(`
-    SELECT id,branch_id,status,updated_at
-    FROM calendar_entry
-    WHERE id=? AND branch_id=? AND scope_type='branch'
-  `).bind(entryId, branchId).first<{ id: string; branch_id: string; status: string; updated_at: string }>();
-  if (!current) return json(404, { ok: false, error: { code: "CALENDAR_ENTRY_NOT_FOUND" } }, requestId, origin);
-  if (current.status !== "active") {
-    return json(409, { ok: false, error: { code: "CALENDAR_ENTRY_ALREADY_CANCELLED" } }, requestId, origin);
-  }
-
-  const now = new Date().toISOString();
-  const result = await env.DB.prepare(`
-    UPDATE calendar_entry
-    SET status='cancelled', cancelled_at=?, cancelled_by=?, cancellation_reason=?, updated_by=?, updated_at=?
-    WHERE id=? AND branch_id=? AND scope_type='branch' AND status='active' AND updated_at=?
-  `).bind(
-    now, access.staff.userId, reason, access.staff.userId, now,
-    entryId, branchId, current.updated_at,
-  ).run();
-  if (!result.success) return json(500, { ok: false, error: { code: "CALENDAR_CANCELLATION_FAILED" } }, requestId, origin);
-  // The calendar audit trigger writes an additional row for this update.
-  // Treat D1's trigger-inclusive change count as successful when at least
-  // the calendar entry itself was changed.
-  if ((result.meta?.changes ?? 0) < 1) {
-    return json(409, { ok: false, error: { code: "CALENDAR_ENTRY_CHANGED" } }, requestId, origin);
-  }
-  return json(200, { ok: true, data: { entry_id: entryId, status: "cancelled" } }, requestId, origin);
-}
 
 async function eventOperationContext(request: Request, env: Env, branchId: string, eventId: string, requestId: string, origin?: string) {
   const context=await resolveStaffContext(request,env);
   if(context.state!=="authenticated") return {response:mapCapabilityFailure(context.state,requestId,origin)} as const;
   if(!context.activeBranch||context.activeBranch.branchId!==branchId) return {response:json(403,{ok:false,error:{code:"BRANCH_NOT_AUTHORIZED"}},requestId,origin)} as const;
-  const event=await env.DB.prepare("SELECT id,branch_id,title,starts_at,ends_at,status,visibility,registration_state,capacity FROM event WHERE id=? AND branch_id=?").bind(eventId,branchId).first<Record<string,unknown>>();
+  const event=await env.DB.prepare("SELECT id,branch_id,title,starts_at,ends_at,status,visibility FROM event WHERE id=? AND branch_id=?").bind(eventId,branchId).first<Record<string,unknown>>();
   if(!event) return {response:json(404,{ok:false,error:{code:"EVENT_NOT_FOUND"}},requestId,origin)} as const;
   return {context,event} as const;
 }
@@ -4547,19 +3625,19 @@ function eventHasScopedGrant(
   return !!context.activeBranch?.capabilities.some(grant => grant.code===code && grant.scopeMode===scopeMode);
 }
 
-async function eventAssignmentAllows(env:Env,context:Extract<Awaited<ReturnType<typeof resolveStaffContext>>,{state:"authenticated"}>,eventId:string,branchId:string,now:string,operation:"register"|"checkin"):Promise<boolean>{
+async function eventAssignmentAllows(env:Env,context:Extract<Awaited<ReturnType<typeof resolveStaffContext>>,{state:"authenticated"}>,eventId:string,branchId:string,now:string):Promise<boolean>{
   const branchGrant=context.activeBranch?.capabilities.some(c=>
     c.code==="events.manage"&&c.scopeMode==="branch"
   );
   if(branchGrant) return true;
-  const roles=operation==="register"?["owner","organizer"]:["owner","organizer","checkin"];
-  const staffMarks=roles.map(()=>"?").join(",");
+  const staffRoles=["owner","organizer","checkin"];
+  const staffMarks=staffRoles.map(()=>"?").join(",");
   const staff=await env.DB.prepare(`SELECT 1 AS allowed FROM event_staff_assignment
     WHERE event_id=? AND branch_id=? AND staff_auth_user_id=? AND assignment_role IN (${staffMarks})
       AND revoked_at IS NULL AND starts_at<=? AND (ends_at IS NULL OR ends_at>?) LIMIT 1`)
-    .bind(eventId,branchId,context.staff.userId,...roles,now,now).first<{allowed:number}>();
+    .bind(eventId,branchId,context.staff.userId,...staffRoles,now,now).first<{allowed:number}>();
   if(staff) return true;
-  const teamRoles=operation==="register"?["organizer","ushering"]:["organizer","ushering"];
+  const teamRoles=["organizer","ushering"];
   const teamMarks=teamRoles.map(()=>"?").join(",");
   const team=await env.DB.prepare(`SELECT 1 AS allowed FROM event_team_assignment eta
     JOIN staff_team_membership stm ON stm.team_id=eta.team_id AND stm.branch_id=eta.branch_id
@@ -4568,8 +3646,7 @@ async function eventAssignmentAllows(env:Env,context:Extract<Awaited<ReturnType<
       AND eta.starts_at<=? AND (eta.ends_at IS NULL OR eta.ends_at>?)
       AND stm.starts_at<=? AND (stm.ends_at IS NULL OR stm.ends_at>?) LIMIT 1`)
     .bind(eventId,branchId,context.staff.profileId,...teamRoles,now,now,now,now).first<{allowed:number}>();
-  if(team) return true;
-  return false;
+  return !!team;
 }
 async function eventDigest(value:unknown):Promise<Uint8Array>{
   const bytes=new TextEncoder().encode(JSON.stringify(value,Object.keys(value as object).sort()));
@@ -4638,8 +3715,8 @@ async function serveSignedEventMedia(request:Request,env:Env,requestId:string,or
   return new Response(request.method==="HEAD"?null:stored.value,{status:200,headers});
 }
 async function handleEventFlyer(request:Request,env:Env,eventId:string,branchId:string,context:Extract<Awaited<ReturnType<typeof resolveStaffContext>>,{state:"authenticated"}>,requestId:string,origin?:string):Promise<Response>{
-  const event=await env.DB.prepare("SELECT id,branch_id,status,flyer_key,flyer_content_type,flyer_size FROM event WHERE id=? AND branch_id=? LIMIT 1")
-    .bind(eventId,branchId).first<{id:string;branch_id:string;status:string;flyer_key:string|null;flyer_content_type:string|null;flyer_size:number|null}>();
+  const event=await env.DB.prepare("SELECT id,branch_id,status,visibility,flyer_key,flyer_content_type,flyer_size FROM event WHERE id=? AND branch_id=? LIMIT 1")
+    .bind(eventId,branchId).first<{id:string;branch_id:string;status:string;visibility:string;flyer_key:string|null;flyer_content_type:string|null;flyer_size:number|null}>();
   if(!event) return json(404,{ok:false,error:{code:"EVENT_NOT_FOUND"}},requestId,origin);
   if(request.method==="GET"){
     if(!eventHasScopedGrant(context,"events.read","branch")&&!eventHasScopedGrant(context,"events.manage","branch"))
@@ -4652,7 +3729,7 @@ async function handleEventFlyer(request:Request,env:Env,eventId:string,branchId:
   }
   if(request.method!=="POST") return json(405,{ok:false,error:{code:"METHOD_NOT_ALLOWED"}},requestId,origin);
   if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
-  if(event.status!=="draft") return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
+  if(!((event.status==="draft"&&event.visibility==="private")||(event.status==="published"&&event.visibility==="public"))) return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
   const length=Number(request.headers.get("content-length")||0);
   if(length>5*1024*1024+65536) return json(413,{ok:false,error:{code:"EVENT_FLYER_TOO_LARGE"}},requestId,origin);
   let form:FormData;
@@ -4674,8 +3751,8 @@ async function handleEventFlyer(request:Request,env:Env,eventId:string,branchId:
   try{signedUrl=await signedEventMediaUrl(request,env,key);}
   catch{await env.EVENT_MEDIA.delete(key).catch(()=>undefined);return json(503,{ok:false,error:{code:"EVENT_FLYER_SIGNING_FAILED"}},requestId,origin);}
   const now=new Date().toISOString();
-  const updated=await env.DB.prepare("UPDATE event SET flyer_key=?,flyer_content_type=?,flyer_size=?,flyer_updated_at=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status='draft'")
-    .bind(key,type,file.size,now,context.staff.userId,now,eventId,branchId).run();
+  const updated=await env.DB.prepare("UPDATE event SET flyer_key=?,flyer_content_type=?,flyer_size=?,flyer_updated_at=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status=? AND visibility=?")
+    .bind(key,type,file.size,now,context.staff.userId,now,eventId,branchId,event.status,event.visibility).run();
   if(!updated.success||(updated.meta?.changes??0)<1){
     await env.EVENT_MEDIA.delete(key).catch(()=>undefined);
     return json(409,{ok:false,error:{code:"EVENT_CHANGED"}},requestId,origin);
@@ -4684,13 +3761,14 @@ async function handleEventFlyer(request:Request,env:Env,eventId:string,branchId:
   return json(200,{ok:true,data:{object_path:key,mime_type:type,size_bytes:file.size,signed_url:signedUrl,signed_url_expires_in:EVENT_MEDIA_URL_TTL_SECONDS}},requestId,origin);
 }
 
-const EVENT_RESPONSE_COLUMNS="id,branch_id,title,description,starts_at,ends_at,timezone,location,capacity,status,visibility,registration_state,transport_enabled,flyer_content_type AS flyer_mime_type,flyer_size AS flyer_size_bytes,flyer_updated_at,created_at,updated_at";
+const EVENT_RESPONSE_COLUMNS="id,branch_id,title,description,starts_at,ends_at,timezone,location,status,visibility,flyer_content_type AS flyer_mime_type,flyer_size AS flyer_size_bytes,flyer_updated_at,created_at,updated_at";
+const EVENT_CLOSEOUT_RESPONSE_COLUMNS="id,event_id,branch_id,submitted_by,submitted_at,reviewed_by,reviewed_at,status,attendee_count,summary_notes";
 
 function eventBranchId(request:Request,url:URL):string{
   return request.headers.get("x-branch-id")??url.searchParams.get("branch_id")??"";
 }
 function validEventFields(value:Record<string,unknown>,partial:boolean):{ok:true;values:Record<string,unknown>}|{ok:false}{
-  const allowed=["title","description","starts_at","ends_at","timezone","location","capacity"];
+  const allowed=["title","description","starts_at","ends_at","timezone","location"];
   if(Object.keys(value).some(k=>!allowed.includes(k))||(!partial&&["title","starts_at","ends_at","timezone"].some(k=>!(k in value)))) return {ok:false};
   const values:Record<string,unknown>={};
   if("title" in value){if(typeof value.title!=="string"||value.title.trim().length<2||value.title.trim().length>180)return {ok:false};values.title=value.title.trim();}
@@ -4699,7 +3777,6 @@ function validEventFields(value:Record<string,unknown>,partial:boolean):{ok:true
   if("ends_at" in value){if(typeof value.ends_at!=="string"||!Number.isFinite(Date.parse(value.ends_at)))return {ok:false};values.ends_at=new Date(value.ends_at).toISOString();}
   if("timezone" in value){if(typeof value.timezone!=="string"||value.timezone.trim().length<3||value.timezone.trim().length>64)return {ok:false};values.timezone=value.timezone.trim();}
   if("location" in value){if(value.location!==null&&typeof value.location!=="string")return {ok:false};if(typeof value.location==="string"&&value.location.length>240)return {ok:false};values.location=value.location;}
-  if("capacity" in value){if(value.capacity!==null&&(typeof value.capacity!=="number"||!Number.isInteger(value.capacity)||value.capacity<1||value.capacity>100000))return {ok:false};values.capacity=value.capacity;}
   const starts="starts_at" in values?String(values.starts_at):undefined,ends="ends_at" in values?String(values.ends_at):undefined;
   if(starts&&ends&&Date.parse(ends)<=Date.parse(starts))return {ok:false};
   return {ok:true,values};
@@ -4734,8 +3811,8 @@ async function handleEventCollection(request:Request,env:Env,requestId:string,or
   if(Date.parse(String(value.ends_at))<=Date.parse(String(value.starts_at))) return json(400,{ok:false,error:{code:"INVALID_EVENT_TIME_RANGE"}},requestId,origin);
   const id=crypto.randomUUID(),now=new Date().toISOString();
   try{
-    await env.DB.prepare("INSERT INTO event(id,branch_id,title,description,starts_at,ends_at,timezone,location,capacity,status,visibility,registration_state,transport_enabled,created_by,last_modified_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'draft','private','closed',0,?,?,?,?)")
-      .bind(id,branchId,value.title,value.description??null,value.starts_at,value.ends_at,value.timezone,value.location??null,value.capacity??null,context.staff.userId,context.staff.userId,now,now).run();
+    await env.DB.prepare("INSERT INTO event(id,branch_id,title,description,starts_at,ends_at,timezone,location,status,visibility,transport_enabled,created_by,last_modified_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?, 'draft','private',0,?,?,?,?)")
+      .bind(id,branchId,value.title,value.description??null,value.starts_at,value.ends_at,value.timezone,value.location??null,context.staff.userId,context.staff.userId,now,now).run();
   }catch(error){
     console.error(JSON.stringify({event:"EVENT_CREATE_FAILED",requestId,error:error instanceof Error?error.message:"unknown"}));
     return json(409,{ok:false,error:{code:"EVENT_CREATE_FAILED"}},requestId,origin);
@@ -4758,7 +3835,8 @@ async function handleEventItem(request:Request,env:Env,eventId:string,requestId:
   }
   if(request.method!=="PATCH") return json(405,{ok:false,error:{code:"METHOD_NOT_ALLOWED"}},requestId,origin);
   if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
-  if(event.status!=="draft"||event.visibility!=="private"||event.registration_state!=="closed") return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
+  const editable=(event.status==="draft"&&event.visibility==="private")||(event.status==="published"&&event.visibility==="public");
+  if(!editable||(event.status==="published"&&Date.parse(String(event.ends_at))<=Date.parse(new Date().toISOString()))) return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
   const parsed=await readJsonBody(request,12*1024);
   if(!parsed.ok||!isPlainObject(parsed.value)) return json(parsed.ok?400:parsed.status,{ok:false,error:{code:"INVALID_EVENT"}},requestId,origin);
   const fields=validEventFields(parsed.value,true);
@@ -4771,8 +3849,8 @@ async function handleEventItem(request:Request,env:Env,eventId:string,requestId:
   const now=new Date().toISOString();
   assignments.push("last_modified_by=?");values.push(context.staff.userId);
   assignments.push("updated_at=?");values.push(now);
-  const result=await env.DB.prepare("UPDATE event SET "+assignments.join(",")+" WHERE id=? AND branch_id=? AND status='draft' AND registration_state='closed'")
-    .bind(...values,eventId,branchId).run();
+  const result=await env.DB.prepare("UPDATE event SET "+assignments.join(",")+" WHERE id=? AND branch_id=? AND status=? AND visibility=?")
+    .bind(...values,eventId,branchId,event.status,event.visibility).run();
   if(!result.success||(result.meta?.changes??0)<1) return json(409,{ok:false,error:{code:"EVENT_CHANGED"}},requestId,origin);
   const row=await env.DB.prepare("SELECT "+EVENT_RESPONSE_COLUMNS+" FROM event WHERE id=? AND branch_id=?").bind(eventId,branchId).first<Record<string,unknown>>();
   return row?json(200,{ok:true,data:row},requestId,origin):json(404,{ok:false,error:{code:"EVENT_NOT_FOUND"}},requestId,origin);
@@ -4916,12 +3994,12 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
   }
   if(parts.length===6&&parts[4]==="flyer"&&parts[5]==="remove"&&request.method==="POST"){
     if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
-    if(event.status!=="draft") return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
+    if(!((event.status==="draft"&&event.visibility==="private")||(event.status==="published"&&event.visibility==="public"))) return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
     const current=await env.DB.prepare("SELECT flyer_key FROM event WHERE id=? AND branch_id=?").bind(eventId,branchId).first<{flyer_key:string|null}>();
     if(!current?.flyer_key) return json(200,{ok:true,data:{removed:false}},requestId,origin);
     const now=new Date().toISOString();
-    const result=await env.DB.prepare("UPDATE event SET flyer_key=NULL,flyer_content_type=NULL,flyer_size=NULL,flyer_updated_at=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status='draft' AND flyer_key=?")
-      .bind(now,context.staff.userId,now,eventId,branchId,current.flyer_key).run();
+    const result=await env.DB.prepare("UPDATE event SET flyer_key=NULL,flyer_content_type=NULL,flyer_size=NULL,flyer_updated_at=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status=? AND visibility=? AND flyer_key=?")
+      .bind(now,context.staff.userId,now,eventId,branchId,event.status,event.visibility,current.flyer_key).run();
     if(!result.success) return json(409,{ok:false,error:{code:"EVENT_CHANGED"}},requestId,origin);
     // D1's affected-row metadata can be zero even when a conditional update has
     // committed. Confirm the persisted state before reporting a conflict.
@@ -4936,111 +4014,81 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     return json(200,{ok:true,data:{removed:true}},requestId,origin);
   }
 
+  if(parts.length===5&&parts[4]==="publish"&&request.method==="POST"){
+    if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
+    if(event.status!=="draft"||event.visibility!=="private") return json(409,{ok:false,error:{code:"EVENT_NOT_PUBLISHABLE"}},requestId,origin);
+    if(Date.parse(String(event.ends_at))<=Date.parse(now)) return json(409,{ok:false,error:{code:"EVENT_ALREADY_ENDED"}},requestId,origin);
+    const result=await env.DB.prepare("UPDATE event SET status='published',visibility='public',last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status='draft' AND visibility='private' AND ends_at>?")
+      .bind(context.staff.userId,now,eventId,branchId,now).run();
+    if(!result.success||(result.meta?.changes??0)!==1) return json(409,{ok:false,error:{code:"EVENT_PUBLISH_CONFLICT"}},requestId,origin);
+    const published=await env.DB.prepare("SELECT "+EVENT_RESPONSE_COLUMNS+" FROM event WHERE id=? AND branch_id=?").bind(eventId,branchId).first();
+    return json(200,{ok:true,data:published},requestId,origin);
+  }
+
   if(parts.length===5&&parts[4]==="cancel"&&request.method==="POST"){
     if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
     if(event.status==="completed") return json(409,{ok:false,error:{code:"EVENT_ALREADY_COMPLETED"}},requestId,origin);
     if(event.status==="cancelled") return json(200,{ok:true,data:{event_id:eventId,status:"cancelled"}},requestId,origin);
-    const result=await env.DB.prepare("UPDATE event SET status='cancelled',registration_state='closed',last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status IN ('draft','published')")
+    const result=await env.DB.prepare("UPDATE event SET status='cancelled',last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status IN ('draft','published')")
       .bind(context.staff.userId,now,eventId,branchId).run();
     if(!result.success||(result.meta?.changes??0)<1) return json(409,{ok:false,error:{code:"EVENT_CANCELLATION_CONFLICT"}},requestId,origin);
     return json(200,{ok:true,data:{event_id:eventId,status:"cancelled"}},requestId,origin);
   }
 
-  if(parts.length===6&&parts[4]==="staff-registration"&&request.method==="POST"){
-    if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
-    const action=parts[5]==="open"?"open":parts[5]==="close"?"close":null;
-    if(!action) return json(404,{ok:false,error:{code:"NOT_FOUND"}},requestId,origin);
-    const state=action==="open"?"open":"closed";
-    const result=await env.DB.prepare("UPDATE event SET registration_state=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=?")
-      .bind(state,context.staff.userId,now,eventId,branchId).run();
-    if((result.meta?.changes??0)<1) return json(404,{ok:false,error:{code:"EVENT_NOT_FOUND"}},requestId,origin);
-    return json(200,{data:{...event,registration_state:state,updated_at:now}},requestId,origin);
+  if(parts.length===5&&parts[4]==="attendance"&&request.method==="GET"){
+    const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now);
+    if(!allowed) return json(403,{ok:false,error:{code:"EVENT_CHECKIN_NOT_AUTHORIZED"}},requestId,origin);
+    const rows=await env.DB.prepare(`SELECT id,event_id,branch_id,attendee_name_snapshot,checked_in_at,source
+      FROM event_checkin WHERE event_id=? AND branch_id=? ORDER BY checked_in_at DESC,id DESC LIMIT 200`)
+      .bind(eventId,branchId).all();
+    const total=await env.DB.prepare("SELECT COUNT(*) AS total FROM event_checkin WHERE event_id=? AND branch_id=?")
+      .bind(eventId,branchId).first<{total:number}>();
+    return json(200,{data:{attendance:rows.results??[],total_count:total?.total??0}},requestId,origin);
   }
 
-  if(parts.length===5&&parts[4]==="registrations"&&request.method==="GET"){
-    const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now,"checkin");
-    if(!allowed) return json(403,{ok:false,error:{code:"EVENT_REGISTRATION_READ_NOT_AUTHORIZED"}},requestId,origin);
-    const rows=await env.DB.prepare(`SELECT er.id,er.event_id,er.branch_id,er.attendee_name_snapshot,er.attendee_phone_snapshot,er.status,er.registered_at,
-      (SELECT ec.checked_in_at FROM event_checkin ec WHERE ec.event_id=er.event_id AND ec.registration_id=er.id ORDER BY ec.checked_in_at DESC LIMIT 1) AS checked_in_at
-      FROM event_registration er WHERE er.event_id=? AND er.branch_id=? ORDER BY er.registered_at DESC,er.id DESC`).bind(eventId,branchId).all();
-    const active=await env.DB.prepare("SELECT COUNT(*) AS total FROM event_registration WHERE event_id=? AND branch_id=? AND status IN ('registered','attended')").bind(eventId,branchId).first<{total:number}>();
-    return json(200,{data:{registrations:rows.results??[],active_count:active?.total??0}},requestId,origin);
-  }
-
-  if(parts.length===5&&parts[4]==="registrations"&&request.method==="POST"){
-    const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now,"register");
-    if(!allowed) return json(403,{ok:false,error:{code:"EVENT_REGISTRATION_NOT_AUTHORIZED"}},requestId,origin);
-    const parsed=await readJsonBody(request,4096);
-    if(!parsed.ok||!isPlainObject(parsed.value)||Object.keys(parsed.value).some(k=>!["idempotency_key","attendee_name","attendee_phone"].includes(k))) return json(parsed.ok?400:parsed.status,{ok:false,error:{code:"INVALID_REGISTRATION"}},requestId,origin);
+  if(parts.length===5&&parts[4]==="attendance"&&request.method==="POST"){
+    const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now);
+    if(!allowed) return json(403,{ok:false,error:{code:"EVENT_CHECKIN_NOT_AUTHORIZED"}},requestId,origin);
+    if(event.status!=="published"||Date.parse(String(event.ends_at))<=Date.parse(now)) return json(409,{ok:false,error:{code:"EVENT_NOT_OPEN_FOR_ATTENDANCE"}},requestId,origin);
+    const parsed=await readJsonBody(request,2048);
+    if(!parsed.ok||!isPlainObject(parsed.value)||Object.keys(parsed.value).some(k=>![ "idempotency_key","attendee_name" ].includes(k))) return json(parsed.ok?400:parsed.status,{ok:false,error:{code:"INVALID_EVENT_ATTENDANCE"}},requestId,origin);
     const key=typeof parsed.value.idempotency_key==="string"?parsed.value.idempotency_key.trim():"";
     const name=typeof parsed.value.attendee_name==="string"?parsed.value.attendee_name.trim():"";
-    const phone=parsed.value.attendee_phone===null?null:typeof parsed.value.attendee_phone==="string"?parsed.value.attendee_phone.trim():null;
-    if(key.length<8||key.length>128||name.length<2||name.length>180||(phone!==null&&!/^\+[1-9]\d{7,14}$/.test(phone))) return json(400,{ok:false,error:{code:"INVALID_REGISTRATION"}},requestId,origin);
-    const digest=await eventDigest({attendee_name:name,attendee_phone:phone});
-    const replay=await eventReceiptReplay(env,eventId,"staff_registration",key,digest,requestId,origin);
+    if(key.length<8||key.length>128||name.length<2||name.length>180) return json(400,{ok:false,error:{code:"INVALID_EVENT_ATTENDANCE"}},requestId,origin);
+    const digest=await eventDigest({attendee_name:name,operation:"direct_event_attendance"});
+    const replay=await eventReceiptReplay(env,eventId,"event_checkin",key,digest,requestId,origin);
     if(replay instanceof Response) return replay;
     if(replay){
-      const registration=await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,attendee_phone_snapshot,status,registered_at FROM event_registration WHERE id=?").bind(replay.resource_id).first();
-      return json(200,{data:{registration,replayed:true,response_status:replay.response_status}},requestId,origin);
+      const checkin=await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,checked_in_at,source FROM event_checkin WHERE id=?")
+        .bind(replay.resource_id).first();
+      return json(200,{data:{checkin,replayed:true,response_status:replay.response_status}},requestId,origin);
     }
     const id=crypto.randomUUID();
     const statements=[
-      env.DB.prepare(`INSERT INTO event_registration(id,event_id,branch_id,attendee_name_snapshot,attendee_phone_snapshot,registration_source,status,registered_at,client_request_id,created_by)
-        VALUES(?,?,?,?,?,'staff','registered',?,?,?)`).bind(id,eventId,branchId,name,phone,now,key,context.staff.userId),
+      env.DB.prepare("INSERT INTO event_checkin(id,event_id,branch_id,registration_id,contact_id,attendee_name_snapshot,checked_in_at,recorded_by,source,client_request_id) VALUES(?,?,?,NULL,NULL,?,?,?,'staff',?)")
+        .bind(id,eventId,branchId,name,now,context.staff.userId,key),
       env.DB.prepare(`INSERT INTO event_idempotency_receipt(id,event_id,branch_id,operation,caller_class,actor_user_id,idempotency_key,digest_key_version,request_digest,resource_type,resource_id,response_status,created_at)
-        VALUES(?,?,?,'staff_registration','staff',?,?,1,?,'event_registration',?,201,?)`).bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,id,now),
+        VALUES(?,?,?,'event_checkin','staff',?,?,1,?,'event_checkin',?,201,?)`)
+        .bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,id,now),
     ];
-    try{const results=await env.DB.batch(statements);if(results.some(x=>!x.success)) throw new Error("EVENT_REGISTRATION_WRITE_FAILED");}
-    catch(error){const msg=error instanceof Error?error.message:"";if(msg.includes("EVENT_REGISTRATION_CLOSED"))return json(409,{ok:false,error:{code:"EVENT_REGISTRATION_CLOSED"}},requestId,origin);if(msg.includes("EVENT_CAPACITY_REACHED"))return json(409,{ok:false,error:{code:"EVENT_CAPACITY_REACHED"}},requestId,origin);if(msg.includes("UNIQUE"))return json(409,{ok:false,error:{code:"REGISTRATION_ALREADY_EXISTS"}},requestId,origin);throw error;}
-    const registration=await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,attendee_phone_snapshot,status,registered_at FROM event_registration WHERE id=?").bind(id).first();
-    return json(201,{data:{registration,replayed:false,response_status:201}},requestId,origin);
-  }
-
-  const registrationIndex=parts.indexOf("registrations");
-  const registrationId=registrationIndex>=0?parts[registrationIndex+1]:"";
-  const cancel=registrationIndex>=0&&parts[registrationIndex+2]==="cancel";
-  const checkin=registrationIndex>=0&&parts[registrationIndex+2]==="check-in";
-  if((cancel||checkin)&&request.method==="POST"&&isUuidValue(registrationId)){
-    const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now,checkin?"checkin":"register");
-    if(!allowed) return json(403,{ok:false,error:{code:checkin?"EVENT_CHECKIN_NOT_AUTHORIZED":"EVENT_REGISTRATION_NOT_AUTHORIZED"}},requestId,origin);
-    const parsed=await readJsonBody(request,2048);
-    if(!parsed.ok||!isPlainObject(parsed.value)||Object.keys(parsed.value).some(k=>k!=="idempotency_key")) return json(parsed.ok?400:parsed.status,{ok:false,error:{code:"INVALID_EVENT_OPERATION"}},requestId,origin);
-    const key=typeof parsed.value.idempotency_key==="string"?parsed.value.idempotency_key.trim():"";
-    if(key.length<8||key.length>128) return json(400,{ok:false,error:{code:"INVALID_IDEMPOTENCY_KEY"}},requestId,origin);
-    const op=checkin?"event_checkin":"registration_cancel";
-    const digest=await eventDigest({registration_id:registrationId,operation:op});
-    const replay=await eventReceiptReplay(env,eventId,op,key,digest,requestId,origin);
-    if(replay instanceof Response) return replay;
-    if(replay){
-      const resource=checkin?await env.DB.prepare("SELECT id,event_id,branch_id,registration_id,attendee_name_snapshot,checked_in_at,recorded_by,source FROM event_checkin WHERE id=?").bind(replay.resource_id).first():await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,attendee_phone_snapshot,status,registered_at FROM event_registration WHERE id=?").bind(replay.resource_id).first();
-      return json(200,{data:checkin?{checkin:resource,replayed:true,response_status:replay.response_status}:{registration:resource,replayed:true,response_status:replay.response_status}},requestId,origin);
+    try{
+      const results=await env.DB.batch(statements);
+      if(results.some(x=>!x.success)) throw new Error("EVENT_ATTENDANCE_WRITE_FAILED");
+    }catch(error){
+      const msg=error instanceof Error?error.message:"";
+      if(msg.includes("EVENT_CHECKIN_NOT_AUTHORIZED")) return json(403,{ok:false,error:{code:"EVENT_CHECKIN_NOT_AUTHORIZED"}},requestId,origin);
+      if(msg.includes("UNIQUE")) return json(409,{ok:false,error:{code:"ATTENDANCE_ALREADY_RECORDED"}},requestId,origin);
+      throw error;
     }
-    const registration=await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,status FROM event_registration WHERE id=? AND event_id=? AND branch_id=?").bind(registrationId,eventId,branchId).first<Record<string,unknown>>();
-    if(!registration) return json(404,{ok:false,error:{code:"REGISTRATION_NOT_FOUND"}},requestId,origin);
-    if(registration.status!=="registered") return json(409,{ok:false,error:{code:checkin?"REGISTRATION_NOT_ACTIVE":"REGISTRATION_NOT_CANCELLABLE"}},requestId,origin);
-    const resourceId=crypto.randomUUID();
-    const stmts=checkin?[
-      env.DB.prepare("INSERT INTO event_checkin(id,event_id,branch_id,registration_id,attendee_name_snapshot,checked_in_at,recorded_by,source,client_request_id) VALUES(?,?,?,?,?,?,?,'staff',?)")
-        .bind(resourceId,eventId,branchId,registrationId,registration.attendee_name_snapshot,now,context.staff.userId,key),
-      env.DB.prepare("UPDATE event_registration SET status='attended' WHERE id=? AND status='registered'").bind(registrationId),
-      env.DB.prepare(`INSERT INTO event_idempotency_receipt(id,event_id,branch_id,operation,caller_class,actor_user_id,idempotency_key,digest_key_version,request_digest,resource_type,resource_id,response_status,created_at)
-        VALUES(?,?,?,'event_checkin','staff',?,?,1,?,'event_checkin',?,201,?)`).bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,resourceId,now),
-    ]:[
-      env.DB.prepare("UPDATE event_registration SET status='cancelled',cancelled_by=?,cancelled_at=?,cancellation_request_key=? WHERE id=? AND status='registered'")
-        .bind(context.staff.userId,now,key,registrationId),
-      env.DB.prepare(`INSERT INTO event_idempotency_receipt(id,event_id,branch_id,operation,caller_class,actor_user_id,idempotency_key,digest_key_version,request_digest,resource_type,resource_id,response_status,created_at)
-        VALUES(?,?,?,'registration_cancel','staff',?,?,1,?,'event_registration',?,200,?)`).bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,registrationId,now),
-    ];
-    try{const results=await env.DB.batch(stmts);if(results.some(x=>!x.success))throw new Error("EVENT_OPERATION_WRITE_FAILED");}
-    catch(error){const msg=error instanceof Error?error.message:"";if(msg.includes("EVENT_CHECKIN_NOT_AUTHORIZED"))return json(403,{ok:false,error:{code:"EVENT_CHECKIN_NOT_AUTHORIZED"}},requestId,origin);if(msg.includes("UNIQUE"))return json(409,{ok:false,error:{code:checkin?"ALREADY_CHECKED_IN":"REGISTRATION_ALREADY_CANCELLED"}},requestId,origin);throw error;}
-    const resource=checkin?await env.DB.prepare("SELECT id,event_id,branch_id,registration_id,attendee_name_snapshot,checked_in_at,recorded_by,source FROM event_checkin WHERE id=?").bind(resourceId).first():await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,attendee_phone_snapshot,status,registered_at FROM event_registration WHERE id=?").bind(registrationId).first();
-    return json(checkin?201:200,{data:checkin?{checkin:resource,replayed:false,response_status:201}:{registration:resource,replayed:false,response_status:200}},requestId,origin);
+    const checkin=await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,checked_in_at,source FROM event_checkin WHERE id=?")
+      .bind(id).first();
+    return json(201,{data:{checkin,replayed:false,response_status:201}},requestId,origin);
   }
 
   if(parts.length===5&&parts[4]==="closeout"&&request.method==="GET"){
     const canRead=eventHasScopedGrant(context,"events.manage","branch")||eventHasScopedGrant(context,"event.closeout.submit","branch")||eventHasScopedGrant(context,"event.closeout.review","branch");
     if(!canRead) return json(403,{ok:false,error:{code:"EVENT_CLOSEOUT_READ_NOT_AUTHORIZED"}},requestId,origin);
-    const closeout=await env.DB.prepare("SELECT id,event_id,branch_id,submitted_by,submitted_at,reviewed_by,reviewed_at,status,attendee_count,registration_count,transport_seat_count,summary_notes FROM event_closeout WHERE event_id=? AND branch_id=?").bind(eventId,branchId).first();
+    const closeout=await env.DB.prepare("SELECT "+EVENT_CLOSEOUT_RESPONSE_COLUMNS+" FROM event_closeout WHERE event_id=? AND branch_id=?").bind(eventId,branchId).first();
     const history=closeout?await env.DB.prepare("SELECT id,actor_user_id,action,details,created_at FROM event_closeout_event WHERE closeout_id=? ORDER BY created_at ASC").bind((closeout as Record<string,unknown>).id).all():{results:[]};
     const parsedHistory=(history.results??[]).map((row:Record<string,unknown>)=>({...row,details:typeof row.details==="string"?JSON.parse(row.details):row.details}));
     return json(200,{data:{closeout,history:parsedHistory}},requestId,origin);
@@ -5056,29 +4104,29 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     const digest=await eventDigest({summary_notes:notes});
     const replay=await eventReceiptReplay(env,eventId,"closeout_submit",key,digest,requestId,origin);
     if(replay instanceof Response) return replay;
-    if(replay){const closeout=await env.DB.prepare("SELECT * FROM event_closeout WHERE id=?").bind(replay.resource_id).first();return json(200,{data:{closeout,replayed:true,response_status:replay.response_status}},requestId,origin);}
+    if(replay){const closeout=await env.DB.prepare("SELECT "+EVENT_CLOSEOUT_RESPONSE_COLUMNS+" FROM event_closeout WHERE id=?").bind(replay.resource_id).first();return json(200,{data:{closeout,replayed:true,response_status:replay.response_status}},requestId,origin);}
     const counts=await env.DB.prepare(`SELECT
       (SELECT COUNT(*) FROM event_checkin WHERE event_id=? AND branch_id=?) AS attendee_count,
-      (SELECT COUNT(*) FROM event_registration WHERE event_id=? AND branch_id=? AND status IN ('registered','attended')) AS registration_count,
-      (SELECT COALESCE(SUM(seat_count),0) FROM transport_reservation WHERE event_id=? AND branch_id=? AND status IN ('reserved','boarded')) AS transport_seat_count`).bind(eventId,branchId,eventId,branchId,eventId,branchId).first<Record<string,number>>();
+      (SELECT COUNT(*) FROM event_checkin WHERE event_id=? AND branch_id=?) AS registration_count`)
+      .bind(eventId,branchId,eventId,branchId).first<Record<string,number>>();
     const existing=await env.DB.prepare("SELECT id,status FROM event_closeout WHERE event_id=? AND branch_id=?").bind(eventId,branchId).first<{id:string;status:string}>();
     if(existing && existing.status!=="returned") return json(409,{ok:false,error:{code:"CLOSEOUT_ALREADY_SUBMITTED"}},requestId,origin);
     const closeoutId=existing?.id??crypto.randomUUID();
     const write=existing
-      ? env.DB.prepare("UPDATE event_closeout SET submitted_by=?,submitted_at=?,reviewed_by=NULL,reviewed_at=NULL,status='submitted',attendee_count=?,registration_count=?,transport_seat_count=?,summary_notes=?,updated_at=? WHERE id=? AND status='returned'")
-        .bind(context.staff.userId,now,counts?.attendee_count??0,counts?.registration_count??0,counts?.transport_seat_count??0,notes,now,closeoutId)
-      : env.DB.prepare("INSERT INTO event_closeout(id,event_id,branch_id,submitted_by,submitted_at,status,attendee_count,registration_count,transport_seat_count,summary_notes,created_at,updated_at) VALUES(?,?,?,?,?,'submitted',?,?,?,?,?,?)")
-        .bind(closeoutId,eventId,branchId,context.staff.userId,now,counts?.attendee_count??0,counts?.registration_count??0,counts?.transport_seat_count??0,notes,now,now);
+      ? env.DB.prepare("UPDATE event_closeout SET submitted_by=?,submitted_at=?,reviewed_by=NULL,reviewed_at=NULL,status='submitted',attendee_count=?,registration_count=?,transport_seat_count=0,summary_notes=?,updated_at=? WHERE id=? AND status='returned'")
+        .bind(context.staff.userId,now,counts?.attendee_count??0,counts?.registration_count??0,notes,now,closeoutId)
+      : env.DB.prepare("INSERT INTO event_closeout(id,event_id,branch_id,submitted_by,submitted_at,status,attendee_count,registration_count,transport_seat_count,summary_notes,created_at,updated_at) VALUES(?,?,?,?,?,'submitted',?,?,0,?,?,?)")
+        .bind(closeoutId,eventId,branchId,context.staff.userId,now,counts?.attendee_count??0,counts?.registration_count??0,notes,now,now);
     const statements=[
       write,
       env.DB.prepare("INSERT INTO event_closeout_event(id,closeout_id,actor_user_id,action,details,created_at) VALUES(?,?,?,'submitted',?,?)")
-        .bind(crypto.randomUUID(),closeoutId,context.staff.userId,JSON.stringify({attendee_count:counts?.attendee_count??0,registration_count:counts?.registration_count??0,transport_seat_count:counts?.transport_seat_count??0}),now),
+        .bind(crypto.randomUUID(),closeoutId,context.staff.userId,JSON.stringify({attendee_count:counts?.attendee_count??0,registration_count:counts?.registration_count??0}),now),
       env.DB.prepare(`INSERT INTO event_idempotency_receipt(id,event_id,branch_id,operation,caller_class,actor_user_id,idempotency_key,digest_key_version,request_digest,resource_type,resource_id,response_status,created_at)
         VALUES(?,?,?,'closeout_submit','staff',?,?,1,?,'event_closeout',?,201,?)`).bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,closeoutId,now),
     ];
     try{const results=await env.DB.batch(statements);if(results.some(x=>!x.success))throw new Error("CLOSEOUT_SUBMIT_FAILED");}
     catch(error){const msg=error instanceof Error?error.message:"";if(msg.includes("UNIQUE"))return json(409,{ok:false,error:{code:"CLOSEOUT_ALREADY_SUBMITTED"}},requestId,origin);if(msg.includes("EVENT_CLOSEOUT"))return json(403,{ok:false,error:{code:"EVENT_CLOSEOUT_SUBMIT_NOT_AUTHORIZED"}},requestId,origin);throw error;}
-    const closeout=await env.DB.prepare("SELECT * FROM event_closeout WHERE id=?").bind(closeoutId).first();
+    const closeout=await env.DB.prepare("SELECT "+EVENT_CLOSEOUT_RESPONSE_COLUMNS+" FROM event_closeout WHERE id=?").bind(closeoutId).first();
     return json(201,{data:{closeout,replayed:false,response_status:201}},requestId,origin);
   }
 
@@ -5096,7 +4144,7 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     const digest=await eventDigest({decision,reason});
     const replay=await eventReceiptReplay(env,eventId,"closeout_review",key,digest,requestId,origin);
     if(replay instanceof Response) return replay;
-    if(replay){const record=await env.DB.prepare("SELECT * FROM event_closeout WHERE id=?").bind(closeout.id).first();return json(200,{data:{closeout:record,replayed:true,response_status:replay.response_status}},requestId,origin);}
+    if(replay){const record=await env.DB.prepare("SELECT "+EVENT_CLOSEOUT_RESPONSE_COLUMNS+" FROM event_closeout WHERE id=?").bind(closeout.id).first();return json(200,{data:{closeout:record,replayed:true,response_status:replay.response_status}},requestId,origin);}
     const action=decision==="approved"?"approved":"returned";
     const update=env.DB.prepare("UPDATE event_closeout SET status=?,reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=? AND status='submitted'")
       .bind(decision,context.staff.userId,now,now,closeout.id);
@@ -5106,229 +4154,8 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
       VALUES(?,?,?,'closeout_review','staff',?,?,1,?,'event_closeout',?,200,?)`).bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,closeout.id,now);
     try{const results=await env.DB.batch([update,audit,receipt]);if(results.some(x=>!x.success))throw new Error("CLOSEOUT_REVIEW_FAILED");}
     catch(error){const msg=error instanceof Error?error.message:"";if(msg.includes("EVENT_CLOSEOUT_EVENT_NOT_AUTHORIZED"))return json(403,{ok:false,error:{code:"EVENT_CLOSEOUT_REVIEW_NOT_AUTHORIZED"}},requestId,origin);throw error;}
-    const record=await env.DB.prepare("SELECT * FROM event_closeout WHERE id=?").bind(closeout.id).first();
+    const record=await env.DB.prepare("SELECT "+EVENT_CLOSEOUT_RESPONSE_COLUMNS+" FROM event_closeout WHERE id=?").bind(closeout.id).first();
     return json(200,{data:{closeout:record,replayed:false,response_status:200}},requestId,origin);
-  }
-  return json(404,{ok:false,error:{code:"NOT_FOUND"}},requestId,origin);
-}
-
-async function handleReportOperations(request: Request, env: Env, requestId: string, origin?: string): Promise<Response> {
-  const url = new URL(request.url);
-  const parts = url.pathname.split("/").filter(Boolean);
-  const reportsCollection = url.pathname === "/api/v1/reports";
-  const optionCollection = url.pathname === "/api/v1/reports/teams" || url.pathname === "/api/v1/reports/events";
-  const reportId = parts[3] ?? "";
-  const review = parts.length === 5 && parts[2] === "reports" && parts[4] === "review";
-  const resubmit = parts.length === 5 && parts[2] === "reports" && parts[4] === "resubmit";
-  const item = parts.length === 4 && parts[2] === "reports" && isUuidValue(reportId);
-  const branchId = request.headers.get("x-branch-id") ?? url.searchParams.get("branch_id") ?? "";
-
-  if (optionCollection || reportsCollection || item) {
-    if (!isUuidValue(branchId)) return json(400, {ok:false,error:{code:"INVALID_QUERY"}}, requestId, origin);
-  }
-
-  if (optionCollection && request.method === "GET") {
-    const context = await resolveStaffContext(request, env);
-    if (context.state !== "authenticated") return mapCapabilityFailure(context.state, requestId, origin);
-    if (!context.activeBranch || context.activeBranch.branchId !== branchId) return json(403,{ok:false,error:{code:"BRANCH_NOT_AUTHORIZED"}},requestId,origin);
-    const caps = context.activeBranch.capabilities;
-    const canSubmit = caps.some(c=>c.code==="report.submit.scoped" && c.scopeMode==="self");
-    const canReviewBranch = caps.some(c=>c.code==="report.review.scoped" && c.scopeMode==="branch");
-    const canReviewTeam = caps.some(c=>c.code==="report.review.scoped" && c.scopeMode==="team");
-    if (!canSubmit && !canReviewBranch && !canReviewTeam) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
-    if (url.pathname.endsWith("/teams")) {
-      const teams = await reportTeamIds(env,context.staff.profileId,branchId,new Date().toISOString());
-      if (!teams.length) return json(200,{data:[]},requestId,origin);
-      const marks=teams.map(()=>"?").join(",");
-      const rows=await env.DB.prepare(`SELECT id,name FROM team WHERE branch_id=? AND is_active=1 AND id IN (${marks}) ORDER BY name COLLATE NOCASE`).bind(branchId,...teams).all();
-      return json(200,{data:rows.results??[]},requestId,origin);
-    }
-    if (!canSubmit) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
-    const now=new Date().toISOString();
-    const staffEvents=await env.DB.prepare(`SELECT e.id,e.title,e.starts_at FROM event e JOIN event_staff_assignment a ON a.event_id=e.id AND a.branch_id=e.branch_id WHERE e.branch_id=? AND a.staff_auth_user_id=? AND a.revoked_at IS NULL AND a.starts_at<=? AND (a.ends_at IS NULL OR a.ends_at>?) AND a.assignment_role IN ('owner','organizer','checkin','ushering','support') ORDER BY e.starts_at DESC LIMIT 100`).bind(branchId,context.staff.userId,now,now).all();
-    const teamIds=(canSubmit||canReviewTeam)?await reportTeamIds(env,context.staff.profileId,branchId,now):[];
-    let teamEvents:{results?:Record<string,unknown>[]}={results:[]};
-    if(teamIds.length){
-      const marks=teamIds.map(()=>"?").join(",");
-      teamEvents=await env.DB.prepare(`SELECT DISTINCT e.id,e.title,e.starts_at FROM event e JOIN event_team_assignment a ON a.event_id=e.id AND a.branch_id=e.branch_id WHERE e.branch_id=? AND a.team_id IN (${marks}) AND a.revoked_at IS NULL AND a.starts_at<=? AND (a.ends_at IS NULL OR a.ends_at>?) AND a.assignment_role IN ('organizer','ushering','support') ORDER BY e.starts_at DESC LIMIT 100`).bind(branchId,...teamIds,now,now).all();
-    }
-    const map=new Map<string,Record<string,unknown>>();
-    for(const row of [...(staffEvents.results??[]),...(teamEvents.results??[])]) map.set(String(row.id),row);
-    return json(200,{data:[...map.values()]},requestId,origin);
-  }
-
-  if (reportsCollection && request.method === "GET") {
-    const allowed=new Set(["branch_id","report_type","status","limit","offset"]);
-    if ([...url.searchParams.keys()].some(k=>!allowed.has(k))) return json(400,{ok:false,error:{code:"INVALID_QUERY"}},requestId,origin);
-    const reportType=url.searchParams.get("report_type");
-    const status=url.searchParams.get("status");
-    const limitRaw=Number(url.searchParams.get("limit")??25), offsetRaw=Number(url.searchParams.get("offset")??0);
-    if ((reportType && !["daily_evangelism","event_evangelism","weekly_ministry"].includes(reportType)) ||
-        (status && !["submitted","returned","approved"].includes(status)) ||
-        !Number.isInteger(limitRaw)||limitRaw<1||limitRaw>100||!Number.isInteger(offsetRaw)||offsetRaw<0||offsetRaw>100000) return json(400,{ok:false,error:{code:"INVALID_QUERY"}},requestId,origin);
-    const context=await resolveStaffContext(request,env);
-    if(context.state!=="authenticated") return mapCapabilityFailure(context.state,requestId,origin);
-    if(!context.activeBranch || context.activeBranch.branchId!==branchId) return json(403,{ok:false,error:{code:"BRANCH_NOT_AUTHORIZED"}},requestId,origin);
-    const caps=context.activeBranch.capabilities;
-    const own=caps.some(c=>c.code==="report.read.scoped"&&c.scopeMode==="self");
-    const branch=caps.some(c=>c.code==="report.review.scoped"&&c.scopeMode==="branch");
-    const team=caps.some(c=>c.code==="report.review.scoped"&&c.scopeMode==="team");
-    if(!own&&!branch&&!team) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
-    const teamIds=team?await reportTeamIds(env,context.staff.profileId,branchId,new Date().toISOString()):[];
-    const where=["branch_id=?"]; const values:unknown[]=[branchId];
-    if(reportType){where.push("report_type=?");values.push(reportType);}
-    if(status){where.push("status=?");values.push(status);}
-    if(!branch){
-      const visibility:string[]=[];
-      if(own){visibility.push("author_profile_id=?");values.push(context.staff.profileId);}
-      if(team&&teamIds.length){visibility.push("team_id IN ("+teamIds.map(()=>"?").join(",")+")");values.push(...teamIds);}
-      if(!visibility.length) return json(200,{data:[],total:0},requestId,origin);
-      where.push("("+visibility.join(" OR ")+")");
-    }
-    const whereSql=where.join(" AND ");
-    const rows=await env.DB.prepare(`SELECT ${REPORT_COLUMNS} FROM ministry_report WHERE ${whereSql} ORDER BY period_start DESC,created_at DESC LIMIT ? OFFSET ?`).bind(...values,limitRaw,offsetRaw).all();
-    const total=await env.DB.prepare(`SELECT COUNT(*) AS total FROM ministry_report WHERE ${whereSql}`).bind(...values).first<{total:number}>();
-    return json(200,{data:rows.results??[],total:total?.total??0},requestId,origin);
-  }
-
-  if ((item || review || resubmit) && request.method === "GET") {
-    const context=await resolveStaffContext(request,env);
-    if(context.state!=="authenticated") return mapCapabilityFailure(context.state,requestId,origin);
-    if(!context.activeBranch || context.activeBranch.branchId!==branchId) return json(403,{ok:false,error:{code:"BRANCH_NOT_AUTHORIZED"}},requestId,origin);
-    const row=await env.DB.prepare(`SELECT ${REPORT_COLUMNS} FROM ministry_report WHERE id=? AND branch_id=?`).bind(reportId,branchId).first<Record<string,unknown>>();
-    if(!row) return json(404,{ok:false,error:{code:"NOT_FOUND"}},requestId,origin);
-    const caps=context.activeBranch.capabilities;
-    const own=caps.some(c=>c.code==="report.read.scoped"&&c.scopeMode==="self") && row.author_profile_id===context.staff.profileId;
-    const branch=caps.some(c=>c.code==="report.review.scoped"&&c.scopeMode==="branch");
-    const team=caps.some(c=>c.code==="report.review.scoped"&&c.scopeMode==="team");
-    const teamIds=team?await reportTeamIds(env,context.staff.profileId,branchId,new Date().toISOString()):[];
-    if(!own&&!branch&&!(team&&row.team_id&&teamIds.includes(String(row.team_id)))) return json(404,{ok:false,error:{code:"NOT_FOUND"}},requestId,origin);
-    const history=await env.DB.prepare("SELECT id,actor_profile_id,decision,comment,created_at FROM report_review_event WHERE report_id=? ORDER BY created_at ASC").bind(reportId).all();
-    return json(200,{data:{...row,review_history:history.results??[]}},requestId,origin);
-  }
-
-  if (reportsCollection && request.method === "POST") {
-    const parsed=await readJsonBody(request,8192);
-    if(!parsed.ok||!isPlainObject(parsed.value)) return json(parsed.ok?400:parsed.status,{ok:false,error:{code:"INVALID_REPORT"}},requestId,origin);
-    const input=reportInput(parsed.value);
-    if(!input) return json(400,{ok:false,error:{code:"INVALID_REPORT"}},requestId,origin);
-    const access=await authorizeRequestCapability(request,env,"report.submit.scoped");
-    if(access.state!=="authorized") return reportForbidden(access,requestId,origin);
-    if(access.activeBranch.branchId!==input.branch_id) return json(403,{ok:false,error:{code:"BRANCH_NOT_AUTHORIZED"}},requestId,origin);
-    const now=new Date().toISOString();
-    if(input.team_id){
-      const teams=await reportTeamIds(env,access.staff.profileId,String(input.branch_id),now);
-      if(!teams.includes(String(input.team_id))) return json(403,{ok:false,error:{code:"TEAM_SCOPE_REQUIRED"}},requestId,origin);
-    }
-    if(input.event_id){
-      const event=await env.DB.prepare(`SELECT e.id FROM event e WHERE e.id=? AND e.branch_id=? AND (
-        EXISTS(SELECT 1 FROM event_staff_assignment a WHERE a.event_id=e.id AND a.staff_auth_user_id=? AND a.assignment_role IN ('owner','organizer','checkin','ushering','support') AND a.revoked_at IS NULL AND a.starts_at<=? AND (a.ends_at IS NULL OR a.ends_at>?))
-        OR EXISTS(SELECT 1 FROM event_team_assignment a JOIN staff_team_membership stm ON stm.team_id=a.team_id AND stm.branch_id=a.branch_id WHERE a.event_id=e.id AND stm.staff_profile_id=? AND a.assignment_role IN ('organizer','ushering','support') AND a.revoked_at IS NULL AND stm.revoked_at IS NULL AND a.starts_at<=? AND (a.ends_at IS NULL OR a.ends_at>?) AND stm.starts_at<=? AND (stm.ends_at IS NULL OR stm.ends_at>?))
-      ) LIMIT 1`).bind(input.event_id,input.branch_id,access.staff.userId,now,now,access.staff.profileId,now,now,now,now).first();
-      if(!event) return json(403,{ok:false,error:{code:"EVENT_SCOPE_REQUIRED"}},requestId,origin);
-    }
-    const id=crypto.randomUUID();
-    try{
-      await env.DB.prepare(`INSERT INTO ministry_report (
-        id,branch_id,report_type,period_start,period_end,author_profile_id,team_id,event_id,
-        contacts_captured,gospel_presentations,decisions_for_christ,followup_required,followup_completed,
-        visits_completed,calls_completed,events_supported,attendance_count,status,submitted_at,created_at,updated_at,created_by,updated_by
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'submitted',?,?,?,?,?)`).bind(
-        id,input.branch_id,input.report_type,input.period_start,input.period_end,access.staff.profileId,
-        input.team_id,input.event_id,input.contacts_captured,input.gospel_presentations,input.decisions_for_christ,
-        input.followup_required,input.followup_completed,input.visits_completed,input.calls_completed,
-        input.events_supported,input.attendance_count,now,now,now,access.staff.userId,access.staff.userId
-      ).run();
-    }catch(error){
-      const message=error instanceof Error?error.message:"";
-      if(message.includes("UNIQUE")) return json(409,{ok:false,error:{code:"REPORT_ALREADY_EXISTS"}},requestId,origin);
-      if(message.includes("REPORT_")) return json(400,{ok:false,error:{code:message.split(":").pop()??"INVALID_REPORT_SCOPE"}},requestId,origin);
-      throw error;
-    }
-    const created=await env.DB.prepare(`SELECT ${REPORT_COLUMNS} FROM ministry_report WHERE id=?`).bind(id).first();
-    return json(201,{data:created},requestId,origin);
-  }
-
-  if (review && request.method === "POST") {
-    const reportIdForReview=parts[3]??"";
-    if(!isUuidValue(reportIdForReview)) return json(400,{ok:false,error:{code:"INVALID_REPORT_ID"}},requestId,origin);
-    const parsed=await readJsonBody(request,4096);
-    if(!parsed.ok||!isPlainObject(parsed.value)||Object.keys(parsed.value).some(k=>!["decision","comment"].includes(k))) return json(parsed.ok?400:parsed.status,{ok:false,error:{code:"INVALID_REVIEW"}},requestId,origin);
-    const decision=parsed.value.decision;
-    const comment=typeof parsed.value.comment==="string"?parsed.value.comment.trim():"";
-    if(!["approved","returned","comment"].includes(String(decision))||comment.length>2000||(decision==="returned"&&comment.length===0)) return json(400,{ok:false,error:{code:"INVALID_REVIEW"}},requestId,origin);
-    const row=await env.DB.prepare("SELECT id,branch_id,author_profile_id,team_id,status FROM ministry_report WHERE id=?").bind(reportIdForReview).first<Record<string,unknown>>();
-    if(!row) return json(404,{ok:false,error:{code:"NOT_FOUND"}},requestId,origin);
-    const scopedHeaders=new Headers(request.headers); scopedHeaders.set("x-branch-id",String(row.branch_id));
-    const scopedRequest=new Request(request.url,{headers:scopedHeaders});
-    const context=await resolveStaffContext(scopedRequest,env);
-    if(context.state!=="authenticated") return mapCapabilityFailure(context.state,requestId,origin);
-    if(!context.activeBranch||context.activeBranch.branchId!==row.branch_id) return json(403,{ok:false,error:{code:"BRANCH_NOT_AUTHORIZED"}},requestId,origin);
-    if(row.author_profile_id===context.staff.profileId) return json(403,{ok:false,error:{code:"SELF_REVIEW_FORBIDDEN"}},requestId,origin);
-    const caps=context.activeBranch.capabilities;
-    const branch=caps.some(c=>c.code==="report.review.scoped"&&c.scopeMode==="branch");
-    const team=caps.some(c=>c.code==="report.review.scoped"&&c.scopeMode==="team");
-    const teamIds=team?await reportTeamIds(env,context.staff.profileId,String(row.branch_id),new Date().toISOString()):[];
-    if(!branch&&!(team&&row.team_id&&teamIds.includes(String(row.team_id)))) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
-
-    if(row.status!=="submitted") return json(409,{ok:false,error:{code:"REPORT_NOT_SUBMITTED",...(env.APP_ENV!=="production"?{observed_status:row.status}: {})}},requestId,origin);
-    const now=new Date().toISOString();
-    const actionId=crypto.randomUUID();
-    const nextStatus=decision==="comment"?"submitted":decision;
-    const reviewStatements=[
-      env.DB.prepare(`UPDATE ministry_report SET status=?,last_action_id=?,last_action_by=?,last_action_decision=?,last_action_comment=?,last_action_at=?,updated_at=?,updated_by=? WHERE id=? AND status='submitted'`).bind(
-        nextStatus,actionId,context.staff.userId,decision,comment||null,now,now,context.staff.userId,reportIdForReview
-      ),
-      env.DB.prepare(`
-        INSERT OR IGNORE INTO staff_notification
-          (id,branch_id,recipient_user_id,category,title,body,target_type,target_id,idempotency_key,created_at)
-        SELECT ?,mr.branch_id,author.auth_user_id,'report_reviewed','Ministry report reviewed',?,
-               'ministry_report',mr.id,?,?
-        FROM ministry_report mr
-        JOIN staff_profile author ON author.id=mr.author_profile_id
-        WHERE mr.id=? AND mr.branch_id=? AND mr.last_action_id=? AND mr.last_action_by=? AND mr.status=?
-      `).bind(
-        crypto.randomUUID(),
-        decision==="approved"?"Your ministry report has been approved.":decision==="returned"?"Your ministry report was returned for correction.":"A reviewer commented on your ministry report.",
-        `ministry-report:${reportIdForReview}:review:${actionId}`,now,
-        reportIdForReview,String(row.branch_id),actionId,context.staff.userId,nextStatus
-      ),
-    ];
-    const reviewResults=await env.DB.batch(reviewStatements);
-
-    if(reviewResults.some(result=>!result.success)||
-       (reviewResults[0]?.meta?.changes??0)<1||
-       (reviewResults[1]?.meta?.changes??0)!==1)
-      return json(409,{ok:false,error:{code:"REPORT_NOT_SUBMITTED"}},requestId,origin);
-    const report=await env.DB.prepare(`SELECT ${REPORT_COLUMNS} FROM ministry_report WHERE id=?`).bind(reportIdForReview).first();
-    const history=await env.DB.prepare("SELECT id,actor_profile_id,decision,comment,created_at FROM report_review_event WHERE report_id=? ORDER BY created_at ASC").bind(reportIdForReview).all();
-    return json(200,{data:{report,review_history:history.results??[]}},requestId,origin);
-  }
-
-  if (resubmit && request.method === "POST") {
-    const reportIdForSubmit=parts[3]??"";
-    if(!isUuidValue(reportIdForSubmit)) return json(400,{ok:false,error:{code:"INVALID_REPORT_ID"}},requestId,origin);
-    const parsed=await readJsonBody(request,8192);
-    if(!parsed.ok||!isPlainObject(parsed.value)) return json(parsed.ok?400:parsed.status,{ok:false,error:{code:"INVALID_REPORT_CORRECTION"}},requestId,origin);
-    const correction=reportInput(parsed.value,true);
-    if(!correction) return json(400,{ok:false,error:{code:"INVALID_REPORT_CORRECTION"}},requestId,origin);
-    const row=await env.DB.prepare(`SELECT id,branch_id,author_profile_id,status,${REPORT_FIELDS.join(",")} FROM ministry_report WHERE id=?`).bind(reportIdForSubmit).first<Record<string,unknown>>();
-    if(!row) return json(404,{ok:false,error:{code:"NOT_FOUND"}},requestId,origin);
-    const scopedHeaders=new Headers(request.headers); scopedHeaders.set("x-branch-id",String(row.branch_id));
-    const scopedRequest=new Request(request.url,{headers:scopedHeaders});
-    const context=await resolveStaffContext(scopedRequest,env);
-    if(context.state!=="authenticated") return mapCapabilityFailure(context.state,requestId,origin);
-    if(row.author_profile_id!==context.staff.profileId) return json(404,{ok:false,error:{code:"NOT_FOUND"}},requestId,origin);
-    if(!context.activeBranch||context.activeBranch.branchId!==row.branch_id) return json(403,{ok:false,error:{code:"BRANCH_NOT_AUTHORIZED"}},requestId,origin);
-    if(row.status!=="returned") return json(409,{ok:false,error:{code:"REPORT_NOT_RETURNED"}},requestId,origin);
-    const now=new Date().toISOString();
-    const sets=[...REPORT_FIELDS.map(k=>`${k}=?`),"status='submitted'","submitted_at=?","last_action_id=?","last_action_by=?","last_action_decision='resubmitted'","last_action_comment=NULL","last_action_at=?","updated_at=?","updated_by=?"];
-    const values=[...REPORT_FIELDS.map(k=>correction[k]===undefined?row[k]:correction[k]),now,crypto.randomUUID(),context.staff.userId,now,now,context.staff.userId,reportIdForSubmit];
-    const updated=await env.DB.prepare(`UPDATE ministry_report SET ${sets.join(",")} WHERE id=? AND status='returned' AND author_profile_id=?`).bind(...values,context.staff.profileId).run();
-    if((updated.meta?.changes??0)<1) return json(409,{ok:false,error:{code:"REPORT_NOT_RETURNED"}},requestId,origin);
-    const report=await env.DB.prepare(`SELECT ${REPORT_COLUMNS} FROM ministry_report WHERE id=?`).bind(reportIdForSubmit).first();
-    const history=await env.DB.prepare("SELECT id,actor_profile_id,decision,comment,created_at FROM report_review_event WHERE report_id=? ORDER BY created_at ASC").bind(reportIdForSubmit).all();
-    return json(200,{data:{report,review_history:history.results??[]}},requestId,origin);
   }
   return json(404,{ok:false,error:{code:"NOT_FOUND"}},requestId,origin);
 }
@@ -5892,6 +4719,22 @@ export default {
     if (request.method === "OPTIONS") {
       if (!origin) return new Response(null, { status: 204 });
       return new Response(null, { status: 204, headers: authCorsHeaders(origin) });
+    }
+
+    // Owner-directed product-scope retirement. These legacy module APIs are
+    // deliberately unavailable while retained event, team and contact routes
+    // continue through their normal authorization handlers.
+    const retiredProductPrefixes = [
+      "/api/v1/announcements",
+      "/api/v1/content",
+      "/api/v1/calendar",
+      "/api/v1/reports",
+      "/api/v1/areas",
+    ];
+    if (retiredProductPrefixes.some((prefix) =>
+      url.pathname === prefix || url.pathname.startsWith(prefix + "/")
+    )) {
+      return json(404, { ok: false, error: { code: "ROUTE_NOT_FOUND" } }, requestId, origin);
     }
 
     const eventMediaPrefix="/api/v1/event-media/";
@@ -6749,47 +5592,6 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
 
 
 
-    if (url.pathname === "/api/v1/announcements" && (request.method === "GET" || request.method === "POST")) {
-      return handleAnnouncementCollection(request, env, requestId, origin);
-    }
-    const announcementMatch = url.pathname.match(/^\/api\/v1\/announcements\/([^/]+)$/);
-    if (announcementMatch && (request.method === "GET" || request.method === "PATCH")) {
-      let announcementId: string;
-      try { announcementId = decodeURIComponent(announcementMatch[1]); }
-      catch { return json(400, { ok: false, error: { code: "INVALID_ANNOUNCEMENT_ID" } }, requestId, origin); }
-      return handleAnnouncementItem(request, env, announcementId, requestId, origin);
-    }
-
-    const contentCollectionMatch = url.pathname.match(/^\/api\/v1\/content\/(sermons|welcome-messages)$/);
-    if (contentCollectionMatch && (request.method === "GET" || request.method === "POST")) {
-      return handleContentCollection(request, env, contentCollectionMatch[1] as ContentDraftResource, requestId, origin);
-    }
-    const contentItemMatch = url.pathname.match(/^\/api\/v1\/content\/(sermons|welcome-messages)\/([^/]+)$/);
-    if (contentItemMatch && (request.method === "GET" || request.method === "PATCH")) {
-      let contentId: string;
-      try { contentId = decodeURIComponent(contentItemMatch[2]); }
-      catch { return json(400, { ok: false, error: { code: "INVALID_CONTENT_ID" } }, requestId, origin); }
-      return handleContentItem(request, env, contentItemMatch[1] as ContentDraftResource, contentId, requestId, origin);
-    }
-
-    if (url.pathname === "/api/v1/calendar/entries" && (request.method === "GET" || request.method === "POST")) {
-      return handleCalendarCollection(request, env, requestId, origin);
-    }
-    const calendarCancelMatch = url.pathname.match(/^\/api\/v1\/calendar\/entries\/([^/]+)\/cancel$/);
-    if (calendarCancelMatch && request.method === "POST") {
-      let calendarEntryId: string;
-      try { calendarEntryId = decodeURIComponent(calendarCancelMatch[1]); }
-      catch { return json(400, { ok: false, error: { code: "INVALID_CALENDAR_ENTRY_ID" } }, requestId, origin); }
-      return handleCalendarEntryCancellation(request, env, calendarEntryId, requestId, origin);
-    }
-    const calendarEntryMatch = url.pathname.match(/^\/api\/v1\/calendar\/entries\/([^/]+)$/);
-    if (calendarEntryMatch && (request.method === "GET" || request.method === "PATCH")) {
-      let calendarEntryId: string;
-      try { calendarEntryId = decodeURIComponent(calendarEntryMatch[1]); }
-      catch { return json(400, { ok: false, error: { code: "INVALID_CALENDAR_ENTRY_ID" } }, requestId, origin); }
-      return handleCalendarEntry(request, env, calendarEntryId, requestId, origin);
-    }
-
     if (url.pathname === "/api/v1/events" && (request.method === "GET" || request.method === "POST")) {
       return handleEventCollection(request, env, requestId, origin);
     }
@@ -6801,10 +5603,6 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
     }
     if (url.pathname.startsWith("/api/v1/events/") && (request.method === "GET" || request.method === "POST")) {
       return handleEventWorkspaceOperations(request, env, requestId, origin);
-    }
-
-    if (url.pathname.startsWith("/api/v1/reports") && ["GET","POST"].includes(request.method)) {
-      return handleReportOperations(request, env, requestId, origin);
     }
 
     if (url.pathname === "/api/v1/notifications" && request.method === "GET") {
@@ -7058,23 +5856,19 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
     }
 
     if (url.pathname === "/api/v1/teams" && request.method === "GET") {
-      return listTeamOperationsCollection(request, env, requestId, origin, "teams");
+      return listTeamOperationsCollection(request, env, requestId, origin);
     }
-    if (url.pathname === "/api/v1/areas" && request.method === "GET") {
-      return listTeamOperationsCollection(request, env, requestId, origin, "areas");
-    }
-
     if (
-      /^\/api\/v1\/(teams|areas)(\/[^/]+)?$/.test(url.pathname) &&
+      /^\/api\/v1\/teams(\/[^/]+)?$/.test(url.pathname) &&
       (request.method === "POST" || request.method === "PATCH")
     ) {
       return handleTeamOperationsMutation(request, env, requestId, origin);
     }
     if (
-      (url.pathname.startsWith("/api/v1/teams/") || url.pathname.startsWith("/api/v1/areas/")) &&
+      url.pathname.startsWith("/api/v1/teams/") &&
       (request.method === "POST" || request.method === "PATCH")
     ) {
-      return handleTeamMembershipOrCoverageMutation(request, env, requestId, origin);
+      return handleTeamMembershipMutation(request, env, requestId, origin);
     }
 
     if (request.method !== "GET") {

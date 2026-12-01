@@ -153,7 +153,7 @@ export function EventCloseoutPanel({
         <div>
           <p className="cmi-eyebrow">EVENT RECONCILIATION</p>
           <h4>Closeout · {event.title}</h4>
-          <p>Attendance totals come from the event registration and check-in records. Transport is not included.</p>
+          <p>Attendance totals include only staff-recorded check-ins; retired registration records remain historical.</p>
         </div>
         <div className="cmi-operations-actions">
           <button className="cmi-button cmi-button-secondary" type="button" onClick={() => void load()} disabled={loading || saving}>
@@ -171,8 +171,7 @@ export function EventCloseoutPanel({
       {loading ? <div className="cmi-loading" role="status">Loading event closeout…</div> : (
         <>
           <div className="cmi-registration-summary">
-            <span><strong>{closeout?.registration_count ?? "—"}</strong> active registrations</span>
-            <span><strong>{closeout?.attendee_count ?? "—"}</strong> checked in</span>
+            <span><strong>{closeout?.attendee_count ?? "—"}</strong> recorded attendance</span>
             <span className={closeout?.status === "approved" ? "is-open" : "is-closed"}>
               {workspace ? closeout ? closeout.status.replaceAll("_", " ") : "Not submitted" : "Unavailable"}
             </span>

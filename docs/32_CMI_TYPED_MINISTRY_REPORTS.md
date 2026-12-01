@@ -1,5 +1,7 @@
 # Typed Ministry Reports — API and Workflow Contract
 
+> **Retired feature contract — 29 November 2026.** The standalone Ministry Reports authoring, submission, review, approval and export module is removed from PCG Missions. This document is retained only for data/audit history. Do not add the report UI, Worker APIs, capability grants or migrations back from this design. Operational dashboard counts, follow-up workload, event attendance totals and audit history remain. See [Document 49](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md).
+
 **Status:** Source-controlled draft implementation in PR #45; not deployed.  
 **Policy baseline:** D-12 in `docs/31_CMI_OWNER_DIRECTED_SAFE_DEFAULT_DECISIONS.md`.
 

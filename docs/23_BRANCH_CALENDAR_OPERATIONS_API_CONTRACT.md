@@ -1,5 +1,8 @@
 # PCG Missions — Branch Calendar Operations API Contract
 
+> **Retired from the active PCG Missions product scope (29 November 2026).** Calendar authoring is retired. The current Worker returns 404 for /api/v1/calendar/*; date/time fields on public Events remain part of the Events workflow. This document is retained as historical design/implementation reference only; its endpoints and capability grants must not be treated as active API contracts. See [Document 49 — Owner-Directed Product Scope](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md).
+
+
 **Baseline:** CMI Follow-up v2.1  
 **Status:** Implemented on feature branch; role grants remain approval-gated  
 **Backend workspace:** `supabase-cmi/`  

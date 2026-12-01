@@ -18,7 +18,6 @@ interface OverviewDashboardProps {
   canReadStaffDirectory: boolean;
   canManagePasswordResets: boolean;
   canAccessTeams: boolean;
-  canAccessReports: boolean;
   onOpenContacts: () => void;
   onCreateContact: () => void;
   onOpenFollowUp: () => void;
@@ -65,7 +64,7 @@ function todayInTimeZone(timeZone: string): string {
 export function OverviewDashboard({
   staffName, branchTimeZone, contacts, tasks, contactsHasMore, tasksHasMore,
   canReadContacts, canCreateContacts, canReadTasks, canCreateTasks,
-  canReadStaffDirectory, canManagePasswordResets, canAccessTeams, canAccessReports,
+  canReadStaffDirectory, canManagePasswordResets, canAccessTeams,
   onOpenContacts, onCreateContact, onOpenFollowUp, onCreateTask,
 }: OverviewDashboardProps) {
   const firstName = staffName.trim().split(/\s+/)[0] || "there";
@@ -84,7 +83,7 @@ export function OverviewDashboard({
   const canCreateTaskFromOverview = canCreateTasks && canReadContacts && contacts.length > 0;
   const availableCount = [
     canReadContacts, canReadTasks, canReadStaffDirectory, canManagePasswordResets,
-    canAccessTeams, canAccessReports,
+    canAccessTeams,
   ].filter(Boolean).length;
 
   return (
@@ -228,8 +227,7 @@ export function OverviewDashboard({
               <div><span>Follow-up tasks</span><strong>{canReadTasks ? "Available" : "Not granted"}</strong></div>
               <div><span>Staff directory</span><strong>{canReadStaffDirectory ? "Available" : "Not granted"}</strong></div>
               <div><span>Password-reset requests</span><strong>{canManagePasswordResets ? "Available" : "Not granted"}</strong></div>
-              <div><span>Teams & service areas</span><strong>{canAccessTeams ? "Available" : "Not granted"}</strong></div>
-              <div><span>Ministry reports</span><strong>{canAccessReports ? "Available" : "Not granted"}</strong></div>
+              <div><span>Teams</span><strong>{canAccessTeams ? "Available" : "Not granted"}</strong></div>
               <p><LockKeyhole size={13} /> Data access is enforced by your active role grants and branch assignment.</p>
             </div>
           </details>

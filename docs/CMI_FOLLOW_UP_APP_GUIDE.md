@@ -1,231 +1,80 @@
-# App guide - CMI Follow-up
+# PCG Missions — Staff and Visitor Guide
 
-# Church on Missions International - CMI Follow-up
+**Current guide:** 29 November 2026  
+**Scope authority:** [Owner-Directed Product Scope](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md)
 
-**Guide version:** 2.1 | **Aligned with:** CMI Follow-up Master Product Specification v2.1
+This guide covers the retained PCG Missions experience. The pages and actions available to a staff member depend on their current role, capabilities and assignments. A feature described here is usable only when it is deployed and enabled in that environment.
 
-This guide describes the intended operating workflows. A feature is available only after it has been implemented, configured and enabled for your account; SMS additionally requires an approved provider and sender identity.
+## 1. Staff sign-in
 
-*Internal guide for authorized team members*
+Staff accounts are created by an authorised church administrator. There is no public staff sign-up.
 
-This guide explains how to use the CMI Follow-up app for field capture, follow-up, events, prayer, and visitor-facing content.
+Sign in with the email address and password provisioned for your account. On first sign-in, replace the temporary password with a private password. Do not share your credentials, session or password-reset information.
 
-Use this guide with the role and permissions assigned to your account. The specific pages and actions available to you depend on your role and assignment.
+When using a shared device, sign out when finished. If you cannot sign in or have forgotten your password, use the administrator-mediated recovery process rather than creating another account.
 
----
+## 2. Contacts
 
-## 1. Getting started and sign-in
+Use **Contacts** to find and manage visitor/contact records available within your assignment.
 
-The app supports the full follow-up workflow for a service, outreach, or event - from capture and assignment to care, prayer, and reports.
+When capturing a contact, enter only the information needed for the follow-up purpose. Record the source and useful contact context. Do not enter prayer narratives or sensitive pastoral details into ordinary contact notes.
 
-Sign in with your staff email and the temporary password sent to your verified email address. On first sign-in, create your own private permanent password. Your access is limited to the pages and records permitted for your assigned role and scope.
+Phone and email details may be hidden unless your role has permission to view them. Do not try to obtain hidden details through another user's account or an alternate route.
 
-If you use a shared device, sign out when finished. Do not share your PIN.
+Duplicate records should only be merged by an authorised user. A merge must preserve relevant contact history.
 
-**Open:** Sign in
+## 3. Follow-up
 
----
+Use **Follow-up** to view tasks assigned to you or to a team within your permitted scope.
 
-## 2. Contacts and field capture
+Tasks may have a due date, priority and operational note. Update the task after contact has been made. Overdue work remains visible until completed, cancelled or reassigned by an authorised user.
 
-Contacts are the core record for visitors and members in the app. Each contact can carry its own notes, follow-up history, and assignment.
+Where permitted, responsibility may be assigned to an active staff member or a team. Use the handoff action when responsibility needs to change; do not create a duplicate task simply to transfer the work.
 
-Add a contact from the Contacts page or from the event workspace. Required fields are minimal for fast field entry; details can be added later.
+Private staff notifications may alert you to new assignments or operational changes. These notifications are not public church announcements.
 
-Capture contacts online, or use the queued offline capture form if connection is unavailable. Queued captures sync when connection is restored.
+## 4. Prayer
 
-Use the provided capture pickers to record source, area, age range, and other team-configured options.
+Prayer requests contain sensitive pastoral information. Only open requests that your role and current assignment permit you to access.
 
-Merge duplicate contacts from the record's actions menu when two entries describe the same person.
+A Prayer Intercessor sees only requests assigned to them. Any authorised oversight access is separately restricted and audited. Do not copy prayer details into general contact notes, follow-up tasks or SMS messages.
 
-**Open:** Contacts . Add contact . Queue
+## 5. Events
 
----
+Use **Events** to manage the event workflows available to your account.
 
-## 3. Contacts, lists, and follow-up
+Public Events are intended for visitors to discover. Public details may include the event name, description, date/time, venue and a published flyer.
 
-Keep contact work organized through lists and assignment.
+Public visitors cannot RSVP or register through PCG Missions. They cannot submit attendee details or use QR registration.
 
-Create a follow-up list from contacts or from the follow-up page, then assign it to a team member. Assignees see the list under their work.
+The current staff attendance/check-in and closeout workflow retains an internal attendee record dependency. This is not public registration. Follow only the staff workflow available to your role, and do not share attendee lists or internal event notes publicly.
 
-A follow-up item may include a scheduled date, priority, and notes. Complete an item after contact has been made. Overdue items remain visible until cleared or reassigned.
+## 6. Teams
 
-Records remain scoped to your permissions. Lists, filters, and contact visibility are restricted to the contacts and teams you are permitted to view.
+The **Teams** workspace contains the minimum team and membership tools needed to support follow-up assignment, team-scoped access and event staffing.
 
-**Open:** Contacts . Follow-up
+Only authorised staff may create or update teams, add members, change membership roles or end a membership. Membership history is retained when someone leaves a team.
 
----
+Service-Area assignment, coverage management, territory planning and area maps are not part of PCG Missions.
 
-## 4. Prayer and care
+## 7. Public visitor site
 
-Prayer requests and care notes are held under restricted access. Treat them as private pastoral information.
+Visitors can use the public site without a staff account. The site provides the church profile, a simple welcome introduction, public Events, Daily Word, digital resources and contact/social links.
 
-Add a prayer request from the Prayer page or from the linked contact. You may set an expiry date to limit how long the request remains visible.
+Visitors can read public event details but cannot register, RSVP, submit attendee information or access staff-only information.
 
-A request assigned to a prayer intercessor is visible only to that intercessor and to permitted administrators. Unassigned requests remain visible to the roles permitted to review them.
+## 8. Notifications and communications
 
-Mark a request answered, update it, or remove it as needed. Do not share prayer details outside permitted roles and channels.
+Internal notifications are private to their intended staff recipients. They support operational tasks such as assignments and reviews; they are not a broadcast announcement feed.
 
-**Open:** Prayer
+SMS sending is not a normal visitor or staff broadcast feature. Any Arkesel sandbox tooling is restricted to non-production testing and must not be used to send a real message. Do not replace or rotate the existing provider key during testing. Ask the project owner before any credential change or live SMS activation.
 
----
+## 9. PWA and connectivity
 
-## 5. Care and contacts directory
+The application may be installed as a PWA and provides a static application shell. Protected staff, contact, follow-up, prayer and attendance information is online-only. Do not expect offline contact capture, offline check-in or offline synchronization.
 
-The Care page summarizes the people who need attention and helps you reach them through permitted channels.
+## 10. Features not provided
 
-Add and maintain care contacts and groups. Depending on your permissions, you can view care summaries and update a person's follow-up status.
+PCG Missions does not provide standalone Calendar, Announcements, Sermons, Welcome-message management, Service-Area administration, Ministry Reports, public Event Registration/RSVP, QR registration or Transport reservation.
 
-Use the Care workspace for follow-up calls and visits. Record an outcome and update status rather than creating duplicate records.
-
-**Open:** Care
-
----
-
-## 6. Events and registrations
-
-Events support check-in, registration, follow-up, and closeout for services, outreaches, and meetings.
-
-Create an event with date, location, and capacity, and optionally enable registration and transport reservations.
-
-Attendees can register through the public event page when registration is enabled. Transport reservations are recorded as part of the registration.
-
-Use the event check-in page to record attendance, then use the event workspace for assigned follow-up.
-
-Share public event links and QR codes as provided by the app.
-
-**Open:** Events . Event check-in
-
----
-
-## 7. Church and event calendar
-
-The calendar brings together services, scheduled follow-up, and prayer follow-ups.
-
-Add or update service calendar entries from the calendar or event tools. Entries created by the team can include service and location details.
-
-The calendar supports scheduling follow-up, prayer, and event tasks within the assigned team.
-
-**Open:** Calendar
-
----
-
-## 8. Announcements and SMS communication
-
-Authorized staff can create announcements for church, team or event audiences within their permissions. Available delivery channels depend on deployment configuration. Your account may also have access to one or more of these SMS functions:
-
-- **Individual SMS:** compose and send a message to one permitted contact.
-- **Bulk SMS:** prepare a message for an authorized audience, review the recipient count and message, then confirm the campaign if your role permits.
-- **Automated SMS:** the system may send approved messages for enabled events such as registration confirmation, event updates/reminders or scheduled follow-up reminders.
-
-Before sending, check the recipient number and message. Respect consent and communication preferences. Contacts who have opted out or are suppressed must not receive non-essential messages. Bulk campaigns may show an estimated recipient count, message segments and cost where available.
-
-Message statuses may include queued, submitted, delivered, failed or undeliverable. Submitted does not necessarily mean delivered. Report failed messages to an authorized administrator rather than repeatedly sending them.
-
-Never include prayer-request details, private pastoral notes, confidential care information, PINs or passwords in an SMS. WhatsApp links are user-initiated and are not automated WhatsApp messaging.
-
-**Open:** Announcements . SMS / Communications
-
----
-
-## 9. Sermons and daily words
-
-Sermons and daily words can be prepared for public display.
-
-Create a sermon or daily word from the relevant page. Add a title, content, and applicable date.
-
-A draft remains private until published from the administration page. Published items become visible to visitors on the public church site.
-
-**Open:** Sermons . Daily words
-
----
-
-## 10. Public visitor site and content
-
-The visitor site is separate from staff pages and does not require a staff sign-in.
-
-The public church home shares church information and upcoming active events, with links to event details, registrations, and configured transport reservations.
-
-Authorized staff can update the church profile, visitor description, WhatsApp contact, and social links shown to visitors.
-
-Publish or hide sermons and daily words from the Visitor content administration page. Published items appear on the public church site.
-
-Publish mobile-friendly digital tracts, then share their public links and QR codes. An optional PDF link can point to an existing public HTTPS file; PDF file hosting is not provided here.
-
-Visitors can register for events, read available welcome messages and tracts, view published church content, and contact the church using available links.
-
-**Open:** Visitor content
-
----
-
-## 11. Reports and team administration
-
-Reporting and account administration are permission-controlled.
-
-Submit daily evangelism, event evangelism, or weekly ministry reports. Depending on role, reports may be reviewed, approved, or returned for changes.
-
-View reports within your authorized scope and use event reports/closeout for attendance and event operations.
-
-The Team page lists active and inactive members. Authorized administrators can add members, assign roles and area coverage, edit access, and deactivate accounts.
-
-The Events workspace supports event-specific team assignments. Event roles limit staff access to the relevant event.
-
-Administrators can maintain the church profile, service areas, visitor-facing content, and other settings in the relevant administration screens.
-
-**Open:** Reports . Team . Church settings
-
----
-
-## 12. Roles at a glance
-
-A user may have more than one role; their effective permissions are combined. Actual record access remains scoped to the church, team, event, or assignment.
-
-**Admin / Pastor:** church-wide administration, team and settings management, exports, oversight, and privileged care workflows.
-
-**Coordinator:** event coordination, church contact access, follow-up, reports, announcements, prayer management, and permitted team communication.
-
-**Team leader:** team-scoped contacts and reports, event management, follow-up, and team communication.
-
-**Field worker:** field capture and own contact/report access.
-
-**Follow-up volunteer:** assigned/own contact follow-up and reports.
-
-**Prayer intercessor:** private messages plus prayer requests specifically assigned to them.
-
----
-
-## 13. Important limits and future work
-
-The following items are not currently available as complete app features. Do not promise them as enabled services.
-
-SMS is supported for authorized individual messages, bulk campaigns and explicitly enabled automated triggers. SMS availability depends on approved provider configuration, sender identity, consent and account permissions. WhatsApp automation is not included.
-
-Discipleship lesson paths, disengagement/retention alerts, territory coverage maps, response maps, testimonies/milestones feeds, and printed-tract inventory are future or held items.
-
-The optional seeker-facing AI tools, interactive gospel journey, anonymous Q&A, and feedback surveys are not currently provided.
-
-Multi-church network administration is not enabled. The current service is configured for the church instance and branch.
-
-Offline mode is disabled for the initial release. Do not store contact, attendance or pastoral information on a shared or personal device for later synchronization.
-
----
-
-## 14. Privacy and safe use
-
-The app stores sensitive pastoral and contact information. Use the least access needed and follow church policy.
-
-Do not share a PIN or leave an admin session open on a shared device. Sign out when finished and use a device lock.
-
-Only collect information needed for ministry follow-up. Respect the person's consent and keep prayer requests private unless sharing was explicitly approved.
-
-Use role- and event-scoped access rather than sending attendee lists or private details through public channels.
-
-Use the application's consent prompts as configured by the church. Data-retention and data-subject request processes must follow the church's approved policy.
-
-For problems, record the page, approximate time, and action that failed, then contact the church's app administrator. Never send passwords, PINs, or private visitor data in a support request.
-
----
-
-*Church on Missions International . CMI Follow-up*
-
-*Internal guide for authorized team members. Keep downloaded copies secure.*
+For access issues or a missing page, contact an authorised church administrator. Do not assume a missing page is a browser fault; the feature may be outside the approved product scope or your account's permissions.

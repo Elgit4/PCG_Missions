@@ -99,10 +99,8 @@ export interface EventDraftRecord {
   ends_at: string;
   timezone: string;
   location: string | null;
-  capacity: number | null;
   status: "draft" | "published" | "cancelled" | "completed";
   visibility: "private" | "staff" | "public";
-  registration_state: "closed" | "open";
   created_at: string;
   updated_at: string;
   flyer_mime_type?: "image/jpeg" | "image/png" | "image/webp" | null;
@@ -117,55 +115,33 @@ export interface EventDraftCreateInput {
   ends_at: string;
   timezone: string;
   location: string | null;
-  capacity?: number | null;
 }
 export type EventDraftPatchInput = Partial<Omit<EventDraftCreateInput, "branch_id">>;
 
 
 export type EventStaffAssignmentRole = "owner" | "organizer" | "checkin" | "support";
 
-export interface EventRegistrationRecord {
-  id: string;
-  event_id: string;
-  branch_id: string;
-  attendee_name_snapshot: string;
-  attendee_phone_snapshot: string | null;
-  status: "registered" | "cancelled" | "attended" | "no_show";
-  registered_at: string;
-  checked_in_at: string | null;
-}
-export interface EventRegistrationWorkspace {
-  registrations: EventRegistrationRecord[];
-  active_count: number;
-}
-
 export interface EventCheckinRecord {
   id: string;
   event_id: string;
   branch_id: string;
-  registration_id: string;
-  attendee_name_snapshot: string;
+  attendee_name_snapshot: string | null;
   checked_in_at: string;
-  recorded_by: string;
-  source: "staff";
+  source: "staff" | "event_workspace";
 }
-export interface EventStaffCheckinResult {
+export interface EventAttendanceWorkspace {
+  attendance: EventCheckinRecord[];
+  total_count: number;
+}
+export interface EventAttendanceResult {
   checkin: EventCheckinRecord;
   replayed: boolean;
   response_status: number;
 }
-
-export interface EventStaffRegistrationInput {
+export interface EventAttendanceInput {
   idempotency_key: string;
   attendee_name: string;
-  attendee_phone: string | null;
 }
-export interface EventStaffRegistrationResult {
-  registration: EventRegistrationRecord;
-  replayed: boolean;
-  response_status: number;
-}
-
 export type EventTeamAssignmentRole = "organizer" | "ushering" | "support";
 export interface EventStaffAssignmentInput {
   staff_auth_user_id: string;
@@ -213,8 +189,6 @@ export interface EventCloseoutRecord {
   reviewed_at: string | null;
   status: "draft" | "submitted" | "approved" | "returned";
   attendee_count: number | null;
-  registration_count: number | null;
-  transport_seat_count: number | null;
   summary_notes: string | null;
 }
 export interface EventCloseoutHistoryRecord {
@@ -256,9 +230,11 @@ export interface AssignedPrayerInbox {
 
 export interface StaffNotificationRecord {
   id: string;
+  // Preserve older notification rows; Reports is not an active workspace or navigation target.
   category: "followup_assigned" | "event_assigned" | "report_reviewed" | "system";
   title: string;
   body: string;
+  // Historical ministry_report targets remain representable but resolve to no staff page.
   target_type: "followup_task" | "event" | "ministry_report" | null;
   target_id: string | null;
   created_at: string;
@@ -275,83 +251,6 @@ export interface EventFlyerResult {
   signed_url: string;
   signed_url_expires_in: number;
 }
-
-export interface CalendarEntryRecord {
-  id: string;
-  branch_id: string;
-  entry_type: "service" | "event" | "other";
-  title: string;
-  starts_at: string;
-  ends_at: string | null;
-  scope_type: "branch";
-  status: "active" | "cancelled";
-  created_by: string;
-  created_at: string;
-  updated_at: string;
-}
-export interface CalendarEntryCreateInput {
-  branch_id: string;
-  entry_type: CalendarEntryRecord["entry_type"];
-  title: string;
-  starts_at: string;
-  ends_at: string | null;
-}
-export type CalendarEntryPatchInput = Partial<Omit<CalendarEntryCreateInput, "branch_id">>;
-
-export interface AnnouncementDraftRecord {
-  id: string;
-  branch_id: string;
-  title: string;
-  body: string;
-  is_public: false;
-  status: "draft";
-  created_at: string;
-  updated_at: string;
-}
-export interface AnnouncementDraftCreateInput {
-  branch_id: string;
-  title: string;
-  body: string;
-}
-export type AnnouncementDraftPatchInput = Partial<Pick<AnnouncementDraftCreateInput, "title" | "body">>;
-
-export interface SermonDraftRecord {
-  id: string;
-  branch_id: string;
-  title: string;
-  body: string;
-  public_slug: string;
-  status: "draft";
-  published_at: string | null;
-  created_at: string;
-  updated_at: string;
-}
-export interface SermonDraftCreateInput {
-  branch_id: string;
-  title: string;
-  body: string;
-  public_slug: string;
-}
-export type SermonDraftPatchInput = Partial<Pick<SermonDraftCreateInput, "title" | "body" | "public_slug">>;
-
-export interface WelcomeMessageDraftRecord {
-  id: string;
-  branch_id: string;
-  title: string;
-  body: string;
-  display_order: number;
-  status: "draft";
-  published_at: string | null;
-  created_at: string;
-  updated_at: string;
-}
-export interface WelcomeMessageDraftCreateInput {
-  branch_id: string;
-  title: string;
-  body: string;
-  display_order: number;
-}
-export type WelcomeMessageDraftPatchInput = Partial<Pick<WelcomeMessageDraftCreateInput, "title" | "body" | "display_order">>;
 
 export interface TeamMemberRecord {
   id: string;
@@ -386,39 +285,8 @@ export interface TeamMemberCreateInput {
   membership_role: "member" | "leader";
 }
 export interface TeamMemberRoleInput { membership_role: "member" | "leader" }
-
-export interface AreaCoverageRecord {
-  id: string;
-  service_area_id: string;
-  staff_profile_id: string;
-  starts_at: string;
-  ends_at: string | null;
-  created_at: string;
-  staff: Pick<StaffDirectoryEntry, "id" | "full_name" | "account_status"> | null;
-}
-export interface ServiceAreaRecord {
-  id: string;
-  branch_id: string;
-  name: string;
-  code: string | null;
-  is_active: boolean;
-  created_at: string;
-  updated_at: string;
-  coverage: AreaCoverageRecord[];
-  coverage_count?: number;
-}
-export interface ServiceAreaWorkspaceData { areas: ServiceAreaRecord[] }
 export type TeamMutationResult = Omit<TeamRecord, "members">;
 export type TeamMembershipMutationResult = Omit<TeamMemberRecord, "staff">;
-export type ServiceAreaMutationResult = Omit<ServiceAreaRecord, "coverage">;
-export type AreaCoverageMutationResult = Omit<AreaCoverageRecord, "staff">;
-export interface ServiceAreaCreateInput {
-  branch_id: string;
-  name: string;
-  code: string | null;
-}
-export type ServiceAreaPatchInput = Partial<Pick<ServiceAreaCreateInput, "name" | "code">> & { is_active?: boolean };
-export interface AreaCoverageCreateInput { staff_profile_id: string }
 
 export interface SmsSandboxTestInput {
   recipient: string;
@@ -446,6 +314,13 @@ export interface SmsSandboxDeliveryRecord {
   delivery_updated_at: string | null;
 }
 
+export interface ContactCurrentAssignment {
+  assignee_type: "staff" | "team";
+  label: string;
+  starts_at: string;
+  assigned_to_me: boolean;
+}
+
 export interface ContactRecord {
   id: string;
   branch_id: string;
@@ -457,9 +332,9 @@ export interface ContactRecord {
   email_normalized?: string | null;
   age_range?: string | null;
   preferred_language?: string | null;
-  service_area_id?: string | null;
   contact_status: string;
   identity_redacted?: boolean;
+  current_assignment?: ContactCurrentAssignment | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -475,7 +350,6 @@ export interface ContactCreateInput {
   email_normalized?: string | null;
   age_range?: string | null;
   preferred_language?: string | null;
-  service_area_id?: string | null;
   team_id?: string | null;
   source_metadata?: Record<string, unknown>;
 }
@@ -486,7 +360,6 @@ export interface ContactUpdateInput {
   preferred_name?: string | null;
   age_range?: string | null;
   preferred_language?: string | null;
-  service_area_id?: string | null;
   phone_e164?: string | null;
   phone_display?: string | null;
   email_normalized?: string | null;
@@ -614,66 +487,6 @@ function requestErrorDetail(error: unknown): string {
   return "Unknown network error";
 }
 
-export type MinistryReportType = "daily_evangelism" | "event_evangelism" | "weekly_ministry";
-export type MinistryReportStatus = "draft" | "submitted" | "returned" | "approved";
-export interface MinistryReportRecord {
-  id: string;
-  branch_id: string;
-  report_type: MinistryReportType;
-  period_start: string;
-  period_end: string;
-  author_profile_id: string;
-  team_id: string | null;
-  event_id: string | null;
-  contacts_captured: number;
-  gospel_presentations: number;
-  decisions_for_christ: number;
-  followup_required: number;
-  followup_completed: number;
-  visits_completed: number;
-  calls_completed: number;
-  events_supported: number;
-  attendance_count: number;
-  status: MinistryReportStatus;
-  submitted_at: string | null;
-  created_at: string;
-  updated_at: string;
-  review_history?: MinistryReportReviewEvent[];
-}
-export interface MinistryReportReviewEvent {
-  id: string;
-  actor_profile_id: string;
-  decision: "approved" | "returned" | "comment" | "resubmitted";
-  comment: string | null;
-  created_at: string;
-}
-export interface MinistryReportCreateInput {
-  branch_id: string;
-  report_type: MinistryReportType;
-  period_start: string;
-  period_end: string;
-  team_id?: string | null;
-  event_id?: string | null;
-  contacts_captured?: number;
-  gospel_presentations?: number;
-  decisions_for_christ?: number;
-  followup_required?: number;
-  followup_completed?: number;
-  visits_completed?: number;
-  calls_completed?: number;
-  events_supported?: number;
-  attendance_count?: number;
-}
-export interface MinistryReportReviewInput {
-  decision: "approved" | "returned" | "comment";
-  comment?: string | null;
-}
-export interface MinistryReportReviewResult {
-  report: MinistryReportRecord;
-  review_history: MinistryReportReviewEvent[];
-}
-
-
 function workerApiPath(functionName: string, suffix: string, method: string): string | null {
   const verb = method.toUpperCase();
   if (functionName === "staff-session" && suffix === "") return "/api/v1/me";
@@ -682,29 +495,6 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
     if (suffix === "/provider-check" && verb === "GET") return "/api/v1/sms/provider-check";
     if (suffix === "/sandbox-test" && verb === "POST") return "/api/v1/sms/sandbox-test";
     if (suffix === "/sandbox-deliveries" && verb === "GET") return "/api/v1/sms/sandbox-deliveries";
-    return null;
-  }
-
-  if (functionName === "announcement-operations") {
-    if (suffix === "/announcements" && (verb === "GET" || verb === "POST")) return "/api/v1/announcements";
-    if (/^\/announcements\/[^/]+$/.test(suffix) && (verb === "GET" || verb === "PATCH")) return "/api/v1" + suffix;
-    return null;
-  }
-
-  if (functionName === "content-operations") {
-    if ((suffix === "/sermons" || suffix === "/welcome-messages") && (verb === "GET" || verb === "POST")) {
-      return "/api/v1/content" + suffix;
-    }
-    if (/^\/(sermons|welcome-messages)\/[^/]+$/.test(suffix) && (verb === "GET" || verb === "PATCH")) {
-      return "/api/v1/content" + suffix;
-    }
-    return null;
-  }
-
-  if (functionName === "calendar-operations") {
-    if (suffix === "/entries" && (verb === "GET" || verb === "POST")) return "/api/v1/calendar/entries";
-    if (/^\/entries\/[^/]+\/cancel$/.test(suffix) && verb === "POST") return "/api/v1" + suffix.replace("/entries/", "/calendar/entries/");
-    if (/^\/entries\/[^/]+$/.test(suffix) && (verb === "GET" || verb === "PATCH")) return "/api/v1" + suffix.replace("/entries/", "/calendar/entries/");
     return null;
   }
 
@@ -720,12 +510,14 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
     if (suffix === "/events" && (verb === "GET" || verb === "POST")) return "/api/v1/events";
     if (/^\/events\/[^/]+$/.test(suffix) && (verb === "GET" || verb === "PATCH")) return "/api/v1" + suffix;
     if (/^\/events\/[^/]+\/cancel$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
-    if (/^\/events\/[^/]+\/registrations$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
+    if (/^\/events\/[^/]+\/publish$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
+    if (/^\/events\/[^/]+\/attendance$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
+
     if (/^\/events\/[^/]+\/assignments$/.test(suffix) && verb === "GET") return "/api/v1" + suffix;
     if (/^\/events\/[^/]+\/(staff-assignments|team-assignments)$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     if (/^\/events\/[^/]+\/(staff-assignments|team-assignments)\/[^/]+\/revoke$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
-    if (/^\/events\/[^/]+\/staff-registration\/(open|close)$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
-    if (/^\/events\/[^/]+\/registrations\/[^/]+\/(check-in|cancel)$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
+
+
     if (/^\/events\/[^/]+\/closeout$/.test(suffix) && verb === "GET") return "/api/v1" + suffix;
     if (/^\/events\/[^/]+\/closeout\/(submit|review)$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     return null;
@@ -740,14 +532,6 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
     return null;
   }
 
-  if (functionName === "report-operations") {
-    if ((suffix === "/reports" || suffix === "/teams" || suffix === "/events") && verb === "GET") return "/api/v1" + suffix;
-    if (suffix === "/reports" && verb === "POST") return "/api/v1/reports";
-    if (/^\/reports\/[^/]+$/.test(suffix) && verb === "GET") return "/api/v1" + suffix;
-    if (/^\/reports\/[^/]+\/(review|resubmit)$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
-    return null;
-  }
-
   if (functionName === "staff-notifications") {
     if (suffix === "/notifications" && verb === "GET") return "/api/v1/notifications";
     if (suffix === "/notifications/read-all" && verb === "POST") return "/api/v1/notifications/read-all";
@@ -756,13 +540,11 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
   }
 
   if (functionName === "team-operations") {
-    if ((suffix === "/teams" || suffix === "/areas") && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
-    if ((/^\/teams\/[^/]+$/.test(suffix) || /^\/areas\/[^/]+$/.test(suffix)) && verb === "PATCH") return "/api/v1" + suffix;
+    if (suffix === "/teams" && (verb === "GET" || verb === "POST")) return "/api/v1/teams";
+    if (/^\/teams\/[^/]+$/.test(suffix) && verb === "PATCH") return "/api/v1" + suffix;
     if (/^\/teams\/[^/]+\/members$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     if (/^\/teams\/[^/]+\/members\/[^/]+$/.test(suffix) && verb === "PATCH") return "/api/v1" + suffix;
     if (/^\/teams\/[^/]+\/members\/[^/]+\/revoke$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
-    if (/^\/areas\/[^/]+\/coverage$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
-    if (/^\/areas\/[^/]+\/coverage\/[^/]+\/revoke$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     return null;
   }
 
@@ -942,7 +724,6 @@ export class CmiApiClient {
       email: input.email_normalized,
       age_range: input.age_range,
       preferred_language: input.preferred_language,
-      service_area_id: input.service_area_id,
       source_metadata: input.source_metadata,
     };
     return this.request<ContactRecord>("staff-operations", "/contacts", {
@@ -953,9 +734,6 @@ export class CmiApiClient {
     });
   }
   updateContact(branchId: string, contactId: string, input: ContactUpdateInput) {
-    if (input.service_area_id !== undefined) {
-      throw new TypeError("Service-area changes must use the dedicated service-area assignment workflow.");
-    }
     const body = {
       first_name: input.first_name,
       last_name: input.last_name,
@@ -1174,53 +952,6 @@ export class CmiApiClient {
       { method: "POST", body: { branch_id: branchId, reason } },
     );
   }
-  listReportTeams(branchId: string) {
-    return this.request<Array<{ id: string; name: string }>>("report-operations", "/teams", {
-      query: { branch_id: branchId },
-    });
-  }
-  listReportEvents(branchId: string) {
-    return this.request<Array<{ id: string; title: string; starts_at: string }>>("report-operations", "/events", {
-      query: { branch_id: branchId },
-    });
-  }
-  listMinistryReports(branchId: string, options: {
-    report_type?: MinistryReportType;
-    status?: Exclude<MinistryReportStatus, "draft">;
-    limit?: number;
-    offset?: number;
-  } = {}) {
-    return this.request<MinistryReportRecord[]>("report-operations", "/reports", {
-      query: { branch_id: branchId, ...options },
-    });
-  }
-  getMinistryReport(branchId: string, reportId: string) {
-    return this.request<MinistryReportRecord>("report-operations", "/reports/" + encodeURIComponent(reportId), {
-      query: { branch_id: branchId },
-    });
-  }
-  createMinistryReport(input: MinistryReportCreateInput) {
-    return this.request<MinistryReportRecord>("report-operations", "/reports", {
-      method: "POST", body: input,
-    });
-  }
-  resubmitMinistryReport(reportId: string, counts: Omit<MinistryReportCreateInput,
-    "branch_id" | "report_type" | "period_start" | "period_end" | "team_id" | "event_id"
-  >) {
-    return this.request<MinistryReportReviewResult>(
-      "report-operations",
-      "/reports/" + encodeURIComponent(reportId) + "/resubmit",
-      { method: "POST", body: counts },
-    );
-  }
-  reviewMinistryReport(reportId: string, input: MinistryReportReviewInput) {
-    return this.request<MinistryReportReviewResult>(
-      "report-operations",
-      "/reports/" + encodeURIComponent(reportId) + "/review",
-      { method: "POST", body: input },
-    );
-  }
-
   listEventDrafts(branchId: string, options: { limit?: number; offset?: number } = {}) {
     return this.request<EventDraftRecord[]>("event-operations", "/events", {
       query: { branch_id: branchId, limit: options.limit ?? 50, offset: options.offset ?? 0 },
@@ -1234,6 +965,14 @@ export class CmiApiClient {
       method: "PATCH", query: { branch_id: branchId }, body: input,
     });
   }
+  publishEvent(branchId: string, eventId: string) {
+    return this.request<EventDraftRecord>(
+      "event-operations",
+      "/events/" + encodeURIComponent(eventId) + "/publish",
+      { method: "POST", query: { branch_id: branchId } },
+    );
+  }
+
   cancelEventDraft(branchId: string, eventId: string) {
     return this.request<{ event_id: string; status: string }>("event-operations", "/events/" + encodeURIComponent(eventId) + "/cancel", {
       method: "POST", query: { branch_id: branchId },
@@ -1260,41 +999,24 @@ export class CmiApiClient {
   }
 
 
-  openStaffEventRegistration(branchId: string, eventId: string) {
-    return this.request<EventDraftRecord>(
+  listEventAttendance(branchId: string, eventId: string) {
+    return this.request<EventAttendanceWorkspace>(
       "event-operations",
-      "/events/" + encodeURIComponent(eventId) + "/staff-registration/open",
-      { method: "POST", query: { branch_id: branchId } },
-    );
-  }
-  closeStaffEventRegistration(branchId: string, eventId: string) {
-    return this.request<EventDraftRecord>(
-      "event-operations",
-      "/events/" + encodeURIComponent(eventId) + "/staff-registration/close",
-      { method: "POST", query: { branch_id: branchId } },
-    );
-  }
-  listEventRegistrations(branchId: string, eventId: string) {
-    return this.request<EventRegistrationWorkspace>(
-      "event-operations",
-      "/events/" + encodeURIComponent(eventId) + "/registrations",
+      "/events/" + encodeURIComponent(eventId) + "/attendance",
       { query: { branch_id: branchId } },
     );
   }
-  registerEventAttendee(
+  recordEventAttendance(
     branchId: string,
     eventId: string,
-    input: EventStaffRegistrationInput,
+    input: EventAttendanceInput,
   ) {
-    return this.request<EventStaffRegistrationResult>(
+    return this.request<EventAttendanceResult>(
       "event-operations",
-      "/events/" + encodeURIComponent(eventId) + "/registrations",
+      "/events/" + encodeURIComponent(eventId) + "/attendance",
       { method: "POST", query: { branch_id: branchId }, body: input },
     );
   }
-
-
-
 
   getEventCloseout(branchId: string, eventId: string) {
     return this.request<EventCloseoutWorkspace>(
@@ -1327,42 +1049,6 @@ export class CmiApiClient {
       "event-operations",
       "/events/" + encodeURIComponent(eventId) + "/closeout/review",
       { method: "POST", query: { branch_id: branchId }, body: input },
-    );
-  }
-
-  checkinEventRegistration(
-    branchId: string,
-    eventId: string,
-    registrationId: string,
-    idempotencyKey: string,
-  ) {
-    return this.request<EventStaffCheckinResult>(
-      "event-operations",
-      "/events/" + encodeURIComponent(eventId) + "/registrations/" +
-        encodeURIComponent(registrationId) + "/check-in",
-      {
-        method: "POST",
-        query: { branch_id: branchId },
-        body: { idempotency_key: idempotencyKey },
-      },
-    );
-  }
-
-  cancelEventRegistration(
-    branchId: string,
-    eventId: string,
-    registrationId: string,
-    idempotencyKey: string,
-  ) {
-    return this.request<EventStaffRegistrationResult>(
-      "event-operations",
-      "/events/" + encodeURIComponent(eventId) + "/registrations/" +
-        encodeURIComponent(registrationId) + "/cancel",
-      {
-        method: "POST",
-        query: { branch_id: branchId },
-        body: { idempotency_key: idempotencyKey },
-      },
     );
   }
 
@@ -1452,66 +1138,6 @@ export class CmiApiClient {
     });
   }
 
-  listCalendarEntries(branchId: string, options: { limit?: number; offset?: number } = {}) {
-    return this.request<CalendarEntryRecord[]>("calendar-operations", "/entries", {
-      query: { branch_id: branchId, limit: options.limit ?? 50, offset: options.offset ?? 0 },
-    });
-  }
-  createCalendarEntry(input: CalendarEntryCreateInput) {
-    return this.request<CalendarEntryRecord>("calendar-operations", "/entries", { method: "POST", body: input });
-  }
-  updateCalendarEntry(branchId: string, entryId: string, input: CalendarEntryPatchInput) {
-    return this.request<CalendarEntryRecord>("calendar-operations", "/entries/" + encodeURIComponent(entryId), {
-      method: "PATCH", query: { branch_id: branchId }, body: input,
-    });
-  }
-  cancelCalendarEntry(branchId: string, entryId: string, reason: string) {
-    return this.request<{ entry_id: string; status: string }>("calendar-operations", "/entries/" + encodeURIComponent(entryId) + "/cancel", {
-      method: "POST", query: { branch_id: branchId }, body: { reason },
-    });
-  }
-
-  listAnnouncementDrafts(branchId: string, options: { limit?: number; offset?: number } = {}) {
-    return this.request<AnnouncementDraftRecord[]>("announcement-operations", "/announcements", {
-      query: { branch_id: branchId, limit: options.limit ?? 50, offset: options.offset ?? 0 },
-    });
-  }
-  createAnnouncementDraft(input: AnnouncementDraftCreateInput) {
-    return this.request<AnnouncementDraftRecord>("announcement-operations", "/announcements", { method: "POST", body: input });
-  }
-  updateAnnouncementDraft(branchId: string, announcementId: string, input: AnnouncementDraftPatchInput) {
-    return this.request<AnnouncementDraftRecord>("announcement-operations", "/announcements/" + encodeURIComponent(announcementId), {
-      method: "PATCH", query: { branch_id: branchId }, body: input,
-    });
-  }
-  listSermonDrafts(branchId: string, options: { limit?: number; offset?: number } = {}) {
-    return this.request<SermonDraftRecord[]>("content-operations", "/sermons", {
-      query: { branch_id: branchId, limit: options.limit ?? 50, offset: options.offset ?? 0 },
-    });
-  }
-  createSermonDraft(input: SermonDraftCreateInput) {
-    return this.request<SermonDraftRecord>("content-operations", "/sermons", { method: "POST", body: input });
-  }
-  updateSermonDraft(branchId: string, sermonId: string, input: SermonDraftPatchInput) {
-    return this.request<SermonDraftRecord>("content-operations", "/sermons/" + encodeURIComponent(sermonId), {
-      method: "PATCH", query: { branch_id: branchId }, body: input,
-    });
-  }
-
-  listWelcomeMessageDrafts(branchId: string, options: { limit?: number; offset?: number } = {}) {
-    return this.request<WelcomeMessageDraftRecord[]>("content-operations", "/welcome-messages", {
-      query: { branch_id: branchId, limit: options.limit ?? 50, offset: options.offset ?? 0 },
-    });
-  }
-  createWelcomeMessageDraft(input: WelcomeMessageDraftCreateInput) {
-    return this.request<WelcomeMessageDraftRecord>("content-operations", "/welcome-messages", { method: "POST", body: input });
-  }
-  updateWelcomeMessageDraft(branchId: string, messageId: string, input: WelcomeMessageDraftPatchInput) {
-    return this.request<WelcomeMessageDraftRecord>("content-operations", "/welcome-messages/" + encodeURIComponent(messageId), {
-      method: "PATCH", query: { branch_id: branchId }, body: input,
-    });
-  }
-
   listTeams(branchId: string) {
     return this.request<TeamWorkspaceData>("team-operations", "/teams", {
       query: { branch_id: branchId },
@@ -1546,38 +1172,6 @@ export class CmiApiClient {
   }
   revokeTeamMember(branchId: string, teamId: string, membershipId: string) {
     return this.request<TeamMembershipMutationResult>("team-operations", "/teams/" + encodeURIComponent(teamId) + "/members/" + encodeURIComponent(membershipId) + "/revoke", {
-      method: "POST",
-      query: { branch_id: branchId },
-    });
-  }
-
-  listServiceAreas(branchId: string) {
-    return this.request<ServiceAreaWorkspaceData>("team-operations", "/areas", {
-      query: { branch_id: branchId },
-    });
-  }
-  createServiceArea(input: ServiceAreaCreateInput) {
-    return this.request<ServiceAreaMutationResult>("team-operations", "/areas", {
-      method: "POST",
-      body: input,
-    });
-  }
-  updateServiceArea(branchId: string, areaId: string, input: ServiceAreaPatchInput) {
-    return this.request<ServiceAreaMutationResult>("team-operations", "/areas/" + encodeURIComponent(areaId), {
-      method: "PATCH",
-      query: { branch_id: branchId },
-      body: input,
-    });
-  }
-  addAreaCoverage(branchId: string, areaId: string, input: AreaCoverageCreateInput) {
-    return this.request<AreaCoverageMutationResult>("team-operations", "/areas/" + encodeURIComponent(areaId) + "/coverage", {
-      method: "POST",
-      query: { branch_id: branchId },
-      body: input,
-    });
-  }
-  revokeAreaCoverage(branchId: string, areaId: string, coverageId: string) {
-    return this.request<AreaCoverageMutationResult>("team-operations", "/areas/" + encodeURIComponent(areaId) + "/coverage/" + encodeURIComponent(coverageId) + "/revoke", {
       method: "POST",
       query: { branch_id: branchId },
     });

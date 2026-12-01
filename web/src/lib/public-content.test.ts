@@ -11,20 +11,20 @@ import {
 describe("public content client", () => {
   it("uses the same-origin Cloudflare public-content route without Supabase credentials", async () => {
     const fetcher = vi.fn(async () =>
-      new Response(JSON.stringify({ data: [{ id: "sermon-1" }] }), {
+      new Response(JSON.stringify({ data: [{ id: "event-1", title: "Sunday Gathering" }] }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       })
     ) as unknown as typeof fetch;
     const client = createPublicContentClient(fetcher);
 
-    const result = await client.listSermons();
+    const result = await client.listEvents();
 
-    expect(result).toEqual([{ id: "sermon-1" }]);
+    expect(result).toEqual([{ id: "event-1", title: "Sunday Gathering" }]);
     expect(fetcher).toHaveBeenCalledOnce();
     const [url, init] = vi.mocked(fetcher).mock.calls[0] ?? [];
     expect(String(url)).toContain("/api/v1/public-content?");
-    expect(String(url)).toContain("resource=sermons");
+    expect(String(url)).toContain("resource=events");
     expect(String(url)).toContain("limit=20");
     expect(new Headers(init?.headers).has("apikey")).toBe(false);
     expect(new Headers(init?.headers).has("authorization")).toBe(false);
@@ -59,22 +59,28 @@ describe("public content client", () => {
     });
   });
 
-  it("loads available sections when one public resource is unavailable", async () => {
+  it("loads only the retained public profile, Daily Word, resources and Events", async () => {
     const client = {
       getChurchProfile: vi.fn().mockResolvedValue(null),
-      listSermons: vi.fn().mockResolvedValue([]),
       listDailyWords: vi.fn().mockResolvedValue([]),
       listTracts: vi.fn().mockRejectedValue(new Error("internal database detail")),
-      listWelcomeMessages: vi.fn().mockResolvedValue([]),
-      listAnnouncements: vi.fn().mockResolvedValue([]),
       listEvents: vi.fn().mockResolvedValue([]),
     };
 
     const result = await loadPublicSiteContent(client);
 
+    expect(client.getChurchProfile).toHaveBeenCalledOnce();
+    expect(client.listDailyWords).toHaveBeenCalledOnce();
+    expect(client.listTracts).toHaveBeenCalledOnce();
+    expect(client.listEvents).toHaveBeenCalledOnce();
+    expect(result.dailyWords).toEqual([]);
     expect(result.tracts).toEqual([]);
+    expect(result.events).toEqual([]);
     expect(result.failedResources).toEqual(["tracts"]);
     expect(JSON.stringify(result)).not.toContain("internal database detail");
+    expect(result).not.toHaveProperty("sermons");
+    expect(result).not.toHaveProperty("welcomeMessages");
+    expect(result).not.toHaveProperty("announcements");
   });
 });
 

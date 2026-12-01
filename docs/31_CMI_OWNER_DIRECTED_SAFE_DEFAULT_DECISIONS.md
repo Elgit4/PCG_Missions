@@ -1,5 +1,7 @@
 # PCG Missions CMI — Owner-Directed Safe-Default Decision Baseline
 
+> **Scope precedence note — 29 November 2026.** The safe-default security decisions below remain useful only for the retained six-role, privacy, audit and authorization foundations. They do not override the later owner-directed module removals in [Document 49](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md). Any Calendar, Announcement, Sermon/Welcome-message, Service-Area, Ministry Reports or public Event Registration workflow described below is historical/superseded. The current runtime is Better Auth + Cloudflare Worker + EU D1; old Supabase-specific implementation references are historical.
+
 **Decision authority:** Product owner / project owner  
 **Decision date:** 11 November 2026  
 **Scope:** Interim implementation baseline for R-01–R-12 and D-01–D-13  

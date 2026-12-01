@@ -61,22 +61,15 @@ export async function readPublicContent(db: PublicContentDatabase, url: URL): Pr
     return row ? { ...row, social_links: parseJsonObject(row.social_links) } : null;
   }
 
+  if (!["daily-words", "tracts", "events"].includes(resource)) {
+    throw new PublicContentRequestError(404, "The requested public-content resource was not found.");
+  }
+
   const { limit, offset } = pagination(url);
   const slug = slugFilter(url.searchParams.get("slug"));
   const pageValues = [...slug.values, limit, offset];
 
   switch (resource) {
-    case "sermons":
-      return (await db.prepare(`
-        SELECT id, title, body, public_slug, published_at, created_at
-        FROM sermon
-        WHERE status = 'published'
-          AND (published_at IS NULL OR published_at <= ${PUBLICATION_WINDOW})
-          ${slug.sql}
-        ORDER BY COALESCE(published_at, created_at) DESC, id
-        LIMIT ? OFFSET ?
-      `).bind(...pageValues).all()).results ?? [];
-
     case "daily-words":
       return (await db.prepare(`
         SELECT id, title, body, publication_date, public_slug, published_at, created_at
@@ -99,28 +92,6 @@ export async function readPublicContent(db: PublicContentDatabase, url: URL): Pr
         ORDER BY COALESCE(published_at, created_at) DESC, id
         LIMIT ? OFFSET ?
       `).bind(...pageValues).all()).results ?? [];
-
-    case "welcome-messages":
-      return (await db.prepare(`
-        SELECT id, title, body, display_order, published_at, created_at
-        FROM welcome_message
-        WHERE status = 'published'
-          AND (published_at IS NULL OR published_at <= ${PUBLICATION_WINDOW})
-        ORDER BY display_order ASC, created_at DESC, id
-        LIMIT ? OFFSET ?
-      `).bind(limit, offset).all()).results ?? [];
-
-    case "announcements":
-      return (await db.prepare(`
-        SELECT id, title, body, published_at, created_at
-        FROM announcement
-        WHERE is_public = 1
-          AND status = 'published'
-          AND (publish_at IS NULL OR publish_at <= ${PUBLICATION_WINDOW})
-          AND (published_at IS NULL OR published_at <= ${PUBLICATION_WINDOW})
-        ORDER BY COALESCE(published_at, publish_at, created_at) DESC, id
-        LIMIT ? OFFSET ?
-      `).bind(limit, offset).all()).results ?? [];
 
     case "events":
       return (await db.prepare(`

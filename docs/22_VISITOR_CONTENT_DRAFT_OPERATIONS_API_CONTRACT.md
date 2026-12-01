@@ -1,5 +1,8 @@
 # PCG Missions — Visitor Content Draft Operations API Contract
 
+> **Retired from the active PCG Missions product scope (29 November 2026).** Sermon and Welcome-message draft operations are retired. The current Worker returns 404 for /api/v1/content/*; the public welcome paragraph is sourced from the church profile/static default, not a dedicated content manager. This document is retained as historical design/implementation reference only; its endpoints and capability grants must not be treated as active API contracts. See [Document 49 — Owner-Directed Product Scope](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md).
+
+
 **Baseline:** CMI Follow-up v2.1  
 **Status:** Cloudflare Worker implementation; existing Admin/Pastor branch grant only  
 **Backend workspace:** `cloudflare/src/index.ts`  

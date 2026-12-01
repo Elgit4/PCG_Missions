@@ -17,7 +17,6 @@ const baseProps = {
   canReadStaffDirectory: false,
   canManagePasswordResets: false,
   canAccessTeams: false,
-  canAccessReports: false,
   onOpenContacts: vi.fn(),
   onCreateContact: vi.fn(),
   onOpenFollowUp: vi.fn(),

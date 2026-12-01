@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Activity, AlertTriangle, BookOpen, CalendarClock, CalendarDays, CheckCircle2, ClipboardList, FileText, HandHeart, KeyRound, LogOut, Megaphone, MessageSquareText, MoreHorizontal, Network, Plus, RefreshCw, Search, ShieldCheck, Users, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, CalendarClock, CalendarDays, CheckCircle2, ClipboardList, HandHeart, KeyRound, LogOut, MessageSquareText, MoreHorizontal, Network, Plus, RefreshCw, Search, ShieldCheck, Users, XCircle } from "lucide-react";
 import { StaffNotificationCenter } from "./StaffNotificationCenter";
 import { canOpenStaffPage, getAvailableStaffPages, hasCapability, hasIdentityCapture, hasIdentityRead } from "../lib/capabilities";
 import type { ContactCreateInput, ContactRecord, FollowUpTask, StaffAccountCreateInput, StaffDirectoryEntry, StaffPasswordResetRequest, StaffRoleApprovalRequest, StaffSession, StandardStaffRoleCode, TaskCreateInput, TaskReassignmentInput, TeamRecord } from "../lib/cmi-api";
@@ -12,9 +12,6 @@ const OperationsWorkspace = lazy(async () => ({
 }));
 const TeamAdministrationWorkspace = lazy(async () => ({
   default: (await import("./TeamAdministrationWorkspace")).TeamAdministrationWorkspace,
-}));
-const MinistryReportsWorkspace = lazy(async () => ({
-  default: (await import("./MinistryReportsWorkspace")).MinistryReportsWorkspace,
 }));
 const PrayerRequestsWorkspace = lazy(async () => ({
   default: (await import("./PrayerRequestsWorkspace")).PrayerRequestsWorkspace,
@@ -29,7 +26,7 @@ const SmsSandboxWorkspace = lazy(async () => ({
   default: (await import("./SmsSandboxWorkspace")).SmsSandboxWorkspace,
 }));
 
-type Page = "Overview" | "Contacts" | "Follow-up" | "Events" | "Calendar" | "Announcements" | "Content" | "Teams & Areas" | "Prayer" | "Reports" | "Staff" | "Access requests" | "SMS sandbox";
+type Page = "Overview" | "Contacts" | "Follow-up" | "Events" | "Teams" | "Prayer" | "Staff" | "Access requests" | "SMS sandbox";
 type TaskStatusFilter = "all" | "open" | "in_progress" | "completed" | "cancelled" | "overdue" | "today" | "upcoming";
 interface StaffWorkspaceProps { api: CmiApiClient; session: StaffSession; onSignOut: () => Promise<void> }
 
@@ -84,21 +81,16 @@ function navigationIcon(item: Page, size = 18) {
     case "Contacts": return <Users size={size} strokeWidth={1.9} />;
     case "Follow-up": return <ClipboardList size={size} strokeWidth={1.9} />;
     case "Events": return <CalendarDays size={size} strokeWidth={1.9} />;
-    case "Calendar": return <CalendarClock size={size} strokeWidth={1.9} />;
-    case "Announcements": return <Megaphone size={size} strokeWidth={1.9} />;
-    case "Content": return <BookOpen size={size} strokeWidth={1.9} />;
-    case "Teams & Areas": return <Network size={size} strokeWidth={1.9} />;
+    case "Teams": return <Network size={size} strokeWidth={1.9} />;
     case "Prayer": return <HandHeart size={size} strokeWidth={1.9} />;
-    case "Reports": return <FileText size={size} strokeWidth={1.9} />;
+    case "SMS sandbox": return <MessageSquareText size={size} strokeWidth={1.9} />;
     case "Staff": return <Users size={size} strokeWidth={1.9} />;
     case "Access requests": return <KeyRound size={size} strokeWidth={1.9} />;
-    case "SMS sandbox": return <MessageSquareText size={size} strokeWidth={1.9} />;
   }
 }
 
 function navigationLabel(item: Page): string {
   if (item === "Follow-up") return "Follow-up tasks";
-  if (item === "Content") return "Visitor content";
   if (item === "Prayer") return "Prayer requests";
   return item;
 }
@@ -219,7 +211,6 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
 
 
 
-  const canTestSmsSandbox = hasCapability(session, "sms.sandbox.test", branchId);
   const canReadContacts = canOpenStaffPage(session, "Contacts", branchId);
   const canReadTasks = canOpenStaffPage(session, "Follow-up", branchId);
   const canCreateContacts = hasCapability(session, "contact.capture.create", branchId);
@@ -234,6 +225,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     (taskCreateGrant.scope_mode === "assigned" || taskCreateGrant.scope_mode === "branch");
   const canUpdateTasks = hasCapability(session, "followup.task.update.scoped", branchId);
   const canManagePasswordResets = hasCapability(session, "staff.password_reset.manage", branchId);
+  const canTestSmsSandbox = hasCapability(session, "sms.sandbox.test", branchId);
   const canReadStaffDirectory = hasCapability(session, "staff.directory.read", branchId);
   const canReadTeams = hasCapability(session, "team.read", branchId);
   const canAssignFollowUp = hasCapability(session, "followup.assign", branchId) && (canReadStaffDirectory || canReadTeams);
@@ -297,10 +289,10 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
   }, [session, branchId, canCreateContacts, canManagePasswordResets, canReadStaffDirectory, canTestSmsSandbox]);
   const navigationSections = [
     { label: "WORKSPACE", items: availablePages.filter((item) => ["Overview", "Contacts", "Follow-up"].includes(item)) },
-    { label: "MINISTRY", items: availablePages.filter((item) => ["Events", "Calendar", "Announcements", "Content", "Prayer", "Reports", "SMS sandbox"].includes(item)) },
-    { label: "ADMINISTRATION", items: availablePages.filter((item) => ["Teams & Areas", "Staff", "Access requests"].includes(item)) },
+    { label: "MINISTRY", items: availablePages.filter((item) => ["Events", "Prayer", "SMS sandbox"].includes(item)) },
+    { label: "ADMINISTRATION", items: availablePages.filter((item) => ["Teams", "Staff", "Access requests"].includes(item)) },
   ].filter((section) => section.items.length > 0);
-  const preferredMobilePages: Page[] = ["Overview", "Contacts", "Follow-up", "Calendar"];
+  const preferredMobilePages: Page[] = ["Overview", "Contacts", "Follow-up", "Events"];
   const mobilePrimaryPages = [
     ...preferredMobilePages.filter((item) => availablePages.includes(item)),
     ...availablePages.filter((item) => !preferredMobilePages.includes(item)),
@@ -452,6 +444,14 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
   const contactById = useMemo(() => new Map(contacts.map((contact) => [contact.id, contact])), [contacts]);
   const openTasks = tasks.filter((task) => task.status === "open" || task.status === "in_progress");
   const todayKey = new Intl.DateTimeFormat("en-CA", { timeZone: branchTimeZone }).format(new Date());
+  const overdueTaskCount = openTasks.filter(isOverdue).length;
+  const dueTodayTaskCount = openTasks.filter((task) =>
+    !!task.due_at &&
+    !isOverdue(task) &&
+    new Intl.DateTimeFormat("en-CA", { timeZone: branchTimeZone }).format(new Date(task.due_at)) === todayKey
+  ).length;
+  const inProgressTaskCount = tasks.filter((task) => task.status === "in_progress").length;
+  const unscheduledTaskCount = openTasks.filter((task) => !task.due_at).length;
   const filteredTasks = tasks.filter((task) => {
     if (taskStatusFilter === "overdue") return isOverdue(task);
     if (taskStatusFilter === "today") return !!task.due_at && new Intl.DateTimeFormat("en-CA", { timeZone: branchTimeZone }).format(new Date(task.due_at)) === todayKey && (task.status === "open" || task.status === "in_progress");
@@ -1012,7 +1012,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
           </div>
           <div className="cmi-topbar-actions">
             <StaffNotificationCenter api={api} branchId={branchId} onSessionExpired={expireSession} onNavigate={(target) => {
-              const destination = target === "followup_task" ? "Follow-up" : target === "event" ? "Events" : target === "ministry_report" ? "Reports" : null;
+              const destination = target === "followup_task" ? "Follow-up" : target === "event" ? "Events" : null;
               if (destination && availablePages.includes(destination)) setPage(destination);
             }} />
             <ThemeToggle />
@@ -1043,8 +1043,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
               canCreateTasks={canCreateTasks}
               canReadStaffDirectory={canReadStaffDirectory}
               canManagePasswordResets={canManagePasswordResets}
-              canAccessTeams={availablePages.includes("Teams & Areas")}
-              canAccessReports={availablePages.includes("Reports")}
+              canAccessTeams={availablePages.includes("Teams")}
               onOpenContacts={() => setPage("Contacts")}
               onCreateContact={() => { setPage("Contacts"); setShowContactForm(true); }}
               onOpenFollowUp={() => setPage("Follow-up")}
@@ -1223,6 +1222,16 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
               <label className="cmi-field-wide">Operational note <span>Do not enter pastoral narratives or sensitive identity data</span><textarea name="task_note" rows={3} maxLength={1000} /></label>
               <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => { setShowTaskForm(false); setTaskContactId(""); setTaskContactQuery(""); setTaskContactResults([]); }}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={saving}>{saving ? "Saving…" : "Create task"}</button></div>
             </form>}
+            <div className="cmi-followup-summary" role="group" aria-label="Follow-up workload summary">
+              <article><span>Open tasks</span><strong>{openTasks.length}</strong><small>Currently loaded</small></article>
+              <article className={overdueTaskCount > 0 ? "is-attention" : ""}><span>Overdue</span><strong>{overdueTaskCount}</strong><small>Need attention</small></article>
+              <article><span>Due today</span><strong>{dueTodayTaskCount}</strong><small>Not yet overdue</small></article>
+              <article><span>In progress</span><strong>{inProgressTaskCount}</strong><small>Being followed up</small></article>
+            </div>
+            <p className="cmi-followup-summary-note">
+              Counts cover the {tasks.length} tasks currently loaded in your access scope{tasksHasMore ? "; load more to include the remaining tasks." : "."}
+              {unscheduledTaskCount > 0 ? ` ${unscheduledTaskCount} open ${unscheduledTaskCount === 1 ? "task has" : "tasks have"} no due date.` : ""}
+            </p>
             <div className="cmi-followup-toolbar">
               <div className="cmi-operations-tabs" role="group" aria-label="Filter follow-up tasks">
                 {([
@@ -1326,14 +1335,10 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
             </div>
           </div>}
 
-          {page === "Teams & Areas" && availablePages.includes("Teams & Areas") && <TeamAdministrationWorkspace key={branchId + ":teams-areas"} branchId={branchId} api={api} session={session} onSessionExpired={expireSession} />}
-          {page === "Reports" && availablePages.includes("Reports") && <MinistryReportsWorkspace key={branchId + ":reports"} branchId={branchId} api={api} session={session} onSessionExpired={expireSession} />}
+          {page === "Teams" && availablePages.includes("Teams") && <TeamAdministrationWorkspace key={branchId + ":teams"} branchId={branchId} api={api} session={session} onSessionExpired={expireSession} />}
           {page === "Prayer" && availablePages.includes("Prayer") && <PrayerRequestsWorkspace key={branchId + ":prayer"} branchId={branchId} timeZone={branchTimeZone} api={api} onSessionExpired={expireSession} />}
-          {page === "Events" && availablePages.includes("Events") && <OperationsWorkspace key={branchId + ":events"} section="Events" branchId={branchId} timeZone={branchTimeZone} api={api} session={session} onSessionExpired={expireSession} />}
+          {page === "Events" && availablePages.includes("Events") && <OperationsWorkspace key={branchId + ":events"} branchId={branchId} timeZone={branchTimeZone} api={api} session={session} onSessionExpired={expireSession} />}
           {page === "SMS sandbox" && availablePages.includes("SMS sandbox") && <SmsSandboxWorkspace key={branchId + ":sms-sandbox"} branchId={branchId} api={api} onSessionExpired={expireSession} />}
-          {page === "Calendar" && availablePages.includes("Calendar") && <OperationsWorkspace key={branchId + ":calendar"} section="Calendar" branchId={branchId} timeZone={branchTimeZone} api={api} session={session} onSessionExpired={expireSession} />}
-          {page === "Announcements" && availablePages.includes("Announcements") && <OperationsWorkspace key={branchId + ":announcements"} section="Announcements" branchId={branchId} timeZone={branchTimeZone} api={api} session={session} onSessionExpired={expireSession} />}
-          {page === "Content" && availablePages.includes("Content") && <OperationsWorkspace key={branchId + ":content"} section="Content" branchId={branchId} timeZone={branchTimeZone} api={api} session={session} onSessionExpired={expireSession} />}
           {!canReadContacts && !canCreateContacts && page === "Contacts" && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>Contact access is not granted</h3><p>Your assigned role does not have permission to read contacts in your current scope.</p></div>}
           {!canReadTasks && page === "Follow-up" && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>Follow-up access is not granted</h3><p>Your assigned role does not have permission to read follow-up tasks in your current scope.</p></div>}
           {!availablePages.includes(page) && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>This section is unavailable</h3><p>Your session does not contain an active permission for this section.</p></div>}

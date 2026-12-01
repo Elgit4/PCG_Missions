@@ -1,71 +1,98 @@
-# CMI Follow-up — Implementation & Deployment Plan
+# PCG Missions — Implementation & Deployment Plan
 
-**Version:** 2.1 | **Status:** Proposed delivery baseline | **Parent:** [Master Product Specification](00_MASTER_PRODUCT_SPECIFICATION.md)
+**Current baseline:** 29 November 2026  
+**Scope authority:** [Document 49 — Owner-Directed Product Scope](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md)  
+**Runtime guide:** [Cloudflare Runtime](../cloudflare/README.md)
+
+This is the active implementation and release plan. Earlier Supabase/Vercel deployment plans are historical and must not be executed.
 
 ## 1. Delivery rules
-- Build to the CMI master specification, not the superseded two-role ChurchConnect drafts.
-- The GitHub repository is the project source of truth.
-- Use synthetic data during development; no real visitor/prayer data before formal church authorization.
-- Manual, bulk and automated SMS are in scope. WhatsApp automation, multi-church network, full offline mode and other future/held modules remain out of scope.
-- Do not apply legacy ChurchConnect migrations to a CMI production database.
-- Each phase exits only after its acceptance tests and documentation are updated.
 
-## 2. Phased implementation
+- Implement only retained product areas in Document 49.
+- Keep the six-role authorization model and enforce every capability/scope check in the Worker.
+- Keep public and staff data projections separate.
+- Keep D1 migrations forward-only. Do not edit applied migrations or use production for test fixtures.
+- Preserve historical report, service-area and attendee data until dependency and retention reviews are approved.
+- No production migration or deployment is implied by source changes, CI success or preview status.
+- No live SMS dispatch or provider-key rotation is allowed as part of routine testing or this cleanup.
 
-| Phase | Work package | Exit criteria |
-|---|---|---|
-| 0 | Requirements and governance | Church approves roles, capability matrix, branch scope, privacy, event rules and retention; product-owner-confirmed email/password lifecycle is implemented and technically verified |
-| 1 | UX and information architecture | Mobile-first staff/public prototypes reviewed; all role journeys represented |
-| 2 | Target data model and security | New CMI ERD/schema reviewed; RLS tests cover roles, multi-role combinations and record scopes |
-| 3 | Foundation and authentication | Staff email/password sign-in, temporary-password onboarding, forced first-login replacement, admin-reviewed reset, session revocation and audit verified |
-| 4 | Team, roles and settings | Multi-role assignment, team/area scope and event-specific team assignment work |
-| 5 | Contacts and field capture | Online capture, picker configuration, duplicate review/merge and contact history pass |
-| 6 | Limited offline support | Queued capture and previously opened event check-in sync reliably with retry/conflict handling |
-| 7 | Follow-up, prayer and care | Lists, tasks, overdue visibility, care outcomes and strict prayer isolation pass |
-| 8 | Events and public registration | Event setup, optional registration/transport, public registration, check-in and closeout pass |
-| 9 | Communications and SMS | Manual SMS, scoped bulk campaigns, approved automation triggers, consent/opt-out, queue, provider callbacks, delivery tracking and spend controls pass; WhatsApp automation remains out of scope |
-| 10 | Public visitor content | Profile, events, welcome messages, published sermons/daily words and digital tracts are public only when published |
-| 11 | Reports and administration | Daily/event/weekly reports, review states, team management and settings pass scope tests |
-| 12 | Hardening and pilot | Security, accessibility, mobile/browser, backup/restore and user-guide review complete |
-| 13 | Production release | Church approval, support owner, incident process and deployment checks signed off |
+## 2. Retained delivery sequence
 
-## 3. Required verification
-- Unit tests for validation, role combination, status transitions, sync idempotency and report calculations.
-- Database tests for foreign keys, uniqueness, RLS and sensitive record isolation.
-- API/Edge Function tests for authentication, authorization, public registration, merge, publication, offline sync and SMS send/callback endpoints.
-- SMS tests for consent, opt-out, role/scope authorization, bulk confirmation, idempotency, retries, webhook signature/replay protection, delivery status, rate limits and cost caps.
-- End-to-end tests for all six roles, including users holding multiple roles.
-- Public anonymous tests for event registration and published content.
-- Mobile tests on Android Chrome and iOS Safari, plus desktop Chrome/Edge/Firefox/Safari as supported.
-- Accessibility tests for keyboard, focus, labels, contrast and reduced motion.
-- Operational tests for queue recovery, event check-in reconciliation, backups, restore and account deactivation.
+1. Complete code-level removal of the seven owner-identified modules and update documentation.
+2. Validate retained Contacts, Follow-up, team assignment and handoff workflows.
+3. Validate assigned-only Prayer access and reason-coded/audited oversight.
+4. Validate Public Events, private flyer delivery and staff event assignment.
+5. Preserve staff attendance/check-in/closeout while designing a direct attendance workflow to replace the current attendee-registration dependency.
+6. Validate private internal notifications and operational dashboard summaries.
+7. Validate the public church profile, simple welcome introduction, Daily Word and digital resources.
+8. Validate six-role authentication, session refresh, password lifecycle, route denial and account administration.
+9. Verify PWA installability and confirm no protected operational data is cached offline.
+10. Exercise only Arkesel sandbox behavior in non-production; live dispatch stays disabled.
 
-## 4. Release gates
-A release is blocked by:
-- any cross-team/event/assignment data leak;
-- prayer request exposure to an unauthorized user;
-- plaintext password/temporary-credential storage or logging, exposed secrets, or insecure credential recovery;
-- duplicate contact creation on offline retry;
-- public exposure of draft/private content;
-- registration that bypasses event enablement or capacity;
-- reports/exports wider than the user's scope;
-- SMS sent to opted-out or out-of-scope recipients, duplicate sends, exposed provider secrets, unverified delivery callbacks or uncontrolled campaign spend;
-- claims that held capabilities are already available;
-- unreviewed legacy SQL migrations being treated as the new schema.
+## 3. Required automated verification
 
-## 5. Environments and secrets
-Use separate local, staging and production environments. A dedicated CMI Supabase project must be approved before hosted deployment; do not reuse SkillSprint or unrelated projects. Keep service-role and other privileged secrets server-side. Configure backups, access control, monitoring and documented recovery before production.
+- Frontend TypeScript type-check, lint, unit tests and production build.
+- Worker TypeScript type-check and route/security tests.
+- Full SQLite/D1 migration replay, trigger invariants, foreign-key checks and capability/grant tests.
+- Worker authorization tests for all six roles and branch/team/event/assignment scope.
+- Retired route tests proving a 404 response before D1 access.
+- Public-content tests proving only church profile, Public Events, Daily Word and digital resources are projected.
+- Tests proving public attendee creation, RSVP, QR registration and Transport are unavailable.
+- Tests for staff event attendance/check-in/closeout and all remaining dependencies on staff attendee records.
+- Private event-media authorization and signed URL expiry tests.
+- Authenticated acceptance for positive and negative user journeys.
 
-## 6. SMS provider readiness
-Before enabling production SMS, select and contract an SMS provider, verify Ghana sender-ID registration and applicable regulatory requirements with the provider/appropriate authority, confirm pricing/throughput/delivery receipts, configure server-side secrets, approve message templates and consent or other lawful-basis/opt-out wording, define recipient classes and quiet hours for each automation trigger, set campaign caps and budget alerts, and test STOP/opt-out and failed-delivery handling. Keep SMS disabled in environments without validated provider configuration. Do not assume a provider, sender ID or price.
+A passing unit suite or type-check does not prove the full application works end to end.
 
-## 7. Operational readiness
-Before pilot, train role representatives, publish the internal user guide, identify an app administrator/support contact, approve privacy/retention processes, test backup restoration and define how failed offline captures are recovered. Do not use live visitor data in screenshots, issue reports or test fixtures.
+## 4. Preview and production gates
+
+### Preview
+
+- Use the isolated preview D1 database and exact preview Worker/Pages origins.
+- Apply only the candidate forward-only migrations to the isolated preview environment.
+- Run current-head CI and authenticated acceptance.
+- Verify public, authenticated and unauthenticated route behavior.
+- Complete a synthetic-data restore rehearsal and confirm test data is removed or restored.
+- Do not configure or use production credentials in preview tests.
+- Do not send live SMS.
+
+### Production
+
+Production deployment is a separate owner-controlled operation. Before any production change:
+
+- Confirm current production D1 schema and migration ledger.
+- Confirm the six-role staff/credential preflight and active Admin/Pastor owner readiness.
+- Pass isolated authenticated acceptance and restore rehearsal.
+- Review the exact migration and Worker/Pages commits.
+- Use the guarded production workflow and its exact confirmation requirements.
+- Verify production health, session boundaries, public data allowlist and core authenticated journeys after deployment.
+
+Do not create a production authorization marker, dispatch a guarded production workflow, apply a migration, deploy a Worker/Pages build or change a secret without explicit owner approval.
+
+## 5. Environment and secret handling
+
+- Keep production and preview D1, Worker, Pages and media resources separate.
+- Keep Better Auth secrets, service credentials, Arkesel API keys and webhook signing secrets server-side.
+- Never store secrets in source, frontend variables, documentation, chat or CI logs.
+- Do not replace or rotate an existing Arkesel key without explicit approval.
+- Use synthetic contacts, staff identities, tasks and events for tests.
+- Keep private event media inside the private EU KV namespace and Worker-signed access path.
+
+## 6. SMS release gates
+
+Live SMS remains disabled. Sandbox testing must force sandbox mode and use non-production credentials/configuration. Before any future live activation, separately approve:
+
+- provider account/key and sender identity;
+- lawful basis/consent evidence, opt-out/suppression and contact preferences;
+- permitted recipient classes and explicit send capabilities;
+- approved templates and neutral content for sensitive workflows;
+- rate limits, idempotency, spend limits and provider delivery callbacks;
+- delivery audit, failure handling and operational support.
+
+## 7. Current implementation status source
+
+Use the active PR head, its exact GitHub workflow runs and the dated Cloudflare environment records as evidence. The source PR does not change production. A read-only Cloudflare D1 query on 29 November confirmed production schema 45 and preview schema 51. Preview already contains Arkesel migrations 0050 and 0051. PR #218 preserves those exact files and uses migration 0052 for scope cleanup. Check the current Cloudflare status document before making any release claim.
 
 ## 8. Change control
-Changes to roles, public registration, communication channels, offline scope, sensitive data access or future features require:
-1. a written change request;
-2. impact assessment across requirements, UI, database, RLS, tests and user guide;
-3. stakeholder approval;
-4. updated versioned documentation;
-5. implementation and verification before release.
+
+Any request to restore a retired module, add a new public write flow, expand a role's capability, enable offline data or enable live SMS requires documented owner approval, threat/privacy review, migration/API/UI updates, acceptance tests and separate release authorization.

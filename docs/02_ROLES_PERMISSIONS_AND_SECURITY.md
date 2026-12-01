@@ -1,151 +1,156 @@
-# CMI Follow-up — Roles, Permissions & Security
+# PCG Missions — Roles, Permissions & Security
 
-**Version:** 2.1 | **Status:** Security and authorization baseline | **Parent:** [Master Product Specification](00_MASTER_PRODUCT_SPECIFICATION.md)
+**Current baseline:** 29 November 2026  
+**Scope authority:** [Document 49 — Owner-Directed Product Scope](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md)  
+**Parent:** [Master Product Specification](00_MASTER_PRODUCT_SPECIFICATION.md)
 
 ## 1. Authorization principles
-- Six operational roles are defined by the CMI guide.
-- A user may hold more than one role; effective capabilities are combined.
-- Role membership does not by itself remove church, team, event, assignment or record-level restrictions.
-- Apply least privilege and deny by default.
-- UI visibility is not authorization. Enforce every read/write in trusted server-side logic and database RLS.
-- Sensitive prayer/care information has stricter rules than ordinary contact data.
-- Public visitor access is a separate anonymous surface limited to explicitly published/public records and enabled public event registration.
+
+- Deny by default and grant only the capabilities needed by retained workflows.
+- The six-role catalogue is fixed for the current product.
+- A user may hold multiple active roles; capabilities combine only where explicitly granted.
+- Effective access is still constrained by branch, team, event, assignment, record and sensitive-field scope.
+- The Cloudflare Worker is authoritative for business authorization. UI visibility is not authorization.
+- Sensitive prayer/pastoral records have stricter controls than ordinary contact data.
+- Anonymous public access is read-only and limited to allowlisted church profile, Public Events, Daily Word and digital resources.
 
 ## 2. Role catalogue
 
-| Role | Primary responsibility | Default scope described by the guide |
+| Role code | Display name | Primary responsibility |
 |---|---|---|
-| Admin / Pastor | Church-wide oversight and administration | Church-wide administration, team/settings, exports, oversight and privileged care workflows |
-| Coordinator | Coordinate church and event ministry operations | Event coordination, church contact access, follow-up, reports, announcements, prayer management and permitted team communication |
-| Team leader | Lead a ministry team | Team-scoped contacts/reports, event management, follow-up and team communication |
-| Field worker | Capture people and field activity | Field capture and own contact/report access |
-| Follow-up volunteer | Conduct assigned follow-up | Assigned/own contact follow-up and reports |
-| Prayer intercessor | Handle assigned prayer requests | Private messages and prayer requests specifically assigned to them |
+| admin_pastor | Admin/Pastor | Church-level account and staff governance, permitted team administration and explicitly granted oversight |
+| coordinator | Coordinator | Coordinate retained contact, follow-up, event and permitted ministry operations |
+| team_leader | Team Leader | Team-scoped follow-up and event staffing |
+| field_worker | Field Worker | Online field capture and authorised assigned contact work |
+| follow_up_volunteer | Follow-up Volunteer | Assigned follow-up tasks and permitted contact work |
+| prayer_intercessor | Prayer Intercessor | Read only prayer requests explicitly assigned to them |
 
-The descriptions are role intent, not a complete grant list. Do not infer unspecified privileges. Admin / Pastor is one combined role in this six-role baseline; splitting it into separate roles requires an approved change.
+These descriptions are not a grant list. Never infer a capability from a role's name or general responsibility.
 
-## 3. Multi-role behaviour
-- A person may have multiple active role assignments.
-- Effective capability set is the union of explicitly granted capabilities for active roles, subject to mandatory scope predicates.
-- Deny rules for sensitive records and explicit assignment constraints must not be bypassed by role union.
-- Removing/deactivating one role must recalculate effective permissions.
-- Audit every role/capability change with actor, target, before/after values and timestamp.
+## 3. Multi-role and scope behavior
 
-## 4. Required authorization dimensions
-Every protected operation must evaluate:
-1. authenticated staff identity and active account state;
-2. effective role/capability;
-3. church instance/branch boundary;
-4. team membership/leadership scope where relevant;
-5. event assignment/role where relevant;
-6. contact ownership/assignment or explicit sharing where relevant;
-7. specific prayer/care assignment and permitted oversight;
-8. publication state for public content.
+- A person may have multiple current role assignments.
+- Effective capabilities combine from active grants, subject to each grant's scope mode.
+- Revoking or ending a role assignment must recalculate effective access and revoke sessions where required.
+- A team role does not grant branch-wide access. A branch role does not bypass record-level or sensitive-field rules.
+- Event assignment is separate from general team membership.
+- Every role/capability change must be audited with actor, target, before/after state and timestamp.
 
-A role must never be used as a substitute for the remaining scope checks.
+## 4. Required authorization checks
+
+Every protected operation evaluates:
+
+1. Valid Better Auth session and active staff account.
+2. Exact active capability and scope mode.
+3. Active branch context and the staff member's current role assignment.
+4. Team membership/leadership where the resource is team-scoped.
+5. Event assignment and event role where the resource is event-scoped.
+6. Contact ownership, assignment or explicit share where relevant.
+7. Specific Prayer assignment or separate audited oversight capability.
+8. Resource publication state for anonymous public reads.
+
+Never use a frontend role label as a substitute for these checks.
 
 ## 5. Sensitive pastoral records
-- Prayer request details and care notes are restricted.
-- A prayer intercessor can access only requests assigned to them.
-- Unassigned requests are visible only to roles permitted to review them.
-- Admin/Pastor privileged workflows require explicit authorization and must be audited.
-- Avoid exposing sensitive content in notifications, logs, exports, search snippets or support diagnostics.
-- Record expiry, answered status and removal actions without leaking the underlying request to unauthorized users.
 
-## 6. Public/staff boundary
-Anonymous visitors may see:
-- configured public church profile and visitor description;
-- active public events and public registration pages when enabled;
-- published sermons and daily words;
-- published digital tracts and welcome messages;
-- configured social, WhatsApp and church contact links.
+- Prayer narratives and pastoral-care notes are restricted.
+- Prayer Intercessors can read only requests currently assigned to them.
+- Privileged oversight requires an explicitly granted oversight capability, an allowlisted reason code and an append-only audit record.
+- Do not copy pastoral narratives into ordinary contact notes, follow-up task notes, notification payloads, SMS, logs or support diagnostics.
+- A missing capability must fail closed. Do not silently fall back to Admin access.
 
-Anonymous visitors must not see:
-- staff directory or private member details;
-- contact records, follow-up lists, assignments or reports;
-- prayer requests, care notes or pastoral records;
-- unpublished/draft visitor content;
-- private event team assignments or staff-only check-in data.
+## 6. Public and staff boundary
 
-Public registration endpoints must validate event state, allowed fields, capacity and abuse controls without granting public access to the staff contact directory.
+Anonymous visitors may read only:
 
-## 7. Authentication and password security
+- Configured public church profile and simple welcome introduction.
+- Published Public Events and allowlisted event details/flyer.
+- Published Daily Word.
+- Published digital resources and configured public contact links.
 
-Staff sign in using email and password through Supabase Auth. Passwords are managed and hashed only by Supabase Auth; the application must not create a parallel password store or custom token issuer.
+Anonymous visitors cannot read:
 
-- Admin/Pastor provisions accounts through trusted server-side operations.
-- Initial access and approved resets use cryptographically random, short-lived temporary passwords delivered only to the verified account email.
-- The first authenticated action after temporary-password sign-in is to set a private permanent password; workspace APIs remain gated until this is complete.
-- Administrators never see, choose or store a staff member's permanent password.
-- Forgot-password responses must not reveal whether an account exists. Requests are rate-limited, audited and reviewed by Admin/Pastor.
-- Reset, deactivation and suspected compromise must revoke other active sessions.
-- Never log credentials, place them in URLs, return them to admin clients, or expose service-role keys to the browser.
-- Apply request throttling, generic failure responses, TLS and secure session handling.
-## 8. Offline data protection
-- Queue only the approved capture payload and required picker metadata.
-- Minimize personal data stored on the device.
-- Protect local data using platform-appropriate storage controls; do not cache prayer/care details in the field queue.
-- Bind queued records to the authenticated user/device context and validate again on sync.
-- Clear or protect queued data on sign-out according to an approved recovery policy; do not silently delete unsynced work.
-- Use idempotency keys and audit successful synchronization.
-- Previously opened event check-in data must have an explicit expiry and access boundary.
+- Staff directory, role assignments or private account information.
+- Contact records, phone/email identity fields, notes, follow-up tasks or assignments.
+- Prayer requests or pastoral records.
+- Draft/unpublished content.
+- Event staff assignments, attendee lists, attendance, check-in or closeout data.
+
+There are no public RSVP, visitor self-registration, QR registration or attendee write endpoints.
+
+## 7. Authentication and session security
+
+The active application uses Better Auth through the Cloudflare Worker. The browser communicates through same-origin authentication routes and secure HttpOnly session cookies. Supabase Auth is not the active sign-in provider.
+
+- Staff accounts are provisioned by an authorised administrator.
+- First-login temporary credentials are short-lived and must be replaced with a private permanent password.
+- Passwords are handled by Better Auth and must never be stored or logged in plaintext by application code.
+- Recovery follows the administrator-mediated process and must not reveal whether an account exists.
+- Reset, deactivation and suspected compromise must revoke other active sessions according to the account lifecycle.
+- Never return credentials or reset secrets to an administrator's client after initial one-time handoff.
+- Apply request throttling, generic failure responses, TLS, secure cookie settings and audit events.
+
+## 8. PWA and offline data protection
+
+The PWA installable shell is retained, but protected operational data is online-only.
+
+- Do not cache contacts, staff profiles, follow-up tasks, Prayer records, attendance, private event data, API responses or credentials for offline access.
+- Do not provide queued offline contact capture or offline event check-in.
+- A request requiring protected data must have a valid online session and pass current Worker authorization.
 
 ## 9. Database and API controls
-- Enable RLS on every exposed table.
-- Use server-side checks for privileged workflows and public registration.
-- Keep service-role/secret keys server-side only.
-- Avoid security-definer functions unless specifically justified, narrowly scoped, reviewed and tested.
-- Protect views against RLS bypass (for supported Postgres versions, use security-invoker views).
-- UPDATE policies require both USING and WITH CHECK predicates.
-- Test negative access cases for every role and scope.
-- Audit privileged access, merges, exports, publication, account changes and permission changes.
+
+- Keep Cloudflare D1 as the primary application database and access it through trusted Worker routes.
+- Use parameterized SQL and allowlisted response projections.
+- Retired Calendar, Announcement, Sermon/Welcome-message, Ministry Reports and Service-Area API prefixes return 404 before D1 access.
+- Inactive capabilities cannot authorize a request; historical capability/grant rows may be retained for audit and migration traceability.
+- Do not delete historical report/service-area data until foreign keys, audit and retention requirements are separately reviewed.
+- Public-content projection is read-only and explicitly allowlisted.
+- Never expose private KV objects by public object URLs.
+- Test negative access for every role and relevant scope combination.
 
 ## 10. SMS authorization and privacy
-- SMS permissions are explicit capabilities, not implicit privileges of every role. Define separate capabilities for individual send, campaign create, campaign approve/send, automation configure/pause and delivery-log access.
-- Admin/Pastor owns provider/sender configuration and church-wide oversight. Coordinator may manage church-scoped campaigns and approved automation where granted. Team leaders are limited to their teams/events. Field workers and follow-up volunteers may send individual SMS only where expressly granted. Prayer intercessors do not receive broad messaging privileges from their prayer role.
-- Evaluate role, active account, contact/team/event scope, consent and suppression status again at send time. A recipient list cached in the UI is not authorization.
-- Provider credentials and signing secrets remain server-side. Use a narrow server endpoint/Edge Function and never permit browser clients to call the provider directly.
-- Do not expose message bodies or recipient phone numbers in broad audit views. Restrict content access and mask numbers where practical.
-- SMS must never contain prayer details, pastoral notes, confidential care narratives, credentials or authentication codes. Sensitive pastoral workflows may send only neutral, non-revealing wording when explicitly approved.
-- Protect webhook callbacks with provider signature verification, replay protection and idempotent status updates. Treat callback payloads as untrusted.
-- Enforce rate limits, per-campaign caps, duplicate prevention, retry ceilings and spend controls. Record who approved and initiated each bulk send.
-- Maintain consent evidence and a suppression/opt-out ledger. Opt-out must take effect before subsequent sends; define handling for legally required service messages separately with counsel/provider.
-- Keep delivery events append-only or auditable; distinguish queued, accepted/submitted, delivered, failed and undeliverable states.
+
+- Live SMS dispatch remains disabled.
+- The Arkesel integration under review is sandbox-only and must force sandbox mode in every test.
+- Provider credentials and webhook signing secrets remain server-side Worker secrets.
+- Do not rotate/replace the current provider key without explicit owner approval.
+- If live messaging is separately enabled in the future, it requires explicit send capability, contact scope, consent/opt-out, sender identity, approved content, rate/cost limits, idempotency and delivery audit.
+- Do not send Prayer narratives, pastoral notes, credentials or secrets.
+- WhatsApp automation and broadcast announcements are not included.
 
 ## 11. Security acceptance matrix
 
 | Test | Expected result |
 |---|---|
-| Field worker requests unrelated contact by ID | Denied |
-| Team leader accesses another team's restricted record | Denied unless explicitly shared/authorized |
-| Intercessor requests another intercessor's prayer | Denied |
-| Intercessor requests unassigned prayer | Denied unless separately permitted |
-| Coordinator opens event outside permitted scope | Denied |
-| Anonymous visitor requests unpublished sermon | Denied |
-| Anonymous visitor requests contact directory | Denied |
-| Deactivated staff member reuses old session | Revoked/denied after server-side validation policy |
-| Multi-role user accesses a permitted module | Allowed only within scope predicates |
-| Client forges role metadata | No privilege change |
-| Replayed offline capture sync | No duplicate record |
-| Staff member sends SMS outside contact/team scope | Denied and audited |
-| Bulk campaign includes opted-out recipient | Recipient is excluded before dispatch; no message is sent to that recipient |
-| Client attempts direct provider call or reads provider secret | Impossible / denied |
-| Forged or replayed provider delivery webhook | Rejected or idempotently ignored |
-| Automated trigger is disabled | No SMS is queued or sent |
-| Unauthorized export | Denied and audited where attempted |
+| Unauthenticated staff API request | Denied |
+| Deactivated staff session reused | Revoked/denied |
+| Field Worker requests unrelated contact by ID | Denied |
+| Team Leader accesses another team's restricted record | Denied |
+| Prayer Intercessor requests another intercessor's Prayer record | Denied |
+| Prayer Intercessor requests unassigned Prayer record | Denied |
+| Oversight read without reason code or grant | Denied and no narrative returned |
+| Client forges role/capability metadata | No privilege change |
+| Anonymous visitor requests unpublished Event | Not found/denied |
+| Anonymous visitor attempts RSVP/attendee creation | Not found/denied |
+| Anonymous visitor requests contact or attendee directory | Denied |
+| Retired Calendar/Announcements/Content/Reports/Areas route requested | 404 before D1 access |
+| Retired capability is presented to Worker authorization | Denied |
+| Staff task handoff targets an inactive/out-of-scope user/team | Denied |
+| Arkesel sandbox test omits or disables sandbox mode | Request rejected; no live dispatch |
+| Routine CI or preview deploy attempts a live SMS | No live provider request |
+| Private event-media object requested without valid signed access | Denied |
 
-## 12. Detailed capability matrix
+## 12. Capability catalogue and change control
 
-A proposed action-level catalogue, role grant matrix, scope vocabulary, sensitive-field restrictions, SMS separation-of-duties rules and 24 negative/positive authorization test cases are maintained in [07 — Role, Capability & Scope Matrix Proposal](07_ROLE_CAPABILITY_AND_SCOPE_MATRIX_PROPOSAL.md). It is not yet approved. Resolve its R-01 through R-12 decisions before encoding conditional grants in database policies. The physical PostgreSQL design maps each unresolved decision to a schema and safe-default consequence in [08 — Physical PostgreSQL Database Schema Proposal](08_CMI_PHYSICAL_DATABASE_SCHEMA_PROPOSAL.md). The broader consistency review and remaining approval gates are in [09 — Database Design Validation Report](09_DATABASE_DESIGN_VALIDATION_REPORT.md). The planned table-by-table RLS policy expectations and negative authorization test catalogue are in [12 — RLS Policy & Security Test Plan](12_RLS_POLICY_AND_SECURITY_TEST_PLAN.md); they are not implemented or executed.
+The D1 capability catalogue and role-capability grants are the source of authorization. The presence of an inactive catalogue row is historical metadata, not permission. PR #218 adds a forward-only migration to deactivate capabilities for retired modules while preserving their records and grant history.
 
-## 13. Open approval items
-- Detailed capability-by-role matrix and privileged Admin/Pastor exceptions.
-- PIN length, expiry, reset/reissue, recovery and lockout policy.
-- Branch scoping semantics within the single configured church instance.
-- Data retention, deletion and subject-request workflow.
-- Offline queue encryption, sign-out behaviour and expiry.
-- SMS provider selection, credentials custody, sender-ID registration and Ghana regulatory/provider requirements.
-- SMS consent or other approved lawful-basis evidence, opt-out keyword and suppression policy, message retention, quiet hours and any permitted service-message exceptions.
-- Capability matrix for manual sends, bulk campaign creation/approval, automation configuration and delivery-log visibility; per-campaign caps and spend limits.
-- Recipient class and lawful basis for each automated SMS trigger, including whether follow-up reminders target staff assignees or contacts.
-- Public registration abuse prevention and consent wording.
+A scope change that adds a module or expands permissions requires explicit product-owner approval, a capability/security review, migration and test updates, and release control. Do not reintroduce the removed modules simply because old PostgreSQL proposals or API contracts contain their names.
+
+## 13. Outstanding governance gates
+
+- Final authenticated browser acceptance for all retained roles and workflows.
+- Church-approved data retention, correction, deletion and subject-request procedures.
+- Privacy/controller compliance and notice before loading real congregant data.
+- Provider, sender, consent and suppression approval before any live SMS.
+- Restore/backup verification and operational support procedures.

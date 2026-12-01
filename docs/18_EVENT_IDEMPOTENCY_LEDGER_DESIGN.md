@@ -1,5 +1,7 @@
 # CMI Follow-up — Event Idempotency Ledger Design
 
+> **Historical design only — superseded 29 November 2026.** This document describes the earlier PostgreSQL/Supabase event-registration ledger, not the current Cloudflare D1 implementation. Public registration/RSVP and Transport are excluded. The retained staff attendance/check-in/closeout workflow uses the current D1 migrations and Cloudflare Worker code. Do not execute or reuse the legacy SQL as a deployment guide. See [Document 49](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md) and [Cloudflare Runtime](../cloudflare/README.md).
+
 **Status:** Ledger schema and server-side helper merged to `main`; not a deployed endpoint or approved operational policy  
 **Related:** [Event Transaction API Contract](17_EVENT_TRANSACTION_API_CONTRACT.md), [Stakeholder Decision Register](11_CMI_STAKEHOLDER_DECISION_REGISTER.md), [PR #8](https://github.com/Elgit4/PCG_Missions/pull/8)
 

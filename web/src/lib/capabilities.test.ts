@@ -47,7 +47,7 @@ describe("capability-driven staff navigation", () => {
     expect(getAvailableStaffPages(baseSession)).toEqual([]);
   });
 
-  it("opens Prayer only with its assigned-read capability and keeps reports separately gated", () => {
+  it("opens Prayer only with its assigned-read capability", () => {
     const assignedPrayerAccess = {
       ...baseSession,
       capabilities: [
@@ -63,56 +63,14 @@ describe("capability-driven staff navigation", () => {
     expect(canOpenStaffPage(assignedPrayerAccess, "Prayer", "branch-a")).toBe(true);
     expect(canOpenStaffPage(assignedPrayerAccess, "Prayer", "branch-b")).toBe(false);
     expect(canOpenStaffPage(broadReadOnly, "Prayer", "branch-a")).toBe(false);
-    expect(canOpenStaffPage(assignedPrayerAccess, "Reports", "branch-a")).toBe(false);
     expect(getAvailableStaffPages(assignedPrayerAccess, "branch-a")).toContain("Prayer");
   });
 
-  it("opens ministry reports only with the scoped read or review grants", () => {
-    const ownReportAccess = {
-      ...baseSession,
-      capabilities: [
-        { code: "report.read.scoped", scope_mode: "self", branch_id: "branch-a" },
-      ],
-    };
-    const teamReportAccess = {
-      ...baseSession,
-      capabilities: [
-        { code: "report.review.scoped", scope_mode: "team", branch_id: "branch-a" },
-      ],
-    };
-    const branchReportAccess = {
-      ...baseSession,
-      capabilities: [
-        { code: "report.review.scoped", scope_mode: "branch", branch_id: "branch-a" },
-      ],
-    };
-    const submitOnly = {
-      ...baseSession,
-      capabilities: [
-        { code: "report.submit.scoped", scope_mode: "self", branch_id: "branch-a" },
-      ],
-    };
-    const prayerIntercessor = {
-      ...baseSession,
-      roles: [{ code: "prayer_intercessor", name: "Prayer Intercessor", branch_id: "branch-a" }],
-      capabilities: [],
-    };
-
-    expect(canOpenStaffPage(ownReportAccess, "Reports", "branch-a")).toBe(true);
-    expect(canOpenStaffPage(teamReportAccess, "Reports", "branch-a")).toBe(true);
-    expect(canOpenStaffPage(branchReportAccess, "Reports", "branch-a")).toBe(true);
-    expect(canOpenStaffPage(ownReportAccess, "Reports", "branch-b")).toBe(false);
-    expect(canOpenStaffPage(submitOnly, "Reports", "branch-a")).toBe(false);
-    expect(canOpenStaffPage(prayerIntercessor, "Reports", "branch-a")).toBe(false);
-    expect(getAvailableStaffPages(ownReportAccess, "branch-a")).toContain("Reports");
-  });
-
-  it("opens Teams & Areas for read-only branch and team directory grants", () => {
+  it("opens Teams for read-only branch and team directory grants", () => {
     const coordinatorRead = {
       ...baseSession,
       capabilities: [
         { code: "team.read", scope_mode: "branch", branch_id: "branch-a" },
-        { code: "area.read", scope_mode: "branch", branch_id: "branch-a" },
       ],
     };
     const teamLeaderRead = {
@@ -120,24 +78,23 @@ describe("capability-driven staff navigation", () => {
       roles: [{ code: "team_leader", name: "Team Leader", branch_id: "branch-a" }],
       capabilities: [
         { code: "team.read", scope_mode: "team", branch_id: "branch-a" },
-        { code: "area.read", scope_mode: "team", branch_id: "branch-a" },
       ],
     };
 
-    expect(canOpenStaffPage(coordinatorRead, "Teams & Areas", "branch-a")).toBe(true);
-    expect(canOpenStaffPage(teamLeaderRead, "Teams & Areas", "branch-a")).toBe(true);
-    expect(canOpenStaffPage(coordinatorRead, "Teams & Areas", "branch-b")).toBe(false);
-    expect(getAvailableStaffPages(teamLeaderRead, "branch-a")).toContain("Teams & Areas");
+    expect(canOpenStaffPage(coordinatorRead, "Teams", "branch-a")).toBe(true);
+    expect(canOpenStaffPage(teamLeaderRead, "Teams", "branch-a")).toBe(true);
+    expect(canOpenStaffPage(coordinatorRead, "Teams", "branch-b")).toBe(false);
+    expect(getAvailableStaffPages(teamLeaderRead, "branch-a")).toContain("Teams");
   });
 
-  it("shows Teams & Areas only with an explicit branch management grant", () => {
+  it("shows Teams only with an explicit team management grant", () => {
     const noGrant = { ...baseSession, capabilities: [] };
     const teamGrant = { ...baseSession, capabilities: [{ code: "team.manage", scope_mode: "branch", branch_id: "branch-a" }] };
     const areaGrant = { ...baseSession, capabilities: [{ code: "area.manage", scope_mode: "branch", branch_id: "branch-a" }] };
-    expect(canOpenStaffPage(noGrant, "Teams & Areas", "branch-a")).toBe(false);
-    expect(canOpenStaffPage(teamGrant, "Teams & Areas", "branch-a")).toBe(true);
-    expect(canOpenStaffPage(areaGrant, "Teams & Areas", "branch-a")).toBe(true);
-    expect(canOpenStaffPage(teamGrant, "Teams & Areas", "branch-b")).toBe(false);
+    expect(canOpenStaffPage(noGrant, "Teams", "branch-a")).toBe(false);
+    expect(canOpenStaffPage(teamGrant, "Teams", "branch-a")).toBe(true);
+    expect(canOpenStaffPage(areaGrant, "Teams", "branch-a")).toBe(false);
+    expect(canOpenStaffPage(teamGrant, "Teams", "branch-b")).toBe(false);
   });
 
   it("allows coordinator and Team Leader directory browsing without granting management controls", () => {
@@ -146,7 +103,6 @@ describe("capability-driven staff navigation", () => {
       roles: [{ code: "coordinator", name: "Coordinator", branch_id: "branch-a" }],
       capabilities: [
         { code: "team.read", scope_mode: "branch", branch_id: "branch-a" },
-        { code: "area.read", scope_mode: "branch", branch_id: "branch-a" },
       ],
     };
     const teamLeaderReadOnly = {
@@ -162,10 +118,10 @@ describe("capability-driven staff navigation", () => {
       capabilities: [],
     };
 
-    expect(canOpenStaffPage(coordinatorReadOnly, "Teams & Areas", "branch-a")).toBe(true);
-    expect(canOpenStaffPage(teamLeaderReadOnly, "Teams & Areas", "branch-a")).toBe(true);
-    expect(canOpenStaffPage(fieldWorker, "Teams & Areas", "branch-a")).toBe(false);
-    expect(canOpenStaffPage(teamLeaderReadOnly, "Teams & Areas", "branch-b")).toBe(false);
+    expect(canOpenStaffPage(coordinatorReadOnly, "Teams", "branch-a")).toBe(true);
+    expect(canOpenStaffPage(teamLeaderReadOnly, "Teams", "branch-a")).toBe(true);
+    expect(canOpenStaffPage(fieldWorker, "Teams", "branch-a")).toBe(false);
+    expect(canOpenStaffPage(teamLeaderReadOnly, "Teams", "branch-b")).toBe(false);
   });
 
   it("shows event drafts only with event read or management grants", () => {
@@ -177,21 +133,6 @@ describe("capability-driven staff navigation", () => {
     expect(canOpenStaffPage(manageGrant, "Events", "branch-a")).toBe(true);
   });
 
-  it("keeps calendar, announcement and draft-content pages separately permissioned", () => {
-    const session = {
-      ...baseSession,
-      capabilities: [
-        { code: "calendar.read.scoped", scope_mode: "branch", branch_id: "branch-a" },
-        { code: "announcement.create.scoped", scope_mode: "branch", branch_id: "branch-a" },
-        { code: "content.manage.draft", scope_mode: "branch", branch_id: "branch-a" },
-      ],
-    };
-    expect(canOpenStaffPage(session, "Calendar", "branch-a")).toBe(true);
-    expect(canOpenStaffPage(session, "Announcements", "branch-a")).toBe(true);
-    expect(canOpenStaffPage(session, "Content", "branch-a")).toBe(true);
-    expect(canOpenStaffPage(session, "Announcements", "branch-b")).toBe(false);
-  });
-
   it("checks identity visibility separately from contact directory access", () => {
     const session = {
       ...baseSession,
@@ -199,6 +140,19 @@ describe("capability-driven staff navigation", () => {
     };
     expect(hasIdentityRead(session, "branch-a")).toBe(true);
     expect(hasIdentityRead(session, "branch-b")).toBe(false);
+  });
+
+  it("keeps the removed modules out of the active navigation candidates", () => {
+    const available = getAvailableStaffPages({
+      ...baseSession,
+      capabilities: [
+        { code: "calendar.read.scoped", scope_mode: "branch", branch_id: "branch-a" },
+        { code: "announcement.create.scoped", scope_mode: "branch", branch_id: "branch-a" },
+        { code: "content.manage.draft", scope_mode: "branch", branch_id: "branch-a" },
+        { code: "report.read.scoped", scope_mode: "self", branch_id: "branch-a" },
+      ],
+    }, "branch-a");
+    expect(available).toEqual(["Overview"]);
   });
 
   it("does not open an inactive staff session", () => {

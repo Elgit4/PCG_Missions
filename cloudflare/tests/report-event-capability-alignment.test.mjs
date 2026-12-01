@@ -5,24 +5,33 @@ import test from "node:test";
 const worker = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
 const migration = readFileSync(new URL("../migrations/0046_restore_report_and_event_capabilities.sql", import.meta.url), "utf8");
 
-test("typed report routes consume the canonical scoped capability catalogue", () => {
-  const start = worker.indexOf("async function handleReportOperations(");
-  assert.ok(start >= 0);
-  const report = worker;
-  assert.match(report, /report\.submit\.scoped/);
-  assert.match(report, /report\.read\.scoped/);
-  assert.match(report, /report\.review\.scoped/);
-  assert.doesNotMatch(report, /report\.(?:submit\.own|read\.own|review\.branch|review\.team)/);
-});
+
 
 test("event closeout routes use active canonical submit and review capabilities", () => {
   const start = worker.indexOf("async function handleEventWorkspaceOperations(");
-  const end = worker.indexOf("\nasync function handleReportOperations", start + 1);
+  const end = worker.indexOf("\nfunction hasScopedGrant", start + 1);
   assert.ok(start >= 0 && end > start);
   const events = worker.slice(start, end);
   assert.match(events, /event\.closeout\.submit/);
   assert.match(events, /event\.closeout\.review/);
   assert.doesNotMatch(events, /events\.closeout\.review|events\.checkin/);
+});
+
+
+test("excluded Transport data is not queried or exposed by retained Events and closeout", () => {
+  assert.doesNotMatch(worker, /FROM\s+transport_reservation/i);
+
+  const eventColumns = worker.match(/const EVENT_RESPONSE_COLUMNS="([^"]+)";/)?.[1];
+  assert.ok(eventColumns, "event response projection must be explicit");
+  assert.doesNotMatch(eventColumns, /transport_enabled/i);
+
+  const closeoutColumns = worker.match(/const EVENT_CLOSEOUT_RESPONSE_COLUMNS="([^"]+)";/)?.[1];
+  assert.ok(closeoutColumns, "closeout response projection must be explicit");
+  assert.doesNotMatch(closeoutColumns, /transport/i);
+
+  // The legacy D1 column remains for schema compatibility, but is never
+  // calculated from a reservation table or returned to staff clients.
+  assert.match(worker, /transport_seat_count=0/);
 });
 
 test("event check-in database authorization follows explicit event assignments", () => {
@@ -32,17 +41,4 @@ test("event check-in database authorization follows explicit event assignments",
   assert.doesNotMatch(migration, /c\.code IN \('events\.checkin','events\.manage'\)/);
 });
 
-test("migration restores least-privilege report and closeout grants", () => {
-  for (const grant of [
-    "('admin_pastor','report.review.scoped','branch')",
-    "('coordinator','report.review.scoped','branch')",
-    "('team_leader','report.review.scoped','team')",
-    "('field_worker','report.submit.scoped','self')",
-    "('follow_up_volunteer','report.submit.scoped','self')",
-    "('admin_pastor','event.closeout.submit','branch')",
-    "('admin_pastor','event.closeout.review','branch')",
-    "('coordinator','event.closeout.review','branch')",
-  ]) assert.ok(migration.includes(grant), "Missing grant " + grant);
-  assert.match(migration, /schema_version=46/);
-  assert.ok(migration.includes("environment IN ('non-production','production')"));
-});
+

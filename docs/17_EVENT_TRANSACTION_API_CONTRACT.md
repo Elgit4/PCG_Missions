@@ -1,5 +1,7 @@
 # CMI Follow-up — Event Transaction API Contract
 
+> **Historical design only — superseded 29 November 2026.** This Supabase/PostgreSQL proposal describes public/staff registration and Transport concepts that are not part of the current product. Public Event discovery remains; public RSVP, attendee intake, QR registration and Transport are excluded. Staff attendance/check-in/closeout remains in the Cloudflare Worker and is not governed by the old Supabase contract. Do not deploy or implement endpoints from this document. See [Document 49](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md), [current functional requirements](01_FUNCTIONAL_REQUIREMENTS_AND_WORKFLOWS.md) and [Cloudflare Worker](../cloudflare/src/index.ts).
+
 **Baseline:** CMI Follow-up v2.1  
 **Status:** Engineering contract proposal; not an implementation or policy approval  
 **Depends on:** `supabase-cmi/schema-drafts/events_attendance_public_content.sql`, stakeholder decisions D-05, D-06, D-13 and applicable R-01–R-12  
