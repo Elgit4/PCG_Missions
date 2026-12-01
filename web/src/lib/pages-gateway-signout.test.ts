@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { onRequest } from "../../functions/api/[[path]]";
 
-const pageUrl = "https://pcg-missions.pages.dev/api/auth/sign-out";
 const workerOrigin = "https://pcg-missions-api-production.example.workers.dev";
 const sessionCookie = "__Secure-better-auth.session_token=private-session-token";
 
