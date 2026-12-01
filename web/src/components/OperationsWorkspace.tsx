@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   CalendarDays,
+  Globe,
   Pencil,
   Plus,
   RefreshCw,
@@ -8,7 +9,6 @@ import {
   Trash2,
   X,
   Users,
-  ClipboardList,
   ClipboardCheck,
 } from "lucide-react";
 import {
@@ -20,7 +20,7 @@ import { hasCapability } from "../lib/capabilities";
 import { formatBranchDate, toBranchLocalInput, branchLocalInputToIso } from "../lib/branch-time";
 import { formatApplicationError } from "../lib/error-messages";
 import { EventAssignmentsPanel } from "./EventAssignmentsPanel";
-import { EventRegistrationsPanel } from "./EventRegistrationsPanel";
+import { EventAttendancePanel } from "./EventAttendancePanel";
 import { EventCloseoutPanel } from "./EventCloseoutPanel";
 
 interface OperationsWorkspaceProps {
@@ -59,7 +59,7 @@ export function OperationsWorkspace({
   const [flyerPreview, setFlyerPreview] = useState<string | null>(null);
   const [existingFlyerUrl, setExistingFlyerUrl] = useState<string | null>(null);
   const [assignmentEvent, setAssignmentEvent] = useState<EventDraftRecord | null>(null);
-  const [registrationEvent, setRegistrationEvent] = useState<EventDraftRecord | null>(null);
+  const [attendanceEvent, setAttendanceEvent] = useState<EventDraftRecord | null>(null);
   const [closeoutEvent, setCloseoutEvent] = useState<EventDraftRecord | null>(null);
   const loadVersion = useRef(0);
   const flyerPreviewRequest = useRef(0);
@@ -74,7 +74,6 @@ export function OperationsWorkspace({
 
   const canRead = hasCapability(session, "event.read.scoped", branchId);
 
-  const canManageRegistrations = hasCapability(session, "event.registration.manage.scoped", branchId);
   const canCheckIn = hasCapability(session, "event.checkin.scoped", branchId);
   const canSubmitCloseout = hasCapability(session, "event.closeout.submit", branchId);
   const canReviewCloseout = hasCapability(session, "event.closeout.review", branchId);
@@ -184,14 +183,6 @@ export function OperationsWorkspace({
         const end = branchLocalInputToIso(String(form.get("ends_at") ?? ""), timeZone);
         if (!start || !end) throw new Error("Enter valid start and end times in the selected local time zone.");
         if (Date.parse(end) <= Date.parse(start)) throw new Error("The event end must be later than its start.");
-        const capacityValue = String(form.get("capacity") ?? "").trim();
-        const capacity = capacityValue === "" ? null : Number(capacityValue);
-        if (
-          capacity !== null &&
-          (!Number.isSafeInteger(capacity) || capacity < 1 || capacity > 2147483647)
-        ) {
-          throw new Error("Capacity must be a positive whole number.");
-        }
         const input = {
           title: String(form.get("title") ?? "").trim(),
           description: String(form.get("description") ?? "").trim() || null,
@@ -199,7 +190,6 @@ export function OperationsWorkspace({
           ends_at: end,
           timezone: timeZone,
           location: String(form.get("location") ?? "").trim() || null,
-          capacity,
         };
         let savedEventId = editingId;
         if (editingId) {
@@ -222,7 +212,7 @@ export function OperationsWorkspace({
       setFlyerFile(null);
       setExistingFlyerUrl(null);
       setShowForm(false);
-      setNotice("Event draft saved. The flyer, if attached, is stored privately.");
+      setNotice("Event details saved. Any attached flyer remains private to authorised staff.");
       await loadRecords();
     } catch (cause) {
       if (cause instanceof CmiApiError && cause.status === 401) {
@@ -269,7 +259,6 @@ export function OperationsWorkspace({
             <>
                 <label>Event title<input name="title" required minLength={2} maxLength={220} defaultValue={editingEvent?.title ?? ""} placeholder="e.g. Sunday evangelism outreach" /></label>
                 <label>Location<input name="location" maxLength={250} defaultValue={editingEvent?.location ?? ""} placeholder="Venue or meeting point" /></label>
-                <label>Capacity <span className="cmi-field-optional">Optional · Required for staff registration</span><input name="capacity" type="number" min={1} max={2147483647} step={1} defaultValue={editingEvent?.capacity ?? ""} placeholder="e.g. 120" /></label>
                 <label>Starts at ({timeZone})<input name="starts_at" type="datetime-local" required defaultValue={toBranchLocalInput(editingEvent?.starts_at, timeZone)} /></label>
                 <label>Ends at ({timeZone})<input name="ends_at" type="datetime-local" required defaultValue={toBranchLocalInput(editingEvent?.ends_at, timeZone)} /></label>
                 <label className="cmi-field-wide">Description<textarea name="description" rows={3} maxLength={12000} defaultValue={editingEvent?.description ?? ""} placeholder="Purpose, audience and instructions for staff." /></label>
@@ -301,7 +290,7 @@ export function OperationsWorkspace({
                       }
                     })()}>Remove current flyer</button>}
                 </div>
-                <p className="cmi-field-wide cmi-scope-note">The server saves this as a private event draft. Public visitor registration is not available; authorised staff manage event operations separately.</p>
+                <p className="cmi-field-wide cmi-scope-note">The server saves this as a private event draft. Public event discovery is separate from staff-recorded attendance.</p>
             </>
             <div className="cmi-form-actions cmi-field-wide">
               <button type="button" className="cmi-button cmi-button-secondary" onClick={cancelEdit} disabled={saving}><X size={15} />Cancel</button>
@@ -318,49 +307,33 @@ export function OperationsWorkspace({
               <article className="cmi-task-row" key={item.id}>
                 <div className="cmi-task-symbol"><CalendarDays size={18} /></div>
                 <div className="cmi-task-copy"><strong>{item.title}</strong><p>{formatBranchDate(item.starts_at, timeZone)} – {formatBranchDate(item.ends_at, timeZone)}{item.location ? " · " + item.location : ""}</p><small>{shortText(item.description ?? "No description added.")}</small></div>
-                <span className="cmi-task-status status-open">{item.status === "draft" ? "Private draft" : item.status === "completed" ? "Completed" : item.status === "cancelled" ? "Cancelled" : item.registration_state === "open" ? "Staff registration open" : "Staff event · Registration closed"}</span>
+                <span className="cmi-task-status status-open">{item.status === "draft" ? "Private draft" : item.status === "completed" ? "Completed" : item.status === "cancelled" ? "Cancelled" : "Published event"}</span>
                 {canManage && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setAssignmentEvent(item)} aria-label={"Manage assignments for " + item.title}><Users size={14} />Assignments</button>}
-                {canManageRegistrations && item.status === "draft" && item.visibility === "private" && item.registration_state === "closed" && (
-                  <button type="button" className="cmi-button cmi-button-secondary" disabled={!item.capacity || saving} onClick={async () => {
-                    if (mutationInFlight.current) return;
-                    mutationInFlight.current = true;
-                    setSaving(true); setError(""); setNotice("");
-                    try { await api.openStaffEventRegistration(branchId, item.id); setNotice("Event published to staff visibility. Staff registration is now open."); await loadRecords(); }
-                    catch (cause) {
-                      if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired();
-                      else setError(errorMessage(cause));
-                    }
-                    finally {
-                      mutationInFlight.current = false;
-                      setSaving(false);
-                    }
-                  }} title={!item.capacity ? "Set a finite capacity before opening registration." : "Publish this event to staff only"}>
-                    Open staff registration
-                  </button>
-                )}
-                {canManageRegistrations && item.status === "published" && item.visibility === "staff" && (
-                  <>
-                    <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setRegistrationEvent(item)} aria-label={"Manage registrations for " + item.title}><ClipboardList size={14} />Registrations</button>
-                    {item.registration_state === "open" && <button type="button" className="cmi-button cmi-button-secondary" disabled={saving} onClick={async () => {
-                      if (mutationInFlight.current) return;
-                      mutationInFlight.current = true;
-                      setSaving(true); setError(""); setNotice("");
-                      try { await api.closeStaffEventRegistration(branchId, item.id); setNotice("Staff registration closed."); await loadRecords(); }
-                      catch (cause) {
-                        if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired();
-                        else setError(errorMessage(cause));
-                      }
-                      finally {
-                        mutationInFlight.current = false;
-                        setSaving(false);
-                      }
-                    }}>Close registration</button>}
-                  </>
+                {canCheckIn && item.status === "published" && Date.parse(item.ends_at) > Date.now() && (
+                  <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setAttendanceEvent(item)} aria-label={"Record attendance for " + item.title}><CalendarDays size={14} />Attendance</button>
                 )}
                 {(canSubmitCloseout || canReviewCloseout) && (item.status === "published" || item.status === "completed") && Date.parse(item.ends_at) <= Date.now() && (
                   <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setCloseoutEvent(item)} aria-label={"Open closeout for " + item.title}><ClipboardCheck size={14} />Closeout</button>
                 )}
-                {canManage && item.status === "draft" && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => beginEdit(item.id)} aria-label={"Edit " + item.title}><Pencil size={14} />Edit</button>}
+                {canManage && item.status === "draft" && (
+                  <button type="button" className="cmi-button cmi-button-primary" disabled={saving || Date.parse(item.ends_at) <= Date.now()} onClick={() => void (async () => {
+                    if (mutationInFlight.current || !window.confirm("Publish " + item.title + " on the public Events page? Visitors will be able to see its public details.")) return;
+                    mutationInFlight.current = true;
+                    setSaving(true); setError(""); setNotice("");
+                    try {
+                      await api.publishEvent(branchId, item.id);
+                      setNotice("Event published on the public Events page.");
+                      await loadRecords();
+                    } catch (cause) {
+                      if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired();
+                      else setError(errorMessage(cause));
+                    } finally {
+                      mutationInFlight.current = false;
+                      setSaving(false);
+                    }
+                  })()}><Globe size={14} />Publish publicly</button>
+                )}
+                {canManage && (item.status === "draft" || item.status === "published") && Date.parse(item.ends_at) > Date.now() && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => beginEdit(item.id)} aria-label={"Edit " + item.title}><Pencil size={14} />Edit</button>}
                 {canManage && item.status === "draft" && <button type="button" className="cmi-button cmi-button-danger" onClick={() => void deleteRecord(item.id,item.title)} disabled={deletingId!==null} aria-label={"Delete " + item.title}>{deletingId===item.id ? "Deleting…" : <><Trash2 size={14} />Delete</>}</button>}
               </article>
             ))}
@@ -380,15 +353,14 @@ export function OperationsWorkspace({
           />
         )}
 
-        {canManageRegistrations && registrationEvent && (
-          <EventRegistrationsPanel
-            key={registrationEvent.id + ":" + registrationEvent.registration_state}
+        {canCheckIn && attendanceEvent && (
+          <EventAttendancePanel
+            key={attendanceEvent.id}
             api={api}
             branchId={branchId}
             timeZone={timeZone}
-            event={registrationEvent}
-            canCheckIn={canCheckIn}
-            onClose={() => setRegistrationEvent(null)}
+            event={attendanceEvent}
+            onClose={() => setAttendanceEvent(null)}
             onSessionExpired={onSessionExpired}
           />
         )}
