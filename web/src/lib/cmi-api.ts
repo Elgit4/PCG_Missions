@@ -99,10 +99,8 @@ export interface EventDraftRecord {
   ends_at: string;
   timezone: string;
   location: string | null;
-  capacity: number | null;
   status: "draft" | "published" | "cancelled" | "completed";
   visibility: "private" | "staff" | "public";
-  registration_state: "closed" | "open";
   created_at: string;
   updated_at: string;
   flyer_mime_type?: "image/jpeg" | "image/png" | "image/webp" | null;
@@ -117,55 +115,33 @@ export interface EventDraftCreateInput {
   ends_at: string;
   timezone: string;
   location: string | null;
-  capacity?: number | null;
 }
 export type EventDraftPatchInput = Partial<Omit<EventDraftCreateInput, "branch_id">>;
 
 
 export type EventStaffAssignmentRole = "owner" | "organizer" | "checkin" | "support";
 
-export interface EventRegistrationRecord {
-  id: string;
-  event_id: string;
-  branch_id: string;
-  attendee_name_snapshot: string;
-  attendee_phone_snapshot: string | null;
-  status: "registered" | "cancelled" | "attended" | "no_show";
-  registered_at: string;
-  checked_in_at: string | null;
-}
-export interface EventRegistrationWorkspace {
-  registrations: EventRegistrationRecord[];
-  active_count: number;
-}
-
 export interface EventCheckinRecord {
   id: string;
   event_id: string;
   branch_id: string;
-  registration_id: string;
-  attendee_name_snapshot: string;
+  attendee_name_snapshot: string | null;
   checked_in_at: string;
-  recorded_by: string;
-  source: "staff";
+  source: "staff" | "event_workspace";
 }
-export interface EventStaffCheckinResult {
+export interface EventAttendanceWorkspace {
+  attendance: EventCheckinRecord[];
+  total_count: number;
+}
+export interface EventAttendanceResult {
   checkin: EventCheckinRecord;
   replayed: boolean;
   response_status: number;
 }
-
-export interface EventStaffRegistrationInput {
+export interface EventAttendanceInput {
   idempotency_key: string;
   attendee_name: string;
-  attendee_phone: string | null;
 }
-export interface EventStaffRegistrationResult {
-  registration: EventRegistrationRecord;
-  replayed: boolean;
-  response_status: number;
-}
-
 export type EventTeamAssignmentRole = "organizer" | "ushering" | "support";
 export interface EventStaffAssignmentInput {
   staff_auth_user_id: string;
@@ -213,7 +189,6 @@ export interface EventCloseoutRecord {
   reviewed_at: string | null;
   status: "draft" | "submitted" | "approved" | "returned";
   attendee_count: number | null;
-  registration_count: number | null;
   summary_notes: string | null;
 }
 export interface EventCloseoutHistoryRecord {
@@ -527,12 +502,14 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
     if (suffix === "/events" && (verb === "GET" || verb === "POST")) return "/api/v1/events";
     if (/^\/events\/[^/]+$/.test(suffix) && (verb === "GET" || verb === "PATCH")) return "/api/v1" + suffix;
     if (/^\/events\/[^/]+\/cancel$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
-    if (/^\/events\/[^/]+\/registrations$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
+    if (/^\/events\/[^/]+\/publish$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
+    if (/^\/events\/[^/]+\/attendance$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
+
     if (/^\/events\/[^/]+\/assignments$/.test(suffix) && verb === "GET") return "/api/v1" + suffix;
     if (/^\/events\/[^/]+\/(staff-assignments|team-assignments)$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     if (/^\/events\/[^/]+\/(staff-assignments|team-assignments)\/[^/]+\/revoke$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
-    if (/^\/events\/[^/]+\/staff-registration\/(open|close)$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
-    if (/^\/events\/[^/]+\/registrations\/[^/]+\/(check-in|cancel)$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
+
+
     if (/^\/events\/[^/]+\/closeout$/.test(suffix) && verb === "GET") return "/api/v1" + suffix;
     if (/^\/events\/[^/]+\/closeout\/(submit|review)$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     return null;
@@ -980,6 +957,14 @@ export class CmiApiClient {
       method: "PATCH", query: { branch_id: branchId }, body: input,
     });
   }
+  publishEvent(branchId: string, eventId: string) {
+    return this.request<EventDraftRecord>(
+      "event-operations",
+      "/events/" + encodeURIComponent(eventId) + "/publish",
+      { method: "POST", query: { branch_id: branchId } },
+    );
+  }
+
   cancelEventDraft(branchId: string, eventId: string) {
     return this.request<{ event_id: string; status: string }>("event-operations", "/events/" + encodeURIComponent(eventId) + "/cancel", {
       method: "POST", query: { branch_id: branchId },
@@ -1006,41 +991,24 @@ export class CmiApiClient {
   }
 
 
-  openStaffEventRegistration(branchId: string, eventId: string) {
-    return this.request<EventDraftRecord>(
+  listEventAttendance(branchId: string, eventId: string) {
+    return this.request<EventAttendanceWorkspace>(
       "event-operations",
-      "/events/" + encodeURIComponent(eventId) + "/staff-registration/open",
-      { method: "POST", query: { branch_id: branchId } },
-    );
-  }
-  closeStaffEventRegistration(branchId: string, eventId: string) {
-    return this.request<EventDraftRecord>(
-      "event-operations",
-      "/events/" + encodeURIComponent(eventId) + "/staff-registration/close",
-      { method: "POST", query: { branch_id: branchId } },
-    );
-  }
-  listEventRegistrations(branchId: string, eventId: string) {
-    return this.request<EventRegistrationWorkspace>(
-      "event-operations",
-      "/events/" + encodeURIComponent(eventId) + "/registrations",
+      "/events/" + encodeURIComponent(eventId) + "/attendance",
       { query: { branch_id: branchId } },
     );
   }
-  registerEventAttendee(
+  recordEventAttendance(
     branchId: string,
     eventId: string,
-    input: EventStaffRegistrationInput,
+    input: EventAttendanceInput,
   ) {
-    return this.request<EventStaffRegistrationResult>(
+    return this.request<EventAttendanceResult>(
       "event-operations",
-      "/events/" + encodeURIComponent(eventId) + "/registrations",
+      "/events/" + encodeURIComponent(eventId) + "/attendance",
       { method: "POST", query: { branch_id: branchId }, body: input },
     );
   }
-
-
-
 
   getEventCloseout(branchId: string, eventId: string) {
     return this.request<EventCloseoutWorkspace>(
@@ -1073,42 +1041,6 @@ export class CmiApiClient {
       "event-operations",
       "/events/" + encodeURIComponent(eventId) + "/closeout/review",
       { method: "POST", query: { branch_id: branchId }, body: input },
-    );
-  }
-
-  checkinEventRegistration(
-    branchId: string,
-    eventId: string,
-    registrationId: string,
-    idempotencyKey: string,
-  ) {
-    return this.request<EventStaffCheckinResult>(
-      "event-operations",
-      "/events/" + encodeURIComponent(eventId) + "/registrations/" +
-        encodeURIComponent(registrationId) + "/check-in",
-      {
-        method: "POST",
-        query: { branch_id: branchId },
-        body: { idempotency_key: idempotencyKey },
-      },
-    );
-  }
-
-  cancelEventRegistration(
-    branchId: string,
-    eventId: string,
-    registrationId: string,
-    idempotencyKey: string,
-  ) {
-    return this.request<EventStaffRegistrationResult>(
-      "event-operations",
-      "/events/" + encodeURIComponent(eventId) + "/registrations/" +
-        encodeURIComponent(registrationId) + "/cancel",
-      {
-        method: "POST",
-        query: { branch_id: branchId },
-        body: { idempotency_key: idempotencyKey },
-      },
     );
   }
 
