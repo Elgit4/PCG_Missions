@@ -565,3 +565,12 @@ body, button, input, select, textarea { font-family: var(--cmi-font-ui); }
 .cmi-form-grid input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .cmi-form-grid select, .cmi-form-grid textarea, .cmi-operations-form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .cmi-operations-form select, .cmi-operations-form textarea, .cmi-detail-form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .cmi-detail-form select, .cmi-detail-form textarea, .cmi-detail-form-grid input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .cmi-detail-form-grid select, .cmi-detail-form-grid textarea { font-size: 14px; }
 .cmi-table tbody td { font-size: 13px; }
 html[data-theme="dark"] .cmi-topbar { background: rgb(23 36 58 / 97%); }
+
+/* Final type scale: labels remain compact, but never collapse into unreadable microcopy. */
+.cmi-workspace { font-size: 14px; }
+.cmi-sidebar-label, .cmi-breadcrumb, .cmi-eyebrow, .cmi-operations-eyebrow, .ministry-reports-eyebrow, .cmi-dashboard-eyebrow, .cmi-dashboard-hero-meta small, .cmi-dashboard-metric > div > small { font-size: 10px; }
+.cmi-user-card small, .cmi-sidebar-attribution, .cmi-branch-picker > span { font-size: 10px; }
+.cmi-panel-heading p:not(.cmi-eyebrow), .cmi-operations-heading p:not(.cmi-eyebrow), .cmi-dashboard-section-heading p:not(.cmi-dashboard-eyebrow), .cmi-overview-card-heading p:not(.cmi-eyebrow) { font-size: 13px; }
+.cmi-task-copy p, .cmi-task-copy small, .cmi-dashboard-task-copy p, .cmi-dashboard-task-due { font-size: 12px; }
+.cmi-table thead th { font-size: 11px; }
+.cmi-table tbody td small, .cmi-contact-open span { font-size: 12px; }
