@@ -573,6 +573,18 @@ jobs:
                   AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
                     AND aa.action='account_deactivated'
                     AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_team_leader_roles,
+              (SELECT COUNT(*) FROM staff_account_deletion_audit d JOIN staff_profile s ON s.id=d.target_profile_id
+                WHERE d.action='account_deleted'
+                  AND json_extract(d.metadata,'$.operation')='owner_directed_account_deletion_reconciled'
+                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
+                    AND aa.action='account_deactivated'
+                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_deletion_audits,
+              (SELECT COUNT(*) FROM staff_access_audit ra JOIN staff_profile s ON s.id=ra.target_profile_id
+                WHERE ra.action='role_revoked'
+                  AND json_extract(ra.metadata,'$.operation')='owner_directed_account_deletion_reconciled'
+                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
+                    AND aa.action='account_deactivated'
+                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_role_revocation_audits,
               (SELECT COUNT(*) FROM staff_profile s
                 JOIN session se ON se.userId=s.auth_user_id
                 WHERE EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
@@ -614,16 +626,39 @@ jobs:
           };
           visit(payload);
           const row = rows[0];
+          const teamLeaderRoles = Number(row?.owner_directed_team_leader_roles);
+          const deletionAudits = Number(row?.owner_directed_deletion_audits);
+          const roleRevocationAudits = Number(row?.owner_directed_role_revocation_audits);
           if (!row ||
               Number(row.owner_directed_targets) !== 2 ||
               Number(row.owner_directed_non_team_leader_roles) !== 0 ||
-              Number(row.owner_directed_team_leader_roles) !== 1 ||
+              ![0, 1].includes(teamLeaderRoles) ||
+              deletionAudits + teamLeaderRoles !== 2 ||
+              roleRevocationAudits + teamLeaderRoles !== 1 ||
               Number(row.owner_directed_sessions) !== 0 ||
               Number(row.owner_directed_active_responsibilities) !== 0) {
-            console.error("Production owner-directed deletion target set changed or contains active work; credentials and identities will not be modified.");
+            console.error(JSON.stringify({
+              owner_directed_targets: Number(row?.owner_directed_targets),
+              owner_directed_non_team_leader_roles: Number(row?.owner_directed_non_team_leader_roles),
+              owner_directed_team_leader_roles: teamLeaderRoles,
+              owner_directed_deletion_audits: deletionAudits,
+              owner_directed_role_revocation_audits: roleRevocationAudits,
+              owner_directed_sessions: Number(row?.owner_directed_sessions),
+              owner_directed_active_responsibilities: Number(row?.owner_directed_active_responsibilities)
+            }, null, 2));
+            console.error("Production deletion preflight requires exactly two owner-audited targets, no non-Team-Leader roles, no sessions or active ministry work, and matching deletion/revocation audits whether the legacy Team Leader grant is pending or already reconciled. No credentials or identities were modified.");
             process.exit(1);
           }
-          console.log("Read-only deletion safety recheck passed for the exact two owner-audited targets; no sessions, non-permitted active roles or active ministry responsibilities remain.");
+          console.log(JSON.stringify({
+            owner_directed_targets: 2,
+            owner_directed_non_team_leader_roles: 0,
+            owner_directed_team_leader_roles: teamLeaderRoles,
+            owner_directed_deletion_audits: deletionAudits,
+            owner_directed_role_revocation_audits: roleRevocationAudits,
+            owner_directed_sessions: 0,
+            owner_directed_active_responsibilities: 0
+          }, null, 2));
+          console.log("Read-only deletion safety recheck passed: the exact two owner-audited targets are safe for idempotent cleanup in either the pending or already-reconciled state.");
           NODE
 
           set +e
