@@ -1,9 +1,7 @@
 @import "tailwindcss";
-@import "@fontsource-variable/dm-sans";
-@import "@fontsource-variable/fraunces";
 
 :root {
-  font-family: "DM Sans Variable", "Segoe UI", sans-serif;
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
   color: #102b42;
   background: #f7f9fc;
   font-synthesis: none;
