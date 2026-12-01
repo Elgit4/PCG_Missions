@@ -3979,7 +3979,7 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     }
     const id=crypto.randomUUID();
     const statements=[
-      env.DB.prepare("INSERT INTO event_checkin(id,event_id,branch_id,registration_id,contact_id,attendee_name_snapshot,checked_in_at,source,client_request_id) VALUES(?,?,?,NULL,NULL,?,?,?,'staff',?)")
+      env.DB.prepare("INSERT INTO event_checkin(id,event_id,branch_id,registration_id,contact_id,attendee_name_snapshot,checked_in_at,recorded_by,source,client_request_id) VALUES(?,?,?,NULL,NULL,?,?,?,'staff',?)")
         .bind(id,eventId,branchId,name,now,context.staff.userId,key),
       env.DB.prepare(`INSERT INTO event_idempotency_receipt(id,event_id,branch_id,operation,caller_class,actor_user_id,idempotency_key,digest_key_version,request_digest,resource_type,resource_id,response_status,created_at)
         VALUES(?,?,?,'event_checkin','staff',?,?,1,?,'event_checkin',?,201,?)`)
