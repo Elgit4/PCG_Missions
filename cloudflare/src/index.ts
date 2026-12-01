@@ -1171,7 +1171,8 @@ async function deleteStaffAccount(
       env.DB.prepare(`
         INSERT INTO staff_access_audit
           (id, branch_id, actor_profile_id, target_profile_id, action, reason, metadata, created_at)
-        VALUES (?, ?, ?, ?, 'role_revoked', ?, ?, ?)
+        SELECT ?, ?, ?, ?, 'role_revoked', ?, ?, ?
+        WHERE changes() = 1
       `).bind(
         crypto.randomUUID(), branchId, access.staff.profileId, target.id, reason,
         JSON.stringify({ assignment_id: assignment.id, role_code: assignment.role_code, account_deleted: true }),
