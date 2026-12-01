@@ -1,21 +1,6 @@
 name: PCG Missions Cloudflare Auth Preview Release
 
 on:
-  push:
-    branches:
-      - main
-      - migration/cloudflare-auth-consolidation
-      - feature/arkesel-sandbox-sms-test
-      - feature/telegram-inspired-sidebar
-    paths:
-      - "cloudflare/src/**"
-      - "cloudflare/migrations/**"
-      - "cloudflare/scripts/**"
-      - "cloudflare/tests/**"
-      - "cloudflare/package.json"
-      - "cloudflare/wrangler.toml"
-      - "web/**"
-      - ".github/workflows/cloudflare-preview-deploy.yml"
   workflow_dispatch:
 
 permissions:
