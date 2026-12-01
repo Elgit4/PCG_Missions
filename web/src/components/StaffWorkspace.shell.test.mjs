@@ -171,6 +171,21 @@ describe('Telegram-inspired workspace navigation', () => {
     expect(sidebarStyles).not.toContain('purple');
   });
 
+  it('hides the sidebar scrollbar while preserving native overflow scrolling', () => {
+    expect(sidebarStyles).toContain('scrollbar-width: none');
+    expect(sidebarStyles).toContain('-ms-overflow-style: none');
+    expect(sidebarStyles).toContain('.cmi-sidebar-navigation::-webkit-scrollbar');
+    expect(sidebarStyles).toContain('overscroll-behavior: contain');
+    expect(sidebarStyles).toContain('overflow-y: auto');
+  });
+
+  it('uses a restrained frosted-glass surface with reduced-transparency fallbacks', () => {
+    expect(sidebarStyles).toContain('backdrop-filter: blur(24px) saturate(165%)');
+    expect(sidebarStyles).toContain('background: color-mix(in srgb, var(--cmi-surface) 78%, transparent) !important');
+    expect(sidebarStyles).toContain('@media (prefers-reduced-transparency: reduce)');
+    expect(sidebarStyles).not.toContain('purple');
+  });
+
   it('uses a valid non-interactive wrapper for the navigation search controls', () => {
     expect(workspace).toContain('<div className="cmi-sidebar-search">');
     expect(workspace).not.toContain('<label className="cmi-sidebar-search">');
