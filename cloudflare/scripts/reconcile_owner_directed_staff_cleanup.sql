@@ -135,6 +135,38 @@ WHERE deleted_at IS NULL
       AND json_extract(owner_audit.metadata, '$.operation') = 'owner_directed_account_reset'
   );
 
+-- Record completed owner-directed deletion using the append-only audit table
+-- already present in production schema 45. The active orphan is recorded by the
+-- account-status trigger; the inactive legacy Team Leader needs this explicit row.
+INSERT OR IGNORE INTO staff_account_audit
+  (id, branch_id, actor_profile_id, target_profile_id, action, reason, metadata, created_at)
+SELECT
+  'owner-reset-deletion-account-audit-' || target.id,
+  (SELECT aa.branch_id FROM staff_access_audit aa WHERE aa.target_profile_id=target.id
+    AND aa.action='account_deactivated'
+    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset'
+    ORDER BY aa.created_at DESC, aa.id DESC LIMIT 1),
+  (SELECT aa.actor_profile_id FROM staff_access_audit aa WHERE aa.target_profile_id=target.id
+    AND aa.action='account_deactivated'
+    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset'
+    ORDER BY aa.created_at DESC, aa.id DESC LIMIT 1),
+  target.id,
+  'account_deactivated',
+  'Owner-directed permanent account deletion; preserve ministry audit history.',
+  json_object('operation','owner_directed_account_deletion_reconciled',
+    'credentials_removed',1,'sessions_revoked',1,'identity_anonymized',1,
+    'historical_references_preserved',1),
+  COALESCE(target.deleted_at,strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+FROM staff_profile target
+WHERE target.deleted_at IS NOT NULL
+  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=target.id
+    AND aa.action='account_deactivated'
+    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')
+  AND NOT EXISTS (SELECT 1 FROM staff_account_audit existing
+    WHERE existing.target_profile_id=target.id
+      AND existing.action='account_deactivated'
+      AND existing.reason='Owner-directed permanent account deletion; preserve ministry audit history.');
+
 -- Remove accepted invitation identity fields only after the staff deletion tombstone exists.
 UPDATE staff_invitation
 SET email = 'deleted+' || lower(hex(randomblob(16))) || '@deleted.invalid',
