@@ -1,4 +1,7 @@
-# PCG Missions — Remaining Product Work and Delivery Plan
+# PCG Missions — Historical Delivery Plan (Superseded)
+
+> **Historical record only — do not use as the current backlog or deployment guide.** This plan was written against the November 2026 Supabase/Vercel-era scope and PR #82. It is superseded by [Document 49 — Owner-Directed Product Scope](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md), the current [repository README](../README.md), [Cloudflare Runtime README](../cloudflare/README.md) and [Cloudflare Migration Status](../cloudflare/MIGRATION_STATUS.md). References below to Calendar, Announcements, Sermons, Welcome messages, Service Areas, Ministry Reports, Supabase Auth/Edge Functions, hosted Supabase, Vercel and their old PRs are historical facts/plans, not current implementation instructions. Do not execute migrations, deploy functions or restore modules from this document. The active runtime is Cloudflare Pages + Worker + EU D1 + private EU KV, with Better Auth. Production changes require the guarded release workflow and separate owner approval.
+
 
 **Date:** 19 November 2026  
 **Baseline:** main at b83d1feb44fe5cca1e2ddc7d8026a7126a10d385  

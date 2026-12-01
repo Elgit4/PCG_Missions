@@ -50,12 +50,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
 
-    def test_full_migration_chain_reaches_schema_51(self):
+    def test_full_migration_chain_reaches_schema_52(self):
         self.assertEqual(
             self.db.execute(
                 "SELECT schema_version, environment FROM app_meta WHERE id = 1"
             ).fetchone(),
-            (51, "non-production"),
+            (52, "non-production"),
         )
         self.assertEqual(
             self.role_codes(),
@@ -70,48 +70,150 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         )
 
 
-
     def test_sms_sandbox_permission_is_limited_to_admin_and_coordinator(self):
         expected = {("sms.sandbox.test", "branch")}
         self.assertEqual(self.grants("admin_pastor") & expected, expected)
         self.assertEqual(self.grants("coordinator") & expected, expected)
         for role in ("team_leader", "field_worker", "follow_up_volunteer", "prayer_intercessor"):
             self.assertFalse(self.grants(role) & expected)
+
+        granted_sms = {
+            row[0]
+            for row in self.db.execute(
+                """
+                SELECT DISTINCT c.code FROM role_capability rc
+                JOIN capability c ON c.id=rc.capability_id
+                WHERE c.code LIKE 'sms.%'
+                """
+            )
+        }
+        self.assertLessEqual(granted_sms, {"sms.sandbox.test"})
         self.assertEqual(
             self.db.execute(
                 """SELECT COUNT(*) FROM role_capability rc
                    JOIN capability c ON c.id=rc.capability_id
-                   WHERE c.code IN ('sms.dispatch','sms.bulk.send')"""
+                   WHERE c.code IN ('sms.dispatch','sms.bulk.send',
+                                    'sms.individual.send.scoped',
+                                    'sms.campaign.send.scoped','sms.provider.configure',
+                                    'sms.automation.configure')"""
             ).fetchone()[0],
             0,
+            "Live and automated SMS capability grants must remain absent",
         )
 
     def test_arkesel_delivery_callback_table_is_minimal_and_append_only(self):
-        columns = {row[1] for row in self.db.execute("PRAGMA table_info(sms_sandbox_delivery_callback)")}
+        columns = {
+            row[1] for row in self.db.execute("PRAGMA table_info(sms_sandbox_delivery_callback)")
+        }
         self.assertEqual(columns, {
             "callback_id", "payload_fingerprint", "branch_id", "actor_profile_id",
             "provider_message_id", "delivery_status", "provider_timestamp", "received_at",
         })
         self.assertNotIn("recipient", columns)
         self.assertNotIn("message", columns)
-        trigger_names = {row[0] for row in self.db.execute(
-            "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='sms_sandbox_delivery_callback'"
-        )}
+        trigger_names = {
+            row[0] for row in self.db.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='sms_sandbox_delivery_callback'"
+            )
+        }
         self.assertIn("sms_sandbox_delivery_callback_no_update", trigger_names)
         self.assertIn("sms_sandbox_delivery_callback_no_delete", trigger_names)
 
-    def test_sms_sandbox_audit_is_append_only_and_stores_no_message_body_column(self):
-        columns = {row[1] for row in self.db.execute("PRAGMA table_info(sms_sandbox_test_audit)")}
+    def test_sms_sandbox_audit_is_append_only_and_stores_no_message_body(self):
+        columns = {
+            row[1] for row in self.db.execute("PRAGMA table_info(sms_sandbox_test_audit)")
+        }
         self.assertNotIn("message", columns)
         self.assertNotIn("recipient", columns)
         self.assertIn("recipient_masked", columns)
         trigger_names = {
             row[0] for row in self.db.execute(
-                "SELECT name FROM sqlite_master WHERE type='trigger'"
+                "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='sms_sandbox_test_audit'"
             )
         }
         self.assertIn("sms_sandbox_test_audit_no_update", trigger_names)
         self.assertIn("sms_sandbox_test_audit_no_delete", trigger_names)
+
+    def test_sms_sandbox_rate_limit_is_branch_and_actor_scoped_and_capped_at_five(self):
+        columns = {
+            row[1] for row in self.db.execute("PRAGMA table_info(sms_sandbox_test_rate_limit)")
+        }
+        self.assertEqual(
+            columns,
+            {"branch_id", "actor_profile_id", "window_started_at", "attempt_count", "updated_at"},
+        )
+        definition = self.db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='sms_sandbox_test_rate_limit'"
+        ).fetchone()[0]
+        self.assertIn("BETWEEN 1 AND 5", definition)
+        primary_key = {
+            row[1]: row[5] for row in self.db.execute("PRAGMA table_info(sms_sandbox_test_rate_limit)")
+        }
+        self.assertEqual(primary_key["branch_id"], 1)
+        self.assertEqual(primary_key["actor_profile_id"], 2)
+
+
+    def test_removed_module_capabilities_are_inactive_but_history_is_preserved(self):
+        retired = {
+            "announcement.create.scoped",
+            "announcement.publish.scoped",
+            "announcement.read.scoped",
+            "announcements.manage",
+            "announcements.read",
+            "area.manage",
+            "area.read",
+            "calendar.manage.scoped",
+            "calendar.read.scoped",
+            "calendar.manage",
+            "calendar.read",
+            "content.manage.draft",
+            "content.publish",
+            "content.manage",
+            "report.export.scoped",
+            "report.read.scoped",
+            "report.review.scoped",
+            "report.submit.scoped",
+        }
+        rows = {
+            row[0]: row[1]
+            for row in self.db.execute(
+                "SELECT code, is_active FROM capability WHERE code IN (" +
+                ",".join("?" for _ in retired) + ")",
+                tuple(sorted(retired)),
+            )
+        }
+        self.assertEqual(set(rows), retired)
+        self.assertTrue(all(active == 0 for active in rows.values()))
+
+        historical_grants = self.db.execute(
+            """
+            SELECT COUNT(*)
+            FROM role_capability rc
+            JOIN capability c ON c.id = rc.capability_id
+            WHERE c.code IN (""" + ",".join("?" for _ in retired) + ")",
+            tuple(sorted(retired)),
+        ).fetchone()[0]
+        self.assertGreater(historical_grants, 0)
+
+        retained = {
+            "event.read.scoped",
+            "event.manage.scoped",
+            "event.checkin.scoped",
+            "event.closeout.submit",
+            "event.closeout.review",
+            "team.read",
+            "team.manage",
+        }
+        active_retained = {
+            row[0]
+            for row in self.db.execute(
+                "SELECT code FROM capability WHERE is_active = 1 AND code IN (" +
+                ",".join("?" for _ in retained) + ")",
+                tuple(sorted(retained)),
+            )
+        }
+        self.assertEqual(active_retained, retained)
+        self.assertEqual(len(self.role_codes()), 6)
 
     def test_branch_admin_can_deactivate_audited_staff_profile_without_active_role(self):
         now = "2026-11-23T12:00:00.000Z"
@@ -440,7 +542,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
 
-    def test_report_event_registration_checkin_and_closeout_lifecycle(self):
+    def test_event_registration_staff_checkin_and_closeout_lifecycle(self):
         now = "2026-11-22T23:00:00.000Z"
         church_id = "acceptance-church"
         branch_id = "acceptance-branch"
@@ -540,35 +642,6 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             ("acceptance-closeout-approved", closeout_id, reviewer_user, now),
         )
 
-        report_id = "acceptance-report"
-        self.db.execute(
-            """INSERT INTO ministry_report
-               (id,branch_id,report_type,period_start,period_end,author_profile_id,
-                contacts_captured,gospel_presentations,decisions_for_christ,followup_required,followup_completed,
-                visits_completed,calls_completed,events_supported,attendance_count,status,submitted_at,
-                created_at,updated_at,created_by,updated_by)
-               VALUES(?,?, 'daily_evangelism','2026-11-22','2026-11-22',?,
-                       1,1,1,1,0,0,0,0,0,'submitted',?,?,?,?,?)""",
-            (report_id, branch_id, author_profile, now, now, now, author_user, author_user),
-        )
-        self.db.execute(
-            """UPDATE ministry_report
-               SET status='approved',last_action_id='acceptance-report-review',
-                   last_action_by=?,last_action_decision='approved',
-                   last_action_comment='Synthetic acceptance approval',
-                   last_action_at=?,updated_at=?,updated_by=?
-               WHERE id=? AND status='submitted'""",
-            (admin_user, now, now, admin_user, report_id),
-        )
-
-        self.assertEqual(
-            self.db.execute("SELECT status FROM ministry_report WHERE id=?", (report_id,)).fetchone()[0],
-            "approved",
-        )
-        self.assertEqual(
-            self.db.execute("SELECT decision FROM report_review_event WHERE report_id=?", (report_id,)).fetchone()[0],
-            "approved",
-        )
         self.assertEqual(
             self.db.execute("SELECT status FROM event_registration WHERE id=?", (registration_id,)).fetchone()[0],
             "attended",
@@ -587,12 +660,8 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         )
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
-    def test_team_and_area_management_are_branch_scoped_and_admin_only(self):
-        self.assertEqual(
-            self.grants("admin_pastor")
-            & {("team.manage", "branch"), ("area.manage", "branch")},
-            {("team.manage", "branch"), ("area.manage", "branch")},
-        )
+    def test_team_management_is_branch_scoped_and_admin_only(self):
+        self.assertIn(("team.manage", "branch"), self.grants("admin_pastor"))
         for role_code in (
             "coordinator",
             "team_leader",
@@ -600,13 +669,13 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             "follow_up_volunteer",
             "prayer_intercessor",
         ):
-            self.assertFalse(
-                self.grants(role_code)
-                & {("team.manage", "branch"), ("area.manage", "branch")},
-                f"{role_code} must not receive branch team/area administration",
+            self.assertNotIn(
+                ("team.manage", "branch"),
+                self.grants(role_code),
+                f"{role_code} must not receive branch team administration",
             )
 
-    def test_management_grants_are_not_implicitly_widened_to_other_scopes(self):
+    def test_team_management_is_not_implicitly_widened_to_other_scopes(self):
         for role_code in (
             "admin_pastor",
             "coordinator",
@@ -616,20 +685,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             "prayer_intercessor",
         ):
             self.assertEqual(
-                {grant for grant in self.grants(role_code) if grant[0] in ("team.manage", "area.manage")},
-                {("team.manage", "branch"), ("area.manage", "branch")} if role_code == "admin_pastor" else set(),
+                {grant for grant in self.grants(role_code) if grant[0] == "team.manage"},
+                {("team.manage", "branch")} if role_code == "admin_pastor" else set(),
             )
 
 
     def test_live_source_grants_and_worker_aliases_are_least_privilege(self):
-        expected_counts = {
-            "admin_pastor": 57,
-            "coordinator": 26,
-            "field_worker": 19,
-            "follow_up_volunteer": 13,
-            "prayer_intercessor": 1,
-            "team_leader": 26,
-        }
         actual_counts = {
             row[0]: row[1]
             for row in self.db.execute(
@@ -643,11 +704,11 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 """
             )
         }
-        self.assertEqual(actual_counts, expected_counts)
-        self.assertEqual(sum(actual_counts.values()), 142)
+        self.assertEqual(set(actual_counts), self.role_codes())
+        self.assertTrue(all(count > 0 for count in actual_counts.values()))
         self.assertEqual(
             self.db.execute("SELECT COUNT(*) FROM capability WHERE is_active = 1").fetchone()[0],
-            90,
+            71,
         )
 
         admin = self.grants("admin_pastor")
@@ -698,20 +759,32 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
 
         # Intercessors receive only the assigned-request source capability.
         self.assertEqual(prayer, {("prayer.request.read.assigned", "assigned")})
-        # Only Admin/Pastor and Coordinator receive the non-production
-        # sandbox test grant. Live dispatch/configuration remains ungranted.
-        expected_sms_sandbox = {("sms.sandbox.test", "branch")}
-        self.assertEqual(admin & expected_sms_sandbox, expected_sms_sandbox)
-        self.assertEqual(coordinator & expected_sms_sandbox, expected_sms_sandbox)
-        for grants in (field_worker, follow_up, prayer, team_leader):
-            self.assertFalse(grants & expected_sms_sandbox)
-        self.assertFalse({
-            code for grants in (admin, coordinator, field_worker, follow_up, prayer, team_leader)
-            for code, _scope in grants
-        } & {
-            "sms.dispatch", "sms.bulk.send", "sms.individual.send.scoped",
-            "sms.campaign.send.scoped", "sms.provider.configure", "sms.automation.configure",
+        # No staff role receives an SMS dispatch/configuration grant.
+        all_grants = [
+            row[0]
+            for row in self.db.execute(
+                """
+                SELECT c.code
+                FROM role_capability rc
+                JOIN capability c ON c.id = rc.capability_id
+                """
+            )
+        ]
+        sandbox_grants = {
+            (row[0], row[1], row[2])
+            for row in self.db.execute(
+                """
+                SELECT r.code, c.code, rc.scope_mode FROM role_capability rc
+                JOIN role r ON r.id=rc.role_id JOIN capability c ON c.id=rc.capability_id
+                WHERE c.code='sms.sandbox.test'
+                """
+            )
+        }
+        self.assertEqual(sandbox_grants, {
+            ("admin_pastor", "sms.sandbox.test", "branch"),
+            ("coordinator", "sms.sandbox.test", "branch"),
         })
+        self.assertFalse(any(code.startswith("sms.") and code != "sms.sandbox.test" for code in all_grants))
 
     def test_all_canonical_grants_match_the_live_source_policy(self):
         migration = (MIGRATIONS / "0041_align_live_authorization_catalogue.sql").read_text(encoding="utf-8")
@@ -725,6 +798,14 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
         self.assertEqual(len(expected), 65)
+        retired_codes = {
+            "announcement.create.scoped", "announcement.publish.scoped", "announcement.read.scoped",
+            "announcements.manage", "announcements.read", "area.manage", "area.read",
+            "calendar.manage.scoped", "calendar.read.scoped", "calendar.manage", "calendar.read",
+            "content.manage.draft", "content.publish", "content.manage",
+            "report.export.scoped", "report.read.scoped", "report.review.scoped", "report.submit.scoped",
+        }
+        expected = {grant for grant in expected if grant[1] not in retired_codes}
 
         capability_codes = sorted({code for _, code, _ in expected})
         placeholders = ",".join("?" for _ in capability_codes)
@@ -736,21 +817,18 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 FROM role_capability rc
                 JOIN role r ON r.id = rc.role_id
                 JOIN capability c ON c.id = rc.capability_id
-                WHERE c.code IN ({placeholders})
+                WHERE c.code IN ({placeholders}) AND c.is_active = 1
                 """,
                 capability_codes,
             )
         }
         self.assertEqual(actual, expected, "D1 canonical grants must exactly match the six-role source policy")
 
-    def test_directory_capabilities_have_only_the_approved_eight_grants(self):
+    def test_team_directory_capabilities_have_only_the_retained_grants(self):
         expected = {
-            "admin_pastor": {
-                ("team.manage", "branch"), ("area.manage", "branch"),
-                ("team.read", "branch"), ("area.read", "branch"),
-            },
-            "coordinator": {("team.read", "branch"), ("area.read", "branch")},
-            "team_leader": {("team.read", "team"), ("area.read", "team")},
+            "admin_pastor": {("team.manage", "branch"), ("team.read", "branch")},
+            "coordinator": {("team.read", "branch")},
+            "team_leader": {("team.read", "team")},
             "field_worker": set(),
             "follow_up_volunteer": set(),
             "prayer_intercessor": set(),
@@ -758,9 +836,9 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         for role_code, allowed in expected.items():
             actual = {
                 grant for grant in self.grants(role_code)
-                if grant[0] in {"team.manage", "area.manage", "team.read", "area.read"}
+                if grant[0] in {"team.manage", "team.read"}
             }
-            self.assertEqual(actual, allowed, f"unexpected team/area scope for {role_code}")
+            self.assertEqual(actual, allowed, f"unexpected team scope for {role_code}")
 
     def test_worker_compatibility_grants_match_the_explicit_migration_allowlist(self):
         migration = (MIGRATIONS / "0042_worker_route_capability_compatibility.sql").read_text(encoding="utf-8")
@@ -774,6 +852,14 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
         self.assertEqual(len(declared), 55, "compatibility allowlist changed; review the policy before updating the test")
+        retired_codes = {
+            "announcement.create.scoped", "announcement.publish.scoped", "announcement.read.scoped",
+            "announcements.manage", "announcements.read", "area.manage", "area.read",
+            "calendar.manage.scoped", "calendar.read.scoped", "calendar.manage", "calendar.read",
+            "content.manage.draft", "content.publish", "content.manage",
+            "report.export.scoped", "report.read.scoped", "report.review.scoped", "report.submit.scoped",
+        }
+        declared = {grant for grant in declared if grant[1] not in retired_codes}
 
         capability_codes = sorted({code for _, code, _ in declared})
         placeholders = ",".join("?" for _ in capability_codes)
@@ -785,39 +871,27 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 FROM role_capability rc
                 JOIN role r ON r.id = rc.role_id
                 JOIN capability c ON c.id = rc.capability_id
-                WHERE c.code IN ({placeholders})
+                WHERE c.code IN ({placeholders}) AND c.is_active = 1
                 """,
                 capability_codes,
             )
         }
         self.assertEqual(actual, declared, "Worker aliases must not gain unreviewed roles or wider scopes")
 
-        self.assertEqual(
-            self.db.execute(
+        sandbox_grants = {
+            (row[0], row[1], row[2])
+            for row in self.db.execute(
                 """
-                SELECT COUNT(*) FROM role_capability rc
-                JOIN capability c ON c.id = rc.capability_id
-                WHERE c.code IN ('sms.dispatch','sms.bulk.send','sms.individual.send.scoped',
-                                 'sms.campaign.send.scoped','sms.provider.configure')
+                SELECT r.code, c.code, rc.scope_mode FROM role_capability rc
+                JOIN role r ON r.id=rc.role_id JOIN capability c ON c.id=rc.capability_id
+                WHERE c.code LIKE 'sms.%'
                 """
-            ).fetchone()[0],
-            0,
-            "Live and bulk SMS capabilities remain ungranted",
-        )
-        self.assertEqual(
-            self.db.execute(
-                """
-                SELECT COUNT(*) FROM role_capability rc
-                JOIN role r ON r.id=rc.role_id
-                JOIN capability c ON c.id=rc.capability_id
-                WHERE c.code='sms.sandbox.test'
-                  AND r.code IN ('admin_pastor','coordinator')
-                  AND rc.scope_mode='branch'
-                """
-            ).fetchone()[0],
-            2,
-            "Only Admin/Pastor and Coordinator receive the preview sandbox capability",
-        )
+            )
+        }
+        self.assertEqual(sandbox_grants, {
+            ("admin_pastor", "sms.sandbox.test", "branch"),
+            ("coordinator", "sms.sandbox.test", "branch"),
+        })
         self.assertFalse(
             self.db.execute(
                 """
@@ -945,7 +1019,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 actual_sensitive = {grant for grant in self.grants(role_code) if grant[0] in sensitive}
                 self.assertEqual(actual_sensitive, expected[role_code], f"{role_code} actual sensitive grants: {sorted(actual_sensitive)}")
 
-    def test_worker_authorization_sql_allows_team_area_management_only_for_admin_pastor(self):
+    def test_worker_authorization_sql_allows_team_management_only_for_admin_pastor(self):
         now = "2026-11-21T12:00:00.000Z"
         church_id = "authz-cmi-church"
         branch_id = "authz-cmi-branch"
@@ -1019,7 +1093,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             self.assertEqual(query.count("?"), len(values))
             return self.db.execute(query, values).fetchone()
 
-        for capability in ("team.manage", "area.manage"):
+        for capability in ("team.manage",):
             self.assertIsNotNone(authorize(profiles["admin_pastor"], capability))
             for role_code in role_codes[1:]:
                 with self.subTest(role=role_code, capability=capability):
@@ -1032,17 +1106,14 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 )
             )
 
-    def test_directory_read_grants_are_role_and_scope_limited(self):
+    def test_team_directory_read_grants_are_role_and_scope_limited(self):
         self.assertIn(("team.read", "branch"), self.grants("admin_pastor"))
-        self.assertIn(("area.read", "branch"), self.grants("admin_pastor"))
         self.assertIn(("team.read", "branch"), self.grants("coordinator"))
-        self.assertIn(("area.read", "branch"), self.grants("coordinator"))
         self.assertIn(("team.read", "team"), self.grants("team_leader"))
-        self.assertIn(("area.read", "team"), self.grants("team_leader"))
         for role_code in ("field_worker", "follow_up_volunteer", "prayer_intercessor"):
             self.assertFalse(
-                {grant for grant in self.grants(role_code) if grant[0] in ("team.read", "area.read")},
-                f"{role_code} must not receive a team/service-area directory grant",
+                {grant for grant in self.grants(role_code) if grant[0] == "team.read"},
+                f"{role_code} must not receive a team directory grant",
             )
 
     def test_directory_read_migration_is_idempotent(self):
@@ -1069,7 +1140,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            51,
+            52,
         )
 
     def test_worker_authorization_query_enforces_team_leader_membership_for_directory_read(self):
@@ -1146,12 +1217,11 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
 
         self.assertIsNotNone(authorize(profiles["admin_pastor"], "team.read"))
         self.assertIsNotNone(authorize(profiles["coordinator"], "team.read"))
-        self.assertIsNotNone(authorize(profiles["admin_pastor"], "area.read"))
-        self.assertIsNotNone(authorize(profiles["coordinator"], "area.read"))
         self.assertIsNotNone(authorize(profiles["team_leader"], "team.read", team_id))
         self.assertIsNone(authorize(profiles["team_leader"], "team.read", other_team_id))
-        self.assertIsNotNone(authorize(profiles["team_leader"], "area.read", team_id))
-        self.assertIsNone(authorize(profiles["team_leader"], "area.read", other_team_id))
+        self.assertIsNone(authorize(profiles["admin_pastor"], "area.read"))
+        self.assertIsNone(authorize(profiles["coordinator"], "area.read"))
+        self.assertIsNone(authorize(profiles["team_leader"], "area.read", team_id))
 
     def test_role_grant_migration_is_idempotent(self):
         before = self.db.execute(
@@ -1178,7 +1248,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            51,
+            52,
         )
 
     
@@ -1262,7 +1332,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         isolated.execute("PRAGMA foreign_keys = ON")
         try:
             for migration_file in sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql")):
-                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql", "0050_arkesel_sandbox_sms_test.sql", "0051_arkesel_signed_delivery_callbacks.sql"}:
+                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql", "0050_arkesel_sandbox_sms_test.sql", "0051_arkesel_signed_delivery_callbacks.sql", "0052_retire_removed_module_capabilities.sql"}:
                     continue
                 isolated.executescript(migration_file.read_text(encoding="utf-8"))
             isolated.execute("UPDATE app_meta SET schema_version = 38 WHERE id = 1")

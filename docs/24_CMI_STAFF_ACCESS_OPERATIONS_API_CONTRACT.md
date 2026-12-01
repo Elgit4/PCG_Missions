@@ -1,5 +1,7 @@
 # PCG Missions — Staff Access Operations API Contract
 
+> **Historical Supabase API contract — not the active authentication or staff-access path.** PCG Missions now uses Better Auth through the Cloudflare Worker and D1. Do not implement or deploy these bearer-token/SECURITY DEFINER endpoints. Current account, role and capability operations are defined by the Cloudflare Worker source and current authorization tests. See [current security baseline](02_ROLES_PERMISSIONS_AND_SECURITY.md) and [Cloudflare Runtime](../cloudflare/README.md).
+
 **Source requirements:** Master Product Specification (document 00), Roles & Security (02), Role/Capability Matrix Proposal (07), Physical Schema Proposal (08), Stakeholder Decision Register (11), and RLS & Security Test Plan (12).
 **Status:** Source-only implementation. No grants are seeded; operations remain denied until approved capabilities are provisioned. Not deployed.
 

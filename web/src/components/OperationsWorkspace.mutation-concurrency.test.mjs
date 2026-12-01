@@ -7,7 +7,7 @@ const source = readFileSync(
 );
 
 describe("operations mutation concurrency", () => {
-  it("synchronously serializes draft save, flyer removal and registration transitions", () => {
+  it("synchronously serializes retained event draft, flyer and attendance transitions", () => {
     expect(source).toContain("const mutationInFlight = useRef(false)");
     expect(source.match(/mutationInFlight\.current = true;/g)).toHaveLength(5);
     expect(source.match(/mutationInFlight\.current = false;/g)).toHaveLength(5);
@@ -17,9 +17,7 @@ describe("operations mutation concurrency", () => {
     expect(source).toContain("api.openStaffEventRegistration(branchId, item.id)");
     expect(source).toContain("api.closeStaffEventRegistration(branchId, item.id)");
     expect(source).toContain("api.cancelEventDraft(branchId, id)");
-    expect(source).toContain("api.cancelCalendarEntry(branchId, id");
     expect(source).not.toContain("archiveAnnouncementDraft");
-    expect(source).toContain('(section !== "Events" && section !== "Calendar")');
   });
 
   it("releases every operations lock in finally", () => {

@@ -19,21 +19,10 @@ test("contact capture and follow-up updates accept D1 trigger side effects witho
   const updateTask = section("async function updateFollowupTask(", "async function reassignFollowupTask(");
   assert.match(updateTask, /UPDATE followup_task AS ft/);
   assert.match(updateTask, /results\[0\]\?\.meta\?\.changes \?\? 0\) < 1/);
-  const reassignTask = section("async function reassignFollowupTask(", "async function handleAnnouncementCollection(");
+  const reassignTask = section("async function reassignFollowupTask(", "async function listStaffAudit(");
   assert.match(reassignTask, /UPDATE followup_task AS ft/);
   assert.doesNotMatch(reassignTask, /UPDATE followup_task ft SET/);
   assert.match(reassignTask, /results\[0\]\?\.meta\?\.changes \?\? 0\) < 1/);
-});
-
-test("calendar and event audit triggers do not turn successful updates into conflicts", () => {
-  const calendar = section("async function handleCalendarEntry(", "async function eventOperationContext(");
-  assert.match(calendar, /result\.meta\?\.changes \?\? 0\) < 1/);
-  const eventItem = section("async function handleEventItem(", "async function handleEventWorkspaceOperations(");
-  assert.match(eventItem, /result\.meta\?\.changes\?\?0\)<1/);
-  const flyer = section("async function handleEventFlyer(", "async function handleEventCollection(");
-  assert.match(flyer, /updated\.meta\?\.changes\?\?0\)<1/);
-  const eventOps = section("async function handleEventWorkspaceOperations(", "async function handleReportOperations(");
-  assert.match(eventOps, /result\.meta\?\.changes\?\?0\)<1/);
 });
 
 test("staff role review and account-status audit triggers are accepted as additional writes", () => {
@@ -47,9 +36,7 @@ test("staff role review and account-status audit triggers are accepted as additi
   assert.match(revocation, /results\[2\]\?\.meta\?\.changes \?\? 0\) < 1/);
 });
 
-test("report resubmission and prayer sharing accept audit-triggered writes", () => {
-  const reports = section("async function handleReportOperations(", "async function listPrayerQueue(");
-  assert.match(reports, /updated\.meta\?\.changes\?\?0\)<1/);
+test("prayer sharing accepts audit-triggered writes", () => {
   const share = section("async function sharePrayerRequest(", "async function revokePrayerShare(");
   assert.match(share, /results\[0\]\?\.meta\?\.changes \?\? 0\) < 1/);
   assert.match(share, /results\[1\]\?\.meta\?\.changes \?\? 0\) < 1/);

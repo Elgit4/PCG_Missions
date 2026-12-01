@@ -1,5 +1,7 @@
 # PCG Missions — Frontend Integration Handoff
 
+> **Historical frontend handoff — do not use as the active API contract.** This document was written for the former Supabase CMI backend. PCG Missions now uses Cloudflare Pages, same-origin gateway routes, Better Auth and a Cloudflare Worker backed by EU D1. Its endpoint inventory and Supabase authentication flow are historical. Use [Application Architecture](04_APPLICATION_ARCHITECTURE_AND_UI_UX.md), [Functional Requirements](01_FUNCTIONAL_REQUIREMENTS_AND_WORKFLOWS.md) and [Cloudflare Runtime](../cloudflare/README.md).
+
 **Product baseline:** CMI Follow-up v2.1  
 **Backend workspace:** `supabase-cmi/`  
 **Purpose:** A precise contract for starting the staff PWA and public visitor frontend without coupling it to draft tables, guessing permissions or assuming that source code is deployed.

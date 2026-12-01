@@ -33,22 +33,16 @@ export interface PublicEvent {
 
 export interface PublicSiteContent {
   profile: PublicChurchProfile | null;
-  sermons: PublicContentItem[];
   dailyWords: PublicContentItem[];
   tracts: PublicContentItem[];
-  welcomeMessages: PublicContentItem[];
-  announcements: PublicContentItem[];
   events: PublicEvent[];
   failedResources: string[];
 }
 
 export interface PublicContentClient {
   getChurchProfile(signal?: AbortSignal): Promise<PublicChurchProfile | null>;
-  listSermons(signal?: AbortSignal): Promise<PublicContentItem[]>;
   listDailyWords(signal?: AbortSignal): Promise<PublicContentItem[]>;
   listTracts(signal?: AbortSignal): Promise<PublicContentItem[]>;
-  listWelcomeMessages(signal?: AbortSignal): Promise<PublicContentItem[]>;
-  listAnnouncements(signal?: AbortSignal): Promise<PublicContentItem[]>;
   listEvents(signal?: AbortSignal): Promise<PublicEvent[]>;
 }
 
@@ -112,13 +106,8 @@ export function createPublicContentClient(
   return {
     getChurchProfile: (signal) =>
       request<PublicChurchProfile | null>("church-profile", { signal }),
-    listSermons: (signal) => request<PublicContentItem[]>("sermons", { signal }),
     listDailyWords: (signal) => request<PublicContentItem[]>("daily-words", { signal }),
     listTracts: (signal) => request<PublicContentItem[]>("tracts", { signal }),
-    listWelcomeMessages: (signal) =>
-      request<PublicContentItem[]>("welcome-messages", { signal }),
-    listAnnouncements: (signal) =>
-      request<PublicContentItem[]>("announcements", { signal }),
     listEvents: (signal) => request<PublicEvent[]>("events", { signal }),
   };
 }
@@ -129,11 +118,8 @@ export async function loadPublicSiteContent(
 ): Promise<PublicSiteContent> {
   const resources = await Promise.allSettled([
     client.getChurchProfile(signal),
-    client.listSermons(signal),
     client.listDailyWords(signal),
     client.listTracts(signal),
-    client.listWelcomeMessages(signal),
-    client.listAnnouncements(signal),
     client.listEvents(signal),
   ] as const);
 
@@ -144,22 +130,16 @@ export async function loadPublicSiteContent(
 
   const names = [
     "church profile",
-    "sermons",
     "daily words",
     "tracts",
-    "welcome messages",
-    "announcements",
     "events",
   ];
 
   return {
     profile: value(0, null),
-    sermons: value(1, []),
-    dailyWords: value(2, []),
-    tracts: value(3, []),
-    welcomeMessages: value(4, []),
-    announcements: value(5, []),
-    events: value(6, []),
+    dailyWords: value(1, []),
+    tracts: value(2, []),
+    events: value(3, []),
     failedResources: resources.flatMap((result, index) =>
       result.status === "rejected" ? [names[index]] : []
     ),

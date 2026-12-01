@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import {
   Archive,
   ChevronRight,
-  MapPin,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -13,15 +12,12 @@ import {
 import {
   CmiApiClient,
   CmiApiError,
-  type ServiceAreaRecord,
   type StaffDirectoryEntry,
   type TeamRecord,
   type TeamMemberRecord,
 } from "../lib/cmi-api";
 import { hasCapability } from "../lib/capabilities";
 import { formatApplicationError } from "../lib/error-messages";
-
-type WorkspaceTab = "teams" | "areas";
 
 interface TeamAdministrationWorkspaceProps {
   branchId: string;
@@ -33,10 +29,10 @@ interface TeamAdministrationWorkspaceProps {
 function apiMessage(error: unknown): string {
   if (error instanceof CmiApiError) {
     if (error.code === "TEAM_LEADER_ROLE_REQUIRED") return "Assign this staff member the Team Leader role before adding them as a team leader.";
-    if (error.code === "ACTIVE_ASSIGNMENTS_EXIST") return "This team or service area still has active assignments. Reassign or revoke those assignments before deactivating it.";
-    if (error.code === "DUPLICATE_RECORD") return "A team, service-area code or membership with these details already exists. Review the existing records and try again.";
+    if (error.code === "ACTIVE_ASSIGNMENTS_EXIST") return "This team still has active assignments. Reassign or revoke those assignments before deactivating it.";
+    if (error.code === "DUPLICATE_RECORD") return "A team or membership with these details already exists. Review the existing records and try again.";
   }
-  return formatApplicationError(error, "We could not save the team or service-area change. Please try again.");
+  return formatApplicationError(error, "We could not save the team change. Please try again.");
 } 
 function isLeader(staff: StaffDirectoryEntry | undefined): boolean {
   return !!staff?.roles.some((role) => role.code === "team_leader");
@@ -53,25 +49,16 @@ export function TeamAdministrationWorkspace({
   onSessionExpired,
 }: TeamAdministrationWorkspaceProps) {
   const canManageTeams = hasCapability(session, "team.manage", branchId);
-  const canManageAreas = hasCapability(session, "area.manage", branchId);
   const canViewTeams = canManageTeams || hasCapability(session, "team.read", branchId);
-  const canViewAreas = canManageAreas || hasCapability(session, "area.read", branchId);
   const canReadStaff = hasCapability(session, "staff.directory.read", branchId);
 
-  const [tab, setTab] = useState<WorkspaceTab>(canViewTeams ? "teams" : "areas");
   const [teams, setTeams] = useState<TeamRecord[]>([]);
-  const [areas, setAreas] = useState<ServiceAreaRecord[]>([]);
   const [staff, setStaff] = useState<StaffDirectoryEntry[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
-  const [selectedAreaId, setSelectedAreaId] = useState<string | null>(null);
   const [showTeamForm, setShowTeamForm] = useState(false);
   const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
   const [showMemberForm, setShowMemberForm] = useState(false);
-  const [showAreaForm, setShowAreaForm] = useState(false);
-  const [editingAreaId, setEditingAreaId] = useState<string | null>(null);
-  const [showCoverageForm, setShowCoverageForm] = useState(false);
   const [confirmMemberId, setConfirmMemberId] = useState<string | null>(null);
-  const [confirmCoverageId, setConfirmCoverageId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -80,7 +67,6 @@ export function TeamAdministrationWorkspace({
   const mutationInFlight = useRef(false);
 
   const selectedTeam = teams.find((team) => team.id === selectedTeamId) ?? null;
-  const selectedArea = areas.find((area) => area.id === selectedAreaId) ?? null;
   const activeStaff = useMemo(
     () => staff.filter((member) => member.account_status === "active"),
     [staff],
@@ -95,9 +81,8 @@ export function TeamAdministrationWorkspace({
     setLoading(true);
     setError("");
     try {
-      const [teamResult, areaResult, staffResult] = await Promise.all([
+      const [teamResult, staffResult] = await Promise.all([
         canViewTeams ? api.listTeams(branchId) : Promise.resolve(null),
-        canViewAreas ? api.listServiceAreas(branchId) : Promise.resolve(null),
         canReadStaff ? api.listStaffDirectory(branchId, { limit: 50, offset: 0 }) : Promise.resolve(null),
       ]);
       if (requestId !== loadVersion.current) return;
@@ -112,17 +97,6 @@ export function TeamAdministrationWorkspace({
         setTeams([]);
         setSelectedTeamId(null);
       }
-      if (areaResult) {
-        setAreas(areaResult.data.areas);
-        setSelectedAreaId((current) =>
-          areaResult.data.areas.some((area) => area.id === current)
-            ? current
-            : areaResult.data.areas[0]?.id ?? null
-        );
-      } else {
-        setAreas([]);
-        setSelectedAreaId(null);
-      }
       if (staffResult) setStaff(staffResult.data);
       else setStaff([]);
     } catch (cause) {
@@ -135,7 +109,7 @@ export function TeamAdministrationWorkspace({
     } finally {
       if (requestId === loadVersion.current) setLoading(false);
     }
-  }, [api, branchId, canReadStaff, canViewAreas, canViewTeams, onSessionExpired]);
+  }, [api, branchId, canReadStaff, canViewTeams, onSessionExpired]);
 
   useEffect(() => {
     void loadWorkspace();
@@ -154,11 +128,7 @@ export function TeamAdministrationWorkspace({
       setShowTeamForm(false);
       setEditingTeamId(null);
       setShowMemberForm(false);
-      setShowAreaForm(false);
-      setEditingAreaId(null);
-      setShowCoverageForm(false);
       setConfirmMemberId(null);
-      setConfirmCoverageId(null);
       await loadWorkspace();
     } catch (cause) {
       if (cause instanceof CmiApiError && cause.status === 401) {
@@ -228,60 +198,9 @@ export function TeamAdministrationWorkspace({
     );
   };
 
-  const submitArea = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!canManageAreas || saving) return;
-    const form = new FormData(event.currentTarget);
-    const name = String(form.get("name") ?? "").trim();
-    const code = String(form.get("code") ?? "").trim() || null;
-    if (editingAreaId) {
-      await completeMutation("Service-area details updated.", () =>
-        api.updateServiceArea(branchId, editingAreaId, { name, code })
-      );
-    } else {
-      await completeMutation("Service area created.", () =>
-        api.createServiceArea({ branch_id: branchId, name, code })
-      );
-    }
-  };
-
-  const setAreaActive = async (area: ServiceAreaRecord) => {
-    if (!canManageAreas || saving) return;
-    const nextActive = !area.is_active;
-    await completeMutation(
-      nextActive ? "Service area reactivated." : "Service area deactivated.",
-      () => api.updateServiceArea(branchId, area.id, { is_active: nextActive }),
-    );
-  };
-
-  const addCoverage = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!canManageAreas || !canReadStaff || !selectedArea || saving) return;
-    const form = new FormData(event.currentTarget);
-    const staffProfileId = String(form.get("staff_profile_id") ?? "");
-    await completeMutation("Staff coverage assigned to the service area.", () =>
-      api.addAreaCoverage(branchId, selectedArea.id, { staff_profile_id: staffProfileId })
-    );
-  };
-
-  const revokeCoverage = async () => {
-    if (!canManageAreas || !selectedArea || !confirmCoverageId || saving) return;
-    const coverageId = confirmCoverageId;
-    await completeMutation("Service-area coverage ended. Its history has been retained.", () =>
-      api.revokeAreaCoverage(branchId, selectedArea.id, coverageId)
-    );
-  };
-
   const beginTeamEdit = (team: TeamRecord) => {
     setEditingTeamId(team.id);
     setShowTeamForm(true);
-    setError("");
-    setNotice("");
-  };
-
-  const beginAreaEdit = (area: ServiceAreaRecord) => {
-    setEditingAreaId(area.id);
-    setShowAreaForm(true);
     setError("");
     setNotice("");
   };
@@ -292,8 +211,8 @@ export function TeamAdministrationWorkspace({
         <div className="cmi-panel-heading cmi-structure-heading">
           <div>
             <p className="cmi-eyebrow">PEOPLE & MINISTRY STRUCTURE</p>
-            <h3>Teams & Service Areas</h3>
-            <p>View the team and service-area information available to your role. Administrative changes remain restricted to authorised staff.</p>
+            <h3>Teams</h3>
+            <p>Manage the team membership used for follow-up assignment and event staffing. Changes remain restricted to authorised staff.</p>
           </div>
           <button
             type="button"
@@ -305,38 +224,11 @@ export function TeamAdministrationWorkspace({
           </button>
         </div>
 
-        <div className="cmi-structure-tabs" role="tablist" aria-label="Team administration sections">
-          {canViewTeams && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "teams"}
-              className={tab === "teams" ? "active" : ""}
-              onClick={() => { setTab("teams"); setError(""); setNotice(""); }}
-            >
-              <Users size={15} />Teams
-              <span>{teams.length}</span>
-            </button>
-          )}
-          {canViewAreas && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "areas"}
-              className={tab === "areas" ? "active" : ""}
-              onClick={() => { setTab("areas"); setError(""); setNotice(""); }}
-            >
-              <MapPin size={15} />Service areas
-              <span>{areas.length}</span>
-            </button>
-          )}
-        </div>
-
         {error && <div className="cmi-alert" role="alert">{error}<button type="button" onClick={() => setError("")} aria-label="Dismiss error">×</button></div>}
         {notice && <div className="cmi-success-note" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Dismiss notice">×</button></div>}
-        {loading && <div className="cmi-loading" role="status">Loading teams and service areas…</div>}
+        {loading && <div className="cmi-loading" role="status">Loading teams…</div>}
 
-        {tab === "teams" && canViewTeams && (
+        {canViewTeams && (
           <div className="cmi-structure-grid">
             <div className="cmi-structure-index">
               <div className="cmi-structure-index-heading">
@@ -462,101 +354,8 @@ export function TeamAdministrationWorkspace({
           </div>
         )}
 
-        {tab === "areas" && canViewAreas && (
-          <div className="cmi-structure-grid">
-            <div className="cmi-structure-index">
-              <div className="cmi-structure-index-heading">
-                <div><strong>Service areas</strong><small>{areas.length} area{areas.length === 1 ? "" : "s"}</small></div>
-                {canManageAreas && <button type="button" className="cmi-button cmi-button-primary cmi-button-compact" onClick={() => { setEditingAreaId(null); setShowAreaForm((value) => !value); setError(""); }} disabled={saving}><Plus size={14} />New</button>}
-              </div>
-              {areas.map((area) => (
-                <button
-                  type="button"
-                  key={area.id}
-                  className={"cmi-structure-index-card" + (selectedAreaId === area.id ? " active" : "")}
-                  onClick={() => { setSelectedAreaId(area.id); setShowAreaForm(false); setShowCoverageForm(false); setConfirmCoverageId(null); }}
-                >
-                  <span className="cmi-structure-index-icon"><MapPin size={17} /></span>
-                  <span className="cmi-structure-index-copy"><strong>{area.name}</strong><small>{area.coverage_count ?? area.coverage.length} active assignment{(area.coverage_count ?? area.coverage.length) === 1 ? "" : "s"}{area.code ? " · " + area.code : ""}</small></span>
-                  <span className={"cmi-structure-dot" + (area.is_active ? " active" : "")} aria-label={area.is_active ? "Active" : "Inactive"} />
-                  <ChevronRight size={15} />
-                </button>
-              ))}
-              {!areas.length && !loading && <div className="cmi-structure-index-empty"><MapPin size={24} /><strong>No service areas available</strong><span>{canManageAreas ? "Create an area to organise field coverage." : "No service areas are available in this workspace."}</span></div>}
-            </div>
-
-            <div className="cmi-structure-detail">
-              {canManageAreas && showAreaForm && (
-                <form className="cmi-structure-form" onSubmit={(event) => void submitArea(event)}>
-                  <div className="cmi-structure-detail-heading">
-                    <div><p className="cmi-eyebrow">{editingAreaId ? "EDIT SERVICE AREA" : "NEW SERVICE AREA"}</p><h4>{editingAreaId ? "Update service area" : "Create a service area"}</h4></div>
-                    <button type="button" className="cmi-icon-button" onClick={() => { setShowAreaForm(false); setEditingAreaId(null); }} aria-label="Close form"><X size={16} /></button>
-                  </div>
-                  <label>Area name<input name="name" required minLength={2} maxLength={160} defaultValue={areas.find((area) => area.id === editingAreaId)?.name ?? ""} placeholder="e.g. Northern Area" /></label>
-                  <label>Area code <span>Optional</span><input name="code" maxLength={24} pattern="[A-Za-z0-9_-]{2,24}" defaultValue={areas.find((area) => area.id === editingAreaId)?.code ?? ""} placeholder="e.g. NORTH" /></label>
-                  <p className="cmi-scope-note">Area codes are unique within this workspace. Use short codes that are easy to recognise in reports and field assignments.</p>
-                  <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => { setShowAreaForm(false); setEditingAreaId(null); }} disabled={saving}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={saving}>{saving ? "Saving…" : editingAreaId ? "Save changes" : "Create service area"}</button></div>
-                </form>
-              )}
-
-              {selectedArea && !showAreaForm && (
-                <>
-                  <div className="cmi-structure-detail-heading">
-                    <div><p className="cmi-eyebrow">{selectedArea.is_active ? "ACTIVE SERVICE AREA" : "INACTIVE SERVICE AREA"}</p><h4>{selectedArea.name}</h4><p>{selectedArea.code ? "Area code " + selectedArea.code : "No area code assigned."}</p></div>
-                    <span className={"cmi-structure-status" + (selectedArea.is_active ? " active" : "")}>{selectedArea.is_active ? "Active" : "Inactive"}</span>
-                  </div>
-                  <div className="cmi-structure-metrics">
-                    <div><strong>{selectedArea.coverage_count ?? selectedArea.coverage.length}</strong><span>Active staff coverage</span></div>
-                    <div><strong>{canReadStaff ? selectedArea.coverage.filter((record) => record.staff?.account_status === "active").length : "—"}</strong><span>{canReadStaff ? "Active staff profiles" : "Staff identities restricted"}</span></div>
-                  </div>
-                  <div className="cmi-structure-action-row">
-                    {canManageAreas && (
-                      <>
-                        <button type="button" className="cmi-button cmi-button-secondary" onClick={() => beginAreaEdit(selectedArea)} disabled={saving}><MapPin size={14} />Edit details</button>
-                        <button type="button" className="cmi-button cmi-button-secondary" onClick={() => void setAreaActive(selectedArea)} disabled={saving}><Archive size={14} />{selectedArea.is_active ? "Deactivate" : "Reactivate"}</button>
-                      </>
-                    )}
-                    {canManageAreas && canReadStaff && selectedArea.is_active && <button type="button" className="cmi-button cmi-button-primary" onClick={() => setShowCoverageForm((value) => !value)} disabled={saving}><UserRoundPlus size={14} />Assign staff</button>}
-                  </div>
-
-                  {canManageAreas && showCoverageForm && canReadStaff && (
-                    <form className="cmi-structure-assignment-form" onSubmit={(event) => void addCoverage(event)}>
-                      <div><strong>Assign field coverage</strong><small>Choose active staff with the correct ministry assignment.</small></div>
-                      <label>Staff member<select name="staff_profile_id" required defaultValue=""><option value="" disabled>Select staff member</option>{activeStaff.filter((person) => !selectedArea.coverage.some((item) => item.staff_profile_id === person.id)).map((person) => <option key={person.id} value={person.id}>{person.full_name} · {person.roles.map((role) => role.name).join(", ")}</option>)}</select></label>
-                      <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => setShowCoverageForm(false)} disabled={saving}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={saving || !activeStaff.some((person) => !selectedArea.coverage.some((item) => item.staff_profile_id === person.id))}>{saving ? "Assigning…" : "Assign coverage"}</button></div>
-                    </form>
-                  )}
-
-                  {!canReadStaff && <p className="cmi-scope-note">Staff coverage details are hidden because this account does not have the separate staff-directory permission.</p>}
-                  <div className="cmi-structure-members">
-                    <div className="cmi-structure-section-heading"><div><strong>Staff coverage</strong><small>Coverage assignments are ended, not deleted.</small></div></div>
-                    {canReadStaff && selectedArea.coverage.map((coverage) => (
-                      <article className="cmi-structure-person" key={coverage.id}>
-                        <span className="cmi-structure-avatar"><MapPin size={16} /></span>
-                        <div className="cmi-structure-person-copy"><strong>{displayName(coverage.staff)}</strong><small>Assigned {new Intl.DateTimeFormat("en-GH", { dateStyle: "medium" }).format(new Date(coverage.starts_at))}</small></div>
-                        {canManageAreas && canReadStaff && <div className="cmi-structure-person-actions"><button type="button" className="cmi-text-action danger" onClick={() => setConfirmCoverageId(confirmCoverageId === coverage.id ? null : coverage.id)} disabled={saving}>End coverage</button></div>}
-                        {canManageAreas && canReadStaff && confirmCoverageId === coverage.id && (
-                          <div className="cmi-inline-confirm">
-                            <span>End this staff member's coverage for the selected area?</span>
-                            <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setConfirmCoverageId(null)} disabled={saving}>Keep</button>
-                            <button type="button" className="cmi-button cmi-button-danger" onClick={() => void revokeCoverage()} disabled={saving}>{saving ? "Ending…" : "Confirm"}</button>
-                          </div>
-                        )}
-                      </article>
-                    ))}
-                    {!canReadStaff && (selectedArea.coverage_count ?? 0) > 0 && <div className="cmi-structure-empty"><ShieldCheck size={21} /><span>{selectedArea.coverage_count} active coverage assignment{selectedArea.coverage_count === 1 ? "" : "s"}. Staff identities are not available to this role.</span></div>}
-                    {!canReadStaff && (selectedArea.coverage_count ?? 0) === 0 && <div className="cmi-structure-empty"><MapPin size={21} /><span>No active staff coverage has been assigned to this area.</span></div>}
-                    {canReadStaff && !selectedArea.coverage.length && <div className="cmi-structure-empty"><MapPin size={21} /><span>No active staff coverage has been assigned to this area.</span></div>}
-                  </div>
-                </>
-              )}
-              {!selectedArea && !showAreaForm && <div className="cmi-structure-detail-empty"><ShieldCheck size={27} /><strong>{canManageAreas ? "Select an area or create one." : "Select an available service area."}</strong><span>{canManageAreas ? "Staff coverage controls will appear here." : "Service-area details are visible in read-only mode."}</span></div>}
-            </div>
-          </div>
-        )}
-
-        {!canViewTeams && !canViewAreas && (
-          <div className="cmi-empty-state"><ShieldCheck size={22} /><strong>Directory access is not authorised.</strong><p>Your current role does not grant access to the team or service-area directory.</p></div>
+        {!canViewTeams && (
+          <div className="cmi-empty-state"><ShieldCheck size={22} /><strong>Directory access is not authorised.</strong><p>Your current role does not grant access to the team directory.</p></div>
         )}
       </section>
     </div>

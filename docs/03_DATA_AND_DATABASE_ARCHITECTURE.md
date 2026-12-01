@@ -1,156 +1,144 @@
-# CMI Follow-up — Data & Database Architecture
+# PCG Missions — Data & Database Architecture
 
-**Version:** 2.1 | **Status:** Conceptual target model; not an applied schema | **Parent:** [Master Product Specification](00_MASTER_PRODUCT_SPECIFICATION.md)
+**Current baseline:** 29 November 2026  
+**Scope authority:** [Document 49 — Owner-Directed Product Scope](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md)  
+**Runtime reference:** [Cloudflare Runtime](../cloudflare/README.md)
 
-## 1. Purpose and migration warning
-This document defines the data domains needed by CMI Follow-up. It is a conceptual target model, not a claim that the repository's existing SQL implements it. The committed ChurchConnect migrations and ERDs were designed for an earlier two-role system and must be treated as legacy/provisional until reconciled.
+This document describes the current PCG Missions data domains and their dependency boundaries. Older logical/physical PostgreSQL proposals remain historical design artifacts. They are not executable migrations and must not be applied to the active Cloudflare D1 database.
 
-Do not apply legacy migrations to a production CMI database or assume their RLS policies satisfy the six-role, event, public-content and offline-capture requirements.
+## 1. Active data architecture
 
-## 2. Data domains and functional grouping
+- Cloudflare D1 (EU) is the primary operational and identity database.
+- The Cloudflare Worker owns authentication integration, authorization, validation and D1 access.
+- Browser code must not connect directly to D1 or an alternate database.
+- Private event-flyer media is stored in the private EU Workers KV namespace and delivered through the Worker-controlled signed path.
+- Better Auth owns staff identity credentials and sessions. Do not create a parallel password store.
 
-### A. Identity and access
-- **auth identities** — managed by Supabase Auth or the selected secure identity provider.
-- **staff profiles** — display name, email, contact details, active state and profile metadata.
-- **role definitions / staff role assignments** — the six operational roles; a staff member may hold multiple active roles.
-- **capability grants** — explicit action-level privileges where role descriptions are insufficient.
-- **team memberships / area coverage** — staff-to-team and staff-to-area relationships.
-- **event team assignments** — staff membership and event-specific role/scope.
-- **session/security events** — revocation, credential reissue and authentication audit metadata; never store plaintext PINs.
+The last verified environment snapshot is recorded in Cloudflare Migration Status. Production and preview schema versions are separate; a migration present in a draft PR is not an applied migration.
 
-### B. Contacts and field capture
-- **contacts** — canonical person/contact record, normalized phone/email where available, age range and configured profile fields.
-- **contact capture metadata** — source, area, capture channel, event/service linkage and actor.
-- **contact notes** — non-sensitive follow-up notes with explicit visibility/scope.
-- **contact merge history** — source record, surviving record, actor, timestamp and preserved references.
-- **contact assignments** — current assignment and assignment history; model team/individual scope without assuming the old ChurchConnect primary-assignee rule.
-- **contact interaction history** — calls, visits and other actual interactions, outcomes and next steps.
+## 2. Retained data domains
+
+### A. Identity and authorization
+
+- Better Auth identities and session lifecycle.
+- Staff profile and account status.
+- Six fixed roles and active branch-scoped role assignments.
+- Capability catalogue and role-capability grants, including inactive historical capabilities.
+- Team and active team membership needed for assignment and event staffing.
+- Event-specific staff assignments.
+- Append-only account, role, capability and privileged-access audit history.
+
+### B. Contacts
+
+- Canonical visitor/contact records and minimal capture metadata.
+- Protected phone/email identity fields with separate read/write capability checks.
+- Ordinary notes and chronological interaction history.
+- Contact assignment and assignment history.
+- Contact handoff/transfer and audit trail.
+- Historical Service-Area references may remain in existing records until foreign-key and retention dependencies have been separately reviewed. They must not create an active Service-Area UI or API.
 
 ### C. Follow-up
-- **follow-up lists** — named work collections, creator, scope and status.
-- **follow-up list items/tasks** — contact, assignee, scheduled date, priority, notes and state.
-- **task history** — completion, overdue handling, reassignment and status transitions.
-- **follow-up outcomes** — outcome, summary, next action and actual contact timestamp.
 
-### D. Prayer and care
-- **prayer requests** — linked contact where appropriate, request details, creator, assignment, expiry, answered/removal state and restricted visibility.
-- **prayer assignment/history** — intercessor and permitted reviewer access history.
-- **care contacts/groups** — care directory and grouping.
-- **care status/outcomes** — call/visit outcome and current care status.
-Sensitive pastoral records must be separated logically and protected by stricter policies than ordinary contacts.
+- Follow-up tasks linked to an authorised contact.
+- One active primary target per task: an individual staff member or a team.
+- Due date, priority, ordinary task note and lifecycle status.
+- Append-only task events for creation, update, completion, cancellation and reassignment.
+- Idempotency receipts and scheduled reminder processing where enabled.
+- Internal notification records for intended staff recipients.
+
+### D. Prayer and pastoral access
+
+- Prayer request content and lifecycle status.
+- Explicit current assignment to a Prayer Intercessor.
+- Separate audited oversight access records.
+- Sensitive access reason codes and audit metadata.
+- Do not broaden Prayer record access by joining general contact or team lists.
 
 ### E. Events and attendance
-- **events** — title, date/time, location, capacity, registration state, public visibility and lifecycle.
-- **event registration** — public or staff-created registration, attendee/contact linkage, consent and registration timestamp.
-- **transport reservation** — optional reservation associated with an event registration, with configured fields/capacity.
-- **event attendance/check-in** — event, attendee/contact, check-in timestamp, recorder and source.
-- **event team assignments** — staff, event, event role and scope.
-- **event follow-up/closeout** — follow-up tasks, attendance summary and closeout data.
 
-### F. Calendar and communication
-- **calendar entries** — service/event/follow-up/prayer schedule entries with team/assignment scope.
-- **announcements** — content, audience type, target reference, publication/scheduling state and author.
-- **announcement delivery records** — channel-specific delivery metadata for configured channels.
-- **SMS campaigns** — creator, approved audience criteria, scope, approval, schedule and campaign state.
-- **SMS campaign recipients** — immutable recipient snapshot/reference, eligibility decision and exclusion reason for campaign audit.
-- **SMS outbox/messages** — one message per recipient, idempotency key, trigger/source, provider message ID, segment count and lifecycle status.
-- **SMS templates, automation rules and delivery events** — approved content/version, recipient class, trigger/timing, verified provider callbacks and append-only status history.
-- **contact communication preferences** — permitted channels, SMS consent evidence, opt-out and suppression state.
+- Event definition, title, description, date/time, venue, visibility/publication state and flyer reference.
+- Event-specific staff/team assignments.
+- Staff-controlled attendee records used by the current attendance/check-in/closeout lifecycle.
+- Check-in event history and closeout submissions/reviews.
+- Public projection fields are allowlisted and do not include attendee lists or private staff metadata.
 
-### G. Public visitor content
-- **church profile/settings** — public description, contact details, WhatsApp/social links, service areas and visitor settings.
-- **sermons** — title, body, applicable date, draft/published/hidden state and publisher.
-- **daily words** — title/content/date and publication state.
-- **welcome messages** — public visitor-facing content.
-- **digital tracts** — title, body/content, public slug, publication state and QR/share URL.
-- **external PDF references** — optional HTTPS URL to externally hosted PDF; the app is not the PDF host.
+Public visitor registration, RSVP, QR registration and anonymous attendee intake are not part of the data model to be implemented. The existing staff attendee-registration dependency is retained temporarily. Design and accept direct staff attendance entry before removing those rows/tables or their references.
 
-### H. Reports and governance
-- **ministry reports** — report type (daily evangelism, event evangelism, weekly ministry), period, author, scope, status and review metadata.
-- **report review history** — reviewer, decision, comments and timestamps.
-- **audit events** — actor, action, target, timestamp and minimal safe metadata.
-- **retention/deletion requests** — governed by church-approved policy.
+### F. Public content
 
-Keep provider secrets server-side. Minimize stored message content and phone snapshots; restrict access and define retention. Never put prayer details or confidential care narratives in SMS.
+- Church profile and public contact information.
+- One simple welcome paragraph stored with the church profile or served from a safe static default.
+- Published Daily Word content.
+- Published digital resources/tracts and optional external PDF references.
+- Public Event projection.
 
-## 3. Relationships and integrity rules
-- A contact can have many capture records, interactions, attendance records, tasks, notes and merge-history references.
-- A contact may participate in many events through registrations/attendance.
-- An event may have many registrations, transport reservations, attendance records and team assignments.
-- A staff profile may have multiple role assignments, team memberships and event assignments.
-- A follow-up list contains many tasks; each task is scoped to an authorized contact and assignee.
-- Prayer requests may link to a contact but must not inherit broad contact-directory visibility.
-- Public content is visible anonymously only when explicitly published and public.
-- Transport reservation exists only in relation to an event registration and enabled event transport option.
-- Merging contacts must preserve or re-link related records transactionally and record a reversible/auditable merge event where feasible.
-- An SMS campaign has many recipient snapshots and resulting outbox messages; the recipient snapshot records the campaign's evaluated audience and exclusion decision.
-- Each SMS outbox message has a unique idempotency key and at most one provider message reference; manual sends may have no campaign, while bulk/automated sends link to their campaign or automation execution.
-- An SMS automation rule references an approved template version; each trigger execution is idempotent per trigger event and recipient.
-- A message may have many delivery events; verified provider callbacks are deduplicated and append status history without treating submission as delivery.
-- Dispatch rechecks current consent, opt-out/suppression, account permissions and record scope even when an earlier campaign recipient snapshot exists.
+There is no active Sermon content manager, separate Welcome-message table workflow or public Announcements feed.
 
-## 4. Data constraints
-- Use stable UUID identifiers for primary entities.
-- Enforce foreign keys, not-null/check constraints and unique constraints for business keys.
-- Normalize Ghanaian phone numbers to E.164 where possible, while preserving user-entered display form only when needed.
-- Store timestamps in UTC and render in the configured church timezone.
-- Use explicit status enums or constrained values with documented transitions.
-- Keep draft/published state separate from content visibility.
-- Keep event registration, attendance and contact identity as distinct concepts.
-- Do not infer spiritual status or retention from elapsed time.
-- Never store plaintext PINs, passwords, service-role keys or provider secrets.
-- Avoid unnecessary copies of pastoral narrative in logs, notifications or reports.
+### G. Internal notifications and audit
 
-## 5. Offline queue model
-A local queued capture needs:
-- stable client-generated idempotency identifier;
-- minimal contact/capture fields and picker version;
-- creator/session context;
-- created-at timestamp and sync state;
-- server acknowledgement or structured error/conflict result.
+- Private per-recipient operational notifications.
+- Read/unread state and safe typed target references.
+- Append-only security/audit records with minimal non-sensitive metadata.
+- Do not use the notification system as an announcement or broadcast channel.
 
-The sync API must re-authenticate, re-authorize and validate current pickers and field rules. Retry must not create duplicates. Define device-local encryption, expiry, sign-out handling and recovery policy before release. Do not queue prayer requests or care narratives in the general field-capture queue.
+## 3. Historical or excluded data domains
 
-## 6. Reporting data principles
-Reports must distinguish:
-- contact captured;
-- follow-up item created/completed;
-- contact attempt recorded;
-- successful conversation/contact as explicitly recorded;
-- event registration;
-- attendance/check-in;
-- report submitted/reviewed/approved/returned.
+The following are not active product workflows:
 
-Do not conflate registration with attendance, attempted contact with successful contact, or announcement creation with delivery.
+- Standalone Calendar entries.
+- Announcement records and delivery workflow.
+- Sermon and separately managed Welcome-message content.
+- Standalone Ministry Reports and report-review workflow.
+- Service-Area coverage/territory administration.
+- Public Event registrations, RSVP and anonymous attendee writes.
+- Transport reservations and transport coordination.
+- Offline operational-data queues and sync receipts.
 
-## 7. Target ERD work packages
-Create a new CMI ERD in functional subject areas:
-1. Identity, roles, teams and event assignments.
-2. Contacts, capture, merge, assignment and follow-up.
-3. Prayer and care with restrictive access relationships.
-4. Events, registration, transport, attendance and closeout.
-5. Calendar, announcements and public visitor content.
-6. SMS consent, templates, campaigns, recipient snapshots, outbox, automation rules and delivery events.
-7. Reports, audit and offline sync metadata.
+Historical schema objects or records may still exist in D1. A feature removal from the UI/API does not authorize immediate table deletion. Preserve existing data and historical grant rows until the dependency, audit, privacy and retention review is complete.
 
-The ERD must be regenerated from the approved target schema and show actual FK relationships. The older ChurchConnect v1.0/v1.1 draw.io diagrams are historical references, not current CMI diagrams.
+## 4. Key relationships and integrity boundaries
 
-## 8. Physical schema proposal\nThe detailed PostgreSQL table inventory, candidate columns, constraints, indexes, RLS architecture, SMS dispatch invariants, migration sequence and unresolved decision mapping are documented in [08 — Physical PostgreSQL Database Schema Proposal](08_CMI_PHYSICAL_DATABASE_SCHEMA_PROPOSAL.md). It remains a proposal and must not be treated as executable SQL or an applied Supabase schema. The cross-document review and corrections are recorded in [09 — Database Design Validation Report](09_DATABASE_DESIGN_VALIDATION_REPORT.md).\n\n## 9. Schema implementation gates
-Before writing migrations:
-1. approve the role/capability/scope matrix;
-2. approve event registration and transport data requirements;
-3. approve prayer/care data separation and policy rules;
-4. approve offline queue lifecycle and sync conflicts;
-5. approve public content publication and anonymous access;
-6. map every table to RLS tests;
-7. generate migrations from the reviewed target schema and verify from a clean local Supabase environment.
+- A contact may have multiple notes, interactions, follow-up tasks and assignment-history events.
+- A follow-up task belongs to one contact and has exactly one active primary target.
+- A team membership must be active and branch-consistent before it can support team-scoped assignment or event staffing.
+- A staff event assignment is scoped to one Event and does not grant general branch access.
+- Prayer assignment is explicit; ordinary team membership does not imply Prayer access.
+- Public Events expose only approved fields. Staff attendance, check-in, attendee lists and closeout remain private.
+- A private flyer object is reachable only through the authenticated/approved signed Worker media path.
+- Internal notifications reference only a typed authorised target; payloads must not include contact identity values or pastoral narratives.
+- Merges, reassignment, membership changes and privileged reads must preserve auditable history.
 
+## 5. Retired capability migration
 
-## 9. Proposed logical model and ERD
+PR #218 contains forward-only migration 0052, following the shared Arkesel migrations 0050 and 0051. It verifies the expected pre-migration schema/environment and six-role catalogue, then marks the retired Calendar, Announcement, Sermon/Welcome-message, Ministry Reports and Service-Area capabilities inactive.
 
-A first-pass logical data model and editable, domain-separated Crow's Foot ERD are maintained as review artifacts:
+The migration deliberately preserves:
+- capability catalogue rows;
+- historical role-capability grant rows;
+- Ministry Reports and Service-Area historical data;
+- contact records and their historical Service-Area references;
+- staff event attendance data.
 
-- [CMI Logical Data Model Proposal](06_CMI_LOGICAL_DATA_MODEL_PROPOSAL.md)
-- [CMI Logical Crow's Foot ERD v0.1](database/CMI_Follow_Up_Logical_ERD_v0.1.drawio)
+Migration 0050 is a candidate in PR #218. It must not be described as applied to preview or production until the deployment ledger is checked for that environment. Production migration and deployment require separate approval through the guarded release workflow.
 
-These artifacts translate the conceptual domains above into proposed entities, key attributes, relationships and candidate constraints. They are not yet an approved physical schema. Resolve the decision register in the proposal, validate all sensitive-record access paths, and approve the role/capability/scope matrix before generating SQL migrations or applying any database changes.
+## 6. Online-only and privacy controls
+
+- PWA static shell must not cache authenticated API responses or operational data.
+- No offline contact capture, attendance check-in or background sync is enabled.
+- Contact identity fields are protected independently from ordinary contact fields.
+- Prayer and pastoral data remain isolated and audited.
+- Public APIs return only explicit published fields.
+- Provider credentials, session secrets and webhook secrets remain server-side.
+- Use synthetic data in tests and acceptance. Real congregant data requires approved purpose, privacy notice, retention and access controls.
+
+## 7. Migration and verification discipline
+
+1. Treat ordered D1 migrations as the source of schema evolution.
+2. Keep migrations forward-only and idempotent where intended.
+3. Replay the complete chain in SQLite/D1 tests before preview deployment.
+4. Validate D1 triggers, foreign keys, role grants and Worker authorization queries.
+5. Keep historical data until a separately reviewed retention decision and dependency map permit cleanup.
+6. Deploy preview to isolated D1, then complete authenticated positive/negative acceptance and restore rehearsal.
+7. Deploy production only through the guarded release workflow and explicit approval.
+
+PostgreSQL/Supabase design proposals in this repository are historical references, not instructions for modifying current D1.

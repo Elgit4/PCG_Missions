@@ -24,11 +24,8 @@ import "./PublicVisitorSite.css";
 
 const EMPTY_CONTENT: PublicSiteContent = {
   profile: null,
-  sermons: [],
   dailyWords: [],
   tracts: [],
-  welcomeMessages: [],
-  announcements: [],
   events: [],
   failedResources: [],
 };
@@ -159,7 +156,7 @@ export function PublicVisitorSite() {
       .then((result) => {
         if (controller.signal.aborted) return;
         setContent(result);
-        if (result.failedResources.length === 7) {
+        if (result.failedResources.length === 4) {
           setLoadError("Public information is temporarily unavailable. Please try again.");
         }
       })
@@ -181,14 +178,13 @@ export function PublicVisitorSite() {
     const description = document.querySelector('meta[name="description"]');
     description?.setAttribute(
       "content",
-      `Welcome to ${name}. Explore church events, messages and ways to connect.`,
+      `Welcome to ${name}. Explore public church events and ways to connect.`,
     );
   }, [content.profile?.public_name]);
 
   const churchName = content.profile?.public_name?.trim() || "PCG Missions";
   const welcomeText = content.profile?.welcome_content?.trim() ||
-    content.welcomeMessages[0]?.body?.trim() ||
-    "Discover upcoming gatherings, explore messages and find practical ways to connect with our church community.";
+    "Discover upcoming gatherings and practical ways to connect with our church community.";
   const upcomingEvents = useMemo(
     () => getUpcomingEvents(content.events).slice(0, 4),
     [content.events],
@@ -211,7 +207,6 @@ export function PublicVisitorSite() {
           </a>
           <nav className="visitor-nav" aria-label="Main navigation">
             <a href="#events">Events</a>
-            <a href="#messages">Messages</a>
             <a href="#daily-word">Daily Word</a>
             <a href="#resources">Resources</a>
           </nav>
@@ -257,19 +252,6 @@ export function PublicVisitorSite() {
             </p>
           )}
 
-          {content.announcements.length > 0 && (
-            <section className="visitor-section visitor-announcements" aria-labelledby="visitor-announcements-title">
-              <div className="visitor-section-heading">
-                <div><span className="visitor-section-kicker">STAY IN THE KNOW</span><h2 id="visitor-announcements-title">Church updates</h2></div>
-              </div>
-              <div className="visitor-content-grid">
-                {content.announcements.slice(0, 3).map((item) => (
-                  <ContentCard key={item.id} item={item} eyebrow="ANNOUNCEMENT" />
-                ))}
-              </div>
-            </section>
-          )}
-
           <section className="visitor-section" id="events" aria-labelledby="visitor-events-title">
             <div className="visitor-section-heading">
               <div><span className="visitor-section-kicker">COME AND BE PART OF IT</span><h2 id="visitor-events-title">Upcoming gatherings</h2><p>Find a time to meet, worship and grow together.</p></div>
@@ -282,22 +264,6 @@ export function PublicVisitorSite() {
             ) : (
               <div className="visitor-empty-state"><CalendarDays size={22} /><p>No public events are listed right now. Please check back soon.</p></div>
             )}
-          </section>
-
-          <section className="visitor-section" id="messages" aria-labelledby="visitor-messages-title">
-              <div className="visitor-section-heading">
-                <div><span className="visitor-section-kicker">TEACHING & ENCOURAGEMENT</span><h2 id="visitor-messages-title">Recent messages</h2><p>Thoughts and teaching to encourage your walk of faith.</p></div>
-                <BookOpen className="visitor-section-icon" size={27} />
-              </div>
-              {loading ? <div className="visitor-loading-grid"><i /><i /></div> : (
-                content.sermons.length > 0 ? (
-                  <div className="visitor-content-grid">
-                    {content.sermons.slice(0, 4).map((item) => <ContentCard key={item.id} item={item} eyebrow="SERMON" />)}
-                  </div>
-                ) : (
-                  <div className="visitor-empty-state"><BookOpen size={22} /><p>Messages will appear here when they are published.</p></div>
-                )
-              )}
           </section>
 
           <section className="visitor-section visitor-daily-word" id="daily-word" aria-labelledby="visitor-daily-title">

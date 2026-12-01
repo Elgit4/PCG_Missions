@@ -1,9 +1,12 @@
 # PCG Missions — CMI Staff API Contract
 
+> **Retired from the active PCG Missions product scope (29 November 2026).** The active Worker has no Calendar, Announcement, Sermon/Welcome-message, Ministry Reports or Service-Area management routes. New contact capture no longer accepts a service-area assignment. The Teams directory/membership API and event/staff workflows remain. This document is retained as historical design/implementation reference only; its endpoints and capability grants must not be treated as active API contracts. See [Document 49 — Owner-Directed Product Scope](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md).
+
+
 **Baseline:** CMI Follow-up v2.1  
 **Status:** Historical Supabase API contract retained for migration traceability; it is not the live runtime API.  
 **Historical backend:** `supabase-cmi/`  
-**Current runtime:** Better Auth + Cloudflare Worker + Cloudflare D1. Browser staff operations use same-origin `/api/v1/*` routes and HttpOnly session cookies. Supabase remains only for private event-flyer object storage.
+**Current runtime:** Better Auth + Cloudflare Worker + Cloudflare D1. Browser staff operations use same-origin `/api/v1/*` routes and HttpOnly session cookies. Private event-flyer objects use the private Cloudflare Workers KV binding; Supabase is not part of the active application runtime.
 
 > **Current implementation source of truth:** [Cloudflare production status](../cloudflare/MIGRATION_STATUS.md) and [Worker routes](../cloudflare/src/index.ts). Endpoint names, session handling and capability codes in this historical contract may differ from the live Cloudflare implementation.
 
@@ -249,7 +252,7 @@ Unknown or out-of-assignment records return 404. Missing capability or branch au
 ## 7. Public visitor API
 
 
-The existing `GET /public-content` function remains a read-only, allowlisted projection for published church profile, welcome messages, sermons, daily words, tracts, public announcements and public events. It does not expose staff tables or direct anonymous database grants.
+The current Worker public-content projection is a read-only, allowlisted projection for the church profile, Daily Word, digital resources and public Events. Sermons, welcome messages and public announcements are retired.
 
 Public registration is not enabled. The selected defaults require a narrow server transaction, a versioned privacy notice, lawful-purpose/basis review, rate limits and abuse controls before personal data can be collected.
 
@@ -263,7 +266,7 @@ The separate `event-operations` function implements a limited authoring API for 
 
 The exact request fields, validation and error contract are in [document 20 — Event Draft Operations API Contract](20_EVENT_DRAFT_OPERATIONS_API_CONTRACT.md). No event read/manage grants are seeded in the current owner-directed baseline, so these draft endpoints remain denied. This slice does not implement registration, capacity, transport, check-in or closeout transactions.
 
-## 7B. Announcement draft operations (merged to main in PR #16)
+## 7B. Historical — Announcement draft operations (retired 29 November 2026)
 
 The separate `announcement-operations` function supports:
 - `GET /announcement-operations/announcements` and `GET /announcement-operations/announcements/{announcementId}` for branch-scoped draft reads.
@@ -274,7 +277,7 @@ List/detail requires `announcement.read.scoped` with branch scope. Create/edit r
 
 The full request and error contract is in [document 21 — Announcement Draft Operations API Contract](21_ANNOUNCEMENT_DRAFT_OPERATIONS_API_CONTRACT.md). No announcement grants are seeded; this feature remains fail-closed until its authoring/publication workflows and grants are implemented. It has not been deployed.
 
-## 7C. Visitor content draft operations (merged to main in PR #16)
+## 7C. Historical — Visitor content draft operations (retired 29 November 2026)
 
 The `content-operations` function adds branch-scoped draft list/detail/create/edit for `sermon` and `welcome_message` only. It requires `content.manage.draft` with branch scope. Draft list/detail and mutation are restricted to the authenticated creator's rows; all create/update SQL requests also constrain branch and `status='draft'`.
 
@@ -282,7 +285,7 @@ The API never accepts caller-supplied creator, status or publication fields and 
 
 See [document 22 — Visitor Content Draft Operations API Contract](22_VISITOR_CONTENT_DRAFT_OPERATIONS_API_CONTRACT.md). No public-content authoring grants are seeded; this function remains fail-closed until publication authority and workflows are implemented. It has not been deployed.
 
-## 7D. Branch calendar operations (merged to main in PR #16)
+## 7D. Historical — Branch calendar operations (retired 29 November 2026)
 
 The `calendar-operations` function provides branch-only `calendar_entry` list/detail/create/update. Reads require `calendar.read.scoped` with branch scope; mutations require `calendar.manage.scoped` with branch scope. New rows have server-forced `scope_type='branch'`, null team/event/owner fields and an authenticated creator. Updates use an `updated_at` concurrency predicate.
 
@@ -330,9 +333,9 @@ The following API families remain backend work and must not be represented as av
 - Prayer/care list endpoints, request creation, restricted update/assignment workflows, archival/deletion and retention automation. Individual-record audited reads are implemented in `main`, but remain approval-gated and undeployed.
 - Event registration, serialized capacity reservation, transport reservation, check-in, idempotent replay/conflict handling and closeout submission/review.
 - Announcement publication, audience expansion, scheduling, delivery and moderation workflows.
-- Sermon/welcome-message draft editing is available; Daily Word, Digital Tracts and church-profile administration/publication remain unimplemented pending approved global authoring scope.
+- Daily Word and digital-resource read-only public projections are retained; Sermon/Welcome-message drafting and publication are retired.
 - Calendar team/event/own scopes, follow-up/prayer-schedule entry types and deletion.
-- Typed ministry reporting, review workflow and scoped exports.
+- Standalone typed Ministry Reports and report review/export APIs are retired; operational dashboard summaries remain.
 - SMS consent/suppression, campaign approval, transactional outbox/dispatcher, budget reservation, automation rules and delivery-log API. An internal Hubtel Business SMS adapter and status-lookup helper now exist in source, but they are not wired to an endpoint or outbox and cannot send live messages.
 - Offline device registration, encrypted queue enrolment and authenticated sync reconciliation.
 - Staff invitation/activation, email/password temporary credential issuance and replacement, administrator-reviewed password reset, account deactivation and initial church/branch bootstrap.
@@ -342,11 +345,11 @@ The blocked paths remain disabled until the required policy decisions, security 
 ## 9. Frontend integration readiness
 
 The first integration surface is now defined:
-- Authenticated shell can call `staff-session` after obtaining a Supabase Auth access token.
+- The current browser shell uses the same-origin Cloudflare Worker API and Better Auth session cookie. The Supabase bearer-token flow described elsewhere in this historical contract is not the active sign-in path.
 - Contact list, detail, capture and ordinary-field update screens can integrate with `staff-operations`.
 - Follow-up task list, detail, create and ordinary-field/status update screens can integrate with `staff-operations`; assignment changes use the separate branch-scoped reassignment endpoint.
 - A branch-scoped, minimized staff directory can integrate with `GET /staff-operations/staff`; it is read-only and does not expose email, phone, account credentials or role-management actions.
-- Announcement drafts, sermon/welcome-message drafts and branch calendar entries have limited authoring endpoints, but remain unavailable to users until the corresponding approved capability grants exist.
+- Announcement, Sermon/Welcome-message and Calendar APIs are not active routes in the current Worker and return 404.
 - The pastoral read routes must remain unavailable in navigation and be denied by the server until the required decisions are approved and specific capability grants are provisioned. Oversight access requires the separate oversight capability and a supported reason code.
 - The UI must treat an empty capability list as no business permissions, not as an Admin default.
 - Phone/email controls must follow the identity capability flags and stay hidden/redacted when unavailable.

@@ -1,3 +1,5 @@
+> **Historical schema-reconciliation proposal — superseded 29 November 2026.** This crosswalk describes the earlier CMI Follow-up v2.1 PostgreSQL/Supabase design and its pre-Cloudflare approval gates. It remains only for historical decision traceability and must not be used as a current schema build plan or deployment checklist. Follow [Document 49](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md), the current [Master Product Specification](00_MASTER_PRODUCT_SPECIFICATION.md), [D1 architecture](03_DATA_AND_DATABASE_ARCHITECTURE.md) and [Cloudflare Runtime](../cloudflare/README.md).
+
 # CMI Follow-up — Schema Reconciliation & Backend Build Gate
 
 **Baseline:** CMI Follow-up v2.1  

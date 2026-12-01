@@ -1,99 +1,87 @@
-# PCG Missions — CMI Follow-up
+# PCG Missions
 
-**Product:** Church on Missions International (CMI) Follow-up  
-**Repository status:** Requirements and architecture documentation consolidated to CMI Follow-up v2.1  
-**Source of truth:** [Master Product Specification](docs/00_MASTER_PRODUCT_SPECIFICATION.md)
+PCG Missions is a church missions and visitor follow-up workspace. It supports staff authentication, contact management, follow-up ownership, restricted prayer access, Events, team-supported assignments and a focused public visitor site.
 
-The CMI Follow-up v2.1 target scope covers church field capture, contacts, follow-up, prayer and care, events, attendance, calendar, announcements, visitor-facing content, ministry reports and team administration. The scope below describes intended product capability; see the deployment snapshot before treating a feature as operational.
+**Current product scope:** [Document 49 — Owner-Directed Product Scope and Simplification Baseline](docs/49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md)  
+**Functional requirements:** [Functional Requirements & Workflows](docs/01_FUNCTIONAL_REQUIREMENTS_AND_WORKFLOWS.md)  
+**Runtime reference:** [Cloudflare Runtime](cloudflare/README.md)  
+**Release status:** [Cloudflare Migration Status](cloudflare/MIGRATION_STATUS.md)
 
-## Verified release status — 20 November 2026
+## Product scope
 
-**Production and PR #82 are separate release states.** Vercel production remains READY on `main` at `b83d1feb44fe5cca1e2ddc7d8026a7126a10d385`. PR #82 remains open and Draft; its source changes are not in production.
+### Retained
 
-The latest verified PR application-code checkpoint is `e104f032e5c7fbf51d759d51886e157ad1cb3076`: CMI frontend CI (run `44718314508`), CMI web CI (run `44718314524`) and CMI backend CI (run `44718314514`) all passed on this exact commit. Frontend CI passed type-check, lint, dependency audit, 122 unit tests and production build; web CI passed type-check, lint, 123 unit tests and production build. Backend CI passed Deno formatting/lint/type-check and request-validation/authorization tests, replayed the ordered migrations on an isolated local Supabase stack, passed all 12 staged pgTAP suites, and shut the stack down cleanly. The latest UI audit also serializes event registration/check-in/cancellation mutations and blocks staff registration until finite capacity is configured; focused regression tests passed. The task contact-picker HTTP 401 session-expiry fix, Ministry Reports detail/pagination stale-response guards, StaffWorkspace contact/follow-up pagination guards, and workspace branch-scope guard are also covered by passing tests. The latest Vercel preview remains blocked by the provider build-rate limit; the earlier READY preview is not an exact-head preview and is not evidence for the current branch head.
+- Staff sign-in, account provisioning, six-role capability-based access and audit.
+- Contacts, field capture, notes, interaction history and scoped identity access.
+- Follow-up tasks, assignment, handoff, reminders and workload visibility.
+- Restricted Prayer access with assigned-only intercessor access and audited oversight.
+- Public and staff Events, including public event discovery/details and the retained staff event/attendance lifecycle.
+- Minimum Teams and active-membership controls required for follow-up assignment, team-scoped permissions and event staffing.
+- Private internal notifications; these are not broadcast announcements.
+- Public church profile, one simple profile-based welcome introduction, Daily Word and digital resources.
+- PWA installability and a static application shell. Protected operational data remains online-only.
 
-Recent flyer hardening separates the approved staff-role and team-role allowlists, rejects Transport and unknown assignment roles, and protects replacement/removal with compare-and-set metadata updates. Stale concurrent updates return HTTP 409 and roll back only the new upload. Tests cover authorization allowlists and stale-replacement rollback.
+### Removed or excluded
 
-Hosted Supabase still has 17 migrations through `20261112220204`. It does not yet include the three source-controlled Ministry Report migrations or the seven PR #82 migrations. The `report-operations`, `staff-notifications` and `event-flyers` Edge Functions are not deployed; `event-operations` remains on hosted version 14. These workflows remain source-only until intended-environment migration/function rollout is separately planned and approved.
+The following owner-directed product areas are not to be reintroduced through old UI, routes, capabilities or documentation:
 
-The first Admin/Pastor login issue was repaired through a narrowly guarded role-assignment restore and matching audit entry; the account owner confirmed sign-in works. SMS/Arkesel remains deferred, Cloudflare migration remains cancelled, Transport remains excluded, offline staff data/workflows remain disabled, and the existing crest loader remains unchanged.
+1. Standalone Calendar.
+2. Announcements and broadcast publishing.
+3. Sermon management and sermon feeds.
+4. Separate Welcome-message management.
+5. Service-Area management and coverage planning; broad team administration beyond the minimum retained team tools.
+6. Standalone Ministry Reports and report review/export.
+7. Public Event Registration, RSVP, QR registration and attendee intake.
 
-A green CI run or READY preview is not production release approval. Authenticated negative integration tests, six-role acceptance, hosted schema/function reconciliation, security-advisory review, PWA install-surface checks, operational configuration, privacy/restore readiness and separate staging/production approval remain open. See [the current implementation status](supabase-cmi/IMPLEMENTATION_STATUS.md) and [the delivery plan](docs/32_REMAINING_PRODUCT_WORK_AND_DELIVERY_PLAN.md).
+Transport reservation, WhatsApp automation, territory/response maps, testimonies feeds, discipleship lesson paths, seeker-facing AI tools and multi-church administration are also excluded.
 
-## Current product baseline
+Public Events are explicitly retained. Visitors may discover published event details and flyers, but they cannot RSVP or submit attendee information. Staff-controlled attendance/check-in/closeout remains an internal workflow. The current check-in/closeout lifecycle still depends on staff attendee records; replace that dependency before removing the underlying records.
 
-- **Staff access:** Supabase Auth email/password, short-lived temporary onboarding credentials and mandatory first-login password replacement.
-- **Roles:** Admin/Pastor, Coordinator, Team leader, Field worker, Follow-up volunteer and Prayer intercessor. Users may hold multiple roles, with effective permissions constrained by record, team, event and assignment scope.
-- **Experiences:** authenticated staff workspace is deployed; a separate public visitor site remains to be completed.
-- **Contacts:** scoped listing, search, detail, ordinary notes and interaction history are deployed. Contact capture exists but currently fails closed until its server-side idempotency secret is configured; duplicate merge remains unimplemented. Offline capture is disabled.
-- **Events:** production currently has private-draft endpoints. PR #82 contains the staff-only non-transport registration/capacity, check-in and closeout workflows with Admin/Pastor scope; these remain source-only pending hosted migration/function rollout and authenticated acceptance. Public self-registration and Transport remain disabled.
-- **Prayer and care:** restricted pastoral information and assigned intercessor access.
-- **Public content:** church profile, active events, welcome content, published sermons/daily words and digital tracts.
-- **Offline:** disabled for the initial production release until encrypted local storage, device binding, expiry and conflict-recovery tests pass.
-- **Communications:** Hubtel server-side adapter is present; live SMS dispatch, campaigns and automation remain disabled until consent, sender, provider, cost and authorization controls are complete.
-- **Out of scope:** multi-church network administration and the future/held capabilities listed in the master specification.
+## Runtime architecture
 
-## Current implementation and deployment snapshot — 12 November 2026
+The active application uses:
 
-Production is a usable staff-workspace foundation, not the complete CMI Follow-up v2.1 product. The deployed UI currently provides Overview, Contacts, Follow-up, Staff and Access requests. PR #40 added contact profiles, ordinary notes and call/visit/message interaction history; PR #41 improved first-contact guidance and staff-invitation failure handling. The PR #41 merge commit `4a43d87e70da876bc5caa912c7770c8069564768` is deployed to Vercel production and the production site returns HTTP 200.
+- **Cloudflare Pages** for the responsive React + TypeScript + Vite PWA.
+- **Cloudflare Pages Functions** as the same-origin /api gateway.
+- **Cloudflare Worker** for Better Auth, session handling, capability checks and application APIs.
+- **Cloudflare D1 (EU)** as the primary application and identity database.
+- **Private Cloudflare Workers KV (EU)** for event-flyer media, delivered through the Worker-controlled signed path.
 
-The hosted Supabase project has **16 ordered migrations**, **50 RLS-enabled public tables**, **61 active capability catalogue entries**, **58 active role-capability grants** across six roles, and ten active Edge Function entries (including the retired bootstrap endpoint that returns HTTP 410). Existing event, calendar, announcement and content Edge Functions support private drafts only; their production Admin/Pastor grants and screens are not yet present.
+Supabase Auth, Supabase Edge Functions, Supabase PostgreSQL and Vercel are not part of the active runtime. Older Supabase-era documents and source trees are historical migration artifacts; they are not deployment instructions.
 
-The feature branch `feat/admin-operational-modules-and-hardening` contains capability-gated Admin/Pastor draft screens for Events, Calendar, Announcements and visitor content, typed API clients, tested branch-time-zone conversion, a forward migration adding seven branch-scoped draft-only grants, and updated regression tests. The branch is pending CI/review. It is not live until merged, deployed and its migration applied.
+## Release and environment status
 
-**Known production blockers:**
-- Contact capture returns HTTP 503 `IDEMPOTENCY_NOT_CONFIGURED` when `CMI_CONTACT_IDEMPOTENCY_HMAC_KEY` is missing/too short or its version setting is invalid. Follow-up task creation requires the separate `CMI_FOLLOWUP_IDEMPOTENCY_HMAC_KEY`. Both must be generated and configured as Supabase Edge Function secrets; never place them in frontend variables, GitHub source or chat. The connected tool session cannot write Supabase secrets.
-- PR #83 adds email-free staff onboarding in source: administrators receive a one-time temporary password for private handoff, while the staff member's email remains the Supabase Auth login identifier. No invitation email is sent by that flow. This change is not live until reviewed, merged and deployed. Recovery notifications may still use the configured Resend sender. One staff profile already exists from an earlier invitation attempt; do not recreate it.
-- Two staff profiles are active; one has completed first-login password setup and one still requires it. There are currently no seeded contact or follow-up business records.
+The latest read-only Cloudflare D1 check on 29 November 2026 found production at schema 45 and the isolated preview at schema 51. Preview's migration ledger contains Arkesel sandbox migrations 0050 and 0051 from PR #217. PR #218 now carries those exact migration files and moves owner-directed capability retirement to migration 0052, preserving one consistent migration sequence. Schema 52 remains a source candidate until preview deployment; production remains untouched.
 
-Still incomplete or gated: separate public visitor site, full contact merge lifecycle, team administration, typed ministry reports/review/exports, public event registration and capacity reservation, transport, attendance/check-in and closeout, announcement/content publishing, pastoral mutations, SMS campaigns/dispatch/automation, offline capture/sync and retention automation. The pastoral-operations function remains undeployed pending independent security review. SMS remains disabled until the provider/sender and privacy/consent gates are approved.
+PR #218 — [Product-scope simplification](https://github.com/Elgit4/PCG_Missions/pull/218) — is a draft review branch. Its changes are source-only until reviewed, merged under the repository's release controls, migrated and deployed. CI success does not by itself certify authenticated browser acceptance or production readiness.
 
-Do not load real congregant data until controller privacy obligations, privacy notice/lawful purpose, operational email delivery, staging/UAT, backup-restore rehearsal, monitoring and module-specific release gates are completed.
+No production migration, Worker/Pages deployment, destructive data deletion, credential rotation or live SMS is authorised by this scope cleanup.
 
-## Proposed database design (committed review artifacts)
+## SMS safety
 
-The current database-design proposal is committed on `main`:
+The Arkesel integration is limited to non-production sandbox testing. Live SMS dispatch remains disabled. Routine tests must never send a live message. Do not replace or rotate an existing provider API key without explicit owner approval.
 
-- [Logical Data Model](docs/06_CMI_LOGICAL_DATA_MODEL_PROPOSAL.md)
-- [Editable Crow's Foot ERD](docs/database/CMI_Follow_Up_Logical_ERD_v0.1.drawio)
-- [Role/Capability Matrix](docs/07_ROLE_CAPABILITY_AND_SCOPE_MATRIX_PROPOSAL.md)
-- [Owner-Directed Safe-Default Decision Baseline](docs/31_CMI_OWNER_DIRECTED_SAFE_DEFAULT_DECISIONS.md)
-- [Physical PostgreSQL Schema Proposal](docs/08_CMI_PHYSICAL_DATABASE_SCHEMA_PROPOSAL.md)
-- [Database Design Validation Report](docs/09_DATABASE_DESIGN_VALIDATION_REPORT.md)
-- [ERD-to-Physical Schema Traceability](docs/10_ERD_TO_PHYSICAL_SCHEMA_TRACEABILITY.md)
-- [Stakeholder Decision Register](docs/11_CMI_STAKEHOLDER_DECISION_REGISTER.md)
-- [Client Stakeholder Approval & Handover Pack](docs/29_CLIENT_STAKEHOLDER_APPROVAL_AND_HANDOVER_PACK.md)
+## Development and verification
 
-These are review artifacts, not approved migrations or a production schema.
+Run checks from the relevant workspaces:
 
-## Documentation — read in this order
+- Frontend: in the web directory, run npm ci, npm run typecheck, npm run lint, npm test and npm run build.
+- Worker: in the cloudflare directory, install dependencies, then run npm run typecheck and npm test.
+- D1 foundation: from the repository root, run python -m unittest discover -s cloudflare/tests -p "test_*.py" -v.
 
-| Order | Document | Purpose |
-|---|---|---|
-| 00 | [Master Product Specification](docs/00_MASTER_PRODUCT_SPECIFICATION.md) | Authoritative scope and product requirements |
-| 01 | [Functional Requirements & Workflows](docs/01_FUNCTIONAL_REQUIREMENTS_AND_WORKFLOWS.md) | Modules and user journeys |
-| 02 | [Roles, Permissions & Security](docs/02_ROLES_PERMISSIONS_AND_SECURITY.md) | Roles, multi-role rules, access and privacy |
-| 03 | [Data & Database Architecture](docs/03_DATA_AND_DATABASE_ARCHITECTURE.md) | Target data model and schema planning |
-| 04 | [Application Architecture & UI/UX](docs/04_APPLICATION_ARCHITECTURE_AND_UI_UX.md) | Staff/public app structure and UX |
-| 05 | [Implementation & Deployment Plan](docs/05_IMPLEMENTATION_AND_DEPLOYMENT_PLAN.md) | Delivery phases and release gates |
-| 06 | [CMI Follow-up Internal User Guide](docs/CMI_FOLLOW_UP_APP_GUIDE.md) | Staff operating guide |
-| — | [Full documentation index](docs/README.md) | Reading order and legacy artifact register |
-| — | [Repository audit report](docs/REPOSITORY_AUDIT_REPORT.md) | Consistency findings, verification limits and remaining release gates |
+Use synthetic data for automated and acceptance tests. Never run test fixtures or destructive cleanup against production D1.
 
-## Safety and rollout boundaries
+## Documentation
 
-The historical top-level `supabase/` tree belongs to the earlier ChurchConnect product and must not be applied to CMI. Use only `supabase-cmi/` for CMI database work. The current CMI product is protected by server-authorized Edge Functions; browser code must not access protected business tables directly.
+Read in this order:
 
-The product-owner default decisions are recorded in [document 31](docs/31_CMI_OWNER_DIRECTED_SAFE_DEFAULT_DECISIONS.md). A capability shown in the database catalogue is not automatically granted. SMS dispatch, offline access, public registration, event capacity/transport/check-in, pastoral mutations and exports remain disabled until their dedicated controls, permissions, tests and release gates pass.
+1. [Master Product Specification](docs/00_MASTER_PRODUCT_SPECIFICATION.md)
+2. [Owner-Directed Product Scope](docs/49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md)
+3. [Functional Requirements](docs/01_FUNCTIONAL_REQUIREMENTS_AND_WORKFLOWS.md)
+4. [Roles, Permissions & Security](docs/02_ROLES_PERMISSIONS_AND_SECURITY.md)
+5. [Data & Database Architecture](docs/03_DATA_AND_DATABASE_ARCHITECTURE.md)
+6. [Application Architecture & UI/UX](docs/04_APPLICATION_ARCHITECTURE_AND_UI_UX.md)
+7. [Staff Guide](docs/CMI_FOLLOW_UP_APP_GUIDE.md)
+8. [Documentation Index](docs/README.md)
 
-## Repository governance
-
-- Keep this repository as the project source of truth.
-- Update the master specification and affected functional/security/data/architecture documents when requirements change.
-- Record stakeholder approvals before implementation where the documents identify an open decision.
-- Use synthetic data for development and testing.
-- Never commit PINs, passwords, service-role keys, provider secrets or private visitor/prayer data.
-
-## Backend implementation status
-
-The CMI backend is maintained in `supabase-cmi/`, separate from the legacy ChurchConnect tree. Production status, known 503 configuration failures, migration/grant counts and gated modules are maintained in [`supabase-cmi/IMPLEMENTATION_STATUS.md`](supabase-cmi/IMPLEMENTATION_STATUS.md). The first Admin/Pastor account has been provisioned and first-login setup is complete for one active profile; another active profile still requires password setup after an invitation delivery failure. SMS remains disabled pending provider approval. Never put secrets, passwords or private congregant data in source control or chat.
+Historical specifications, API contracts and delivery plans remain available for traceability. They must be treated as historical wherever they conflict with the 29 November 2026 scope baseline or the active Cloudflare runtime.

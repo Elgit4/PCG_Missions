@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  BookOpen,
-  CalendarClock,
   CalendarDays,
-  Megaphone,
   Pencil,
   Plus,
   RefreshCw,
@@ -17,11 +14,7 @@ import {
 import {
   CmiApiClient,
   CmiApiError,
-  type AnnouncementDraftRecord,
-  type CalendarEntryRecord,
   type EventDraftRecord,
-  type SermonDraftRecord,
-  type WelcomeMessageDraftRecord,
 } from "../lib/cmi-api";
 import { hasCapability } from "../lib/capabilities";
 import { formatBranchDate, toBranchLocalInput, branchLocalInputToIso } from "../lib/branch-time";
@@ -30,11 +23,7 @@ import { EventAssignmentsPanel } from "./EventAssignmentsPanel";
 import { EventRegistrationsPanel } from "./EventRegistrationsPanel";
 import { EventCloseoutPanel } from "./EventCloseoutPanel";
 
-type OperationsSection = "Events" | "Calendar" | "Announcements" | "Content";
-type ContentKind = "sermons" | "welcome-messages";
-
 interface OperationsWorkspaceProps {
-  section: OperationsSection;
   branchId: string;
   timeZone: string;
   api: CmiApiClient;
@@ -52,7 +41,6 @@ function errorMessage(error: unknown): string {
 }
 
 export function OperationsWorkspace({
-  section,
   branchId,
   timeZone,
   api,
@@ -60,11 +48,6 @@ export function OperationsWorkspace({
   onSessionExpired,
 }: OperationsWorkspaceProps) {
   const [events, setEvents] = useState<EventDraftRecord[]>([]);
-  const [entries, setEntries] = useState<CalendarEntryRecord[]>([]);
-  const [announcements, setAnnouncements] = useState<AnnouncementDraftRecord[]>([]);
-  const [sermons, setSermons] = useState<SermonDraftRecord[]>([]);
-  const [welcomeMessages, setWelcomeMessages] = useState<WelcomeMessageDraftRecord[]>([]);
-  const [contentKind, setContentKind] = useState<ContentKind>("sermons");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -89,66 +72,28 @@ export function OperationsWorkspace({
     return () => URL.revokeObjectURL(preview);
   }, [flyerFile]);
 
-  const canRead = section === "Events"
-    ? hasCapability(session, "event.read.scoped", branchId)
-    : section === "Calendar"
-    ? hasCapability(session, "calendar.read.scoped", branchId)
-    : section === "Announcements"
-    ? hasCapability(session, "announcement.read.scoped", branchId)
-    : hasCapability(session, "content.manage.draft", branchId);
+  const canRead = hasCapability(session, "event.read.scoped", branchId);
 
-  const canManageRegistrations = section === "Events" &&
-    hasCapability(session, "event.registration.manage.scoped", branchId);
-  const canCheckIn = section === "Events" &&
-    hasCapability(session, "event.checkin.scoped", branchId);
-  const canSubmitCloseout = section === "Events" &&
-    hasCapability(session, "event.closeout.submit", branchId);
-  const canReviewCloseout = section === "Events" &&
-    hasCapability(session, "event.closeout.review", branchId);
+  const canManageRegistrations = hasCapability(session, "event.registration.manage.scoped", branchId);
+  const canCheckIn = hasCapability(session, "event.checkin.scoped", branchId);
+  const canSubmitCloseout = hasCapability(session, "event.closeout.submit", branchId);
+  const canReviewCloseout = hasCapability(session, "event.closeout.review", branchId);
 
-  const canManage = section === "Events"
-    ? hasCapability(session, "event.manage.scoped", branchId)
-    : section === "Calendar"
-    ? hasCapability(session, "calendar.manage.scoped", branchId)
-    : section === "Announcements"
-    ? hasCapability(session, "announcement.create.scoped", branchId)
-    : hasCapability(session, "content.manage.draft", branchId);
+  const canManage = hasCapability(session, "event.manage.scoped", branchId);
 
   const loadRecords = useCallback(async () => {
     const requestId = ++loadVersion.current;
     setError("");
     if (!canRead) {
       setEvents([]);
-      setEntries([]);
-      setAnnouncements([]);
-      setSermons([]);
-      setWelcomeMessages([]);
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      if (section === "Events") {
-        const result = await api.listEventDrafts(branchId, { limit: 50, offset: 0 });
-        if (requestId !== loadVersion.current) return;
-        setEvents(result.data);
-      } else if (section === "Calendar") {
-        const result = await api.listCalendarEntries(branchId, { limit: 50, offset: 0 });
-        if (requestId !== loadVersion.current) return;
-        setEntries(result.data);
-      } else if (section === "Announcements") {
-        const result = await api.listAnnouncementDrafts(branchId, { limit: 50, offset: 0 });
-        if (requestId !== loadVersion.current) return;
-        setAnnouncements(result.data);
-      } else if (contentKind === "sermons") {
-        const result = await api.listSermonDrafts(branchId, { limit: 50, offset: 0 });
-        if (requestId !== loadVersion.current) return;
-        setSermons(result.data);
-      } else {
-        const result = await api.listWelcomeMessageDrafts(branchId, { limit: 50, offset: 0 });
-        if (requestId !== loadVersion.current) return;
-        setWelcomeMessages(result.data);
-      }
+      const result = await api.listEventDrafts(branchId, { limit: 50, offset: 0 });
+      if (requestId !== loadVersion.current) return;
+      setEvents(result.data);
     } catch (cause) {
       if (requestId !== loadVersion.current) return;
       if (cause instanceof CmiApiError && cause.status === 401) {
@@ -159,7 +104,7 @@ export function OperationsWorkspace({
     } finally {
       if (requestId === loadVersion.current) setLoading(false);
     }
-  }, [api, branchId, canRead, contentKind, onSessionExpired, section]);
+  }, [api, branchId, canRead, onSessionExpired]);
 
   useEffect(() => {
     void loadRecords();
@@ -181,7 +126,7 @@ export function OperationsWorkspace({
     setEditingId(id);
     setFlyerFile(null);
     setExistingFlyerUrl(null);
-    const event = section === "Events" ? events.find((item) => item.id === id) : undefined;
+    const event = events.find((item) => item.id === id);
     if (event?.flyer_mime_type) {
       void api.getEventFlyerPreview(branchId, id).then((result) => {
         if (previewRequestId === flyerPreviewRequest.current) setExistingFlyerUrl(result.data.signed_url);
@@ -205,18 +150,16 @@ export function OperationsWorkspace({
   };
 
   const deleteRecord = async (id: string, title: string) => {
-    if (!canManage || (section !== "Events" && section !== "Calendar") || mutationInFlight.current || saving || deletingId) return;
-    const verb = section === "Events" ? "cancel" : "remove";
-    if (!window.confirm(`Delete “${title}”? This will ${verb} the record and preserve its audit history. It cannot be undone here.`)) return;
+    if (!canManage || mutationInFlight.current || saving || deletingId) return;
+    if (!window.confirm(`Cancel “${title}”? The record and its audit history will be preserved.`)) return;
     mutationInFlight.current = true;
     setDeletingId(id);
     setSaving(true);
     setError("");
     setNotice("");
     try {
-      if (section === "Events") await api.cancelEventDraft(branchId, id);
-      else if (section === "Calendar") await api.cancelCalendarEntry(branchId, id, "Removed by an authorized administrator.");
-      setNotice(section === "Events" ? "Event cancelled and removed from active drafts." : "Calendar entry cancelled and removed from the active calendar.");
+      await api.cancelEventDraft(branchId, id);
+      setNotice("Event cancelled and removed from active drafts.");
       await loadRecords();
     } catch (cause) {
       if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired();
@@ -237,7 +180,6 @@ export function OperationsWorkspace({
     setError("");
     setNotice("");
     try {
-      if (section === "Events") {
         const start = branchLocalInputToIso(String(form.get("starts_at") ?? ""), timeZone);
         const end = branchLocalInputToIso(String(form.get("ends_at") ?? ""), timeZone);
         if (!start || !end) throw new Error("Enter valid start and end times in the selected local time zone.");
@@ -276,53 +218,11 @@ export function OperationsWorkspace({
             throw uploadError;
           }
         }
-      } else if (section === "Calendar") {
-        const start = branchLocalInputToIso(String(form.get("starts_at") ?? ""), timeZone);
-        const endValue = String(form.get("ends_at") ?? "");
-        const end = endValue ? branchLocalInputToIso(endValue, timeZone) : null;
-        if (!start || (endValue && !end)) throw new Error("Enter a valid calendar date and time in the selected local time zone.");
-        if (end && Date.parse(end) <= Date.parse(start)) throw new Error("The end must be later than the start.");
-        const input = {
-          entry_type: String(form.get("entry_type") ?? "other") as "service" | "event" | "other",
-          title: String(form.get("title") ?? "").trim(),
-          starts_at: start,
-          ends_at: end,
-        };
-        if (editingId) await api.updateCalendarEntry(branchId, editingId, input);
-        else await api.createCalendarEntry({ branch_id: branchId, ...input });
-      } else if (section === "Announcements") {
-        const input = {
-          title: String(form.get("title") ?? "").trim(),
-          body: String(form.get("body") ?? "").trim(),
-        };
-        if (editingId) await api.updateAnnouncementDraft(branchId, editingId, input);
-        else await api.createAnnouncementDraft({ branch_id: branchId, ...input });
-      } else if (contentKind === "sermons") {
-        const input = {
-          title: String(form.get("title") ?? "").trim(),
-          body: String(form.get("body") ?? "").trim(),
-          public_slug: String(form.get("public_slug") ?? "").trim().toLowerCase(),
-        };
-        if (editingId) await api.updateSermonDraft(branchId, editingId, input);
-        else await api.createSermonDraft({ branch_id: branchId, ...input });
-      } else {
-        const displayOrder = Number(form.get("display_order") ?? 0);
-        if (!Number.isInteger(displayOrder) || displayOrder < 0 || displayOrder > 10000) {
-          throw new Error("Display order must be a whole number from 0 to 10,000.");
-        }
-        const input = {
-          title: String(form.get("title") ?? "").trim(),
-          body: String(form.get("body") ?? "").trim(),
-          display_order: displayOrder,
-        };
-        if (editingId) await api.updateWelcomeMessageDraft(branchId, editingId, input);
-        else await api.createWelcomeMessageDraft({ branch_id: branchId, ...input });
-      }
       setEditingId(null);
       setFlyerFile(null);
       setExistingFlyerUrl(null);
       setShowForm(false);
-      setNotice(section === "Events" ? "Event draft saved. The flyer, if attached, is stored privately." : "Saved. This item remains a private draft and is not visible to the public.");
+      setNotice("Event draft saved. The flyer, if attached, is stored privately.");
       await loadRecords();
     } catch (cause) {
       if (cause instanceof CmiApiError && cause.status === 401) {
@@ -336,19 +236,7 @@ export function OperationsWorkspace({
     }
   };
 
-  const editingEvent = section === "Events" ? events.find((item) => item.id === editingId) : undefined;
-  const editingEntry = section === "Calendar" ? entries.find((item) => item.id === editingId) : undefined;
-  const editingAnnouncement = section === "Announcements" ? announcements.find((item) => item.id === editingId) : undefined;
-  const editingSermon = section === "Content" && contentKind === "sermons" ? sermons.find((item) => item.id === editingId) : undefined;
-  const editingWelcome = section === "Content" && contentKind === "welcome-messages" ? welcomeMessages.find((item) => item.id === editingId) : undefined;
-
-  const description = section === "Events"
-    ? "Manage events, assigned teams, staff registration and attendance. Completed events can be submitted for independent closeout review."
-    : section === "Calendar"
-    ? "Maintain calendar entries for services, events and other ministry activities."
-    : section === "Announcements"
-    ? "Prepare private announcement drafts. Publishing and message delivery are separate, unavailable actions."
-    : "Prepare sermon and welcome-message drafts. Publishing remains disabled and is not available from this screen.";
+  const editingEvent = events.find((item) => item.id === editingId);
 
   return (
     <div className="cmi-operations-workspace">
@@ -356,22 +244,15 @@ export function OperationsWorkspace({
         <div className="cmi-panel-heading cmi-operations-heading">
           <div>
             <p className="cmi-eyebrow">MINISTRY OPERATIONS</p>
-            <h3>{section === "Content" ? "Visitor content" : section}</h3>
-            <p>{description} Your assigned workspace is applied automatically.</p>
+            <h3>Events</h3>
+            <p>Manage public event details, assigned teams, staff attendance and event closeout. Your assigned workspace is applied automatically.</p>
             <small className="cmi-operations-timezone">All dates and times are shown in {timeZone}.</small>
           </div>
           <div className="cmi-operations-actions">
             {canRead && <button className="cmi-button cmi-button-secondary" type="button" onClick={() => void loadRecords()} disabled={loading || saving}><RefreshCw size={15} />Refresh</button>}
-            {canManage && <button className="cmi-button cmi-button-primary" type="button" onClick={beginCreate} disabled={saving}><Plus size={15} />New {section === "Events" ? "event" : section === "Calendar" ? "entry" : section === "Announcements" ? "announcement" : "content"}</button>}
+            {canManage && <button className="cmi-button cmi-button-primary" type="button" onClick={beginCreate} disabled={saving}><Plus size={15} />New event</button>}
           </div>
         </div>
-
-        {section === "Content" && (
-          <div className="cmi-operations-tabs" role="group" aria-label="Visitor content type">
-            <button type="button" className={contentKind === "sermons" ? "active" : ""} onClick={() => { setContentKind("sermons"); setEditingId(null); setShowForm(false); }}>Sermons</button>
-            <button type="button" className={contentKind === "welcome-messages" ? "active" : ""} onClick={() => { setContentKind("welcome-messages"); setEditingId(null); setShowForm(false); }}>Welcome messages</button>
-          </div>
-        )}
 
         {!canRead && (
           <div className="cmi-operations-prerequisite">
@@ -384,9 +265,8 @@ export function OperationsWorkspace({
         {notice && <div className="cmi-success-note" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Dismiss notice">×</button></div>}
 
         {showForm && canManage && (
-          <form className="cmi-form-grid cmi-operations-form" onSubmit={(event) => void save(event)} key={section + ":" + contentKind + ":" + (editingId ?? "new")}>
-            {section === "Events" && (
-              <>
+          <form className="cmi-form-grid cmi-operations-form" onSubmit={(event) => void save(event)} key={"events:" + (editingId ?? "new")}>
+            <>
                 <label>Event title<input name="title" required minLength={2} maxLength={220} defaultValue={editingEvent?.title ?? ""} placeholder="e.g. Sunday evangelism outreach" /></label>
                 <label>Location<input name="location" maxLength={250} defaultValue={editingEvent?.location ?? ""} placeholder="Venue or meeting point" /></label>
                 <label>Capacity <span className="cmi-field-optional">Optional · Required for staff registration</span><input name="capacity" type="number" min={1} max={2147483647} step={1} defaultValue={editingEvent?.capacity ?? ""} placeholder="e.g. 120" /></label>
@@ -421,41 +301,8 @@ export function OperationsWorkspace({
                       }
                     })()}>Remove current flyer</button>}
                 </div>
-                <p className="cmi-field-wide cmi-scope-note">The server saves this as a private draft with registration closed. Public registration, capacity and attendance are intentionally unavailable.</p>
-              </>
-            )}
-            {section === "Calendar" && (
-              <>
-                <label>Entry title<input name="title" required minLength={2} maxLength={220} defaultValue={editingEntry?.title ?? ""} placeholder="e.g. Sunday worship service" /></label>
-                <label>Entry type<select name="entry_type" defaultValue={editingEntry?.entry_type ?? "service"}><option value="service">Service</option><option value="event">Event</option><option value="other">Other ministry activity</option></select></label>
-                <label>Starts at ({timeZone})<input name="starts_at" type="datetime-local" required defaultValue={toBranchLocalInput(editingEntry?.starts_at, timeZone)} /></label>
-                <label>Ends at ({timeZone})<input name="ends_at" type="datetime-local" defaultValue={toBranchLocalInput(editingEntry?.ends_at, timeZone)} /></label>
-                <p className="cmi-field-wide cmi-scope-note">Calendar entries follow your assigned ministry scope. Leave the end time blank for an entry with no defined end.</p>
-              </>
-            )}
-            {section === "Announcements" && (
-              <>
-                <label>Announcement title<input name="title" required minLength={2} maxLength={220} defaultValue={editingAnnouncement?.title ?? ""} placeholder="e.g. Change to Sunday service time" /></label>
-                <label className="cmi-field-wide">Announcement message<textarea name="body" required minLength={1} maxLength={20000} rows={6} defaultValue={editingAnnouncement?.body ?? ""} placeholder="Write the announcement for review." /></label>
-                <p className="cmi-field-wide cmi-scope-note">The server forces private draft status. This form does not publish, schedule or send SMS/email/WhatsApp messages.</p>
-              </>
-            )}
-            {section === "Content" && contentKind === "sermons" && (
-              <>
-                <label>Sermon title<input name="title" required minLength={2} maxLength={220} defaultValue={editingSermon?.title ?? ""} placeholder="Message title" /></label>
-                <label>Public URL slug<input name="public_slug" required maxLength={120} pattern="[a-z0-9]+(-[a-z0-9]+)*" defaultValue={editingSermon?.public_slug ?? ""} placeholder="e.g. walking-in-faith" /></label>
-                <label className="cmi-field-wide">Sermon content<textarea name="body" required minLength={1} maxLength={30000} rows={8} defaultValue={editingSermon?.body ?? ""} placeholder="Add the sermon manuscript or summary." /></label>
-                <p className="cmi-field-wide cmi-scope-note">Sermons remain private drafts until a separate publishing workflow is approved and implemented.</p>
-              </>
-            )}
-            {section === "Content" && contentKind === "welcome-messages" && (
-              <>
-                <label>Welcome message title<input name="title" required minLength={2} maxLength={220} defaultValue={editingWelcome?.title ?? ""} placeholder="e.g. Welcome to PCG Missions" /></label>
-                <label>Display order<input name="display_order" type="number" min={0} max={10000} step={1} defaultValue={editingWelcome?.display_order ?? 0} /></label>
-                <label className="cmi-field-wide">Welcome message<textarea name="body" required minLength={1} maxLength={12000} rows={6} defaultValue={editingWelcome?.body ?? ""} placeholder="Write the message visitors should see after publication." /></label>
-                <p className="cmi-field-wide cmi-scope-note">This message remains a private draft. Church-wide public settings and publication are separate permissions.</p>
-              </>
-            )}
+                <p className="cmi-field-wide cmi-scope-note">The server saves this as a private event draft. Public visitor registration is not available; authorised staff manage event operations separately.</p>
+            </>
             <div className="cmi-form-actions cmi-field-wide">
               <button type="button" className="cmi-button cmi-button-secondary" onClick={cancelEdit} disabled={saving}><X size={15} />Cancel</button>
               <button type="submit" className="cmi-button cmi-button-primary" disabled={saving}>{saving ? "Saving…" : editingId ? "Save changes" : "Save private draft"}</button>
@@ -465,7 +312,7 @@ export function OperationsWorkspace({
 
         {loading && <div className="cmi-loading" role="status">Loading authorised records…</div>}
 
-        {section === "Events" && canRead && !loading && (
+        {canRead && !loading && (
           <div className="cmi-task-list cmi-operations-list">
             {events.map((item) => (
               <article className="cmi-task-row" key={item.id}>
@@ -521,7 +368,7 @@ export function OperationsWorkspace({
           </div>
         )}
 
-        {section === "Events" && canManage && assignmentEvent && (
+        {canManage && assignmentEvent && (
           <EventAssignmentsPanel
             key={assignmentEvent.id}
             api={api}
@@ -533,7 +380,7 @@ export function OperationsWorkspace({
           />
         )}
 
-        {section === "Events" && canManageRegistrations && registrationEvent && (
+        {canManageRegistrations && registrationEvent && (
           <EventRegistrationsPanel
             key={registrationEvent.id + ":" + registrationEvent.registration_state}
             api={api}
@@ -546,7 +393,7 @@ export function OperationsWorkspace({
           />
         )}
 
-        {section === "Events" && (canSubmitCloseout || canReviewCloseout) && closeoutEvent && (
+        {(canSubmitCloseout || canReviewCloseout) && closeoutEvent && (
           <EventCloseoutPanel
             key={closeoutEvent.id}
             api={api}
@@ -559,64 +406,6 @@ export function OperationsWorkspace({
             onClose={() => setCloseoutEvent(null)}
             onSessionExpired={onSessionExpired}
           />
-        )}
-
-        {section === "Calendar" && canRead && !loading && (
-          <div className="cmi-task-list cmi-operations-list">
-            {entries.map((item) => (
-              <article className="cmi-task-row" key={item.id}>
-                <div className="cmi-task-symbol"><CalendarClock size={18} /></div>
-                <div className="cmi-task-copy"><strong>{item.title}</strong><p>{item.entry_type.replaceAll("_", " ")} · {formatBranchDate(item.starts_at, timeZone)} – {formatBranchDate(item.ends_at, timeZone)}</p></div>
-                <span className="cmi-task-status status-open">Scheduled</span>
-                {canManage && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => beginEdit(item.id)} aria-label={"Edit " + item.title}><Pencil size={14} />Edit</button>}
-                {canManage && <button type="button" className="cmi-button cmi-button-danger" onClick={() => void deleteRecord(item.id,item.title)} disabled={deletingId!==null} aria-label={"Delete " + item.title}>{deletingId===item.id ? "Deleting…" : <><Trash2 size={14} />Delete</>}</button>}
-              </article>
-            ))}
-            {!entries.length && <p className="cmi-detail-muted">No calendar entries are available yet.</p>}
-          </div>
-        )}
-
-        {section === "Announcements" && canRead && !loading && (
-          <div className="cmi-task-list cmi-operations-list">
-            {announcements.map((item) => (
-              <article className="cmi-task-row" key={item.id}>
-                <div className="cmi-task-symbol"><Megaphone size={18} /></div>
-                <div className="cmi-task-copy"><strong>{item.title}</strong><p>{formatBranchDate(item.updated_at, timeZone)} · {shortText(item.body)}</p></div>
-                <span className="cmi-task-status status-open">Private draft</span>
-                {canManage && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => beginEdit(item.id)} aria-label={"Edit " + item.title}><Pencil size={14} />Edit</button>}
-
-              </article>
-            ))}
-            {!announcements.length && <p className="cmi-detail-muted">No announcement drafts are available yet.</p>}
-          </div>
-        )}
-
-        {section === "Content" && canRead && !loading && contentKind === "sermons" && (
-          <div className="cmi-task-list cmi-operations-list">
-            {sermons.map((item) => (
-              <article className="cmi-task-row" key={item.id}>
-                <div className="cmi-task-symbol"><BookOpen size={18} /></div>
-                <div className="cmi-task-copy"><strong>{item.title}</strong><p>/{item.public_slug} · Updated {formatBranchDate(item.updated_at, timeZone)}</p><small>{shortText(item.body)}</small></div>
-                <span className="cmi-task-status status-open">Private draft</span>
-                {canManage && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => beginEdit(item.id)} aria-label={"Edit " + item.title}><Pencil size={14} />Edit</button>}
-              </article>
-            ))}
-            {!sermons.length && <p className="cmi-detail-muted">No sermon drafts are available yet.</p>}
-          </div>
-        )}
-
-        {section === "Content" && canRead && !loading && contentKind === "welcome-messages" && (
-          <div className="cmi-task-list cmi-operations-list">
-            {welcomeMessages.map((item) => (
-              <article className="cmi-task-row" key={item.id}>
-                <div className="cmi-task-symbol"><BookOpen size={18} /></div>
-                <div className="cmi-task-copy"><strong>{item.title}</strong><p>Display order {item.display_order} · Updated {formatBranchDate(item.updated_at, timeZone)}</p><small>{shortText(item.body)}</small></div>
-                <span className="cmi-task-status status-open">Private draft</span>
-                {canManage && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => beginEdit(item.id)} aria-label={"Edit " + item.title}><Pencil size={14} />Edit</button>}
-              </article>
-            ))}
-            {!welcomeMessages.length && <p className="cmi-detail-muted">No welcome-message drafts are available yet.</p>}
-          </div>
         )}
 
         {!canRead && !canManage && <div className="cmi-empty-state"><ShieldCheck size={22} /><strong>This module is not authorised for your account.</strong><p>The sidebar is permission-driven. Ask an administrator to review your staff-role permissions.</p></div>}

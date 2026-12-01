@@ -46,7 +46,6 @@ describe("Cloudflare Worker API client", () => {
       email_normalized: null,
       age_range: null,
       preferred_language: null,
-      service_area_id: null,
       source_metadata: null,
       client_request_id: "capture-idempotency-key",
     } as never);
@@ -173,20 +172,6 @@ describe("Cloudflare Worker API client", () => {
     });
   });
 
-  it("routes calendar cancellation through the branch-scoped Cloudflare Worker endpoint", async () => {
-    const fetcher = vi.fn(async () => response({ entry_id: "entry-1", status: "cancelled" }));
-    const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
-    await api.cancelCalendarEntry("branch-1", "entry-1", "Service moved to a different venue.");
-
-    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
-    const parsed = new URL(url);
-    expect(parsed.pathname).toBe("/api/v1/calendar/entries/entry-1/cancel");
-    expect(parsed.searchParams.get("branch_id")).toBe("branch-1");
-    expect(new Headers(init.headers).get("X-Branch-Id")).toBe("branch-1");
-    expect(init.credentials).toBe("include");
-    expect(JSON.parse(String(init.body))).toEqual({ reason: "Service moved to a different venue." });
-  });
-
   it("sends assigned Prayer inbox branch scope only in the trusted header", async () => {
     const fetcher = vi.fn(async () => response({ requests: [], total: 0, limit: 25, offset: 0 }));
     const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
@@ -264,36 +249,6 @@ describe("Cloudflare Worker API client", () => {
       expect(fetcher).toHaveBeenCalledOnce();
     } finally {
       globalThis.fetch = originalFetch;
-    }
-  });
-
-
-  it("routes private sermon and welcome-message draft operations to Cloudflare", async () => {
-    const fetcher = vi.fn(async () => response([]));
-    const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
-
-    await api.listSermonDrafts("branch-1");
-    await api.listWelcomeMessageDrafts("branch-1");
-    await api.createSermonDraft({
-      branch_id: "branch-1", title: "Faith and Service", body: "A private draft.", public_slug: "faith-and-service",
-    } as never);
-    await api.createWelcomeMessageDraft({
-      branch_id: "branch-1", title: "Welcome", body: "A private welcome message.", display_order: 0,
-    } as never);
-    await api.updateSermonDraft("branch-1", "sermon-1", { title: "Updated title" });
-
-    const calls = fetcher.mock.calls as unknown as Array<[string, RequestInit]>;
-    expect(calls.map(([url]) => new URL(url).pathname)).toEqual([
-      "/api/v1/content/sermons",
-      "/api/v1/content/welcome-messages",
-      "/api/v1/content/sermons",
-      "/api/v1/content/welcome-messages",
-      "/api/v1/content/sermons/sermon-1",
-    ]);
-    for (const [, init] of calls) {
-      expect(init.credentials).toBe("include");
-      expect(new Headers(init.headers).get("X-Branch-Id")).toBe("branch-1");
-      expect(new Headers(init.headers).has("Authorization")).toBe(false);
     }
   });
 

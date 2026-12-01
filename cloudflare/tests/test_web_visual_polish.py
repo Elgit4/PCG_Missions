@@ -67,7 +67,6 @@ class WebVisualPolishTests(unittest.TestCase):
             WEB_SRC / "components" / "StaffWorkspace.tsx",
             WEB_SRC / "components" / "OperationsWorkspace.tsx",
             WEB_SRC / "components" / "TeamAdministrationWorkspace.tsx",
-            WEB_SRC / "components" / "MinistryReportsWorkspace.tsx",
         )
         source = "\n".join(path.read_text(encoding="utf-8") for path in paths)
         visible_terms = (

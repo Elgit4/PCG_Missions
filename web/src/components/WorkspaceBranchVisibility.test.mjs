@@ -6,7 +6,6 @@ const files = {
   overview: readFileSync(new URL('./OverviewDashboard.tsx', import.meta.url), 'utf8'),
   operations: readFileSync(new URL('./OperationsWorkspace.tsx', import.meta.url), 'utf8'),
   teams: readFileSync(new URL('./TeamAdministrationWorkspace.tsx', import.meta.url), 'utf8'),
-  reports: readFileSync(new URL('./MinistryReportsWorkspace.tsx', import.meta.url), 'utf8'),
   prayer: readFileSync(new URL('./PrayerRequestsWorkspace.tsx', import.meta.url), 'utf8'),
 };
 

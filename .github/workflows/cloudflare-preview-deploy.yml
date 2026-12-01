@@ -91,7 +91,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
 
-      - name: Apply forward-only schema 51 to the isolated EU preview D1
+      - name: Apply forward-only schema 52 to the isolated EU preview D1
         shell: bash
         run: |
           set -euo pipefail
@@ -115,7 +115,7 @@ jobs:
           fi
 
       - name: Preflight Worker script write permission without changing traffic
-        run: npx wrangler versions upload --env preview --message "PCG Missions Better Auth schema 51 deployment preflight"
+        run: npx wrangler versions upload --env preview --message "PCG Missions Better Auth schema 52 deployment preflight"
 
       # BETTER_AUTH_SECRET was provisioned directly on the isolated preview Worker.
       # Keep it out of GitHub logs and repository configuration.
@@ -132,7 +132,7 @@ jobs:
           health="$(curl --retry 3 --retry-delay 2 --retry-all-errors --fail --silent --show-error -H "Origin: $frontend_origin" -D /tmp/health.headers "$url/health")"
           echo "$health"
           grep -iq "^access-control-allow-origin: $frontend_origin" /tmp/health.headers
-          node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==51 || p.auth_configuration!=="ready") process.exit(1)' "$health"
+          node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==52 || p.auth_configuration!=="ready") process.exit(1)' "$health"
           me_status="$(curl --silent --show-error -o /tmp/me.json -w "%{http_code}" "$url/api/v1/me")"
           cat /tmp/me.json
           test "$me_status" = "401"

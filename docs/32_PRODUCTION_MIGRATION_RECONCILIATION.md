@@ -1,5 +1,7 @@
 # PCG Missions — Production Migration Reconciliation Runbook
 
+> **Historical Supabase migration record — not a current operations runbook.** It describes the former Supabase project and migration ledger, not the current Cloudflare Pages/Worker/D1 production environment. Do not execute Supabase migrations, SQL, Edge Function deployments or settings changes based on this document. Use [Cloudflare Migration Status](../cloudflare/MIGRATION_STATUS.md), [Cloudflare Runtime](../cloudflare/README.md) and the guarded current release workflow.
+
 **Status:** Read-only production inspection completed; repository history alignment prepared on PR #82 only.  
 **Production changes:** None. No migrations, SQL writes, Edge Function deployments, Storage changes, Auth-setting changes or SMS actions were performed.  
 **Supabase project:** `cgwffpxlwgbnlinzwfoj` (EU West, `eu-west-1`).
