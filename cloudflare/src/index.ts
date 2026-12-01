@@ -3762,7 +3762,8 @@ async function handleEventItem(request:Request,env:Env,eventId:string,requestId:
   }
   if(request.method!=="PATCH") return json(405,{ok:false,error:{code:"METHOD_NOT_ALLOWED"}},requestId,origin);
   if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
-  if(event.status!=="draft"||event.visibility!=="private") return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
+  const editable=(event.status==="draft"&&event.visibility==="private")||(event.status==="published"&&event.visibility==="public");
+  if(!editable||(event.status==="published"&&Date.parse(String(event.ends_at))<=Date.parse(new Date().toISOString()))) return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
   const parsed=await readJsonBody(request,12*1024);
   if(!parsed.ok||!isPlainObject(parsed.value)) return json(parsed.ok?400:parsed.status,{ok:false,error:{code:"INVALID_EVENT"}},requestId,origin);
   const fields=validEventFields(parsed.value,true);
@@ -3775,8 +3776,8 @@ async function handleEventItem(request:Request,env:Env,eventId:string,requestId:
   const now=new Date().toISOString();
   assignments.push("last_modified_by=?");values.push(context.staff.userId);
   assignments.push("updated_at=?");values.push(now);
-  const result=await env.DB.prepare("UPDATE event SET "+assignments.join(",")+" WHERE id=? AND branch_id=? AND status='draft'")
-    .bind(...values,eventId,branchId).run();
+  const result=await env.DB.prepare("UPDATE event SET "+assignments.join(",")+" WHERE id=? AND branch_id=? AND status=? AND visibility=?")
+    .bind(...values,eventId,branchId,event.status,event.visibility).run();
   if(!result.success||(result.meta?.changes??0)<1) return json(409,{ok:false,error:{code:"EVENT_CHANGED"}},requestId,origin);
   const row=await env.DB.prepare("SELECT "+EVENT_RESPONSE_COLUMNS+" FROM event WHERE id=? AND branch_id=?").bind(eventId,branchId).first<Record<string,unknown>>();
   return row?json(200,{ok:true,data:row},requestId,origin):json(404,{ok:false,error:{code:"EVENT_NOT_FOUND"}},requestId,origin);
