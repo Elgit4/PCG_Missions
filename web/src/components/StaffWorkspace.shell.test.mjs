@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const workspace = readFileSync(new URL('./StaffWorkspace.tsx', import.meta.url), 'utf8');
+const apiClient = readFileSync(new URL('../lib/cmi-api.ts', import.meta.url), 'utf8');
 const contactDetail = readFileSync(new URL('./ContactDetailDialog.tsx', import.meta.url), 'utf8');
 const theme = readFileSync(new URL('../lib/theme.tsx', import.meta.url), 'utf8');
 const styles = readFileSync(new URL('../../production.css', import.meta.url), 'utf8');
@@ -113,4 +114,21 @@ describe('contact responsibility and follow-up workload presentation', () => {
     expect(workspace).toContain('tasks currently loaded in your access scope');
     expect(styles).toContain('.cmi-followup-summary');
   });
+});
+
+it('replaces staff deactivation/reactivation controls with an irreversible delete confirmation', () => {
+  expect(workspace).toContain('setStaffDeleteConfirmation');
+  expect(workspace).toContain('staffDeleteConfirmation !== "DELETE"');
+  expect(workspace).toContain('Permanently delete account');
+  expect(workspace).toContain('Permanent deletion:');
+  expect(workspace).not.toContain('Deactivate');
+  expect(workspace).not.toContain('Reactivate');
+  expect(workspace).not.toContain('updateStaffAccountStatus');
+});
+
+it('uses the authenticated DELETE endpoint for staff accounts', () => {
+  expect(apiClient).toContain('deleteStaffAccount(');
+  expect(apiClient).toContain('method: "DELETE"');
+  expect(apiClient).toContain('/accounts');
+  expect(apiClient).not.toMatch(/deactivate\|reactivate/);
 });
