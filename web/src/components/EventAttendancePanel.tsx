@@ -108,7 +108,7 @@ export function EventAttendancePanel({
         <span>Latest 200 records · Times in {timeZone}</span>
       </div>
 
-      {event.status === "published" && (
+      {event.status === "published" && Date.parse(event.ends_at) > Date.now() && (
         <form className="cmi-form-grid cmi-operations-form" onSubmit={(eventForm) => void submit(eventForm)}>
           <label>Attendee full name
             <input value={attendeeName} onChange={(change) => { setAttendeeName(change.currentTarget.value); setRequestKey(createRequestKey()); }} minLength={2} maxLength={180} required placeholder="Enter attendee name" />
