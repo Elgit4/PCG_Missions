@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Activity, AlertTriangle, CalendarClock, CalendarDays, CheckCircle2, ClipboardList, HandHeart, KeyRound, LogOut, MessageSquareText, MoreHorizontal, Network, Plus, RefreshCw, Search, ShieldCheck, Users, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, CalendarClock, CalendarDays, CheckCircle2, ClipboardList, HandHeart, KeyRound, LogOut, Menu, MessageSquareText, MoreHorizontal, Network, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, ShieldCheck, Users, X, XCircle } from "lucide-react";
 import { StaffNotificationCenter } from "./StaffNotificationCenter";
 import { canOpenStaffPage, getAvailableStaffPages, hasCapability, hasIdentityCapture, hasIdentityRead } from "../lib/capabilities";
 import type { ContactCreateInput, ContactRecord, FollowUpTask, StaffAccountCreateInput, StaffDirectoryEntry, StaffPasswordResetRequest, StaffRoleApprovalRequest, StaffSession, StandardStaffRoleCode, TaskCreateInput, TaskReassignmentInput, TeamRecord } from "../lib/cmi-api";
@@ -152,6 +152,9 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
   } | null>(null);
   const [credentialCopied, setCredentialCopied] = useState(false);
   const [showMobileMore, setShowMobileMore] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [navigationQuery, setNavigationQuery] = useState("");
   const [staffDeleteEdit, setStaffDeleteEdit] = useState<{ profileId: string; fullName: string } | null>(null);
   const [staffDeleteReason, setStaffDeleteReason] = useState("");
   const [staffDeleteConfirmation, setStaffDeleteConfirmation] = useState("");
@@ -189,6 +192,8 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
   const [taskContactError, setTaskContactError] = useState("");
   const [saving, setSaving] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const mobileSidebarTriggerRef = useRef<HTMLButtonElement>(null);
+  const mobileSidebarRef = useRef<HTMLElement>(null);
   const contactRequestRef = useRef<{ fingerprint: string; id: string } | null>(null);
   const taskRequestRef = useRef<{ fingerprint: string; id: string } | null>(null);
   const paginationVersion = useRef(0);
@@ -209,7 +214,38 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     return () => window.clearTimeout(timeout);
   }, [taskContactQuery]);
 
-
+  useEffect(() => {
+    if (!mobileSidebarOpen) return;
+    const focusableSelector = 'button:not([disabled]), input:not([disabled])';
+    const focusableElements = () => Array.from(
+      mobileSidebarRef.current?.querySelectorAll<HTMLElement>(focusableSelector) ?? [],
+    );
+    focusableElements()[0]?.focus();
+    const handleDrawerKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMobileSidebarOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const elements = focusableElements();
+      const first = elements[0];
+      const last = elements[elements.length - 1];
+      if (!first || !last) return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", handleDrawerKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleDrawerKeyDown);
+      mobileSidebarTriggerRef.current?.focus();
+    };
+  }, [mobileSidebarOpen]);
 
 
   const canReadContacts = canOpenStaffPage(session, "Contacts", branchId);
@@ -293,6 +329,14 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     { label: "MINISTRY", items: availablePages.filter((item) => ["Events", "Prayer", "SMS sandbox"].includes(item)) },
     { label: "ADMINISTRATION", items: availablePages.filter((item) => ["Teams", "Staff", "Access requests"].includes(item)) },
   ].filter((section) => section.items.length > 0);
+  const filteredNavigationSections = navigationSections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) =>
+        !navigationQuery.trim() || navigationLabel(item).toLowerCase().includes(navigationQuery.trim().toLowerCase())
+      ),
+    }))
+    .filter((section) => section.items.length > 0);
   const preferredMobilePages: Page[] = ["Overview", "Contacts", "Follow-up", "Events"];
   const mobilePrimaryPages = [
     ...preferredMobilePages.filter((item) => availablePages.includes(item)),
@@ -930,15 +974,58 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
   );
 
   return (
-    <div className="cmi-workspace">
+    <div className={"cmi-workspace cmi-telegram-shell" + (sidebarCollapsed && !mobileSidebarOpen ? " is-sidebar-collapsed" : "")}>
       <a className="cmi-skip-link" href="#cmi-content">Skip to content</a>
-      <aside className="cmi-sidebar">
+      <aside
+        id="cmi-workspace-sidebar"
+        ref={mobileSidebarRef}
+        className={"cmi-sidebar cmi-telegram-sidebar" + (mobileSidebarOpen ? " is-mobile-open" : "")}
+        role={mobileSidebarOpen ? "dialog" : undefined}
+        aria-modal={mobileSidebarOpen || undefined}
+        aria-label="PCG Missions workspace navigation"
+      >
         <div className="cmi-brand">
           <img src="/logo.svg" alt="" />
-          <span><strong>PCG MISSIONS</strong><small>MINISTRY WORKSPACE</small></span>
+          <span className="cmi-brand-copy"><strong>PCG MISSIONS</strong><small>MINISTRY WORKSPACE</small></span>
         </div>
-        <div className="cmi-sidebar-navigation">
-          {navigationSections.map((section) => (
+        <div className="cmi-sidebar-tools">
+          <button
+            className="cmi-sidebar-layout-toggle"
+            type="button"
+            aria-label={mobileSidebarOpen ? "Close navigation menu" : sidebarCollapsed ? "Expand navigation sidebar" : "Collapse navigation sidebar"}
+            aria-expanded={mobileSidebarOpen || !sidebarCollapsed}
+            aria-controls="cmi-sidebar-navigation"
+            title={mobileSidebarOpen ? "Close navigation menu" : sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={() => {
+              if (mobileSidebarOpen) setMobileSidebarOpen(false);
+              else setSidebarCollapsed((value) => !value);
+            }}
+          >
+            {mobileSidebarOpen ? <X size={18} /> : sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
+          <label className="cmi-sidebar-search">
+            <Search size={15} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Filter navigation"
+              placeholder="Find a section"
+              value={navigationQuery}
+              onChange={(event) => setNavigationQuery(event.target.value)}
+            />
+            {navigationQuery && (
+              <button
+                type="button"
+                className="cmi-sidebar-search-clear"
+                aria-label="Clear navigation filter"
+                onClick={() => setNavigationQuery("")}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </label>
+        </div>
+        <div className="cmi-sidebar-navigation" id="cmi-sidebar-navigation">
+          {filteredNavigationSections.map((section) => (
             <section className="cmi-nav-section" key={section.label}>
               <div className="cmi-sidebar-label">{section.label}</div>
               <nav className="cmi-nav" aria-label={`${section.label.toLowerCase()} navigation`}>
@@ -948,7 +1035,9 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
                     type="button"
                     className={page === item ? "active" : ""}
                     aria-current={page === item ? "page" : undefined}
-                    onClick={() => { setPage(item); setShowMobileMore(false); }}
+                    aria-label={navigationLabel(item)}
+                    title={navigationLabel(item)}
+                    onClick={() => { setPage(item); setNavigationQuery(""); setMobileSidebarOpen(false); setShowMobileMore(false); }}
                   >
                     {navigationIcon(item)}
                     <span className="cmi-nav-desktop-label">{navigationLabel(item)}</span>
@@ -958,6 +1047,9 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
               </nav>
             </section>
           ))}
+          {filteredNavigationSections.length === 0 && (
+            <div className="cmi-sidebar-no-results" role="status">No sections match “{navigationQuery.trim()}”.</div>
+          )}
         </div>
         <div className="cmi-sidebar-bottom">
           <div className="cmi-access-note"><ShieldCheck size={16} /><span>Access is controlled by your active role grants and ministry assignment.</span></div>
@@ -972,13 +1064,21 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
           </div>
         </div>
       </aside>
+      {mobileSidebarOpen && (
+        <button
+          type="button"
+          className="cmi-sidebar-scrim"
+          aria-label="Close navigation menu"
+          onClick={() => setMobileSidebarOpen(false)}
+        />
+      )}
 
       <nav className="cmi-mobile-nav" aria-label="Primary navigation" onKeyDown={(event) => { if (event.key === "Escape") setShowMobileMore(false); }}>
         {showMobileMore && mobileMorePages.length > 0 && (
           <div id="cmi-mobile-more-list" className="cmi-mobile-more" role="group" aria-label="More workspace pages">
             {mobileMorePages.map((item) => (
               <button key={item} type="button" className={page === item ? "active" : ""}
-                onClick={() => { setPage(item); setShowMobileMore(false); }}>
+                onClick={() => { setPage(item); setNavigationQuery(""); setMobileSidebarOpen(false); setShowMobileMore(false); }}>
                 {navigationIcon(item, 17)}<span>{navigationLabel(item)}</span>
                 {item === "Follow-up" && openTasks.length > 0 ? <em>{openTasks.length}</em> : null}
               </button>
@@ -1005,7 +1105,21 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
       <main className="cmi-main">
         <header className="cmi-topbar">
           <div className="cmi-topbar-heading">
-            <div className="cmi-mobile-brand"><img src="/logo.svg" alt="" /><span><strong>PCG Missions</strong><small>STAFF WORKSPACE</small></span></div>
+            <div className="cmi-topbar-brand-row">
+              <button
+                ref={mobileSidebarTriggerRef}
+                type="button"
+                className="cmi-sidebar-mobile-trigger"
+                aria-label="Open navigation menu"
+                aria-expanded={mobileSidebarOpen}
+                aria-controls="cmi-workspace-sidebar"
+                title="Open navigation menu"
+                onClick={() => setMobileSidebarOpen(true)}
+              >
+                <Menu size={19} />
+              </button>
+              <div className="cmi-mobile-brand"><img src="/logo.svg" alt="" /><span><strong>PCG Missions</strong><small>STAFF WORKSPACE</small></span></div>
+            </div>
             <span className="cmi-breadcrumb">PCG MISSIONS / STAFF WORKSPACE</span>
             <h1>{page === "Follow-up" ? "Follow-up tasks" : page}</h1>
           </div>
