@@ -4300,3 +4300,82 @@ html[data-theme="dark"] .staff-login-visitor-link { color: #b6d7ef; }
   .cmi-sms-sandbox-history-item { align-items: stretch; flex-direction: column; }
   .cmi-sms-sandbox-history-item code { max-width: none; text-align: left; }
 }
+
+/* Contact responsibility and loaded follow-up workload */
+.cmi-contact-responsibility-current {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--cmi-border, #e4e5e7);
+  border-radius: 12px;
+  background: var(--cmi-surface, #fff);
+}
+.cmi-contact-responsibility-current strong {
+  min-width: 0;
+  color: var(--cmi-text, #25282c);
+  font-size: 14px;
+  font-weight: 740;
+  overflow-wrap: anywhere;
+}
+.cmi-contact-responsibility-current span {
+  color: var(--cmi-muted, #73777d);
+  font-size: 11px;
+  text-align: right;
+}
+.cmi-contact-responsibility-current small {
+  grid-column: 1 / -1;
+  color: var(--cmi-muted, #73777d);
+  font-size: 11px;
+}
+.cmi-followup-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 20px 0 8px;
+}
+.cmi-followup-summary article {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  padding: 14px 15px;
+  border: 1px solid var(--cmi-border, #e4e5e7);
+  border-radius: 12px;
+  background: var(--cmi-surface, #fff);
+}
+.cmi-followup-summary article > span {
+  color: var(--cmi-muted, #73777d);
+  font-size: 11px;
+  font-weight: 650;
+}
+.cmi-followup-summary article > strong {
+  color: var(--cmi-text, #25282c);
+  font-size: 25px;
+  font-weight: 760;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+.cmi-followup-summary article > small {
+  color: var(--cmi-muted, #73777d);
+  font-size: 10px;
+}
+.cmi-followup-summary article.is-attention {
+  border-color: #e7c8cb;
+  background: #fffafa;
+}
+.cmi-followup-summary article.is-attention > strong { color: #a42c3a; }
+.cmi-followup-summary-note {
+  margin: 0 0 14px;
+  color: var(--cmi-muted, #73777d);
+  font-size: 11px;
+  line-height: 1.5;
+}
+@media (max-width: 760px) {
+  .cmi-followup-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .cmi-followup-summary article { padding: 12px; }
+}
+@media (max-width: 380px) {
+  .cmi-contact-responsibility-current { grid-template-columns: 1fr; }
+  .cmi-contact-responsibility-current span { text-align: left; }
+}

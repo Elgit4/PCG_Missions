@@ -444,6 +444,14 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
   const contactById = useMemo(() => new Map(contacts.map((contact) => [contact.id, contact])), [contacts]);
   const openTasks = tasks.filter((task) => task.status === "open" || task.status === "in_progress");
   const todayKey = new Intl.DateTimeFormat("en-CA", { timeZone: branchTimeZone }).format(new Date());
+  const overdueTaskCount = openTasks.filter(isOverdue).length;
+  const dueTodayTaskCount = openTasks.filter((task) =>
+    !!task.due_at &&
+    !isOverdue(task) &&
+    new Intl.DateTimeFormat("en-CA", { timeZone: branchTimeZone }).format(new Date(task.due_at)) === todayKey
+  ).length;
+  const inProgressTaskCount = tasks.filter((task) => task.status === "in_progress").length;
+  const unscheduledTaskCount = openTasks.filter((task) => !task.due_at).length;
   const filteredTasks = tasks.filter((task) => {
     if (taskStatusFilter === "overdue") return isOverdue(task);
     if (taskStatusFilter === "today") return !!task.due_at && new Intl.DateTimeFormat("en-CA", { timeZone: branchTimeZone }).format(new Date(task.due_at)) === todayKey && (task.status === "open" || task.status === "in_progress");
@@ -1214,6 +1222,16 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
               <label className="cmi-field-wide">Operational note <span>Do not enter pastoral narratives or sensitive identity data</span><textarea name="task_note" rows={3} maxLength={1000} /></label>
               <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => { setShowTaskForm(false); setTaskContactId(""); setTaskContactQuery(""); setTaskContactResults([]); }}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={saving}>{saving ? "Saving…" : "Create task"}</button></div>
             </form>}
+            <div className="cmi-followup-summary" role="group" aria-label="Follow-up workload summary">
+              <article><span>Open tasks</span><strong>{openTasks.length}</strong><small>Currently loaded</small></article>
+              <article className={overdueTaskCount > 0 ? "is-attention" : ""}><span>Overdue</span><strong>{overdueTaskCount}</strong><small>Need attention</small></article>
+              <article><span>Due today</span><strong>{dueTodayTaskCount}</strong><small>Not yet overdue</small></article>
+              <article><span>In progress</span><strong>{inProgressTaskCount}</strong><small>Being followed up</small></article>
+            </div>
+            <p className="cmi-followup-summary-note">
+              Counts cover the {tasks.length} tasks currently loaded in your access scope{tasksHasMore ? "; load more to include the remaining tasks." : "."}
+              {unscheduledTaskCount > 0 ? ` ${unscheduledTaskCount} open ${unscheduledTaskCount === 1 ? "task has" : "tasks have"} no due date.` : ""}
+            </p>
             <div className="cmi-followup-toolbar">
               <div className="cmi-operations-tabs" role="group" aria-label="Filter follow-up tasks">
                 {([

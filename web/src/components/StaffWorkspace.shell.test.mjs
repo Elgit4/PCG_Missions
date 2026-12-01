@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const workspace = readFileSync(new URL('./StaffWorkspace.tsx', import.meta.url), 'utf8');
+const contactDetail = readFileSync(new URL('./ContactDetailDialog.tsx', import.meta.url), 'utf8');
 const theme = readFileSync(new URL('../lib/theme.tsx', import.meta.url), 'utf8');
 const styles = readFileSync(new URL('../../production.css', import.meta.url), 'utf8');
 
@@ -97,3 +98,19 @@ it('shows the Arkesel sandbox workspace only when the branch capability is prese
   expect(workspace).toContain('SmsSandboxWorkspace');
 });
 
+describe('contact responsibility and follow-up workload presentation', () => {
+  it('shows the current contact responsibility supplied by the scoped Worker projection', () => {
+    expect(contactDetail).toContain('Current responsibility');
+    expect(contactDetail).toContain('contact.current_assignment.label');
+    expect(contactDetail).toContain('contact.current_assignment.starts_at');
+  });
+
+  it('makes follow-up counts and their loaded-record scope explicit', () => {
+    expect(workspace).toContain('className="cmi-followup-summary"');
+    expect(workspace).toContain('{overdueTaskCount}');
+    expect(workspace).toContain('{dueTodayTaskCount}');
+    expect(workspace).toContain('{inProgressTaskCount}');
+    expect(workspace).toContain('tasks currently loaded in your access scope');
+    expect(styles).toContain('.cmi-followup-summary');
+  });
+});

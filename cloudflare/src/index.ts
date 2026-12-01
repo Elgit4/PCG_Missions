@@ -1664,9 +1664,80 @@ async function getContact(
     contactId, access.activeBranch.branchId, ...predicate.values,
   ).first<Record<string, unknown>>();
   if (!row) return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND" } }, requestId, origin);
+
+  // Assignment labels are part of the contact workspace, but staff names and
+  // team names remain gated by their own directory capabilities. Reapply the
+  // contact record predicate inside this read to preserve assigned/team scope.
+  const assignmentPredicate = contactScopePredicate(
+    scope, "c", access.staff.userId, access.activeBranch.branchId, now,
+  );
+  const assignmentRow = await env.DB.prepare(`
+    SELECT ca.assignee_user_id, ca.team_id, ca.starts_at,
+           assigned_staff.full_name AS assignee_name,
+           assigned_staff.account_status AS assignee_status,
+           assigned_team.name AS team_name
+    FROM contact_assignment ca
+    JOIN contact c ON c.id = ca.contact_id AND c.branch_id = ca.branch_id
+    LEFT JOIN staff_profile assigned_staff ON assigned_staff.auth_user_id = ca.assignee_user_id
+    LEFT JOIN team assigned_team ON assigned_team.id = ca.team_id AND assigned_team.branch_id = ca.branch_id
+    WHERE c.id = ? AND c.branch_id = ?
+      AND (${assignmentPredicate.sql})
+      AND ca.starts_at <= ?
+      AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+    ORDER BY ca.starts_at DESC, ca.created_at DESC
+    LIMIT 1
+  `).bind(
+    contactId, access.activeBranch.branchId, ...assignmentPredicate.values, now, now,
+  ).first<{
+    assignee_user_id: string | null;
+    team_id: string | null;
+    starts_at: string;
+    assignee_name: string | null;
+    assignee_status: string | null;
+    team_name: string | null;
+  }>();
+
+  let currentAssignment: {
+    assignee_type: "staff" | "team";
+    label: string;
+    starts_at: string;
+    assigned_to_me: boolean;
+  } | null = null;
+  if (assignmentRow) {
+    const assignmentResource = {
+      type: "contact" as const,
+      recordId: contactId,
+      teamId: resource.teamId,
+    };
+    const [directoryAccess, teamAccess] = await Promise.all([
+      authorizeRequestCapability(request, env, "staff.directory.read", assignmentResource),
+      authorizeRequestCapability(request, env, "team.read", assignmentResource),
+    ]);
+    const assignedToMe = !!assignmentRow.assignee_user_id &&
+      assignmentRow.assignee_user_id === access.staff.userId;
+    const isTeamAssignment = !!assignmentRow.team_id;
+    const label = isTeamAssignment
+      ? (teamAccess.state === "authorized" ? assignmentRow.team_name || "Assigned team" : "Assigned team")
+      : assignedToMe
+      ? "You"
+      : directoryAccess.state === "authorized"
+      ? (assignmentRow.assignee_status === "active" ? assignmentRow.assignee_name || "Assigned staff member" : "Inactive staff member")
+      : "Assigned staff member";
+    currentAssignment = {
+      assignee_type: isTeamAssignment ? "team" : "staff",
+      label,
+      starts_at: assignmentRow.starts_at,
+      assigned_to_me: assignedToMe,
+    };
+  }
+
   return json(200, {
     ok: true,
-    data: { ...row, identity_redacted: !includeDetails },
+    data: {
+      ...row,
+      identity_redacted: !includeDetails,
+      current_assignment: currentAssignment,
+    },
   }, requestId, origin);
 }
 

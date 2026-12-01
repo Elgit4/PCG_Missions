@@ -342,6 +342,11 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
           if (this.sql.includes("SELECT ca.team_id") && this.sql.includes("FROM contact_assignment ca")) {
             return roleCode === "team_leader" ? { team_id: OWN_TEAM_ID } : null;
           }
+          if (this.sql.includes("SELECT ca.assignee_user_id") && this.sql.includes("FROM contact_assignment ca")) {
+            return roleCode === "team_leader"
+              ? { assignee_user_id: null, team_id: OWN_TEAM_ID, starts_at: "2026-11-20T09:00:00.000Z", assignee_name: null, assignee_status: null, team_name: "Welcome Team" }
+              : { assignee_user_id: OTHER_STAFF_ID.replace("20000000", "10000000"), team_id: null, starts_at: "2026-11-20T09:00:00.000Z", assignee_name: "Assigned Worker", assignee_status: "active", team_name: null };
+          }
           if (this.sql.includes("SELECT sp.id AS profile_id, sp.auth_user_id") && this.sql.includes("FROM staff_profile sp")) {
             return { profile_id: STAFF_PROFILE_ID, auth_user_id: AUTH_USER_ID };
           }
@@ -827,7 +832,53 @@ test("Coordinator contact detail read uses the branch-scoped Worker projection a
   assert.equal(payload.data.identity_redacted, true);
   assert.equal(payload.data.phone_e164, null);
   assert.equal(payload.data.email_normalized, null);
+  assert.deepEqual(payload.data.current_assignment, {
+    assignee_type: "staff",
+    label: "Assigned Worker",
+    starts_at: "2026-11-20T09:00:00.000Z",
+    assigned_to_me: false,
+  });
   assert.equal(payload.contact, undefined);
+});
+
+test("Team Leader sees the name of their own assigned team, but not a staff directory projection", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("team_leader");
+  const response = await worker.fetch(
+    authenticatedDirectoryRequest("/api/v1/contacts/" + CONTACT_ID + "?branch_id=" + BRANCH_ID),
+    fixture.env,
+  );
+  const payload = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(payload.data.current_assignment, {
+    assignee_type: "team",
+    label: "Welcome Team",
+    starts_at: "2026-11-20T09:00:00.000Z",
+    assigned_to_me: false,
+  });
+});
+
+test("Field Worker receives a generic assignee label without staff directory permission", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("field_worker", [["contacts.read", "assigned"]]);
+  const response = await worker.fetch(
+    authenticatedDirectoryRequest("/api/v1/contacts/" + CONTACT_ID + "?branch_id=" + BRANCH_ID),
+    fixture.env,
+  );
+  const payload = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(payload.data.current_assignment.label, "Assigned staff member");
+  assert.equal(payload.data.current_assignment.assignee_type, "staff");
 });
 
 test("Coordinator lists scoped contact interaction history from D1", async (t) => {

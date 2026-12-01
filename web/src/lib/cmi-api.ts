@@ -314,6 +314,13 @@ export interface SmsSandboxDeliveryRecord {
   delivery_updated_at: string | null;
 }
 
+export interface ContactCurrentAssignment {
+  assignee_type: "staff" | "team";
+  label: string;
+  starts_at: string;
+  assigned_to_me: boolean;
+}
+
 export interface ContactRecord {
   id: string;
   branch_id: string;
@@ -327,6 +334,7 @@ export interface ContactRecord {
   preferred_language?: string | null;
   contact_status: string;
   identity_redacted?: boolean;
+  current_assignment?: ContactCurrentAssignment | null;
   created_at?: string;
   updated_at?: string;
 }
