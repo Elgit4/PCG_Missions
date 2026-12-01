@@ -1,7 +1,11 @@
 # PCG Missions — Production operations runbook
 
+> **Current release checkpoint — 1 December 2026 (UTC):** PR [#222](https://github.com/Elgit4/PCG_Missions/pull/222) is merged to `main`. The preview D1 has schema 52 / 52 migration records and the preview Worker is deployed from that merged source. The Pages preview still needs the matching Pages Functions build; PR [#223](https://github.com/Elgit4/PCG_Missions/pull/223) adds that guarded preview workflow and repairs the authenticated acceptance harness for direct event attendance. The latest full isolated schema-52 API/browser rehearsal is [run 46618512659](https://github.com/Elgit4/PCG_Missions/actions/runs/46618512659), currently in progress at the authenticated acceptance step. Do not report it passed until Time Travel restore verification and scratch-database deletion both succeed.
+
+> **Production remains unchanged and gated:** production D1 is schema 45 / 45 migration records; PR #222 has not been promoted to production Worker or Pages. Automatic Pages production deployment remains disabled. Cloudflare reports no deployed Cron schedules for the current preview or production Worker. Scheduled reminders are not live. SMS, email and push production dispatch remain disabled. A production-data clone/restore requires explicit owner approval and protected production environment approval.
+
 **Applies to:** Cloudflare production  
-**Last verified:** 25 November 2026 (UTC). Production cutover remains gated; this runbook records the current release controls and must not be read as evidence that the current release candidate is live.
+**Last verified:** 1 December 2026 (UTC), read-only resource and repository review. This is not evidence that the current release candidate is live in production.
 
 ## 1. Production endpoints and resources
 
@@ -66,7 +70,7 @@ Cloudflare Pages is Git-integrated. The configured production branch is `main`; 
 
 `https://pcg-missions-api-production.pcg-missions-nonprod.workers.dev`
 
-Verify the latest Pages deployment commit and successful build/deploy stages in Cloudflare before declaring a UI release complete. Frontend-only changes must not require a Worker deployment.
+For the current release candidate, the guarded preview workflow builds and tests the frontend, then deploys both `dist` and the Pages `functions/` gateway from the `web` project root to the non-production branch `migration-cloudflare-auth-co`. It smoke-tests the same-origin `/api/v1/health` route and the anonymous `/api/v1/me` boundary. Verify that the Pages deployment commit matches the preview Worker commit before declaring a preview release complete. Frontend-only changes must not require a Worker deployment.
 
 ## 6. Database migration rules
 
@@ -78,11 +82,11 @@ Verify the latest Pages deployment commit and successful build/deploy stages in 
 - Verify `app_meta.environment = 'production'`, schema version and migration ledger after every migration.
 - Never perform Time Travel restore against production as a routine deployment action. Restore is destructive and requires an incident owner, a verified target bookmark, a written impact decision and an independently captured current-state bookmark.
 
-### 6.1 D1 restore rehearsal
+### 6.1 D1 restore and authenticated acceptance rehearsal
 
-The `Cloudflare D1 Restore Rehearsal` workflow creates a temporary EU D1 database, applies the complete current migration chain, captures a Time Travel bookmark, writes a synthetic probe, restores to the bookmark, verifies the probe is gone and schema/migration metadata remain intact, then deletes the temporary database. The schema 46 rehearsal passed on 22 November 2026.
+The `One-time Cloudflare D1 Restore and Expanded Authenticated Acceptance` workflow creates a temporary EU D1 database, applies the full ordered schema-52 migration chain, verifies its write budget, captures a pre-acceptance Time Travel bookmark, runs the authenticated API and browser acceptance suite against synthetic fixtures, restores to the bookmark, verifies synthetic writes are gone and the schema/migration ledger are intact, then deletes the temporary database. The current run is [46618512659](https://github.com/Elgit4/PCG_Missions/actions/runs/46618512659); its authenticated acceptance, restore and cleanup steps must all complete successfully before the release gate is closed.
 
-This rehearsal validates the D1 Time Travel mechanism against an isolated schema-only database. It does not constitute a production-data restore test. Production currently has a Time Travel bookmark available; do not restore production as a routine operation.
+The rehearsal uses remote temporary D1 with Wrangler's local KV emulator bound to `EVENT_MEDIA`; synthetic flyer objects do not enter the shared private event-media namespace. This test is not a production-data clone/restore rehearsal. Production-data exports contain staff identity data, are written only to ephemeral runner storage and require explicit owner approval plus the protected production environment before execution. Never restore production as a routine operation.
 
 ## 7. Secret management
 
@@ -119,7 +123,7 @@ Do not create a secret in Pages. Never expose a secret through any `VITE_*` vari
 - Prayer and care narratives are sensitive records. Do not use broad exports or screenshots for debugging; use request IDs and safe metadata.
 - Keep SMS/Arkesel disabled. Scheduled processing may create staff-only in-app due reminders only; no scheduled path may dispatch SMS, email or push.
 - The retired PII-bound `pcg-test-account-reset.yml` workflow and its two hardcoded SQL scripts are removed. Production uses only the non-destructive owner-audited reconciliation: it deactivates eligible orphan profiles and revokes the specifically audited stale role while preserving profile/user identity, credentials and ministry history. Those email addresses remain reserved; any later identity anonymization or email release requires a separate explicit owner decision and review.
-- The production Worker currently deployed (version 20 at the 24 November checkpoint) has a `fetch` handler only and no Cron Trigger, so scheduled processing is not operational in production. The current `main` release candidate now includes a `scheduled()` handler and a production-only 15-minute Cron configuration for generic, staff-only due-follow-up in-app reminders. That candidate must still pass the full authenticated D1 acceptance and guarded production release before the Cron becomes active. Do not describe reminders as live until production deployment and a verified scheduled invocation have both succeeded. No scheduled path may dispatch SMS, email or push.
+- The source candidate includes a `scheduled()` handler and production-only 15-minute Cron configuration for generic, staff-only due-follow-up in-app reminders. A read-only Cloudflare schedule inventory on 1 December reports no deployed Cron schedules for the current preview or production Worker, so reminders are not operational in either environment yet. Deploy only through the guarded production workflow, then verify the 15-minute trigger and a successful scheduled invocation before describing reminders as live. No scheduled path may dispatch SMS, email or push.
 - Keep Transport, public self-registration and offline staff data disabled until their separate security and operational acceptance gates pass.
 
 ## 10. Incident response
