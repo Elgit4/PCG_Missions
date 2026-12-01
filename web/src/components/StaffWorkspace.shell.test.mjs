@@ -6,10 +6,11 @@ const apiClient = readFileSync(new URL('../lib/cmi-api.ts', import.meta.url), 'u
 const contactDetail = readFileSync(new URL('./ContactDetailDialog.tsx', import.meta.url), 'utf8');
 const theme = readFileSync(new URL('../lib/theme.tsx', import.meta.url), 'utf8');
 const styles = readFileSync(new URL('../../production.css', import.meta.url), 'utf8');
+const sidebarRedesignStyles = readFileSync(new URL('../sidebar-redesign.css', import.meta.url), 'utf8');
 
 describe('staff workspace shell layout contract', () => {
   it('keeps the attribution in the desktop sidebar and out of the page footer', () => {
-    const sidebar = workspace.match(/<aside className="cmi-sidebar">([\s\S]*?)<\/aside>/)?.[1] ?? '';
+    const sidebar = workspace.match(/<aside\s+id="cmi-workspace-sidebar"[\s\S]*?<\/aside>/)?.[0] ?? '';
     expect(sidebar).toContain('cmi-sidebar-attribution');
     expect(workspace).not.toContain('cmi-footer');
     expect(workspace).not.toMatch(/<footer[\s>]/);
@@ -131,4 +132,82 @@ it('uses the authenticated DELETE endpoint for staff accounts', () => {
   expect(apiClient).toContain('method: "DELETE"');
   expect(apiClient).toContain('/accounts');
   expect(apiClient).not.toMatch(/deactivate\|reactivate/);
+});
+
+
+describe('Telegram-inspired workspace navigation', () => {
+  const sidebarStyles = readFileSync(new URL('../sidebar-redesign.css', import.meta.url), 'utf8');
+
+  it('keeps the new sidebar capability-filtered and grouped', () => {
+    expect(workspace).toContain('availablePages.filter((item)');
+    expect(workspace).toContain('const filteredNavigationSections = navigationSections');
+    expect(workspace).toContain('navigationLabel(item).toLowerCase().includes');
+    expect(workspace).toContain('cmi-sidebar-no-results');
+    expect(workspace).toContain('aria-current={page === item ? "page" : undefined}');
+  });
+
+  it('provides a local navigation-only search and reversible desktop collapse', () => {
+    expect(workspace).toContain('aria-label="Filter navigation"');
+    expect(workspace).toContain('aria-label="Clear navigation filter"');
+    expect(workspace).toContain('setSidebarCollapsed((value) => !value)');
+    expect(sidebarStyles).toContain('.cmi-telegram-shell.is-sidebar-collapsed');
+    expect(sidebarStyles).toContain('.cmi-sidebar-search');
+  });
+
+  it('opens an accessible mobile drawer and closes it by Escape, scrim or destination', () => {
+    expect(workspace).toContain('role={mobileSidebarOpen ? "dialog" : undefined}');
+    expect(workspace).toContain('aria-modal={mobileSidebarOpen || undefined}');
+    expect(workspace).toContain('event.key === "Escape"');
+    expect(workspace).toContain('className="cmi-sidebar-scrim"');
+    expect(workspace).toContain('setMobileSidebarOpen(false)');
+    expect(workspace).toContain('className="cmi-mobile-nav"');
+    expect(sidebarStyles).toContain('.cmi-telegram-sidebar.is-mobile-open');
+  });
+
+  it('retains the PCG colour system and reduced-motion support', () => {
+    expect(sidebarStyles).toContain('background: #172638');
+    expect(sidebarStyles).toContain('#72a6e2');
+    expect(sidebarStyles).toContain('@media (prefers-reduced-motion: reduce)');
+    expect(sidebarStyles).not.toContain('purple');
+  });
+
+  it('hides the sidebar scrollbar while preserving native overflow scrolling', () => {
+    expect(sidebarStyles).toContain('scrollbar-width: none');
+    expect(sidebarStyles).toContain('-ms-overflow-style: none');
+    expect(sidebarStyles).toContain('.cmi-sidebar-navigation::-webkit-scrollbar');
+    expect(sidebarStyles).toContain('overscroll-behavior: contain');
+    expect(sidebarStyles).toContain('overflow-y: auto');
+  });
+
+  it('uses a restrained frosted-glass surface with reduced-transparency fallbacks', () => {
+    expect(sidebarStyles).toContain('backdrop-filter: blur(24px) saturate(165%)');
+    expect(sidebarStyles).toContain('background: color-mix(in srgb, var(--cmi-surface) 78%, transparent) !important');
+    expect(sidebarStyles).toContain('@media (prefers-reduced-transparency: reduce)');
+    expect(sidebarStyles).not.toContain('purple');
+  });
+
+  it('uses a valid non-interactive wrapper for the navigation search controls', () => {
+    expect(workspace).toContain('<div className="cmi-sidebar-search">');
+    expect(workspace).not.toContain('<label className="cmi-sidebar-search">');
+  });
+});
+
+
+function luminance(hex) {
+  const values = hex.replace("#", "").match(/../g).map((part) => parseInt(part, 16) / 255)
+    .map((value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * values[0] + 0.7152 * values[1] + 0.0722 * values[2];
+}
+
+function contrastRatio(foreground, background) {
+  const [lighter, darker] = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+it('meets WCAG AA contrast for primary and secondary sidebar text', () => {
+  expect(contrastRatio("#c0ccda", "#172638")).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio("#8fa2b8", "#172638")).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio("#9aacc0", "#203247")).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio("#f5f9ff", "#263f5b")).toBeGreaterThanOrEqual(4.5);
+  expect(sidebarRedesignStyles).toContain(":focus-visible");
 });

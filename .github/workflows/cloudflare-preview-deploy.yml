@@ -6,6 +6,7 @@ on:
       - main
       - migration/cloudflare-auth-consolidation
       - feature/arkesel-sandbox-sms-test
+      - feature/telegram-inspired-sidebar
     paths:
       - "cloudflare/src/**"
       - "cloudflare/migrations/**"

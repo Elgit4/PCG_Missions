@@ -38,7 +38,7 @@
     "esbuild@0.25.12": true
   },
   "overrides": {
-    "minimatch": "^11.0.5",
+    "minimatch": "^11.0.10",
     "cross-spawn": "^7.1.2"
   }
 }
