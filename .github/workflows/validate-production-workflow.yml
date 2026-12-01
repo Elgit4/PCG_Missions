@@ -1,6 +1,6 @@
 name: Validate PCG Missions Production Workflow
 
-# Keep this gate limited to the production release workflow; unrelated shell scripts have separate tests.
+# Validate both release workflows; unrelated shell scripts have separate tests.
 
 on:
   push:
@@ -9,6 +9,7 @@ on:
     paths:
       - ".github/workflows/cloudflare-production-worker-deploy.yml"
       - ".github/workflows/cloudflare-production-release-trigger.yml"
+      - ".github/workflows/cloudflare-preview-deploy.yml"
       - ".github/workflows/validate-production-workflow.yml"
 
 permissions:
@@ -19,7 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate the production release workflow syntax and expressions
+      - name: Validate the preview and production release workflow syntax and expressions
         run: |
           docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 \
+            .github/workflows/cloudflare-preview-deploy.yml \
             .github/workflows/cloudflare-production-worker-deploy.yml
