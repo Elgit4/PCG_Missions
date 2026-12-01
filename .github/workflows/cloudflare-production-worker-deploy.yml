@@ -55,6 +55,10 @@ jobs:
         run: |
           set -euo pipefail
           test -n "${CLOUDFLARE_API_TOKEN:-}"
+          test -n "${CLOUDFLARE_PAGES_API_TOKEN:-}" || {
+            echo "::error title=Pages token unavailable::Add CLOUDFLARE_PAGES_API_TOKEN with Cloudflare Pages Write permission before starting production release rehearsal."
+            exit 1
+          }
           npx --yes wrangler@4.166.0 whoami
 
       - name: Verify production Admin/Pastor bootstrap and report staff roster readiness
