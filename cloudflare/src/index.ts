@@ -3940,6 +3940,17 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     return json(200,{ok:true,data:{removed:true}},requestId,origin);
   }
 
+  if(parts.length===5&&parts[4]==="publish"&&request.method==="POST"){
+    if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
+    if(event.status!=="draft"||event.visibility!=="private") return json(409,{ok:false,error:{code:"EVENT_NOT_PUBLISHABLE"}},requestId,origin);
+    if(Date.parse(String(event.ends_at))<=Date.parse(now)) return json(409,{ok:false,error:{code:"EVENT_ALREADY_ENDED"}},requestId,origin);
+    const result=await env.DB.prepare("UPDATE event SET status='published',visibility='public',last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status='draft' AND visibility='private' AND ends_at>?")
+      .bind(context.staff.userId,now,eventId,branchId,now).run();
+    if(!result.success||(result.meta?.changes??0)!==1) return json(409,{ok:false,error:{code:"EVENT_PUBLISH_CONFLICT"}},requestId,origin);
+    const published=await env.DB.prepare("SELECT "+EVENT_RESPONSE_COLUMNS+" FROM event WHERE id=? AND branch_id=?").bind(eventId,branchId).first();
+    return json(200,{ok:true,data:published},requestId,origin);
+  }
+
   if(parts.length===5&&parts[4]==="cancel"&&request.method==="POST"){
     if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
     if(event.status==="completed") return json(409,{ok:false,error:{code:"EVENT_ALREADY_COMPLETED"}},requestId,origin);
