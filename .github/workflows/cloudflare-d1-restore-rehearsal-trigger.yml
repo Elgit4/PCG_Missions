@@ -8,6 +8,21 @@ on:
       - ".github/workflows/cloudflare-d1-restore-rehearsal-trigger.yml"
       - ".github/workflows/cloudflare-d1-restore-rehearsal.yml"
       - "cloudflare/scripts/run_authenticated_acceptance.mjs"
+      - "cloudflare/scripts/event-attendance-acceptance.mjs"
+      - "cloudflare/scripts/run_browser_acceptance.mjs"
+      - "cloudflare/migrations/**"
+      - "cloudflare/tests/**"
+      - "cloudflare/src/**"
+      - "cloudflare/wrangler.toml"
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+    branches:
+      - main
+    paths:
+      - ".github/workflows/cloudflare-d1-restore-rehearsal-trigger.yml"
+      - ".github/workflows/cloudflare-d1-restore-rehearsal.yml"
+      - "cloudflare/scripts/run_authenticated_acceptance.mjs"
+      - "cloudflare/scripts/event-attendance-acceptance.mjs"
       - "cloudflare/scripts/run_browser_acceptance.mjs"
       - "cloudflare/migrations/**"
       - "cloudflare/tests/**"

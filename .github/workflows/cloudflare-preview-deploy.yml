@@ -13,6 +13,7 @@ on:
       - "cloudflare/tests/**"
       - "cloudflare/package.json"
       - "cloudflare/wrangler.toml"
+      - "web/**"
       - ".github/workflows/cloudflare-preview-deploy.yml"
   workflow_dispatch:
 
@@ -91,6 +92,16 @@ jobs:
           if-no-files-found: error
           retention-days: 2
 
+      - name: Build and test the Pages frontend for the preview release
+        working-directory: web
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
+
       - name: Apply forward-only schema 52 to the isolated EU preview D1
         shell: bash
         run: |
@@ -123,16 +134,38 @@ jobs:
       - name: Deploy Better Auth Worker to preview only
         run: npx wrangler deploy --env preview
 
+      - name: Deploy the matching Pages build and Functions to the non-production preview branch
+        working-directory: web
+        shell: bash
+        run: |
+          set -euo pipefail
+          PAGES_BRANCH="migration-cloudflare-auth-co"
+          test "$PAGES_BRANCH" != "main"
+          # Run Wrangler from the Pages project root so it includes web/functions/[[path]].ts.
+          ../cloudflare/node_modules/.bin/wrangler pages deploy dist \
+            --project-name pcg-missions \
+            --branch "$PAGES_BRANCH" \
+            --commit-hash "$GITHUB_SHA" \
+            --commit-message "PCG Missions preview release $GITHUB_SHA"
+          echo "Deployed Pages preview and Functions only: https://migration-cloudflare-auth-co.pcg-missions.pages.dev"
+
       - name: Verify deployed preview health and anonymous boundaries
         shell: bash
         run: |
           set -euo pipefail
           url="https://pcg-missions-api-preview.pcg-missions-nonprod.workers.dev"
-          frontend_origin="https://b2f748e7.pcg-missions.pages.dev"
+          frontend_origin="https://migration-cloudflare-auth-co.pcg-missions.pages.dev"
           health="$(curl --retry 3 --retry-delay 2 --retry-all-errors --fail --silent --show-error -H "Origin: $frontend_origin" -D /tmp/health.headers "$url/health")"
           echo "$health"
           grep -iq "^access-control-allow-origin: $frontend_origin" /tmp/health.headers
           node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==52 || p.auth_configuration!=="ready") process.exit(1)' "$health"
+          pages_url="https://migration-cloudflare-auth-co.pcg-missions.pages.dev"
+          curl --retry 3 --retry-delay 2 --retry-all-errors --fail --silent --show-error "$pages_url/" -o /tmp/pcg-preview-pages.html
+          pages_health="$(curl --retry 3 --retry-delay 2 --retry-all-errors --fail --silent --show-error "$pages_url/api/v1/health")"
+          node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==52) process.exit(1)' "$pages_health"
+          pages_me_status="$(curl --silent --show-error -o /tmp/pages-me.json -w "%{http_code}" "$pages_url/api/v1/me")"
+          test "$pages_me_status" = "401"
+          echo "Pages preview and same-origin Worker health/anonymous boundary passed."
           me_status="$(curl --silent --show-error -o /tmp/me.json -w "%{http_code}" "$url/api/v1/me")"
           cat /tmp/me.json
           test "$me_status" = "401"

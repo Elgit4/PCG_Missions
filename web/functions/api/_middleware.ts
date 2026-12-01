@@ -1,7 +1,7 @@
 interface PagesEnv { PCG_MISSIONS_API_ORIGIN?: string; }
 interface PagesContext { request: Request; env: PagesEnv; next: () => Promise<Response>; }
 const ALLOWED_METHODS = new Set(["GET", "HEAD", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"]);
-const FORWARDED_HEADERS = ["accept", "content-type", "cookie", "origin", "user-agent", "x-branch-id", "idempotency-key", "authorization"];
+const FORWARDED_HEADERS = ["accept", "content-type", "cookie", "cf-connecting-ip", "origin", "user-agent", "x-branch-id", "idempotency-key", "authorization"];
 
 function json(status: number, code: string, message: string, requestId: string): Response {
   return new Response(JSON.stringify({ ok: false, error: { code, message }, request_id: requestId }), {
@@ -56,9 +56,11 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
       const value = upstream.headers.get(name);
       if (value) responseHeaders.set(name, value);
     }
-    const cookieHeaders = typeof upstream.headers.getSetCookie === "function"
-      ? upstream.headers.getSetCookie()
-      : (upstream.headers.get("set-cookie") ? [upstream.headers.get("set-cookie")] : []);
+    const cookieHeaders = (
+      typeof upstream.headers.getSetCookie === "function"
+        ? upstream.headers.getSetCookie()
+        : [upstream.headers.get("set-cookie")]
+    ).filter((cookie): cookie is string => typeof cookie === "string" && cookie.length > 0);
     for (const cookie of cookieHeaders) responseHeaders.append("Set-Cookie", cookie);
     responseHeaders.set("Cache-Control", "no-store, max-age=0");
     responseHeaders.set("X-Content-Type-Options", "nosniff");

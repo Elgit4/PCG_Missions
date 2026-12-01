@@ -4,8 +4,8 @@
  *
  * Browser requests use the same-origin Cloudflare Pages gateway and HttpOnly
  * Better Auth cookies. The Worker enforces D1 role/capability authorization.
- * The browser never receives Supabase Auth tokens or service-role credentials;
- * Supabase is retained server-side only for private event-flyer storage.
+ * The browser never receives Supabase credentials. Private event flyers are
+ * stored in private EU Workers KV and served through Worker-signed URLs.
  */
 export interface CmiApiConfig { apiUrl?: string; }
 /** @deprecated Retained only for constructor compatibility; Cloudflare auth uses HttpOnly cookies. */
