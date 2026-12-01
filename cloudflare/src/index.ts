@@ -1128,6 +1128,25 @@ async function deleteStaffAccount(
     return json(409, { ok: false, error: { code: "STAFF_HAS_ACTIVE_RESPONSIBILITIES" } }, requestId, origin);
   }
 
+  const roleAssignments = await env.DB.prepare(`
+    SELECT assignment.id, assignment.starts_at, role.code AS role_code
+    FROM staff_role_assignment assignment
+    JOIN role ON role.id = assignment.role_id
+    WHERE assignment.staff_profile_id = ?
+      AND assignment.branch_id = ?
+      AND assignment.revoked_at IS NULL
+      AND (assignment.ends_at IS NULL OR assignment.ends_at > ?)
+    ORDER BY assignment.starts_at, assignment.id
+  `).bind(target.id, branchId, now).all<{
+    id: string; starts_at: string; role_code: string;
+  }>();
+  if (!roleAssignments.success) {
+    return json(500, { ok: false, error: { code: "STAFF_ACCOUNT_DELETE_CHECK_FAILED" } }, requestId, origin);
+  }
+  if ((roleAssignments.results ?? []).some((assignment) => assignment.role_code === "admin_pastor")) {
+    return json(409, { ok: false, error: { code: "STAFF_ADMIN_ROLE_REVOCATION_REQUIRED" } }, requestId, origin);
+  }
+
   const tombstoneEmail = `deleted+${crypto.randomUUID().replaceAll("-", "")}@deleted.invalid`;
   const metadata = {
     credentials_removed: true,
@@ -1135,11 +1154,30 @@ async function deleteStaffAccount(
     identity_anonymized: true,
     historical_references_preserved: true,
     active_team_memberships_revoked: Number(responsibilities.active_team_memberships),
+    active_role_assignments_revoked: (roleAssignments.results ?? []).length,
     historical_service_area_references_preserved: true,
   };
   const statements = [
     // Revoke live team memberships before account anonymization. Future-dated starts
     // use their own start timestamp to satisfy the database's temporal constraints.
+    ...((roleAssignments.results ?? []).flatMap((assignment) => [
+      env.DB.prepare(`
+        UPDATE staff_role_assignment
+        SET revoked_at = CASE WHEN starts_at > ? THEN starts_at ELSE ? END,
+            revoked_by = ?,
+            reason = ?
+        WHERE id = ? AND branch_id = ? AND revoked_at IS NULL
+      `).bind(now, now, access.staff.profileId, reason, assignment.id, branchId),
+      env.DB.prepare(`
+        INSERT INTO staff_access_audit
+          (id, branch_id, actor_profile_id, target_profile_id, action, reason, metadata, created_at)
+        VALUES (?, ?, ?, ?, 'role_revoked', ?, ?, ?)
+      `).bind(
+        crypto.randomUUID(), branchId, access.staff.profileId, target.id, reason,
+        JSON.stringify({ assignment_id: assignment.id, role_code: assignment.role_code, account_deleted: true }),
+        now,
+      ),
+    ])),
     env.DB.prepare(`
       UPDATE staff_team_membership
       SET revoked_at = CASE WHEN starts_at > ? THEN starts_at ELSE ? END
