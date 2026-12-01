@@ -1,11 +1,14 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowLeft,
+  CalendarDays,
   Eye,
   EyeOff,
+  HeartHandshake,
   KeyRound,
   LockKeyhole,
   ShieldCheck,
+  Users,
 } from "lucide-react";
 
 export type StaffAuthView = "sign-in" | "forgot-password" | "recovery" | "change-password";
@@ -123,23 +126,29 @@ export function StaffLogin({
 
   return (
     <main className="staff-login-page">
-      <aside className="staff-login-aside" aria-label="PCG Missions welcome">
+      <aside className="staff-login-aside" aria-label="PCG Missions information">
         <div className="staff-login-brand">
           <span className="staff-login-brand-mark"><img src="/logo.svg" alt="" /></span>
           <span className="staff-login-brand-copy"><strong>PCG MISSIONS</strong><small>STAFF WORKSPACE</small></span>
         </div>
         <div className="staff-login-aside-content">
-          <p className="staff-login-overline">YOU ARE WELCOME HERE</p>
-          <h1>People matter.<br/><em>Connection matters.</em></h1>
+          <p className="staff-login-overline"><span aria-hidden="true" /> PEOPLE · CARE · COMMUNITY</p>
+          <h1>Good ministry work starts with <em>connection.</em></h1>
           <p className="staff-login-aside-description">
-            A clear, thoughtful workspace for caring for people, coordinating teams and keeping ministry connected.
+            Keep people, follow-up and ministry coordination in one considered workspace.
           </p>
           <div className="staff-login-service-list" aria-label="Workspace areas">
-            <div><span>People &amp; follow-up</span></div>
-            <div><span>Team coordination</span></div>
-            <div><span>Events &amp; gatherings</span></div>
+            <div><Users size={18} strokeWidth={1.8} /><span>People &amp; follow-up</span><small>01</small></div>
+            <div><HeartHandshake size={18} strokeWidth={1.8} /><span>Team coordination</span><small>02</small></div>
+            <div><CalendarDays size={18} strokeWidth={1.8} /><span>Events &amp; gatherings</span><small>03</small></div>
           </div>
         </div>
+        <div className="staff-login-aside-foot">
+          <ShieldCheck size={16} strokeWidth={1.8} />
+          <span>Built for accountable, people-first ministry.</span>
+        </div>
+        <div className="staff-login-orbit staff-login-orbit-one" aria-hidden="true" />
+        <div className="staff-login-orbit staff-login-orbit-two" aria-hidden="true" />
       </aside>
 
       <section className="staff-login-main" aria-labelledby="staff-login-title">
