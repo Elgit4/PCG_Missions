@@ -126,7 +126,7 @@ export interface EventCheckinRecord {
   event_id: string;
   branch_id: string;
   registration_id: string | null;
-  attendee_name_snapshot: string;
+  attendee_name_snapshot: string | null;
   checked_in_at: string;
   source: "staff" | "event_workspace";
 }
