@@ -436,8 +436,8 @@ html[data-theme="dark"] .cmi-task-status.status-open, html[data-theme="dark"] .c
 html[data-theme="dark"] .cmi-task-status.status-in_progress { border-color: #675236; background: #393022; color: #f2d7a4; }
 html[data-theme="dark"] .cmi-task-status.status-completed { border-color: #31518c; background: #1c2d4d; color: #c4d7ff; }
 html[data-theme="dark"] .cmi-alert, html[data-theme="dark"] .cmi-detail-alert { border-color: #70414a; background: #34242a; color: #ffd1d7; }
-html[data-theme="dark"] .cmi-success-note { border-color: #345d48; background: #20372a; color: #c0e8ce; }
-html[data-theme="dark"] .staff-login-aside { border-right-color: var(--cmi-stroke); background: #1d3026; color: var(--cmi-ink); }
+html[data-theme="dark"] .cmi-success-note { border-color: #34508a; background: #1d2b46; color: #d3e1ff; }
+html[data-theme="dark"] .staff-login-aside { border-right-color: var(--cmi-stroke); background: #1b2a48; color: var(--cmi-ink); }
 html[data-theme="dark"] .staff-login-brand-mark, html[data-theme="dark"] .staff-login-service-list > div,
 html[data-theme="dark"] .staff-login-form-wrap, html[data-theme="dark"] .staff-login-security-label {
   border-color: var(--cmi-stroke); background: var(--cmi-panel); color: var(--cmi-ink);
@@ -451,7 +451,7 @@ html[data-theme="dark"] .staff-login-auth-field > span { color: var(--cmi-copy);
 html[data-theme="dark"] .staff-login-auth-field input, html[data-theme="dark"] .staff-login-password-field input {
   border-color: var(--cmi-stroke); background: #0f172a; color: var(--cmi-ink); color-scheme: dark;
 }
-html[data-theme="dark"] .staff-login-visitor-link { color: #b9d8e8; }
+html[data-theme="dark"] .staff-login-visitor-link { color: #b9d0ff; }
 html[data-theme="dark"] .cmi-mobile-nav { border-color: var(--cmi-stroke); background: var(--cmi-panel); }
 html[data-theme="dark"] .cmi-mobile-nav-items button { color: var(--cmi-copy); }
 html[data-theme="dark"] .cmi-mobile-nav-items button.active { background: var(--cmi-accent-soft); color: #ffd9dd; }
