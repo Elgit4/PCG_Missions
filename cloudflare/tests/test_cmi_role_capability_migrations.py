@@ -585,7 +585,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                (id,branch_id,invited_by,email,full_name,phone_e164,role_id,token_hash,expires_at,
                 status,accepted_at,accepted_user_id,accepted_profile_id,revoked_at,revoked_by,
                 reason,created_at,updated_at)
-               VALUES('cleanup-inactive-invitation',?,'cleanup-admin-profile','cleanup-inactive@example.test',
+               VALUES('cleanup-inactive-invitation',?,'cleanup-admin-profile','accepted-invite@example.test',
                 'Inactive Leader',NULL,?,NULL,'2026-12-01T00:00:00.000Z','accepted',
                 '2026-11-20T12:00:00.000Z','cleanup-inactive-user','cleanup-inactive-profile',
                 NULL,NULL,'Accepted during controlled cleanup test',?,?)""",
