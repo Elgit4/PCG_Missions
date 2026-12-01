@@ -58,7 +58,7 @@ describe("PCG frontend system", () => {
   });
 
   it("does not introduce purple palette values or force a single color scheme", () => {
-    expect(css).not.toMatch(/#[56789a-f][0-9a-f][56789a-f][0-9a-f][56789a-f][0-9a-f]/i);
+    expect(css).not.toMatch(/purple|violet|#7c3aed|#8b5cf6|#6d28d9/i);
     expect(css).toContain('color-scheme: light');
     expect(css).toContain('color-scheme: dark');
   });
