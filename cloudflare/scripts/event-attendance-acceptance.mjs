@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 export async function runDirectAttendanceAcceptance({
   api,
   d1,
@@ -54,6 +56,21 @@ export async function runDirectAttendanceAcceptance({
   const checkinId = recorded.payload?.data?.checkin?.id;
   if (recorded.status !== 201 || !checkinId || recorded.payload?.data?.replayed !== false) {
     throw new Error(`Assigned Field Worker direct attendance failed: ${recorded.status} ${JSON.stringify(recorded.payload)}`);
+  }
+  const storedDigest = (await d1(
+    "SELECT typeof(request_digest) AS digest_type, length(request_digest) AS digest_length, hex(request_digest) AS digest_hex FROM event_idempotency_receipt WHERE event_id=? AND operation='event_checkin' AND idempotency_key=?",
+    [eventId, request.idempotency_key],
+  ))[0];
+  const expectedDigestHex = createHash("sha256")
+    .update(JSON.stringify({ attendee_name: request.attendee_name, operation: "direct_event_attendance" }))
+    .digest("hex");
+  if (storedDigest?.digest_type !== "blob" ||
+      Number(storedDigest.digest_length) !== 32 ||
+      String(storedDigest.digest_hex ?? "").toLowerCase() !== expectedDigestHex) {
+    const digestMatches = String(storedDigest?.digest_hex ?? "").toLowerCase() === expectedDigestHex;
+    throw new Error(
+      `Direct attendance receipt digest is invalid (type=${storedDigest?.digest_type ?? "missing"}, length=${storedDigest?.digest_length ?? "missing"}, matches_expected=${digestMatches}).`,
+    );
   }
 
   const attendanceRead = await api(workerCookie, path, "GET");
