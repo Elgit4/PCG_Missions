@@ -833,6 +833,21 @@ jobs:
           console.log("Production Worker secret inventory is Cloudflare-only: Better Auth remains; Supabase URL and service-role bindings are absent.");
           NODE
 
+          schedules_url="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/pcg-missions-api-production/schedules"
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "$schedules_url" > /tmp/pcg-production-worker-schedules.json
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const response = JSON.parse(fs.readFileSync("/tmp/pcg-production-worker-schedules.json", "utf8"));
+          const schedules = response?.result ?? [];
+          const actual = schedules.map(item => item.cron).filter(Boolean).sort();
+          if (response?.success !== true || actual.length !== 1 || actual[0] !== "*/15 * * * *") {
+            throw new Error("Production Worker Cron schedule is missing or differs from the verified 15-minute follow-up reminder schedule.");
+          }
+          console.log("Production follow-up reminder Cron is active at */15 * * * *.");
+          NODE
+
       - name: Deploy reviewed frontend and Pages Functions to production
         working-directory: web
         env:
