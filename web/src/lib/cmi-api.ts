@@ -470,6 +470,7 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
     if (suffix === "/events" && (verb === "GET" || verb === "POST")) return "/api/v1/events";
     if (/^\/events\/[^/]+$/.test(suffix) && (verb === "GET" || verb === "PATCH")) return "/api/v1" + suffix;
     if (/^\/events\/[^/]+\/cancel$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
+    if (/^\/events\/[^/]+\/publish$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     if (/^\/events\/[^/]+\/attendance$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
 
     if (/^\/events\/[^/]+\/assignments$/.test(suffix) && verb === "GET") return "/api/v1" + suffix;
@@ -890,6 +891,14 @@ export class CmiApiClient {
       method: "PATCH", query: { branch_id: branchId }, body: input,
     });
   }
+  publishEvent(branchId: string, eventId: string) {
+    return this.request<EventDraftRecord>(
+      "event-operations",
+      "/events/" + encodeURIComponent(eventId) + "/publish",
+      { method: "POST", query: { branch_id: branchId } },
+    );
+  }
+
   cancelEventDraft(branchId: string, eventId: string) {
     return this.request<{ event_id: string; status: string }>("event-operations", "/events/" + encodeURIComponent(eventId) + "/cancel", {
       method: "POST", query: { branch_id: branchId },
