@@ -308,7 +308,7 @@ export function OperationsWorkspace({
                 <div className="cmi-task-copy"><strong>{item.title}</strong><p>{formatBranchDate(item.starts_at, timeZone)} – {formatBranchDate(item.ends_at, timeZone)}{item.location ? " · " + item.location : ""}</p><small>{shortText(item.description ?? "No description added.")}</small></div>
                 <span className="cmi-task-status status-open">{item.status === "draft" ? "Private draft" : item.status === "completed" ? "Completed" : item.status === "cancelled" ? "Cancelled" : "Published event"}</span>
                 {canManage && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setAssignmentEvent(item)} aria-label={"Manage assignments for " + item.title}><Users size={14} />Assignments</button>}
-                {canCheckIn && item.status === "published" && (
+                {canCheckIn && item.status === "published" && Date.parse(item.ends_at) > Date.now() && (
                   <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setAttendanceEvent(item)} aria-label={"Record attendance for " + item.title}><CalendarDays size={14} />Attendance</button>
                 )}
                 {(canSubmitCloseout || canReviewCloseout) && (item.status === "published" || item.status === "completed") && Date.parse(item.ends_at) <= Date.now() && (
