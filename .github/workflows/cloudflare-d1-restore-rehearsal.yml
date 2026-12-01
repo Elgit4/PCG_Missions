@@ -76,7 +76,7 @@ jobs:
           echo "id=$DB_ID" >> "$GITHUB_OUTPUT"
           echo "Created isolated EU D1 database: $DB_NAME"
 
-      - name: Apply the complete schema 52 migration chain
+      - name: Apply the complete schema 53 migration chain
         env:
           DB_NAME: ${{ steps.database.outputs.name }}
           DB_ID: ${{ steps.database.outputs.id }}
@@ -315,13 +315,13 @@ jobs:
             REPORTS="$(echo "$VERIFY" | jq -r '.[0].results[0].qa_report_count // empty')"
             EVENTS="$(echo "$VERIFY" | jq -r '.[0].results[0].qa_event_count // empty')"
             BUSINESS_ROWS="$(echo "$VERIFY" | jq -r '.[0].results[0].qa_business_rows // empty')"
-            if [ "$SCHEMA" = "52" ] && [ "$ENVIRONMENT" = "non-production" ] && [ "$MIGRATIONS" = "52" ] && [ "$PROBE" = "0" ] && [ "$PROFILES" = "0" ] && [ "$REPORTS" = "0" ] && [ "$EVENTS" = "0" ] && [ "$BUSINESS_ROWS" = "0" ]; then
-              echo "RESTORE_REHEARSAL_PASSED: schema 52 and all 52 migration records preserved; all synthetic business/audit rows and the post-bookmark probe removed."
+            if [ "$SCHEMA" = "53" ] && [ "$ENVIRONMENT" = "non-production" ] && [ "$MIGRATIONS" = "53" ] && [ "$PROBE" = "0" ] && [ "$PROFILES" = "0" ] && [ "$REPORTS" = "0" ] && [ "$EVENTS" = "0" ] && [ "$BUSINESS_ROWS" = "0" ]; then
+              echo "RESTORE_REHEARSAL_PASSED: schema 53 and all 52 migration records preserved; all synthetic business/audit rows and the post-bookmark probe removed."
               exit 0
             fi
             sleep 5
           done
-          echo "D1 restore verification did not return to the pre-acceptance schema 52 bookmark." >&2
+          echo "D1 restore verification did not return to the pre-acceptance schema 53 bookmark." >&2
           exit 1
 
       - name: Delete isolated rehearsal database
