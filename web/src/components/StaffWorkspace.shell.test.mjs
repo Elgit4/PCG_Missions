@@ -173,7 +173,7 @@ describe('Telegram-inspired workspace navigation', () => {
 
   it('uses a valid non-interactive wrapper for the navigation search controls', () => {
     expect(workspace).toContain('<div className="cmi-sidebar-search">');
-    expect(workspace).not.toMatch(/<label className="cmi-sidebar-search">[\\s\\S]*?<\\/label>/);
+    expect(workspace).not.toContain('<label className="cmi-sidebar-search">');
   });
 });
 
