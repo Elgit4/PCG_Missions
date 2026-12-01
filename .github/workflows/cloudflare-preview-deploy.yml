@@ -133,18 +133,20 @@ jobs:
           npm test
           npm run build
 
-      - name: Deploy the matching Pages build to the non-production preview branch
+      - name: Deploy the matching Pages build and Functions to the non-production preview branch
+        working-directory: web
         shell: bash
         run: |
           set -euo pipefail
           PAGES_BRANCH="migration-cloudflare-auth-co"
           test "$PAGES_BRANCH" != "main"
-          npx wrangler pages deploy ../web/dist \
+          # Run Wrangler from the Pages project root so it includes web/functions/[[path]].ts.
+          ../cloudflare/node_modules/.bin/wrangler pages deploy dist \
             --project-name pcg-missions \
             --branch "$PAGES_BRANCH" \
             --commit-hash "$GITHUB_SHA" \
             --commit-message "PCG Missions preview release $GITHUB_SHA"
-          echo "Deployed Pages preview only: https://migration-cloudflare-auth-co.pcg-missions.pages.dev"
+          echo "Deployed Pages preview and Functions only: https://migration-cloudflare-auth-co.pcg-missions.pages.dev"
 
       - name: Verify deployed preview health and anonymous boundaries
         shell: bash
