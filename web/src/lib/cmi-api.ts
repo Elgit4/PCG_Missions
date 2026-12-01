@@ -189,7 +189,6 @@ export interface EventCloseoutRecord {
   reviewed_at: string | null;
   status: "draft" | "submitted" | "approved" | "returned";
   attendee_count: number | null;
-  registration_count: number | null;
   summary_notes: string | null;
 }
 export interface EventCloseoutHistoryRecord {
