@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync(new URL("./frontend-system.css", import.meta.url), "utf8");
+const layoutCss = readFileSync(new URL("./workspace-layout-polish.css", import.meta.url), "utf8");
 const publicCss = readFileSync(new URL("./components/PublicVisitorSite.css", import.meta.url), "utf8");
 const entry = readFileSync(new URL("./main.tsx", import.meta.url), "utf8");
 
@@ -83,6 +84,32 @@ describe("PCG frontend system", () => {
     expect(publicCss).not.toContain("rgb(18 58 53");
     expect(publicCss).not.toContain("rgb(4 20 15");
     expect(publicCss).toContain("--visitor-brand: #1e3a8a");
+  });
+
+  it("loads a final layout layer after the shared component theme", () => {
+    expect(entry.indexOf('import "./frontend-system.css";')).toBeLessThan(entry.indexOf('import "./workspace-layout-polish.css";'));
+    expect(entry).toContain('import "./workspace-layout-polish.css";');
+  });
+
+  it("aligns the overview and retained page layouts without restoring removed modules", () => {
+    expect(layoutCss).toContain(".cmi-dashboard-hero {");
+    expect(layoutCss).toContain(".cmi-dashboard-metrics {");
+    expect(layoutCss).toContain(".cmi-dashboard-columns {");
+    expect(layoutCss).toContain(".cmi-structure-grid {");
+    expect(layoutCss).toContain(".cmi-operations-workspace {");
+    expect(layoutCss).toContain(".cmi-prayer-workspace {");
+    expect(layoutCss).toContain(".cmi-table-wrap");
+    expect(layoutCss).toContain("grid-template-columns: minmax(380px, .88fr) minmax(500px, 1.12fr)");
+    expect(layoutCss).toContain(".staff-login-aside-content h1");
+    expect(layoutCss).toContain("linear-gradient(155deg, var(--cmi-login-navy)");
+    expect(layoutCss).not.toMatch(/purple|violet|#7c3aed|#8b5cf6|#6d28d9/i);
+  });
+
+  it("keeps the patch-referenced login information panel accessible at small screens", () => {
+    expect(layoutCss).toContain(".staff-login-service-list > div");
+    expect(layoutCss).toContain(".staff-login-aside-foot");
+    expect(layoutCss).toContain("@media (max-width: 760px)");
+    expect(layoutCss).toContain(".staff-login-aside { display: none; }");
   });
 
   it("does not introduce purple palette values or force a single color scheme", () => {

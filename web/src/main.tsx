@@ -6,6 +6,7 @@ import "../production.css";
 import "./ui-refresh.css";
 import "./production-polish.css";
 import "./frontend-system.css";
+import "./workspace-layout-polish.css";
 import App from "./App";
 import { ThemeProvider } from "./lib/theme";
 
