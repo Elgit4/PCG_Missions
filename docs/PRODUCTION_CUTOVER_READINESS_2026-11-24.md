@@ -1,5 +1,7 @@
 # PCG Missions — Production cutover readiness checkpoint
 
+> **Historical snapshot — superseded 1 December 2026.** This document records the 24 November 2026 release state and is retained for audit history only. Its schema 49, Pages/Worker, Cron and Supabase media statements are not current operating instructions. Use [the current production readiness baseline](../cloudflare/PRODUCTION_READINESS.md), [the current migration status](../cloudflare/MIGRATION_STATUS.md) and [the operations runbook](../cloudflare/OPERATIONS_RUNBOOK.md) for the 1 December release state. Production remains gated; do not use this historical document to authorize production deployment or migration.
+
 **Checkpoint:** 24 November 2026 (UTC)  
 **Release decision:** HOLD — do not deploy or mutate production until all gates below pass.
 
