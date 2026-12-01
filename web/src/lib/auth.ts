@@ -1,5 +1,6 @@
 export interface AuthUser { id: string; email: string | null; name?: string | null; }
 export interface AuthSession { user: AuthUser; session: { id: string; expiresAt: string }; }
+export interface AuthSignOutResult { serverRevoked: boolean; deviceCookieCleared: boolean; }
 interface AuthErrorPayload { message?: string; code?: string; error?: { message?: string; code?: string }; }
 
 export class AuthClientError extends Error {
@@ -94,10 +95,15 @@ export class PcgAuthClient {
     return null;
   }
 
-  async signOut(): Promise<void> {
-    // Better Auth's session cookie is HttpOnly. A local UI reset cannot revoke it;
-    // callers must know whether the server actually confirmed sign-out.
-    await this.request("sign-out", "POST", {});
+  async signOut(): Promise<AuthSignOutResult> {
+    // The Pages gateway may return 202 when D1 is unavailable: it clears only
+    // this browser's HttpOnly cookie and explicitly reports that server revocation
+    // has not happened. Never conflate that fallback with a successful revocation.
+    const payload = await this.request("sign-out", "POST", {});
+    if (payload?.session_revoked === false && payload.device_cookie_cleared === true) {
+      return { serverRevoked: false, deviceCookieCleared: true };
+    }
+    return { serverRevoked: true, deviceCookieCleared: true };
   }
 
   async testConnection(): Promise<string> {
