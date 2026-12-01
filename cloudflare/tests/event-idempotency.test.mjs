@@ -35,3 +35,15 @@ test("fails closed for non-binary stored values", () => {
   assert.equal(digestBytesEqual(null, expected), false);
   assert.equal(digestBytesEqual({}, expected), false);
 });
+
+test("matches a SQLite hex(request_digest) result", () => {
+  const hex = Array.from(expected, (value) => value.toString(16).padStart(2, "0")).join("");
+  assert.equal(digestBytesEqual(hex, expected), true);
+  assert.equal(digestBytesEqual(hex.toUpperCase(), expected), true);
+});
+
+test("rejects malformed or truncated SQLite digest hex", () => {
+  assert.equal(digestBytesEqual("not-a-digest", expected), false);
+  assert.equal(digestBytesEqual("00".repeat(expected.length - 1), expected), false);
+  assert.equal(digestBytesEqual("0g".repeat(expected.length), expected), false);
+});
