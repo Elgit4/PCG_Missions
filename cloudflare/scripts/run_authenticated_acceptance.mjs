@@ -315,7 +315,7 @@ for (const [cookie, label] of [
 }
 
 await d1(
-  "INSERT INTO event(id,branch_id,title,description,starts_at,ends_at,timezone,location,capacity,registration_state,visibility,status,transport_enabled,created_by,created_at,updated_at,last_modified_by) VALUES(?,?,?,NULL,?,?,?,'QA Acceptance Venue',50,'open','staff','published',0,?,?,?,?)",
+  "INSERT INTO event(id,branch_id,title,description,starts_at,ends_at,timezone,location,visibility,status,transport_enabled,created_by,created_at,updated_at,last_modified_by) VALUES(?,?,?,NULL,?,?,?,'QA Acceptance Venue','staff','published',0,?,?,?,?)",
   [eventId, branchId, "Authenticated Acceptance Event", startsAt, endsAt, "Africa/Accra", admin.userId, nowIso, nowIso, admin.userId],
 );
 
