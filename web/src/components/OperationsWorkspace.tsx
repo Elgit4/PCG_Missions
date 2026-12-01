@@ -182,14 +182,6 @@ export function OperationsWorkspace({
         const end = branchLocalInputToIso(String(form.get("ends_at") ?? ""), timeZone);
         if (!start || !end) throw new Error("Enter valid start and end times in the selected local time zone.");
         if (Date.parse(end) <= Date.parse(start)) throw new Error("The event end must be later than its start.");
-        const capacityValue = String(form.get("capacity") ?? "").trim();
-        const capacity = capacityValue === "" ? null : Number(capacityValue);
-        if (
-          capacity !== null &&
-          (!Number.isSafeInteger(capacity) || capacity < 1 || capacity > 2147483647)
-        ) {
-          throw new Error("Capacity must be a positive whole number.");
-        }
         const input = {
           title: String(form.get("title") ?? "").trim(),
           description: String(form.get("description") ?? "").trim() || null,
@@ -197,7 +189,6 @@ export function OperationsWorkspace({
           ends_at: end,
           timezone: timeZone,
           location: String(form.get("location") ?? "").trim() || null,
-          capacity,
         };
         let savedEventId = editingId;
         if (editingId) {
@@ -267,7 +258,6 @@ export function OperationsWorkspace({
             <>
                 <label>Event title<input name="title" required minLength={2} maxLength={220} defaultValue={editingEvent?.title ?? ""} placeholder="e.g. Sunday evangelism outreach" /></label>
                 <label>Location<input name="location" maxLength={250} defaultValue={editingEvent?.location ?? ""} placeholder="Venue or meeting point" /></label>
-                <label>Capacity <span className="cmi-field-optional">Optional · Required for staff registration</span><input name="capacity" type="number" min={1} max={2147483647} step={1} defaultValue={editingEvent?.capacity ?? ""} placeholder="e.g. 120" /></label>
                 <label>Starts at ({timeZone})<input name="starts_at" type="datetime-local" required defaultValue={toBranchLocalInput(editingEvent?.starts_at, timeZone)} /></label>
                 <label>Ends at ({timeZone})<input name="ends_at" type="datetime-local" required defaultValue={toBranchLocalInput(editingEvent?.ends_at, timeZone)} /></label>
                 <label className="cmi-field-wide">Description<textarea name="description" rows={3} maxLength={12000} defaultValue={editingEvent?.description ?? ""} placeholder="Purpose, audience and instructions for staff." /></label>
@@ -299,7 +289,7 @@ export function OperationsWorkspace({
                       }
                     })()}>Remove current flyer</button>}
                 </div>
-                <p className="cmi-field-wide cmi-scope-note">The server saves this as a private event draft. Public visitor registration is not available; authorised staff manage event operations separately.</p>
+                <p className="cmi-field-wide cmi-scope-note">The server saves this as a private event draft. Public event discovery is separate from staff-recorded attendance.</p>
             </>
             <div className="cmi-form-actions cmi-field-wide">
               <button type="button" className="cmi-button cmi-button-secondary" onClick={cancelEdit} disabled={saving}><X size={15} />Cancel</button>
