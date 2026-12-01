@@ -115,7 +115,6 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         retained = {
             "event.read.scoped",
             "event.manage.scoped",
-            "event.registration.manage.scoped",
             "event.checkin.scoped",
             "event.closeout.submit",
             "event.closeout.review",
@@ -626,7 +625,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertTrue(all(count > 0 for count in actual_counts.values()))
         self.assertEqual(
             self.db.execute("SELECT COUNT(*) FROM capability WHERE is_active = 1").fetchone()[0],
-            72,
+            71,
         )
 
         admin = self.grants("admin_pastor")
