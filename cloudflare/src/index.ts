@@ -3654,10 +3654,10 @@ async function eventDigest(value:unknown):Promise<Uint8Array>{
   return new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
 }
 async function eventReceiptReplay(env:Env,eventId:string,operation:string,key:string,digest:Uint8Array,requestId:string,origin?:string){
-  const receipt=await env.DB.prepare("SELECT resource_type,resource_id,response_status,request_digest FROM event_idempotency_receipt WHERE event_id=? AND operation=? AND idempotency_key=?")
-    .bind(eventId,operation,key).first<{resource_type:string;resource_id:string;response_status:number;request_digest:Uint8Array}>();
+  const receipt=await env.DB.prepare("SELECT resource_type,resource_id,response_status,hex(request_digest) AS request_digest_hex FROM event_idempotency_receipt WHERE event_id=? AND operation=? AND idempotency_key=?")
+    .bind(eventId,operation,key).first<{resource_type:string;resource_id:string;response_status:number;request_digest_hex:string}>();
   if(!receipt) return null;
-  if(!digestBytesEqual(receipt.request_digest,digest)) return json(409,{ok:false,error:{code:"IDEMPOTENCY_KEY_REUSED"}},requestId,origin);
+  if(!digestBytesEqual(receipt.request_digest_hex,digest)) return json(409,{ok:false,error:{code:"IDEMPOTENCY_KEY_REUSED"}},requestId,origin);
   return receipt;
 }
 const EVENT_MEDIA_URL_TTL_SECONDS=900;
