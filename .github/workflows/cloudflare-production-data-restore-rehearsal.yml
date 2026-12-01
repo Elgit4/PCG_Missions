@@ -403,6 +403,7 @@ jobs:
         env:
           DB_ID: ${{ steps.database.outputs.id }}
           DB_NAME: ${{ steps.database.outputs.name }}
+          CLONE_CONFIG: ${{ steps.clone-config.outputs.config_path }}
         working-directory: cloudflare
         shell: bash
         run: |
