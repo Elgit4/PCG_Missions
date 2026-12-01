@@ -1,7 +1,7 @@
 import { createAuth, getAuthSession, createBetterAuthUser, deleteBetterAuthUser, updateBetterAuthUserPassword } from "./auth.ts";
 import { authorizeRequestCapability, resolveStaffContext, type StaffEnvironment } from "./staff-context.ts";
 import { readPublicContent, PublicContentRequestError } from "./public-content.ts";
-import { digestBytesEqual } from "./event-idempotency.ts";
+import { digestArrayBuffer, digestBytesEqual } from "./event-idempotency.ts";
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -4066,7 +4066,7 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
         .bind(id,eventId,branchId,name,now,context.staff.userId,key),
       env.DB.prepare(`INSERT INTO event_idempotency_receipt(id,event_id,branch_id,operation,caller_class,actor_user_id,idempotency_key,digest_key_version,request_digest,resource_type,resource_id,response_status,created_at)
         VALUES(?,?,?,'event_checkin','staff',?,?,1,?,'event_checkin',?,201,?)`)
-        .bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,id,now),
+        .bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digestArrayBuffer(digest),id,now),
     ];
     try{
       const results=await env.DB.batch(statements);
@@ -4119,7 +4119,7 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
       env.DB.prepare("INSERT INTO event_closeout_event(id,closeout_id,actor_user_id,action,details,created_at) VALUES(?,?,?,'submitted',?,?)")
         .bind(crypto.randomUUID(),closeoutId,context.staff.userId,JSON.stringify({attendee_count:counts?.attendee_count??0,registration_count:counts?.registration_count??0}),now),
       env.DB.prepare(`INSERT INTO event_idempotency_receipt(id,event_id,branch_id,operation,caller_class,actor_user_id,idempotency_key,digest_key_version,request_digest,resource_type,resource_id,response_status,created_at)
-        VALUES(?,?,?,'closeout_submit','staff',?,?,1,?,'event_closeout',?,201,?)`).bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,closeoutId,now),
+        VALUES(?,?,?,'closeout_submit','staff',?,?,1,?,'event_closeout',?,201,?)`).bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digestArrayBuffer(digest),closeoutId,now),
     ];
     try{const results=await env.DB.batch(statements);if(results.some(x=>!x.success))throw new Error("CLOSEOUT_SUBMIT_FAILED");}
     catch(error){const msg=error instanceof Error?error.message:"";if(msg.includes("UNIQUE"))return json(409,{ok:false,error:{code:"CLOSEOUT_ALREADY_SUBMITTED"}},requestId,origin);if(msg.includes("EVENT_CLOSEOUT"))return json(403,{ok:false,error:{code:"EVENT_CLOSEOUT_SUBMIT_NOT_AUTHORIZED"}},requestId,origin);throw error;}
@@ -4148,7 +4148,7 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     const audit=env.DB.prepare("INSERT INTO event_closeout_event(id,closeout_id,actor_user_id,action,details,created_at) VALUES(?,?,?,?,?,?)")
       .bind(crypto.randomUUID(),closeout.id,context.staff.userId,action,JSON.stringify({reason}),now);
     const receipt=env.DB.prepare(`INSERT INTO event_idempotency_receipt(id,event_id,branch_id,operation,caller_class,actor_user_id,idempotency_key,digest_key_version,request_digest,resource_type,resource_id,response_status,created_at)
-      VALUES(?,?,?,'closeout_review','staff',?,?,1,?,'event_closeout',?,200,?)`).bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,closeout.id,now);
+      VALUES(?,?,?,'closeout_review','staff',?,?,1,?,'event_closeout',?,200,?)`).bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digestArrayBuffer(digest),closeout.id,now);
     try{const results=await env.DB.batch([update,audit,receipt]);if(results.some(x=>!x.success))throw new Error("CLOSEOUT_REVIEW_FAILED");}
     catch(error){const msg=error instanceof Error?error.message:"";if(msg.includes("EVENT_CLOSEOUT_EVENT_NOT_AUTHORIZED"))return json(403,{ok:false,error:{code:"EVENT_CLOSEOUT_REVIEW_NOT_AUTHORIZED"}},requestId,origin);throw error;}
     const record=await env.DB.prepare("SELECT "+EVENT_CLOSEOUT_RESPONSE_COLUMNS+" FROM event_closeout WHERE id=?").bind(closeout.id).first();
