@@ -5826,7 +5826,7 @@ async function checkArkeselSandboxConnection(
       connected: true,
       provider: "Arkesel",
       checked_at: new Date().toISOString(),
-      message: "Arkesel accepted the preview API key. This read-only check did not send an SMS or retrieve account balance details.",
+      message: "Arkesel accepted the preview API key. This read-only check sent no SMS. Arkesel's account-details endpoint returned balance data, which was not displayed or stored.",
     },
   }, requestId, origin);
 }

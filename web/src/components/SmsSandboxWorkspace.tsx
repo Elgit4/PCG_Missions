@@ -130,7 +130,7 @@ export function SmsSandboxWorkspace({
         >
           <ShieldCheck size={15} /> {checkingConnection ? "Checking API key…" : "Check Arkesel API key"}
         </button>
-        <small>Read-only credential check. It does not send an SMS or display account balances.</small>
+        <small>Read-only API-key check. It sends no SMS; Arkesel returns account details, but balances are not displayed or stored.</small>
       </div>
 
       {connectionError && <div className="cmi-sms-sandbox-feedback is-error" role="alert">{connectionError}</div>}
