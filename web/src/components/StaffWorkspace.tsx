@@ -1006,7 +1006,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
           >
             {mobileSidebarOpen ? <X size={18} /> : sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
           </button>
-          <label className="cmi-sidebar-search">
+          <div className="cmi-sidebar-search">
             <Search size={15} aria-hidden="true" />
             <input
               type="search"
@@ -1025,7 +1025,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
                 <X size={14} />
               </button>
             )}
-          </label>
+          </div>
         </div>
         <div className="cmi-sidebar-navigation" id="cmi-sidebar-navigation">
           {filteredNavigationSections.map((section) => (
