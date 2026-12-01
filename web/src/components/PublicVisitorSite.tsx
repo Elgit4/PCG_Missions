@@ -6,7 +6,6 @@ import {
   BookOpen,
   CalendarDays,
   CalendarPlus,
-  CheckCircle2,
   ChevronUp,
   Clock3,
   Globe2,
@@ -480,11 +479,14 @@ export function PublicVisitorSite() {
     if (websiteUrl) structuredData.url = websiteUrl;
     if (socialLinks.length) structuredData.sameAs = socialLinks.map((link) => link.url);
 
-    const script = existing ?? document.createElement("script");
+    const script: HTMLScriptElement = existing instanceof HTMLScriptElement
+      ? existing
+      : document.createElement("script");
     script.id = id;
     script.type = "application/ld+json";
     script.textContent = JSON.stringify(structuredData).replace(/</g, "\\u003c");
     if (!existing) document.head.appendChild(script);
+    else if (!(existing instanceof HTMLScriptElement)) existing.replaceWith(script);
     return () => { document.getElementById(id)?.remove(); };
   }, [content.profile, churchName, websiteUrl, socialLinks]);
 
