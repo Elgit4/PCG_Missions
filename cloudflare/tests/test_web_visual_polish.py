@@ -75,6 +75,13 @@ class WebVisualPolishTests(unittest.TestCase):
         self.assertIn(".cmi-mobile-nav", mobile)
         self.assertIn("safe-area-inset-bottom", mobile)
         self.assertIn("overscroll-behavior: contain", mobile)
+        self.assertIn("display: none !important;", mobile)
+        self.assertIn("height: 100dvh !important;", mobile)
+        self.assertIn("border-radius: 0 16px 16px 0 !important;", mobile)
+        self.assertIn("transform: translateX(-102%) !important;", mobile)
+        self.assertIn(".cmi-telegram-shell .cmi-telegram-sidebar", mobile)
+        self.assertIn("display: none !important;", mobile)
+        self.assertIn("width: 100% !important;", mobile)
         self.assertNotIn("backdrop-filter: blur", mobile)
         for effect in ("linear-gradient(", "radial-gradient(", "conic-gradient("):
             self.assertNotIn(effect, mobile)
@@ -112,6 +119,17 @@ class WebVisualPolishTests(unittest.TestCase):
         for term in visible_terms:
             self.assertNotIn(term.casefold(), source.casefold(), term)
 
+
+
+    def test_theme_aware_desktop_sidebar_and_consistent_card_elevation(self):
+        mobile = (ROOT / "web/src/mobile-workspace-stability.css").read_text()
+        self.assertIn("@media (min-width: 821px)", mobile)
+        self.assertIn('html[data-theme="dark"] .cmi-telegram-shell .cmi-telegram-sidebar', mobile)
+        self.assertIn("var(--cmi-shadow-panel)", mobile)
+        self.assertIn("--cmi-shadow-soft: 0 5px 18px", mobile)
+        self.assertIn("html:not([data-theme=\"dark\"])", mobile)
+        self.assertIn("grid-template-columns: minmax(0, 1fr) !important", mobile)
+        self.assertIn("overflow-x: auto", mobile)
 
 if __name__ == "__main__":
     unittest.main()
