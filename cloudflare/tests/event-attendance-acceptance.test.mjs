@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { runDirectAttendanceAcceptance } from "../scripts/event-attendance-acceptance.mjs";
 
 test("authenticated acceptance exercises direct event attendance, branch denial, and idempotent replay", async () => {
@@ -90,4 +91,9 @@ test("authenticated acceptance exercises direct event attendance, branch denial,
   assert.equal(calls[4].body.attendee_name, "Synthetic QA Guest");
   assert.equal(calls[5].body.attendee_name, "Changed name for replay conflict");
   assert.equal(d1Calls.length, 2);
+});
+
+test("authenticated event fixture no longer uses retired registration or capacity fields", () => {
+  const runner = readFileSync(new URL("../scripts/run_authenticated_acceptance.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(runner, /event_registration|registration_state|capacity|\/registrations/);
 });
