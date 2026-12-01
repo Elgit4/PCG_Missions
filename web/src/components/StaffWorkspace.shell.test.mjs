@@ -6,6 +6,7 @@ const apiClient = readFileSync(new URL('../lib/cmi-api.ts', import.meta.url), 'u
 const contactDetail = readFileSync(new URL('./ContactDetailDialog.tsx', import.meta.url), 'utf8');
 const theme = readFileSync(new URL('../lib/theme.tsx', import.meta.url), 'utf8');
 const styles = readFileSync(new URL('../../production.css', import.meta.url), 'utf8');
+const sidebarRedesignStyles = readFileSync(new URL('../sidebar-redesign.css', import.meta.url), 'utf8');
 
 describe('staff workspace shell layout contract', () => {
   it('keeps the attribution in the desktop sidebar and out of the page footer', () => {
@@ -188,5 +189,5 @@ it('meets WCAG AA contrast for primary and secondary sidebar text', () => {
   expect(contrastRatio("#8fa2b8", "#172638")).toBeGreaterThanOrEqual(4.5);
   expect(contrastRatio("#9aacc0", "#203247")).toBeGreaterThanOrEqual(4.5);
   expect(contrastRatio("#f5f9ff", "#263f5b")).toBeGreaterThanOrEqual(4.5);
-  expect(sidebarStyles).toContain(":focus-visible");
+  expect(sidebarRedesignStyles).toContain(":focus-visible");
 });
