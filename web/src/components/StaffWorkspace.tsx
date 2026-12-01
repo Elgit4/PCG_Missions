@@ -1109,18 +1109,6 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
         <header className="cmi-topbar">
           <div className="cmi-topbar-heading">
             <div className="cmi-topbar-brand-row">
-              <button
-                ref={mobileSidebarTriggerRef}
-                type="button"
-                className="cmi-sidebar-mobile-trigger"
-                aria-label="Open navigation menu"
-                aria-expanded={mobileSidebarOpen}
-                aria-controls="cmi-workspace-sidebar"
-                title="Open navigation menu"
-                onClick={() => setMobileSidebarOpen(true)}
-              >
-                <Menu size={19} />
-              </button>
               <div className="cmi-mobile-brand"><img src="/logo.svg" alt="" /><span><strong>PCG Missions</strong><small>STAFF WORKSPACE</small></span></div>
             </div>
             <span className="cmi-breadcrumb">PCG MISSIONS / STAFF WORKSPACE</span>
@@ -1134,6 +1122,9 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
             <ThemeToggle />
             <button type="button" className="cmi-icon-action" onClick={() => void refresh()} disabled={refreshing || loading} aria-label={refreshing ? "Refreshing workspace" : "Refresh workspace"} title={refreshing ? "Refreshing" : "Refresh"}>
               <RefreshCw size={17} className={refreshing ? "is-spinning" : undefined} />
+            </button>
+            <button type="button" className="cmi-icon-action cmi-mobile-signout" onClick={() => void signOut()} disabled={signingOut} aria-label={signingOut ? "Signing out" : "Sign out"} title="Sign out">
+              <LogOut size={17} />
             </button>
           </div>
         </header>
