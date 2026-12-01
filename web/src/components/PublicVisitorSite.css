@@ -1,6 +1,7 @@
 /* PCG Missions public site — editorial, accessible and responsive. */
 .visitor-site {
   --visitor-bg: #f5f7fb;
+  color-scheme: light;
   --visitor-surface: #ffffff;
   --visitor-surface-soft: #edf2fb;
   --visitor-ink: #17243b;
@@ -493,3 +494,27 @@ html[data-theme="dark"] .visitor-alert { border-color: #704047; color: #ffd5d9; 
 .visitor-site h1, .visitor-site h2, .visitor-site h3 { text-wrap: balance; }
 .visitor-site :focus-visible { outline: 3px solid #315f9b; outline-offset: 3px; }
 html[data-theme="dark"] .visitor-site { color-scheme: dark; }
+
+
+/* Public-homepage information strip, using only published church-profile fields. */
+.visitor-quick-strip { position: relative; z-index: 2; border-bottom: 1px solid var(--visitor-line); background: var(--visitor-surface); box-shadow: 0 5px 20px rgb(16 42 86 / 5%); }
+.visitor-quick-strip-inner { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
+.visitor-quick-item { min-width: 0; display: flex; align-items: center; gap: 12px; padding: 19px 20px; color: var(--visitor-ink); text-decoration: none; }
+.visitor-quick-item + .visitor-quick-item { border-left: 1px solid var(--visitor-line); }
+.visitor-quick-item > span:nth-child(2) { min-width: 0; display: grid; gap: 4px; }
+.visitor-quick-item small { color: var(--visitor-subtle); font-size: 10px; font-weight: 800; letter-spacing: .1em; }
+.visitor-quick-item strong { overflow-wrap: anywhere; color: var(--visitor-ink); font-size: 13px; font-weight: 700; line-height: 1.4; }
+.visitor-quick-item > svg { flex: 0 0 auto; margin-left: auto; color: var(--visitor-red); }
+.visitor-quick-icon { width: 42px; height: 42px; flex: 0 0 auto; display: grid; place-items: center; border: 1px solid var(--visitor-line); border-radius: 12px; color: var(--visitor-link); background: var(--visitor-surface-soft); }
+.visitor-quick-item:hover strong { color: var(--visitor-link); }
+html[data-theme="dark"] .visitor-quick-strip { box-shadow: 0 5px 20px rgb(0 0 0 / 18%); }
+html[data-theme="dark"] .visitor-quick-icon { border-color: var(--visitor-line); background: var(--visitor-surface-soft); }
+@media (max-width: 760px) {
+  .visitor-quick-strip-inner { grid-template-columns: 1fr; }
+  .visitor-quick-item { min-height: 74px; padding: 14px 0; }
+  .visitor-quick-item + .visitor-quick-item { border-top: 1px solid var(--visitor-line); border-left: 0; }
+}
+@media (max-width: 420px) {
+  .visitor-container { width: min(100% - 32px, 1180px); }
+  .visitor-quick-item strong { font-size: 12px; }
+}
