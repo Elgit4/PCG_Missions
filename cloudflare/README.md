@@ -28,7 +28,7 @@ The production Pages hostname is currently the Cloudflare \`pages.dev\` hostname
 - **Cloudflare Worker** owns Better Auth staff authentication, session validation, capability checks, and the application API.
 - **Cloudflare D1** is the primary operational database for church, branch, staff identity, role/capability, contacts, follow-up, events, reports, announcements, notifications, audit, and other application records.
 - **Cloudflare Workers KV** stores private event-flyer media in the EU namespace `pcg-missions-event-media`, accessed only through the Worker `EVENT_MEDIA` binding and 15-minute HMAC-signed URLs. No Supabase runtime credentials or endpoints are required.
-- **SMS/Arkesel** remains intentionally disabled. Routine deployment, testing, and acceptance must not send SMS.
+- **Live SMS/Arkesel dispatch** remains disabled. The source branch adds only a preview-only sandbox test and a read-only API-key check; routine deployment, testing, and acceptance must not send live SMS.
 - Staff accounts are provisioned by authorised administrators. Public self-registration is not part of the staff authentication flow.
 
 The six standard staff roles are:
@@ -44,7 +44,7 @@ Authorisation is capability-based and branch/team scoped. Sensitive pastoral acc
 
 ## Current production release gate
 
-The production D1 database currently has schema 45, while preview has schema 49. Migrations 46–49 remain pending in production and are applied only through the guarded, forward-only release workflow.
+The production D1 database remains at schema 45, while the isolated EU preview D1 is at schema 51. Migrations 46–51 are applied in preview and remain pending in production; production changes are allowed only through the guarded, forward-only release workflow.
 
 The guarded release workflow requires all of the following before any production mutation:
 
@@ -56,6 +56,10 @@ The guarded release workflow requires all of the following before any production
 The production cutover does **not** require six production users or all six role codes to be assigned. Additional staff are provisioned after release through the authenticated Staff workspace; each staff member establishes or changes their own password through the first-login onboarding flow. The six-role API and authorization boundaries are exercised in the isolated acceptance rehearsal, not by fabricating production identities.
 
 **Do not run the production release workflow until the owner gate and the isolated authenticated acceptance and restore rehearsal have succeeded.** A green CI result or healthy Worker endpoint is not a substitute for those checks.
+
+## SMS / Arkesel status
+
+The current release baseline still has SMS dispatch disabled. The source branch implementing Arkesel adds only a non-production single-message sandbox test: `sandbox: true`, no bulk or scheduled sends, no contact-triggered sends, and no production route. The new `sms.sandbox.test` capability is preview-only for Admin/Pastor and Coordinator. Its audit records mask phone numbers and do not persist message bodies. See [Arkesel sandbox setup](ARKESEL_SANDBOX_SETUP.md). The preview secret must be provisioned separately; no provider key is stored in Git or the browser.
 
 ## Development and verification
 

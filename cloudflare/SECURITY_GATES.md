@@ -13,6 +13,6 @@ The API foundation deliberately implements readiness only. Do not add business r
 9. Make invitation and password-reset tokens single-use, hashed at rest, short-lived and bound to one staff account.
 10. Keep administrator-issued account setup separate from permanent passwords. Administrators must never create or know staff permanent passwords.
 11. Keep provider secrets in Worker secrets, never in Git or Vite/browser variables.
-12. Keep SMS dispatch disabled until Hubtel sender approval, credentials, consent/suppression rules and delivery reconciliation are approved.
+12. Keep live SMS dispatch disabled. The only current provider path is a non-production Arkesel sandbox test, hard-coded to `sandbox: true`, capability-gated to Admin/Pastor and Coordinator, rate-limited, and audited without message bodies or full recipient numbers. Store its API key only as the preview Worker secret `ARKESEL_API_KEY`; never configure it in production. Live dispatch still requires sender approval, consent evidence, opt-out/suppression, approval separation, cost controls and delivery reconciliation.
 13. Preserve append-only access/audit records and test tamper attempts.
 14. Fail closed if database bindings, auth secrets, mail configuration or environment identity are missing.

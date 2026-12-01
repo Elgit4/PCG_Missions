@@ -89,3 +89,11 @@ it('handles password-reset approval when notification delivery fails', () => {
   expect(reviewHandler).toContain('email was not delivered');
   expect(reviewHandler).toContain('setResetRequests((current) => current.filter');
 });
+
+it('shows the Arkesel sandbox workspace only when the branch capability is present', () => {
+  expect(workspace).toContain('hasCapability(session, "sms.sandbox.test", branchId)');
+  expect(workspace).toContain('if (canTestSmsSandbox) pages.push("SMS sandbox")');
+  expect(workspace).toContain('page === "SMS sandbox" && availablePages.includes("SMS sandbox")');
+  expect(workspace).toContain('SmsSandboxWorkspace');
+});
+

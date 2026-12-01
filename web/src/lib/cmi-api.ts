@@ -420,6 +420,32 @@ export interface ServiceAreaCreateInput {
 export type ServiceAreaPatchInput = Partial<Pick<ServiceAreaCreateInput, "name" | "code">> & { is_active?: boolean };
 export interface AreaCoverageCreateInput { staff_profile_id: string }
 
+export interface SmsSandboxTestInput {
+  recipient: string;
+  message: string;
+}
+export interface SmsSandboxConnectionResult {
+  connected: true;
+  provider: "Arkesel";
+  checked_at: string;
+  message: string;
+}
+export interface SmsSandboxTestResult {
+  accepted: true;
+  provider: "Arkesel";
+  mode: "sandbox";
+  sender: string;
+  provider_message_id: string | null;
+  message: string;
+}
+export interface SmsSandboxDeliveryRecord {
+  provider_message_id: string;
+  recipient_masked: string;
+  submitted_at: string;
+  delivery_status: string | null;
+  delivery_updated_at: string | null;
+}
+
 export interface ContactRecord {
   id: string;
   branch_id: string;
@@ -652,6 +678,13 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
   const verb = method.toUpperCase();
   if (functionName === "staff-session" && suffix === "") return "/api/v1/me";
 
+  if (functionName === "sms-sandbox") {
+    if (suffix === "/provider-check" && verb === "GET") return "/api/v1/sms/provider-check";
+    if (suffix === "/sandbox-test" && verb === "POST") return "/api/v1/sms/sandbox-test";
+    if (suffix === "/sandbox-deliveries" && verb === "GET") return "/api/v1/sms/sandbox-deliveries";
+    return null;
+  }
+
   if (functionName === "announcement-operations") {
     if (suffix === "/announcements" && (verb === "GET" || verb === "POST")) return "/api/v1/announcements";
     if (/^\/announcements\/[^/]+$/.test(suffix) && (verb === "GET" || verb === "PATCH")) return "/api/v1" + suffix;
@@ -854,6 +887,40 @@ export class CmiApiClient {
   }
 
   getStaffSession() { return this.request<StaffSession>("staff-session", ""); }
+
+  checkSmsSandboxConnection(branchId: string) {
+    return this.request<SmsSandboxConnectionResult>("sms-sandbox", "/provider-check", {
+      method: "GET",
+      branchId,
+    });
+  }
+
+  sendSmsSandboxTest(branchId: string, input: SmsSandboxTestInput) {
+    const recipient = input.recipient.trim();
+    const message = input.message.trim();
+    if (!/^\+233\d{9}$/.test(recipient)) {
+      throw new TypeError("Enter a Ghanaian mobile number in +233 format, for example +233241234567.");
+    }
+    if (!message || Array.from(message).length > 320) {
+      throw new TypeError("Enter a message of 1–320 characters.");
+    }
+    return this.request<SmsSandboxTestResult>("sms-sandbox", "/sandbox-test", {
+      method: "POST",
+      branchId,
+      body: { recipient, message },
+    });
+  }
+
+  listSmsSandboxDeliveries(branchId: string, limit = 10) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 20) {
+      throw new TypeError("Delivery history limit must be between 1 and 20.");
+    }
+    return this.request<SmsSandboxDeliveryRecord[]>("sms-sandbox", "/sandbox-deliveries", {
+      method: "GET",
+      branchId,
+      query: { limit },
+    });
+  }
 
   listContacts(branchId: string, options: { limit?: number; offset?: number; search?: string } = {}) {
     return this.request<ContactRecord[]>("staff-operations", "/contacts", {

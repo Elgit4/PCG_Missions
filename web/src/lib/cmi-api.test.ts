@@ -328,4 +328,62 @@ describe("Cloudflare Worker API client", () => {
     }
   });
 
+  it("submits one Arkesel sandbox message with branch-scoped cookie auth", async () => {
+    const fetcher = vi.fn(async () => response({
+      accepted: true,
+      provider: "Arkesel",
+      mode: "sandbox",
+      sender: "PCGMissions",
+      provider_message_id: "sandbox-message-1",
+      message: "Sandbox accepted; not delivered to mobile networks.",
+    }));
+    const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
+
+    const result = await api.sendSmsSandboxTest("branch-1", {
+      recipient: "+233241234567",
+      message: "Test message",
+    });
+
+    expect(result.data.mode).toBe("sandbox");
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new URL(url).pathname).toBe("/api/v1/sms/sandbox-test");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({
+      recipient: "+233241234567",
+      message: "Test message",
+    });
+    expect(new Headers(init.headers).get("X-Branch-Id")).toBe("branch-1");
+    expect(new Headers(init.headers).has("Authorization")).toBe(false);
+    expect(init.credentials).toBe("include");
+  });
+
+  it("checks the Arkesel API key through a read-only Worker endpoint", async () => {
+    const fetcher = vi.fn(async () => response({
+      connected: true,
+      provider: "Arkesel",
+      checked_at: "2026-11-29T12:00:00.000Z",
+      message: "Arkesel accepted the preview API key.",
+    }));
+    const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
+    const result = await api.checkSmsSandboxConnection("branch-1");
+    expect(result.data.connected).toBe(true);
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new URL(url).pathname).toBe("/api/v1/sms/provider-check");
+    expect(init.method).toBe("GET");
+    expect(init.body).toBeUndefined();
+    expect(new Headers(init.headers).get("X-Branch-Id")).toBe("branch-1");
+    expect(init.credentials).toBe("include");
+  });
+
+  it("rejects invalid Ghanaian SMS sandbox recipients before making a request", async () => {
+    const fetcher = vi.fn(async () => response({ accepted: true }));
+    const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
+
+    expect(() => api.sendSmsSandboxTest("branch-1", {
+      recipient: "0241234567",
+      message: "Test message",
+    })).toThrow("Ghanaian mobile number");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
 });

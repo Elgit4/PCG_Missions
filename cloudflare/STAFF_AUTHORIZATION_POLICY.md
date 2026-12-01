@@ -58,6 +58,7 @@ The current Worker must remain closed to business routes until these controls ar
 
 ## Not granted by default
 
+- The `sms.sandbox.test` capability is available only in non-production and is granted to Admin/Pastor and Coordinator. Its single-recipient Worker route hard-codes Arkesel `sandbox: true`, applies a per-staff rate limit and writes masked append-only audit events. It is not a live dispatch permission. No `sms.dispatch` or bulk-send capability is seeded or granted; production does not enable the sandbox route.
 Delete, merge, export, publish, SMS send, bulk import, cross-branch administration, prayer/pastoral narratives and capability-catalogue editing are deliberately absent. Add them only as separately reviewed capabilities with negative tests.
 
 ## Verification gate

@@ -18,6 +18,8 @@ interface Env extends Omit<StaffEnvironment, "DB"> {
   DB: D1Database;
   APP_ENV?: string;
   APP_ALLOWED_ORIGINS?: string;
+  ARKESEL_API_KEY?: string;
+  ARKESEL_WEBHOOK_SECRET?: string;
   EVENT_MEDIA: {
     put(key: string, value: ArrayBuffer, options?: { metadata?: { contentType?: string } }): Promise<void>;
     getWithMetadata<T = unknown, M = unknown>(key: string, options?: { type?: "arrayBuffer" }): Promise<{ value: T | null; metadata: M | null }>;
@@ -5331,6 +5333,549 @@ async function handleReportOperations(request: Request, env: Env, requestId: str
   return json(404,{ok:false,error:{code:"NOT_FOUND"}},requestId,origin);
 }
 
+
+const ARKESEL_SANDBOX_SENDER_ID = "PCGMissions";
+const SMS_SANDBOX_RATE_WINDOW_MS = 15 * 60 * 1000;
+const SMS_SANDBOX_RATE_LIMIT = 5;
+
+type SmsSandboxAuditEvent =
+  | "send_requested"
+  | "send_accepted"
+  | "send_rejected"
+  | "send_error"
+  | "rate_limited";
+
+async function writeSmsSandboxAudit(
+  env: Env,
+  input: {
+    branchId: string;
+    actorProfileId: string;
+    eventType: SmsSandboxAuditEvent;
+    recipientMasked: string;
+    messageCharacters: number;
+    providerMessageId?: string | null;
+    providerHttpStatus?: number | null;
+    detailCode?: string | null;
+  },
+): Promise<boolean> {
+  try {
+    const result = await env.DB.prepare(`
+      INSERT INTO sms_sandbox_test_audit
+        (id, branch_id, actor_profile_id, event_type, recipient_masked,
+         sender_id, message_characters, provider_message_id,
+         provider_http_status, detail_code, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      crypto.randomUUID(),
+      input.branchId,
+      input.actorProfileId,
+      input.eventType,
+      input.recipientMasked,
+      ARKESEL_SANDBOX_SENDER_ID,
+      input.messageCharacters,
+      input.providerMessageId ?? null,
+      input.providerHttpStatus ?? null,
+      input.detailCode ?? null,
+      new Date().toISOString(),
+    ).run();
+    return result.success && (result.meta?.changes ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
+function maskSmsRecipient(recipient: string): string {
+  return recipient.replace(/^(\+233\d{3})\d{4}(\d{2})$/, "$1••••$2");
+}
+
+async function sendArkeselSandboxTest(
+  request: Request,
+  env: Env,
+  requestId: string,
+  origin?: string,
+): Promise<Response> {
+  // This route intentionally does not exist as a production sending path.
+  if (env.APP_ENV !== "non-production") {
+    return json(404, { ok: false, error: { code: "SMS_SANDBOX_DISABLED" } }, requestId, origin);
+  }
+
+  const access = await authorizeRequestCapability(request, env, "sms.sandbox.test");
+  if (access.state !== "authorized") {
+    return mapCapabilityFailure(access.state, requestId, origin);
+  }
+
+  // Wrangler secrets can accidentally include pasted leading/trailing whitespace.
+  // Normalize once so the provider receives only the credential bytes.
+  const arkeselApiKey = env.ARKESEL_API_KEY?.trim() ?? "";
+  if (arkeselApiKey.length < 8) {
+    return json(503, { ok: false, error: { code: "SMS_SANDBOX_NOT_CONFIGURED", message: "The preview Arkesel sandbox API key must be configured." } }, requestId, origin);
+  }
+  // Callback signing is optional for a sandbox send. If no webhook secret exists,
+  // omit callback_url rather than blocking the sandbox API test or provoking
+  // unsigned callbacks that this handler correctly rejects.
+  let callbackUrl: string | undefined;
+  if ((env.ARKESEL_WEBHOOK_SECRET?.trim().length ?? 0) >= 16) {
+    try {
+      const callbackBase = new URL(env.BETTER_AUTH_URL ?? "");
+      if (callbackBase.protocol !== "https:") throw new Error("HTTPS_REQUIRED");
+      callbackUrl = new URL(ARKESEL_SMS_DELIVERY_CALLBACK_PATH, callbackBase).toString();
+    } catch {
+      return json(503, { ok: false, error: { code: "SMS_SANDBOX_CALLBACK_NOT_CONFIGURED" } }, requestId, origin);
+    }
+  }
+
+  const body = await readJsonBody(request, 4096);
+  if (!body.ok) {
+    return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
+  }
+  const payload = body.value as { recipient?: unknown; message?: unknown };
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+      Object.keys(payload).some((key) => key !== "recipient" && key !== "message")) {
+    return json(400, { ok: false, error: { code: "INVALID_SMS_SANDBOX_BODY" } }, requestId, origin);
+  }
+
+  const recipient = typeof payload.recipient === "string" ? payload.recipient.trim() : "";
+  const message = typeof payload.message === "string" ? payload.message.trim() : "";
+  const messageCharacters = Array.from(message).length;
+  if (!/^\+233\d{9}$/.test(recipient) ||
+      messageCharacters < 1 || messageCharacters > 320 ||
+      /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(message)) {
+    return json(400, {
+      ok: false,
+      error: { code: "INVALID_SMS_SANDBOX_INPUT", message: "Use a Ghanaian number in +233 format and a message of 1–320 characters." },
+    }, requestId, origin);
+  }
+
+  const maskedRecipient = maskSmsRecipient(recipient);
+  const now = new Date().toISOString();
+  const windowFloor = new Date(Date.now() - SMS_SANDBOX_RATE_WINDOW_MS).toISOString();
+  let rateLimit: { attempt_count: number } | null;
+  try {
+    rateLimit = await env.DB.prepare(`
+      INSERT INTO sms_sandbox_test_rate_limit
+        (branch_id, actor_profile_id, window_started_at, attempt_count, updated_at)
+      VALUES (?, ?, ?, 1, ?)
+      ON CONFLICT(branch_id, actor_profile_id) DO UPDATE SET
+        window_started_at = CASE
+          WHEN sms_sandbox_test_rate_limit.window_started_at <= ? THEN excluded.window_started_at
+          ELSE sms_sandbox_test_rate_limit.window_started_at
+        END,
+        attempt_count = CASE
+          WHEN sms_sandbox_test_rate_limit.window_started_at <= ? THEN 1
+          ELSE sms_sandbox_test_rate_limit.attempt_count + 1
+        END,
+        updated_at = excluded.updated_at
+      WHERE sms_sandbox_test_rate_limit.window_started_at <= ?
+         OR sms_sandbox_test_rate_limit.attempt_count < ?
+      RETURNING attempt_count
+    `).bind(
+      access.activeBranch.branchId, access.staff.profileId, now, now,
+      windowFloor, windowFloor, windowFloor, SMS_SANDBOX_RATE_LIMIT,
+    ).first<{ attempt_count: number }>();
+  } catch {
+    return json(503, { ok: false, error: { code: "SMS_SANDBOX_RATE_LIMIT_UNAVAILABLE" } }, requestId, origin);
+  }
+
+  if (!rateLimit) {
+    const auditRecorded = await writeSmsSandboxAudit(env, {
+      branchId: access.activeBranch.branchId,
+      actorProfileId: access.staff.profileId,
+      eventType: "rate_limited",
+      recipientMasked: maskedRecipient,
+      messageCharacters,
+      detailCode: "five_attempts_per_fifteen_minutes",
+    });
+    return json(auditRecorded ? 429 : 503, {
+      ok: false,
+      error: { code: auditRecorded ? "SMS_SANDBOX_RATE_LIMITED" : "SMS_SANDBOX_AUDIT_UNAVAILABLE" },
+    }, requestId, origin);
+  }
+
+  // Persist the attempt before leaving the Worker. If this audit write fails,
+  // do not make an external provider request.
+  const startAudited = await writeSmsSandboxAudit(env, {
+    branchId: access.activeBranch.branchId,
+    actorProfileId: access.staff.profileId,
+    eventType: "send_requested",
+    recipientMasked: maskedRecipient,
+    messageCharacters,
+    detailCode: "sandbox_forced_true",
+  });
+  if (!startAudited) {
+    return json(503, { ok: false, error: { code: "SMS_SANDBOX_AUDIT_UNAVAILABLE" } }, requestId, origin);
+  }
+
+  let providerResponse: Response;
+  let providerPayload: Record<string, unknown> | null = null;
+  try {
+    providerResponse = await fetch("https://sms.arkesel.com/api/v2/sms/send", {
+      method: "POST",
+      headers: {
+        "api-key": arkeselApiKey,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+      },
+      body: JSON.stringify({
+        sender: ARKESEL_SANDBOX_SENDER_ID,
+        message,
+        recipients: [recipient],
+        sandbox: true,
+        ...(callbackUrl ? { callback_url: callbackUrl } : {}),
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    const parsed: unknown = await providerResponse.json().catch(() => null);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      providerPayload = parsed as Record<string, unknown>;
+    }
+  } catch {
+    const audited = await writeSmsSandboxAudit(env, {
+      branchId: access.activeBranch.branchId,
+      actorProfileId: access.staff.profileId,
+      eventType: "send_error",
+      recipientMasked: maskedRecipient,
+      messageCharacters,
+      detailCode: "provider_unreachable_or_timeout",
+    });
+    return json(audited ? 502 : 503, {
+      ok: false,
+      error: { code: audited ? "SMS_SANDBOX_PROVIDER_UNAVAILABLE" : "SMS_SANDBOX_AUDIT_UNAVAILABLE" },
+    }, requestId, origin);
+  }
+
+  const providerData = providerPayload?.data;
+  const providerItems = Array.isArray(providerData)
+    ? providerData
+    : providerData && typeof providerData === "object" ? [providerData] : [];
+  const messageId = providerItems
+    .map((item) => item && typeof item === "object" ? (item as Record<string, unknown>).id : null)
+    .find((value): value is string => typeof value === "string" && value.length > 0 && value.length <= 128) ?? null;
+  const accepted = providerResponse.ok && providerPayload?.status === "success";
+  const detailCode = accepted
+    ? "provider_accepted_sandbox"
+    : providerResponse.status === 401 ? "provider_auth_rejected"
+    : providerResponse.status === 403 ? "provider_gateway_inactive"
+    : providerResponse.status === 422 ? "provider_validation_rejected"
+    : "provider_rejected";
+  const outcomeAudited = await writeSmsSandboxAudit(env, {
+    branchId: access.activeBranch.branchId,
+    actorProfileId: access.staff.profileId,
+    eventType: accepted ? "send_accepted" : "send_rejected",
+    recipientMasked: maskedRecipient,
+    messageCharacters,
+    providerMessageId: messageId,
+    providerHttpStatus: providerResponse.status,
+    detailCode,
+  });
+
+  if (!outcomeAudited) {
+    return json(503, {
+      ok: false,
+      error: {
+        code: "SMS_SANDBOX_RESULT_AUDIT_FAILED",
+        message: "The provider response was received but its audit result could not be saved. Do not repeat this test until the audit is checked.",
+      },
+    }, requestId, origin);
+  }
+  if (!accepted) {
+    const publicCode = providerResponse.status === 401
+      ? "ARKESEL_API_KEY_REJECTED"
+      : providerResponse.status === 403
+        ? "ARKESEL_GATEWAY_INACTIVE"
+        : providerResponse.status === 422
+          ? "ARKESEL_REQUEST_REJECTED"
+          : "SMS_SANDBOX_PROVIDER_REJECTED";
+    const publicMessage = providerResponse.status === 401
+      ? "Arkesel rejected the API key. Verify that the preview secret contains the active SMS API key, without whitespace."
+      : providerResponse.status === 403
+        ? "Arkesel reports that the SMS gateway is inactive for this account."
+        : providerResponse.status === 422
+          ? "Arkesel rejected the sandbox request fields. Check sender ID approval and request validation."
+          : "Arkesel did not accept the sandbox test request.";
+    return json(502, {
+      ok: false,
+      error: { code: publicCode, message: publicMessage },
+    }, requestId, origin);
+  }
+
+  return json(200, {
+    ok: true,
+    data: {
+      accepted: true,
+      provider: "Arkesel",
+      mode: "sandbox",
+      sender: ARKESEL_SANDBOX_SENDER_ID,
+      provider_message_id: messageId,
+      message: "Arkesel accepted the sandbox request. Sandbox messages are not delivered to mobile networks.",
+    },
+  }, requestId, origin);
+}
+
+
+const ARKESEL_SMS_DELIVERY_CALLBACK_PATH = "/api/v1/webhooks/arkesel/sms-delivery";
+
+function constantTimeHexEquals(expected: string, candidate: string): boolean {
+  if (!/^[a-f0-9]{64}$/i.test(candidate) || expected.length !== 64) return false;
+  let difference = 0;
+  const normalized = candidate.toLowerCase();
+  for (let index = 0; index < 64; index += 1) {
+    difference |= expected.charCodeAt(index) ^ normalized.charCodeAt(index);
+  }
+  return difference === 0;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function verifyArkeselSmsDeliverySignature(
+  timestamp: string,
+  signatureHeader: string,
+  canonicalPayload: string,
+  secret: string,
+): Promise<boolean> {
+  if (!/^\d{10}$/.test(timestamp)) return false;
+  const timestampSeconds = Number(timestamp);
+  if (!Number.isSafeInteger(timestampSeconds) ||
+      Math.abs(Math.floor(Date.now() / 1000) - timestampSeconds) > 300) return false;
+
+  const candidates = signatureHeader.split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.startsWith("v1="))
+    .map((part) => part.slice(3))
+    .filter((part) => /^[a-f0-9]{64}$/i.test(part));
+  if (candidates.length === 0) return false;
+
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signedContent = `${timestamp}.${canonicalPayload}`;
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(signedContent));
+  const expected = bytesToHex(new Uint8Array(signature));
+  return candidates.some((candidate) => constantTimeHexEquals(expected, candidate));
+}
+
+async function receiveArkeselSmsDeliveryCallback(
+  request: Request,
+  env: Env,
+  requestId: string,
+): Promise<Response> {
+  if (env.APP_ENV !== "non-production") {
+    return json(404, { ok: false, error: { code: "SMS_CALLBACK_DISABLED" } }, requestId);
+  }
+  if (request.method !== "GET") {
+    return json(405, { ok: false, error: { code: "METHOD_NOT_ALLOWED" } }, requestId);
+  }
+  const secret = env.ARKESEL_WEBHOOK_SECRET?.trim() ?? "";
+  if (secret.length < 16) {
+    return json(503, { ok: false, error: { code: "SMS_CALLBACK_NOT_CONFIGURED" } }, requestId);
+  }
+
+  const url = new URL(request.url);
+  const smsIds = url.searchParams.getAll("sms_id");
+  const statuses = url.searchParams.getAll("status");
+  const queryKeys = Array.from(url.searchParams.keys());
+  if (smsIds.length !== 1 || statuses.length !== 1 ||
+      queryKeys.length !== 2 || queryKeys.some((key) => key !== "sms_id" && key !== "status")) {
+    return json(400, { ok: false, error: { code: "INVALID_SMS_CALLBACK_QUERY" } }, requestId);
+  }
+
+  const providerMessageId = smsIds[0];
+  const deliveryStatus = statuses[0];
+  const callbackId = request.headers.get("X-Arkesel-Webhook-Id")?.trim() ?? "";
+  const timestamp = request.headers.get("X-Arkesel-Webhook-Timestamp")?.trim() ?? "";
+  const signatureHeader = request.headers.get("X-Arkesel-Webhook-Signature") ?? "";
+  if (!/^[A-Za-z0-9._:-]{1,128}$/.test(providerMessageId) ||
+      !/^[A-Z][A-Z0-9_]{0,39}$/.test(deliveryStatus) ||
+      !/^[A-Za-z0-9._:-]{1,128}$/.test(callbackId) ||
+      !/^\d{10}$/.test(timestamp)) {
+    return json(400, { ok: false, error: { code: "INVALID_SMS_CALLBACK_FIELDS" } }, requestId);
+  }
+
+  // Arkesel signs alphabetically sorted query fields as compact JSON.
+  const canonicalPayload = JSON.stringify({ sms_id: providerMessageId, status: deliveryStatus });
+  let signatureValid = false;
+  try {
+    signatureValid = await verifyArkeselSmsDeliverySignature(timestamp, signatureHeader, canonicalPayload, secret);
+  } catch {
+    signatureValid = false;
+  }
+  if (!signatureValid) {
+    return json(401, { ok: false, error: { code: "INVALID_SMS_CALLBACK_SIGNATURE" } }, requestId);
+  }
+
+  const signedContent = `${timestamp}.${canonicalPayload}`;
+  let fingerprint: string;
+  let originatingSend: { branch_id: string; actor_profile_id: string } | null;
+  try {
+    fingerprint = await sha256Hex(signedContent);
+    originatingSend = await env.DB.prepare(`
+      SELECT branch_id, actor_profile_id
+      FROM sms_sandbox_test_audit
+      WHERE provider_message_id = ? AND event_type = 'send_accepted'
+      ORDER BY created_at DESC
+      LIMIT 1
+    `).bind(providerMessageId).first<{ branch_id: string; actor_profile_id: string }>();
+  } catch {
+    return json(503, { ok: false, error: { code: "SMS_CALLBACK_LOOKUP_UNAVAILABLE" } }, requestId);
+  }
+  if (!originatingSend) {
+    return json(200, { ok: true, data: { received: true, ignored: true } }, requestId);
+  }
+
+  try {
+    const inserted = await env.DB.prepare(`
+      INSERT INTO sms_sandbox_delivery_callback
+        (callback_id, payload_fingerprint, branch_id, actor_profile_id,
+         provider_message_id, delivery_status, provider_timestamp, received_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT DO NOTHING
+    `).bind(
+      callbackId, fingerprint, originatingSend.branch_id, originatingSend.actor_profile_id,
+      providerMessageId, deliveryStatus, Number(timestamp), new Date().toISOString(),
+    ).run();
+    if (inserted.success && (inserted.meta?.changes ?? 0) === 1) {
+      return json(200, { ok: true, data: { received: true, duplicate: false } }, requestId);
+    }
+
+    const existing = await env.DB.prepare(`
+      SELECT callback_id, payload_fingerprint
+      FROM sms_sandbox_delivery_callback
+      WHERE callback_id = ? OR payload_fingerprint = ?
+      LIMIT 1
+    `).bind(callbackId, fingerprint).first<{ callback_id: string; payload_fingerprint: string }>();
+    if (existing?.payload_fingerprint === fingerprint) {
+      return json(200, { ok: true, data: { received: true, duplicate: true } }, requestId);
+    }
+    return json(409, { ok: false, error: { code: "SMS_CALLBACK_ID_REUSED" } }, requestId);
+  } catch {
+    return json(503, { ok: false, error: { code: "SMS_CALLBACK_PERSISTENCE_UNAVAILABLE" } }, requestId);
+  }
+}
+
+async function checkArkeselSandboxConnection(
+  request: Request,
+  env: Env,
+  requestId: string,
+  origin?: string,
+): Promise<Response> {
+  if (env.APP_ENV !== "non-production") {
+    return json(404, { ok: false, error: { code: "SMS_SANDBOX_DISABLED" } }, requestId, origin);
+  }
+  if (request.method !== "GET") {
+    return json(405, { ok: false, error: { code: "METHOD_NOT_ALLOWED" } }, requestId, origin);
+  }
+  const access = await authorizeRequestCapability(request, env, "sms.sandbox.test");
+  if (access.state !== "authorized") {
+    return mapCapabilityFailure(access.state, requestId, origin);
+  }
+
+  const arkeselApiKey = env.ARKESEL_API_KEY?.trim() ?? "";
+  if (arkeselApiKey.length < 8) {
+    return json(503, { ok: false, error: { code: "SMS_SANDBOX_NOT_CONFIGURED" } }, requestId, origin);
+  }
+
+  let providerResponse: Response;
+  let providerPayload: Record<string, unknown> | null = null;
+  try {
+    providerResponse = await fetch("https://sms.arkesel.com/api/v2/clients/balance-details", {
+      method: "GET",
+      headers: {
+        "api-key": arkeselApiKey,
+        "Accept": "application/json",
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    const parsed: unknown = await providerResponse.json().catch(() => null);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      providerPayload = parsed as Record<string, unknown>;
+    }
+  } catch {
+    return json(502, {
+      ok: false,
+      error: { code: "ARKESEL_PROVIDER_UNAVAILABLE", message: "Arkesel could not be reached. No SMS was sent." },
+    }, requestId, origin);
+  }
+
+  if (providerResponse.status === 401) {
+    return json(502, {
+      ok: false,
+      error: { code: "ARKESEL_API_KEY_REJECTED", message: "Arkesel rejected the preview API key. No SMS was sent." },
+    }, requestId, origin);
+  }
+  if (providerResponse.status === 403) {
+    return json(502, {
+      ok: false,
+      error: { code: "ARKESEL_API_KEY_FORBIDDEN", message: "Arkesel recognised the request but denied access to the account details endpoint. No SMS was sent." },
+    }, requestId, origin);
+  }
+  if (!providerResponse.ok || providerPayload?.status !== "success") {
+    return json(502, {
+      ok: false,
+      error: { code: "ARKESEL_PROVIDER_CHECK_FAILED", message: "Arkesel did not confirm the API connection. No SMS was sent." },
+    }, requestId, origin);
+  }
+
+  return json(200, {
+    ok: true,
+    data: {
+      connected: true,
+      provider: "Arkesel",
+      checked_at: new Date().toISOString(),
+      message: "Arkesel accepted the preview API key. This read-only check did not send an SMS or retrieve account balance details.",
+    },
+  }, requestId, origin);
+}
+
+async function listArkeselSandboxDeliveries(
+  request: Request,
+  env: Env,
+  requestId: string,
+  origin?: string,
+): Promise<Response> {
+  if (env.APP_ENV !== "non-production") {
+    return json(404, { ok: false, error: { code: "SMS_SANDBOX_DISABLED" } }, requestId, origin);
+  }
+  const access = await authorizeRequestCapability(request, env, "sms.sandbox.test");
+  if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+
+  const url = new URL(request.url);
+  const rawLimit = url.searchParams.get("limit");
+  const limit = rawLimit === null ? 10 : Number(rawLimit);
+  if (Array.from(url.searchParams.keys()).some((key) => key !== "limit") ||
+      url.searchParams.getAll("limit").length > 1 ||
+      !Number.isInteger(limit) || limit < 1 || limit > 20) {
+    return json(400, { ok: false, error: { code: "INVALID_SMS_DELIVERY_QUERY" } }, requestId, origin);
+  }
+
+  try {
+    const rows = await env.DB.prepare(`
+      SELECT a.provider_message_id, a.recipient_masked, a.created_at AS submitted_at,
+        (SELECT c.delivery_status FROM sms_sandbox_delivery_callback c
+         WHERE c.provider_message_id = a.provider_message_id
+         ORDER BY c.received_at DESC, c.callback_id DESC LIMIT 1) AS delivery_status,
+        (SELECT c.received_at FROM sms_sandbox_delivery_callback c
+         WHERE c.provider_message_id = a.provider_message_id
+         ORDER BY c.received_at DESC, c.callback_id DESC LIMIT 1) AS delivery_updated_at
+      FROM sms_sandbox_test_audit a
+      WHERE a.branch_id = ? AND a.event_type = 'send_accepted'
+        AND a.provider_message_id IS NOT NULL
+      ORDER BY a.created_at DESC
+      LIMIT ?
+    `).bind(access.activeBranch.branchId, limit).all<{
+      provider_message_id: string; recipient_masked: string; submitted_at: string;
+      delivery_status: string | null; delivery_updated_at: string | null;
+    }>();
+    return json(200, { ok: true, data: rows.results ?? [] }, requestId, origin);
+  } catch {
+    return json(503, { ok: false, error: { code: "SMS_DELIVERY_HISTORY_UNAVAILABLE" } }, requestId, origin);
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -6340,6 +6885,19 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
       return updatePrayerRequestStatus(request, env, prayerId, requestId, origin);
     }
 
+
+    if (url.pathname === ARKESEL_SMS_DELIVERY_CALLBACK_PATH) {
+      return receiveArkeselSmsDeliveryCallback(request, env, requestId);
+    }
+    if (url.pathname === "/api/v1/sms/provider-check" && request.method === "GET") {
+      return checkArkeselSandboxConnection(request, env, requestId, origin);
+    }
+    if (url.pathname === "/api/v1/sms/sandbox-test" && request.method === "POST") {
+      return sendArkeselSandboxTest(request, env, requestId, origin);
+    }
+    if (url.pathname === "/api/v1/sms/sandbox-deliveries" && request.method === "GET") {
+      return listArkeselSandboxDeliveries(request, env, requestId, origin);
+    }
 
     if (url.pathname === "/api/v1/followup/tasks" && request.method === "GET") {
       return listFollowupTasks(request, env, requestId, origin);
