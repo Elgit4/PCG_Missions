@@ -4065,20 +4065,20 @@ html[data-theme="dark"] .staff-login-security-label i { color: var(--cmi-brand-a
 }
 
 
-/* Staff registration administration */
-.cmi-event-registration-panel {
+/* Staff event attendance */
+.cmi-event-attendance-panel {
   display: grid;
   gap: 16px;
   margin-top: 18px;
   border: 1px solid var(--cmi-border);
   background: var(--cmi-surface);
 }
-.cmi-event-registration-panel .cmi-panel-heading h4 {
+.cmi-event-attendance-panel .cmi-panel-heading h4 {
   margin: 3px 0 7px;
   color: var(--cmi-text);
   font-size: 16px;
 }
-.cmi-event-registration-panel .cmi-panel-heading p:not(.cmi-eyebrow) {
+.cmi-event-attendance-panel .cmi-panel-heading p:not(.cmi-eyebrow) {
   max-width: 680px;
   color: var(--cmi-muted);
   font-size: 11px;
@@ -4109,12 +4109,12 @@ html[data-theme="dark"] .staff-login-security-label i { color: var(--cmi-brand-a
   color: var(--cmi-muted);
   font-weight: 700;
 }
-.cmi-event-registration-panel .cmi-form-grid {
+.cmi-event-attendance-panel .cmi-form-grid {
   margin: 0;
   border-color: var(--cmi-border-soft);
   background: var(--cmi-surface-raised);
 }
-.cmi-event-registration-panel .cmi-form-grid input {
+.cmi-event-attendance-panel .cmi-form-grid input {
   min-height: 42px;
   border-color: var(--cmi-border);
   background: var(--cmi-bg-raised);
@@ -4139,15 +4139,15 @@ html[data-theme="dark"] .staff-login-security-label i { color: var(--cmi-brand-a
   color: var(--cmi-muted);
   font-size: 10px;
 }
-.cmi-event-registration-panel .cmi-task-row {
+.cmi-event-attendance-panel .cmi-task-row {
   align-items: center;
   gap: 10px;
 }
-.cmi-event-registration-panel .cmi-task-copy strong {
+.cmi-event-attendance-panel .cmi-task-copy strong {
   color: var(--cmi-text);
   font-size: 12px;
 }
-.cmi-event-registration-panel .cmi-task-copy p {
+.cmi-event-attendance-panel .cmi-task-copy p {
   color: var(--cmi-muted);
   font-size: 10px;
 }
@@ -4157,14 +4157,14 @@ html[data-theme="dark"] .staff-login-security-label i { color: var(--cmi-brand-a
     align-items: flex-start;
     flex-direction: column;
   }
-  .cmi-event-registration-panel .cmi-panel-heading {
+  .cmi-event-attendance-panel .cmi-panel-heading {
     gap: 12px;
   }
-  .cmi-event-registration-panel .cmi-form-actions {
+  .cmi-event-attendance-panel .cmi-form-actions {
     align-items: stretch;
     flex-direction: column;
   }
-  .cmi-event-registration-panel .cmi-form-actions .cmi-button {
+  .cmi-event-attendance-panel .cmi-form-actions .cmi-button {
     width: 100%;
   }
 }
