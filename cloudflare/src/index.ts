@@ -3552,19 +3552,19 @@ function eventHasScopedGrant(
   return !!context.activeBranch?.capabilities.some(grant => grant.code===code && grant.scopeMode===scopeMode);
 }
 
-async function eventAssignmentAllows(env:Env,context:Extract<Awaited<ReturnType<typeof resolveStaffContext>>,{state:"authenticated"}>,eventId:string,branchId:string,now:string,operation:"register"|"checkin"):Promise<boolean>{
+async function eventAssignmentAllows(env:Env,context:Extract<Awaited<ReturnType<typeof resolveStaffContext>>,{state:"authenticated"}>,eventId:string,branchId:string,now:string):Promise<boolean>{
   const branchGrant=context.activeBranch?.capabilities.some(c=>
     c.code==="events.manage"&&c.scopeMode==="branch"
   );
   if(branchGrant) return true;
-  const roles=operation==="register"?["owner","organizer"]:["owner","organizer","checkin"];
-  const staffMarks=roles.map(()=>"?").join(",");
+  const staffRoles=["owner","organizer","checkin"];
+  const staffMarks=staffRoles.map(()=>"?").join(",");
   const staff=await env.DB.prepare(`SELECT 1 AS allowed FROM event_staff_assignment
     WHERE event_id=? AND branch_id=? AND staff_auth_user_id=? AND assignment_role IN (${staffMarks})
       AND revoked_at IS NULL AND starts_at<=? AND (ends_at IS NULL OR ends_at>?) LIMIT 1`)
-    .bind(eventId,branchId,context.staff.userId,...roles,now,now).first<{allowed:number}>();
+    .bind(eventId,branchId,context.staff.userId,...staffRoles,now,now).first<{allowed:number}>();
   if(staff) return true;
-  const teamRoles=operation==="register"?["organizer","ushering"]:["organizer","ushering"];
+  const teamRoles=["organizer","ushering"];
   const teamMarks=teamRoles.map(()=>"?").join(",");
   const team=await env.DB.prepare(`SELECT 1 AS allowed FROM event_team_assignment eta
     JOIN staff_team_membership stm ON stm.team_id=eta.team_id AND stm.branch_id=eta.branch_id
@@ -3573,8 +3573,7 @@ async function eventAssignmentAllows(env:Env,context:Extract<Awaited<ReturnType<
       AND eta.starts_at<=? AND (eta.ends_at IS NULL OR eta.ends_at>?)
       AND stm.starts_at<=? AND (stm.ends_at IS NULL OR stm.ends_at>?) LIMIT 1`)
     .bind(eventId,branchId,context.staff.profileId,...teamRoles,now,now,now,now).first<{allowed:number}>();
-  if(team) return true;
-  return false;
+  return !!team;
 }
 async function eventDigest(value:unknown):Promise<Uint8Array>{
   const bytes=new TextEncoder().encode(JSON.stringify(value,Object.keys(value as object).sort()));
@@ -3952,7 +3951,7 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
   }
 
   if(parts.length===5&&parts[4]==="attendance"&&request.method==="GET"){
-    const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now,"checkin");
+    const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now);
     if(!allowed) return json(403,{ok:false,error:{code:"EVENT_CHECKIN_NOT_AUTHORIZED"}},requestId,origin);
     const rows=await env.DB.prepare(`SELECT id,event_id,branch_id,attendee_name_snapshot,checked_in_at,source
       FROM event_checkin WHERE event_id=? AND branch_id=? ORDER BY checked_in_at DESC,id DESC LIMIT 200`)
