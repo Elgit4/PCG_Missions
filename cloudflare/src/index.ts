@@ -3968,7 +3968,9 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     const rows=await env.DB.prepare(`SELECT id,event_id,branch_id,attendee_name_snapshot,checked_in_at,source
       FROM event_checkin WHERE event_id=? AND branch_id=? ORDER BY checked_in_at DESC,id DESC LIMIT 200`)
       .bind(eventId,branchId).all();
-    return json(200,{data:{attendance:rows.results??[]}},requestId,origin);
+    const total=await env.DB.prepare("SELECT COUNT(*) AS total FROM event_checkin WHERE event_id=? AND branch_id=?")
+      .bind(eventId,branchId).first<{total:number}>();
+    return json(200,{data:{attendance:rows.results??[],total_count:total?.total??0}},requestId,origin);
   }
 
   if(parts.length===5&&parts[4]==="attendance"&&request.method==="POST"){
