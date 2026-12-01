@@ -1070,10 +1070,6 @@ async function deleteStaffAccount(
   if (target.deleted_at) {
     return json(409, { ok: false, error: { code: "STAFF_ACCOUNT_ALREADY_DELETED" } }, requestId, origin);
   }
-  if (target.account_status === "suspended") {
-    return json(409, { ok: false, error: { code: "STAFF_ACCOUNT_DELETE_BLOCKED" } }, requestId, origin);
-  }
-
   // Deletion is account-wide. A branch administrator must not remove an identity
   // that still has a live or scheduled role in a different branch.
   const responsibilities = await env.DB.prepare(`
@@ -1099,9 +1095,6 @@ async function deleteStaffAccount(
        WHERE assignment.staff_profile_id = ? AND assignment.branch_id <> ?
          AND assignment.revoked_at IS NULL
          AND (assignment.ends_at IS NULL OR assignment.ends_at > ?)) AS active_other_branch_roles,
-      (SELECT COUNT(*) FROM staff_team_membership
-       WHERE staff_profile_id = ? AND revoked_at IS NULL
-         AND (ends_at IS NULL OR ends_at > ?)) AS active_team_memberships,
       (SELECT COUNT(*) FROM staff_team_membership
        WHERE staff_profile_id = ? AND revoked_at IS NULL
          AND (ends_at IS NULL OR ends_at > ?)) AS active_team_memberships
@@ -1145,7 +1138,7 @@ async function deleteStaffAccount(
     historical_service_area_references_preserved: true,
   };
   const statements = [
-    // Revoke memberships/coverage before account anonymization. Future-dated starts
+    // Revoke live team memberships before account anonymization. Future-dated starts
     // use their own start timestamp to satisfy the database's temporal constraints.
     env.DB.prepare(`
       UPDATE staff_team_membership
