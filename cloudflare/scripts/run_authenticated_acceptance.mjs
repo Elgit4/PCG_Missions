@@ -244,7 +244,6 @@ const flyerEventCreate = await api(adminCookie, "/api/v1/events", "POST", {
   ends_at: flyerEnd,
   timezone: "Africa/Accra",
   location: "Synthetic QA",
-  capacity: 5,
 });
 if (flyerEventCreate.status !== 201 || !flyerEventCreate.payload?.data?.id) {
   throw new Error("Could not create the temporary draft event for flyer-storage acceptance: " + flyerEventCreate.status + " " + JSON.stringify(flyerEventCreate.payload));
