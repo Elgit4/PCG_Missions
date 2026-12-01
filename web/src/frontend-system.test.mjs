@@ -1,0 +1,70 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const css = readFileSync(new URL("./frontend-system.css", import.meta.url), "utf8");
+
+function token(block, name) {
+  return block.match(new RegExp("--" + name + ":\\s*(#[0-9a-f]{6})", "i"))?.[1] ?? null;
+}
+
+function luminance(hex) {
+  const channels = [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16) / 255);
+  const linear = channels.map((value) =>
+    value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4,
+  );
+  return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+}
+
+function contrast(foreground, background) {
+  const a = luminance(foreground);
+  const b = luminance(background);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+describe("PCG frontend system", () => {
+  const light = css.match(/:root\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+  const dark = css.match(/html\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+
+  it("provides the shared font stack, responsive staff shell and touch-sized controls", () => {
+    expect(css).toContain('"DM Sans Variable"');
+    expect(css).toContain('"Bricolage Grotesque Variable"');
+    expect(css).toContain("grid-template-columns: 252px minmax(0, 1fr)");
+    expect(css).toContain("@media (max-width: 760px)");
+    expect(css).toMatch(/min-height:\s*44px/);
+  });
+
+  it("keeps light-mode normal and secondary copy at WCAG AA contrast", () => {
+    const ink = token(light, "cmi-ink");
+    const copy = token(light, "cmi-copy");
+    const copySoft = token(light, "cmi-copy-soft");
+    expect(ink).toBeTruthy();
+    expect(copy).toBeTruthy();
+    expect(copySoft).toBeTruthy();
+    expect(contrast(ink, "#ffffff")).toBeGreaterThanOrEqual(7);
+    expect(contrast(copy, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(copySoft, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("keeps dark-mode normal and secondary copy at WCAG AA contrast", () => {
+    const ink = token(dark, "cmi-ink");
+    const copy = token(dark, "cmi-copy");
+    const copySoft = token(dark, "cmi-copy-soft");
+    expect(ink).toBeTruthy();
+    expect(copy).toBeTruthy();
+    expect(copySoft).toBeTruthy();
+    expect(contrast(ink, "#17251e")).toBeGreaterThanOrEqual(7);
+    expect(contrast(copy, "#17251e")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(copySoft, "#17251e")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("does not introduce purple palette values or force a single color scheme", () => {
+    expect(css).not.toMatch(/purple|violet|#7c3aed|#8b5cf6|#6d28d9/i);
+    expect(css).toContain('color-scheme: light');
+    expect(css).toContain('color-scheme: dark');
+  });
+
+  it("respects reduced-motion settings and visible keyboard focus", () => {
+    expect(css).toContain("prefers-reduced-motion: reduce");
+    expect(css).toContain(":focus-visible");
+  });
+});
