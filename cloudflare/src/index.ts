@@ -3642,8 +3642,8 @@ async function serveSignedEventMedia(request:Request,env:Env,requestId:string,or
   return new Response(request.method==="HEAD"?null:stored.value,{status:200,headers});
 }
 async function handleEventFlyer(request:Request,env:Env,eventId:string,branchId:string,context:Extract<Awaited<ReturnType<typeof resolveStaffContext>>,{state:"authenticated"}>,requestId:string,origin?:string):Promise<Response>{
-  const event=await env.DB.prepare("SELECT id,branch_id,status,flyer_key,flyer_content_type,flyer_size FROM event WHERE id=? AND branch_id=? LIMIT 1")
-    .bind(eventId,branchId).first<{id:string;branch_id:string;status:string;flyer_key:string|null;flyer_content_type:string|null;flyer_size:number|null}>();
+  const event=await env.DB.prepare("SELECT id,branch_id,status,visibility,flyer_key,flyer_content_type,flyer_size FROM event WHERE id=? AND branch_id=? LIMIT 1")
+    .bind(eventId,branchId).first<{id:string;branch_id:string;status:string;visibility:string;flyer_key:string|null;flyer_content_type:string|null;flyer_size:number|null}>();
   if(!event) return json(404,{ok:false,error:{code:"EVENT_NOT_FOUND"}},requestId,origin);
   if(request.method==="GET"){
     if(!eventHasScopedGrant(context,"events.read","branch")&&!eventHasScopedGrant(context,"events.manage","branch"))
@@ -3656,7 +3656,7 @@ async function handleEventFlyer(request:Request,env:Env,eventId:string,branchId:
   }
   if(request.method!=="POST") return json(405,{ok:false,error:{code:"METHOD_NOT_ALLOWED"}},requestId,origin);
   if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
-  if(event.status!=="draft") return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
+  if(!((event.status==="draft"&&event.visibility==="private")||(event.status==="published"&&event.visibility==="public"))) return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
   const length=Number(request.headers.get("content-length")||0);
   if(length>5*1024*1024+65536) return json(413,{ok:false,error:{code:"EVENT_FLYER_TOO_LARGE"}},requestId,origin);
   let form:FormData;
@@ -3678,8 +3678,8 @@ async function handleEventFlyer(request:Request,env:Env,eventId:string,branchId:
   try{signedUrl=await signedEventMediaUrl(request,env,key);}
   catch{await env.EVENT_MEDIA.delete(key).catch(()=>undefined);return json(503,{ok:false,error:{code:"EVENT_FLYER_SIGNING_FAILED"}},requestId,origin);}
   const now=new Date().toISOString();
-  const updated=await env.DB.prepare("UPDATE event SET flyer_key=?,flyer_content_type=?,flyer_size=?,flyer_updated_at=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status='draft'")
-    .bind(key,type,file.size,now,context.staff.userId,now,eventId,branchId).run();
+  const updated=await env.DB.prepare("UPDATE event SET flyer_key=?,flyer_content_type=?,flyer_size=?,flyer_updated_at=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status=? AND visibility=?")
+    .bind(key,type,file.size,now,context.staff.userId,now,eventId,branchId,event.status,event.visibility).run();
   if(!updated.success||(updated.meta?.changes??0)<1){
     await env.EVENT_MEDIA.delete(key).catch(()=>undefined);
     return json(409,{ok:false,error:{code:"EVENT_CHANGED"}},requestId,origin);
@@ -3921,12 +3921,12 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
   }
   if(parts.length===6&&parts[4]==="flyer"&&parts[5]==="remove"&&request.method==="POST"){
     if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
-    if(event.status!=="draft") return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
+    if(!((event.status==="draft"&&event.visibility==="private")||(event.status==="published"&&event.visibility==="public"))) return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
     const current=await env.DB.prepare("SELECT flyer_key FROM event WHERE id=? AND branch_id=?").bind(eventId,branchId).first<{flyer_key:string|null}>();
     if(!current?.flyer_key) return json(200,{ok:true,data:{removed:false}},requestId,origin);
     const now=new Date().toISOString();
-    const result=await env.DB.prepare("UPDATE event SET flyer_key=NULL,flyer_content_type=NULL,flyer_size=NULL,flyer_updated_at=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status='draft' AND flyer_key=?")
-      .bind(now,context.staff.userId,now,eventId,branchId,current.flyer_key).run();
+    const result=await env.DB.prepare("UPDATE event SET flyer_key=NULL,flyer_content_type=NULL,flyer_size=NULL,flyer_updated_at=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status=? AND visibility=? AND flyer_key=?")
+      .bind(now,context.staff.userId,now,eventId,branchId,event.status,event.visibility,current.flyer_key).run();
     if(!result.success) return json(409,{ok:false,error:{code:"EVENT_CHANGED"}},requestId,origin);
     // D1's affected-row metadata can be zero even when a conditional update has
     // committed. Confirm the persisted state before reporting a conflict.
