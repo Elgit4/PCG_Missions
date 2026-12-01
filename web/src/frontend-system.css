@@ -2,8 +2,8 @@
    Presentation-only layer; existing component state, routes, permissions and API contracts are unchanged. */
 
 :root {
-  --cmi-font-ui: "Inter", "Segoe UI", system-ui, sans-serif;
-  --cmi-font-display: "Inter", "Segoe UI", system-ui, sans-serif;
+  --cmi-font-ui: "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --cmi-font-display: "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --cmi-page: #f5f7fb;
   --cmi-panel: #ffffff;
   --cmi-panel-soft: #f7f9fd;
@@ -20,8 +20,8 @@
   --cmi-warning: #895b18;
   --cmi-negative: #a82c40;
   --cmi-focus-color: #315f9b;
-  --cmi-shadow-soft: 0 3px 14px rgb(23 63 56 / 4%);
-  --cmi-shadow-panel: 0 8px 24px rgb(23 63 56 / 4%);
+  --cmi-shadow-soft: 0 3px 14px rgb(23 36 59 / 4%);
+  --cmi-shadow-panel: 0 8px 24px rgb(23 36 59 / 4%);
   --cmi-radius-control: 10px;
   --cmi-radius-panel: 15px;
 }
@@ -243,7 +243,7 @@ button, input, select, textarea { font-family: var(--cmi-font-ui); }
   padding: 0 14px; border-radius: var(--cmi-radius-control);
   font-family: var(--cmi-font-ui); font-size: 12px; font-weight: 800;
 }
-.cmi-button-primary { background: var(--cmi-brand); color: #fff; box-shadow: 0 2px 5px rgb(23 63 56 / 13%); }
+.cmi-button-primary { background: var(--cmi-brand); color: #fff; box-shadow: 0 2px 5px rgb(23 36 59 / 13%); }
 .cmi-button-primary:hover:not(:disabled) { background: #162f73; }
 .cmi-button-secondary { border-color: var(--cmi-stroke); background: var(--cmi-panel); color: var(--cmi-copy); }
 .cmi-button-secondary:hover:not(:disabled) { border-color: #ccd7e9; background: var(--cmi-panel-soft); color: var(--cmi-brand); }
@@ -381,7 +381,7 @@ html[data-theme="dark"] .cmi-table-scroll,
 html[data-theme="dark"] .cmi-staff-role-approvals {
   border-color: var(--cmi-stroke); background: var(--cmi-panel); color: var(--cmi-ink);
 }
-html[data-theme="dark"] .cmi-topbar { background: rgb(23 37 30 / 97%); }
+html[data-theme="dark"] .cmi-topbar { background: rgb(23 36 58 / 97%); }
 html[data-theme="dark"] .cmi-nav button { color: var(--cmi-copy); }
 html[data-theme="dark"] .cmi-nav button > svg { color: var(--cmi-copy-soft); }
 html[data-theme="dark"] .cmi-nav button:hover { border-color: var(--cmi-stroke); background: var(--cmi-panel-soft); color: var(--cmi-ink); }
@@ -504,7 +504,7 @@ html[data-theme="dark"] .cmi-mobile-more button.active { border-color: #75414b; 
     display: block; width: min(560px, calc(100% - 22px)); padding: 5px;
     transform: translateX(-50%); border: 1px solid var(--cmi-stroke);
     border-radius: 19px; background: #fff;
-    box-shadow: 0 12px 34px rgb(24 45 35 / 15%), 0 2px 8px rgb(24 45 35 / 5%);
+    box-shadow: 0 12px 34px rgb(23 36 58 / 15%), 0 2px 8px rgb(23 36 58 / 5%);
   }
   .cmi-mobile-nav-items { display: grid; gap: 3px; }
   .cmi-mobile-nav-items button {
@@ -520,7 +520,7 @@ html[data-theme="dark"] .cmi-mobile-more button.active { border-color: #75414b; 
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 5px; max-height: min(58svh, 420px); padding: 9px; overflow-y: auto;
     border: 1px solid var(--cmi-stroke); border-radius: 16px;
-    background: var(--cmi-panel); box-shadow: 0 14px 34px rgb(24 45 35 / 16%);
+    background: var(--cmi-panel); box-shadow: 0 14px 34px rgb(23 36 58 / 16%);
   }
   .cmi-mobile-more button {
     min-height: 42px; display: flex; align-items: center; gap: 8px; padding: 0 9px;
@@ -555,7 +555,7 @@ html[data-theme="dark"] .cmi-mobile-more button.active { border-color: #75414b; 
 
 
 /* PCG reference alignment: blue/red identity, Inter-led hierarchy, and readable controls. */
-:root { --cmi-font-ui: "Inter", "Segoe UI", system-ui, sans-serif; --cmi-font-display: "Inter", "Segoe UI", system-ui, sans-serif; }
+:root { --cmi-font-ui: "Inter Variable", "Segoe UI", system-ui, sans-serif; --cmi-font-display: "Inter Variable", "Segoe UI", system-ui, sans-serif; }
 body, button, input, select, textarea { font-family: var(--cmi-font-ui); }
 .cmi-content { padding-inline: clamp(22px, 3.2vw, 46px); }
 .cmi-sidebar { padding-inline: 16px; }
