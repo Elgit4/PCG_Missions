@@ -283,7 +283,7 @@ h1, h2, h3, p { margin-top: 0; }
 .metric-clay { background: var(--clay-tint); color: #2453a6; }
 .metric-blue { background: var(--blue-tint); color: #1d5f8f; }
 .status-new, .status-assigned-to-you { background: var(--ochre-tint); color: #a92838; }
-.status-in-follow-up, .status-in-prayer { background: var(--clay-tint); color: #176b40; }
+.status-in-follow-up, .status-in-prayer { background: var(--clay-tint); color: #1e3a8a; }
 .status-returned, .status-prayed { background: var(--blue-tint); color: #1d5f8f; }
 .chart-gridlines i { background: #e9edf2; }
 .chart-wrap svg path:nth-of-type(2) { stroke: #2453a6; }
@@ -291,7 +291,7 @@ h1, h2, h3, p { margin-top: 0; }
 .calendar-tile strong { color: #123a63; }
 .event-olive { background: #e7f0f7; color: #123a63; }
 .event-clay { background: #fae7e9; color: #a92838; }
-.event-gold { background: #e7efff; color: #176b40; }
+.event-gold { background: #e7efff; color: #1e3a8a; }
 .mobile-drawer .nav-item.active { color: #123a63; background: #e7f0f7; }
 
 .theme-toggle { color: #67736b; }
@@ -668,13 +668,13 @@ body { background: var(--canvas); color: var(--ink); }
 .contact-table th { color: #778799; }
 .contact-table tbody tr:hover { background: #f8f9fc; }
 .status-new, .status-assigned-to-you { color: #b72032; background: #fae7e9; }
-.status-in-follow-up, .status-in-prayer { color: #14723e; background: #e7efff; }
+.status-in-follow-up, .status-in-prayer { color: #1e3a8a; background: #e7efff; }
 .status-returned, .status-prayed { color: #39649a; background: #e7f0f7; }
 .calendar-tile { background: #fae7e9; color: #b72032; }
 .calendar-tile strong { color: #123a63; }
 .event-olive { background: #e7f0f7; color: #123a63; }
 .event-clay { background: #fae7e9; color: #a92838; }
-.event-gold { background: #e7efff; color: #176b40; }
+.event-gold { background: #e7efff; color: #1e3a8a; }
 .table-footer button:not(:disabled):hover { color: #123a63; background: #e7f0f7; }
 
 html[data-theme="dark"] {
@@ -735,7 +735,7 @@ html[data-theme="dark"] .capture-dialog select { color: #f0f1f4; background: #10
 .prayer-form label, .event-create-form label, .team-invite-form label { display: flex; flex-direction: column; gap: 6px; color: var(--text-subtle, #52617a); font-size: 10px; font-weight: 650; }
 .prayer-form input, .prayer-form textarea, .event-create-form input, .team-invite-form input, .team-invite-form select { width: 100%; min-height: 38px; padding: 9px 10px; border: 1px solid var(--line, #e6e9e4); border-radius: 7px; background: var(--surface, #fff); color: var(--text-strong, #35443a); font: inherit; }
 .prayer-form textarea { resize: vertical; }
-.prayer-form input:focus-visible, .prayer-form textarea:focus-visible, .event-create-form input:focus-visible, .team-invite-form input:focus-visible, .team-invite-form select:focus-visible { outline: 2px solid #438369; outline-offset: 2px; }
+.prayer-form input:focus-visible, .prayer-form textarea:focus-visible, .event-create-form input:focus-visible, .team-invite-form input:focus-visible, .team-invite-form select:focus-visible { outline: 2px solid #315f9b; outline-offset: 2px; }
 .prayer-form .dialog-actions, .event-create-form .dialog-actions, .team-invite-form .dialog-actions { grid-column: 1 / -1; justify-content: flex-end; }
 .event-calendar-summary { display: flex; align-items: center; gap: 9px; padding: 13px 16px; margin-bottom: 12px; color: var(--text-subtle, #52617a); font-size: 10px; }
 .profile-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 14px 0; }
@@ -1981,7 +1981,7 @@ html[data-theme="dark"] .activity-panel { background-image: none !important; }
   border: 1px solid rgba(22, 128, 78, 0.24);
   border-radius: 12px;
   background: rgba(22, 128, 78, 0.08);
-  color: #176b45;
+  color: #1e3a8a;
   font-size: 0.9rem;
   line-height: 1.5;
 }
@@ -2032,7 +2032,7 @@ html[data-theme="dark"] .activity-panel { background-image: none !important; }
   place-items: center;
   border-radius: 14px;
   background: var(--cmi-success-soft, #e6f4ed);
-  color: var(--cmi-success, #176b45);
+  color: var(--cmi-success, #1e3a8a);
 }
 .cmi-credential-dialog h2 { margin: 4px 0 10px; font-size: clamp(21px, 4vw, 27px); }
 .cmi-credential-dialog > p:not(.cmi-eyebrow) { color: var(--cmi-muted, #647586); font-size: 13px; line-height: 1.7; }
