@@ -100,38 +100,21 @@ BEGIN
       AND (ra.ends_at IS NULL OR ra.ends_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))
       AND c.code = 'staff.account.manage'
   ) THEN RAISE(ABORT, 'STAFF_ACCOUNT_CHANGE_NOT_AUTHORIZED') END;
-  SELECT CASE WHEN NOT (
-    (
-      NEW.deleted_at IS NOT NULL
-      AND (
-        EXISTS (
-          SELECT 1 FROM staff_role_assignment target_assignment
-          WHERE target_assignment.staff_profile_id = NEW.id
-            AND target_assignment.branch_id = NEW.account_status_changed_branch_id
-        )
-        OR EXISTS (
-          SELECT 1 FROM staff_access_audit target_audit
-          WHERE target_audit.target_profile_id = NEW.id
-            AND target_audit.branch_id = NEW.account_status_changed_branch_id
-        )
-        OR EXISTS (
-          SELECT 1 FROM staff_account_audit target_audit
-          WHERE target_audit.target_profile_id = NEW.id
-            AND target_audit.branch_id = NEW.account_status_changed_branch_id
-        )
-      )
-    )
-    OR (
-      NEW.deleted_at IS NULL
-      AND EXISTS (
-        SELECT 1 FROM staff_role_assignment target_assignment
-        WHERE target_assignment.staff_profile_id = NEW.id
-          AND target_assignment.branch_id = NEW.account_status_changed_branch_id
-          AND target_assignment.revoked_at IS NULL
-          AND target_assignment.starts_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')
-          AND (target_assignment.ends_at IS NULL OR target_assignment.ends_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-      )
-    )
+  -- Preserve the schema-47 branch-evidence rule for status changes, and
+  -- allow deletion only where the profile has role, access-audit, or account-audit
+  -- history in the actor's selected branch.
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM staff_role_assignment target_assignment
+    WHERE target_assignment.staff_profile_id = NEW.id
+      AND target_assignment.branch_id = NEW.account_status_changed_branch_id
+  ) AND NOT EXISTS (
+    SELECT 1 FROM staff_access_audit target_audit
+    WHERE target_audit.target_profile_id = NEW.id
+      AND target_audit.branch_id = NEW.account_status_changed_branch_id
+  ) AND NOT EXISTS (
+    SELECT 1 FROM staff_account_audit target_audit
+    WHERE target_audit.target_profile_id = NEW.id
+      AND target_audit.branch_id = NEW.account_status_changed_branch_id
   ) THEN RAISE(ABORT, 'STAFF_TARGET_NOT_IN_BRANCH') END;
   SELECT CASE WHEN NEW.account_status IN ('inactive','suspended') AND EXISTS (
     SELECT 1
