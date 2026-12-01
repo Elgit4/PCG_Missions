@@ -1,6 +1,7 @@
 import { createAuth, getAuthSession, createBetterAuthUser, deleteBetterAuthUser, updateBetterAuthUserPassword } from "./auth.ts";
 import { authorizeRequestCapability, resolveStaffContext, type StaffEnvironment } from "./staff-context.ts";
 import { readPublicContent, PublicContentRequestError } from "./public-content.ts";
+import { digestBytesEqual } from "./event-idempotency.ts";
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -3652,15 +3653,11 @@ async function eventDigest(value:unknown):Promise<Uint8Array>{
   const bytes=new TextEncoder().encode(JSON.stringify(value,Object.keys(value as object).sort()));
   return new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
 }
-function bytesEqual(a:unknown,b:Uint8Array):boolean{
-  if(!(a instanceof Uint8Array)||a.byteLength!==b.byteLength) return false;
-  return a.every((v,i)=>v===b[i]);
-}
 async function eventReceiptReplay(env:Env,eventId:string,operation:string,key:string,digest:Uint8Array,requestId:string,origin?:string){
   const receipt=await env.DB.prepare("SELECT resource_type,resource_id,response_status,request_digest FROM event_idempotency_receipt WHERE event_id=? AND operation=? AND idempotency_key=?")
     .bind(eventId,operation,key).first<{resource_type:string;resource_id:string;response_status:number;request_digest:Uint8Array}>();
   if(!receipt) return null;
-  if(!bytesEqual(receipt.request_digest,digest)) return json(409,{ok:false,error:{code:"IDEMPOTENCY_KEY_REUSED"}},requestId,origin);
+  if(!digestBytesEqual(receipt.request_digest,digest)) return json(409,{ok:false,error:{code:"IDEMPOTENCY_KEY_REUSED"}},requestId,origin);
   return receipt;
 }
 const EVENT_MEDIA_URL_TTL_SECONDS=900;
