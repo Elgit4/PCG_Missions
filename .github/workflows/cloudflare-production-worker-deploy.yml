@@ -659,7 +659,7 @@ jobs:
                     AND aa.action='account_deactivated'
                     AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_sessions_remaining,
               (SELECT COUNT(*) FROM staff_profile s
-                JOIN "user" u ON u.id=s.auth_user_id
+                JOIN user u ON u.id=s.auth_user_id
                 JOIN verification v ON lower(v.identifier)=lower(u.email)
                 WHERE s.deleted_at IS NOT NULL
                   AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
