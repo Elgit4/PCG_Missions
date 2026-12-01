@@ -198,8 +198,7 @@ export function PublicVisitorSite() {
 
   const churchName = content.profile?.public_name?.trim() || "PCG Missions";
   const welcomeText = content.profile?.welcome_content?.trim() ||
-    content.profile?.welcome_content?.trim() ||
-    "Discover upcoming gatherings, explore messages and find practical ways to connect with our church community.";
+    "Discover upcoming gatherings, read the Daily Word, explore digital resources, and find practical ways to connect with our church community.";
   const upcomingEvents = useMemo(
     () => getUpcomingEvents(content.events),
     [content.events],
