@@ -85,7 +85,7 @@ export function EventAttendancePanel({
   };
 
   return (
-    <section className="cmi-panel cmi-event-registration-panel" aria-label={"Attendance for " + event.title}>
+    <section className="cmi-panel cmi-event-attendance-panel" aria-label={"Attendance for " + event.title}>
       <div className="cmi-panel-heading">
         <div>
           <p className="cmi-eyebrow">STAFF-RECORDED ATTENDANCE</p>
