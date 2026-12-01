@@ -5,47 +5,29 @@ import test from "node:test";
 const migration = readFileSync(new URL("../migrations/0013_events_attendance_transport.sql", import.meta.url), "utf8");
 const worker = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
 
-test("staff event registration INSERT matches the effective D1 schema and actor guard", () => {
-  const tableMatch = migration.match(/CREATE TABLE event_registration \(([\s\S]*?)\n\);/i);
-  assert.ok(tableMatch, "event_registration table definition must exist");
-  const declared = new Set(
-    tableMatch[1].split("\n")
-      .map((line) => line.trim().match(/^([a-z_][a-z0-9_]*)\s+/i)?.[1])
-      .filter(Boolean),
-  );
+test("direct attendance can be recorded without a registration or contact", () => {
+  const tableMatch = migration.match(/CREATE TABLE event_checkin \(([\s\S]*?)\n\);/i);
+  assert.ok(tableMatch, "event_checkin table definition must exist");
+  assert.match(tableMatch[1], /registration_id TEXT,?/i);
+  assert.match(tableMatch[1], /contact_id TEXT,?/i);
+  assert.match(tableMatch[1], /attendee_name_snapshot TEXT/i);
+  assert.match(tableMatch[1], /CHECK\(registration_id IS NOT NULL OR contact_id IS NOT NULL OR length\(trim\(COALESCE\(attendee_name_snapshot,''\)\)\)>0\)/i);
 
-  // Migration 0013 adds actor attribution after the initial CREATE TABLE.
-  if (/ALTER TABLE\s+event_registration\s+ADD COLUMN\s+created_by\b/i.test(migration)) {
-    declared.add("created_by");
-  }
-
-  const insertMatch = worker.match(/INSERT INTO event_registration\(([^)]+)\)\s*VALUES\(/i);
-  assert.ok(insertMatch, "Worker staff registration INSERT must exist");
-  const inserted = insertMatch[1].split(",").map((column) => column.trim());
-
-  assert.ok(inserted.length > 0);
-  for (const column of inserted) {
-    assert.ok(declared.has(column), "Worker INSERT references undeclared D1 column: " + column);
-  }
-  assert.equal(new Set(inserted).size, inserted.length, "INSERT column list must not contain duplicates");
-  assert.ok(inserted.includes("created_by"), "registration must persist the authenticated actor required by the D1 authorization trigger");
-  assert.match(migration, /event_registration_authorize_insert[\s\S]*NEW\.created_by IS NULL/i);
-  assert.match(worker.slice(insertMatch.index, insertMatch.index + 500), /context\.staff\.userId/);
+  const route = worker.match(/if\(parts\.length===5&&parts\[4\]==="attendance"&&request\.method==="POST"\)\{([\s\S]*?)\n  \}/);
+  assert.ok(route, "staff direct-attendance endpoint must exist");
+  assert.match(route[1], /eventAssignmentAllows\(env,context,eventId,branchId,now,"checkin"\)/);
+  assert.match(route[1], /INSERT INTO event_checkin\(id,event_id,branch_id,registration_id,contact_id,attendee_name_snapshot,checked_in_at,recorded_by,source,client_request_id\)/);
+  assert.match(route[1], /VALUES\(\?,\?,\?,NULL,NULL,\?,\?,\?,'staff',\?\)/);
+  assert.match(route[1], /context\.staff\.userId/);
+  assert.match(route[1], /eventReceiptReplay\(env,eventId,"event_checkin"/);
 });
 
-test("event creation and mutation persist the authenticated initial modifier", () => {
-  const insertMatch = worker.match(/INSERT INTO event\(([^)]+)\)\s*VALUES\(/i);
-  assert.ok(insertMatch, "Worker event INSERT must exist");
-  const inserted = insertMatch[1].split(",").map((column) => column.trim());
-  assert.ok(inserted.includes("created_by"));
-  assert.ok(inserted.includes("last_modified_by"));
-  const insertStatement = worker.slice(insertMatch.index, insertMatch.index + 1200);
-  assert.match(insertStatement, /context\.staff\.userId,context\.staff\.userId,now,now/);
-  assert.match(worker, /assignments\.push\("last_modified_by=\?"\);values\.push\(context\.staff\.userId\)/);
-  for (const statement of [
-    /UPDATE event SET flyer_key=\?,flyer_content_type=\?,flyer_size=\?,flyer_updated_at=\?,last_modified_by=\?/,
-    /UPDATE event SET flyer_key=NULL,flyer_content_type=NULL,flyer_size=NULL,flyer_updated_at=\?,last_modified_by=\?/,
-    /UPDATE event SET status='cancelled',registration_state='closed',last_modified_by=\?/,
-    /UPDATE event SET registration_state=\?,last_modified_by=\?/,
-  ]) assert.match(worker, statement);
+test("direct attendance remains branch-scoped, idempotent and protected by the D1 authorization trigger", () => {
+  assert.match(migration, /CREATE TABLE event_idempotency_receipt[\s\S]*'event_checkin'[\s\S]*'event_checkin'/i);
+  assert.match(migration, /UNIQUE\(event_id,client_request_id\)/i);
+  assert.match(migration, /CREATE TRIGGER event_checkin_authorize_insert[\s\S]*NEW\.recorded_by[\s\S]*EVENT_CHECKIN_NOT_AUTHORIZED/i);
+  assert.match(worker, /if\(parts\.length===5&&parts\[4\]==="attendance"&&request\.method==="GET"\)/);
+  assert.match(worker, /FROM event_checkin WHERE event_id=\? AND branch_id=\?/);
+  assert.doesNotMatch(worker, /parts\[4\]==="registrations"/);
+  assert.doesNotMatch(worker, /parts\[4\]==="staff-registration"/);
 });
