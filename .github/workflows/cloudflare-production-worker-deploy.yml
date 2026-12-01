@@ -170,7 +170,7 @@ jobs:
             console.error("Production cutover blocked: require one credential-ready active Admin/Pastor owner; all active accounts must have credentials. Only the uniquely owner-audited orphan profile and inactive team_leader assignment may be reconciled after schema migration; all other roleless profiles, stale assignments and expired first-login setups block release.");
             process.exit(1);
           }
-          console.log("Production staff readiness gate passed: active Admin/Pastor owner is ready; all active accounts have credentials; any owner-directed orphan and inactive team_leader assignment are uniquely evidenced and will be reconciled after schema 52.");
+          console.log("Production staff readiness gate passed: active Admin/Pastor owner is ready; all active accounts have credentials; any owner-directed orphan and inactive team_leader assignment are uniquely evidenced and will be reconciled after schema 53.");
           console.log("Additional staff accounts may be added through staff account creation and first-login onboarding.");
           NODE
 
@@ -450,7 +450,7 @@ jobs:
           walk(root);
           const row = candidates[0];
           if (!row || row.environment !== "production" ||
-              Number(row.schema_version) !== 52 ||
+              Number(row.schema_version) !== 53 ||
               Number(row.latest_migration_id) !== 53 ||
               Number(row.migration_count) !== 53 ||
               Number(row.schema_version) !== Number(row.latest_migration_id) ||
