@@ -458,7 +458,7 @@ jobs:
               -X DELETE "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${DB_ID}" \
               -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" | jq -e '.success == true' >/dev/null
           fi
-          rm -f /tmp/pcg-production-clone.sql 
+          rm -f /tmp/pcg-production-clone.sql \
             /tmp/pcg-production-source-manifest.json /tmp/pcg-production-source-manifest.normalized.json \
             /tmp/pcg-production-clone-manifest.json /tmp/pcg-production-clone-foreign-keys.json \
             /tmp/pcg-production-clone-after-restore.json /tmp/pcg-production-clone-migrated-schema.json \
