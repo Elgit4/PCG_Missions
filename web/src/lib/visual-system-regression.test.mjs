@@ -26,6 +26,11 @@ describe('visual system regression contracts', () => {
   it('keeps motion optional and respects reduced-motion preferences', () => {
     expect(stylesheet).toMatch(/prefers-reduced-motion:\s*reduce/);
   });
+
+  it('keeps the actual sidebar layout toggle compact', () => {
+    expect(stylesheet).toMatch(/\\.cmi-sidebar-layout-toggle\\s*\\{[^}]*width:\\s*34px/s);
+    expect(stylesheet).toMatch(/\\.cmi-sidebar-layout-toggle\\s*\\{[^}]*min-height:\\s*34px/s);
+  });
 });
 
 function luminance(hex) {
