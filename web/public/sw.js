@@ -1,4 +1,4 @@
-const CACHE_NAME = "pcg-missions-shell-v3";
+const CACHE_NAME = "pcg-missions-shell-v4";
 const SHELL_URLS = ["/", "/offline.html", "/logo.svg", "/manifest.webmanifest", "/pwa-icon-192.svg", "/pwa-icon-maskable.svg"];
 const API_PREFIXES = ["/api/", "/functions/v1/", "/auth/v1/", "/rest/v1/", "/storage/v1/"];
 
