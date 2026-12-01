@@ -67,7 +67,7 @@ it('invalidates in-flight pagination before a manual workspace refresh', () => {
 it('uses a one-time private credential handoff and never emails staff invitations', () => {
   const createHandler = workspace.slice(
     workspace.indexOf('const createStaffAccount ='),
-    workspace.indexOf('const updateStaffAccountStatus ='),
+    workspace.indexOf('const deleteStaffAccount ='),
   );
   expect(createHandler).not.toContain('invitation_email_sent');
   expect(createHandler).toContain('result.data.manual_handoff_required && result.data.temporary_password');
