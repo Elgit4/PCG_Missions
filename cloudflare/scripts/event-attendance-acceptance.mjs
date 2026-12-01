@@ -106,5 +106,13 @@ export async function runDirectAttendanceAcceptance({
     throw new Error(`Direct attendance lifecycle should create exactly one check-in, found ${Number(finalCount)}.`);
   }
 
-  return { attendanceId: checkinId, attendanceCount: Number(finalCount) };
+  return {
+    attendanceId: checkinId,
+    attendanceCount: Number(finalCount),
+    crossBranchDenied: [403, 404].includes(crossBranch.status),
+    unassignedDenied: unassigned.status === 403,
+    sameKeyReplayPassed: replay.status === 200 && replay.payload?.data?.replayed === true,
+    conflictingKeyRejected: conflictingReplay.status === 409 &&
+      conflictingReplay.payload?.error?.code === "IDEMPOTENCY_KEY_REUSED",
+  };
 }
