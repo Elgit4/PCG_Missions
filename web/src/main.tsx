@@ -7,6 +7,7 @@ import "./ui-refresh.css";
 import "./production-polish.css";
 import "./frontend-system.css";
 import "./workspace-layout-polish.css";
+import "./sidebar-redesign.css";
 import App from "./App";
 import { ThemeProvider } from "./lib/theme";
 
