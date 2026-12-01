@@ -313,8 +313,9 @@ jobs:
             test "$GITHUB_EVENT_NAME" = "workflow_dispatch"
           elif [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             test "$GITHUB_EVENT_NAME" = "push"
-            test -f .github/production/DEPLOY-PRODUCTION
-            test "$(cat .github/production/DEPLOY-PRODUCTION)" = "DEPLOY-PRODUCTION"
+            marker_file="$GITHUB_WORKSPACE/.github/production/DEPLOY-PRODUCTION"
+            test -f "$marker_file"
+            test "$(cat "$marker_file")" = "DEPLOY-PRODUCTION"
             changed_files="$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" | sed '/^$/d')"
             test "$changed_files" = ".github/production/DEPLOY-PRODUCTION"
           else
