@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   CalendarDays,
+  Globe,
   Pencil,
   Plus,
   RefreshCw,
@@ -313,6 +314,24 @@ export function OperationsWorkspace({
                 )}
                 {(canSubmitCloseout || canReviewCloseout) && (item.status === "published" || item.status === "completed") && Date.parse(item.ends_at) <= Date.now() && (
                   <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setCloseoutEvent(item)} aria-label={"Open closeout for " + item.title}><ClipboardCheck size={14} />Closeout</button>
+                )}
+                {canManage && item.status === "draft" && (
+                  <button type="button" className="cmi-button cmi-button-primary" disabled={saving || Date.parse(item.ends_at) <= Date.now()} onClick={() => void (async () => {
+                    if (mutationInFlight.current || !window.confirm("Publish " + item.title + " on the public Events page? Visitors will be able to see its public details.")) return;
+                    mutationInFlight.current = true;
+                    setSaving(true); setError(""); setNotice("");
+                    try {
+                      await api.publishEvent(branchId, item.id);
+                      setNotice("Event published on the public Events page.");
+                      await loadRecords();
+                    } catch (cause) {
+                      if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired();
+                      else setError(errorMessage(cause));
+                    } finally {
+                      mutationInFlight.current = false;
+                      setSaving(false);
+                    }
+                  })()}><Globe size={14} />Publish publicly</button>
                 )}
                 {canManage && item.status === "draft" && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => beginEdit(item.id)} aria-label={"Edit " + item.title}><Pencil size={14} />Edit</button>}
                 {canManage && item.status === "draft" && <button type="button" className="cmi-button cmi-button-danger" onClick={() => void deleteRecord(item.id,item.title)} disabled={deletingId!==null} aria-label={"Delete " + item.title}>{deletingId===item.id ? "Deleting…" : <><Trash2 size={14} />Delete</>}</button>}
