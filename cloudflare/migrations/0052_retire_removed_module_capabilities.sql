@@ -30,11 +30,12 @@ SELECT CASE WHEN
     'content.manage.draft',
     'content.publish',
     'content.manage',
+    'event.registration.manage.scoped',
     'report.export.scoped',
     'report.read.scoped',
     'report.review.scoped',
     'report.submit.scoped'
-  )) = 18
+  )) = 19
 THEN 1 ELSE 0 END;
 
 UPDATE capability
@@ -54,6 +55,7 @@ WHERE code IN (
   'content.manage.draft',
   'content.publish',
   'content.manage',
+    'event.registration.manage.scoped',
   'report.export.scoped',
   'report.read.scoped',
   'report.review.scoped',
