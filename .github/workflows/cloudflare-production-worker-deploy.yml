@@ -128,8 +128,10 @@ jobs:
               (SELECT COUNT(DISTINCT aa.target_profile_id) FROM staff_access_audit aa
                 WHERE aa.action='account_deactivated'
                   AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset') AS owner_directed_targets,
-              (SELECT COUNT(*) FROM staff_profile s
-                WHERE s.deleted_at IS NOT NULL
+              (SELECT COUNT(DISTINCT s.id) FROM staff_profile s
+                JOIN staff_account_audit deletion_audit ON deletion_audit.target_profile_id=s.id
+                WHERE deletion_audit.action='account_deactivated'
+                  AND deletion_audit.reason='Owner-directed permanent account deletion; preserve ministry audit history.'
                   AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
                     AND aa.action='account_deactivated'
                     AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_deleted_profiles,
