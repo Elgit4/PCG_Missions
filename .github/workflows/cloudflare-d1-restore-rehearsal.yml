@@ -1,9 +1,9 @@
 name: Cloudflare D1 Restore and Authenticated API Rehearsal
 
+# Remote D1 creation, full migrations and browser acceptance consume the
+# account-wide daily row-write allowance. Keep this reusable for the guarded
+# production workflow, but never run it automatically on branch pushes.
 on:
-  push:
-    branches:
-      - fix/browser-acceptance-visible-overview
   workflow_call:
   workflow_dispatch:
 
