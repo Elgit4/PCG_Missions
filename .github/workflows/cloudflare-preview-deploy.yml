@@ -147,22 +147,22 @@ jobs:
             --branch "$PAGES_BRANCH" \
             --commit-hash "$GITHUB_SHA" \
             --commit-message "PCG Missions preview release $GITHUB_SHA"
-          echo "Deployed Pages preview and Functions only: https://migration-cloudflare-auth-co.pcg-missions.pages.dev"
+          echo "Deployed Pages preview and Functions only: https://migration-cloudflare-auth-co-ebot.pcg-missions.pages.dev"
 
       - name: Verify deployed preview health and anonymous boundaries
         shell: bash
         run: |
           set -euo pipefail
           url="https://pcg-missions-api-preview.pcg-missions-nonprod.workers.dev"
-          frontend_origin="https://migration-cloudflare-auth-co.pcg-missions.pages.dev"
+          frontend_origin="https://migration-cloudflare-auth-co-ebot.pcg-missions.pages.dev"
           health="$(curl --retry 3 --retry-delay 2 --retry-all-errors --fail --silent --show-error -H "Origin: $frontend_origin" -D /tmp/health.headers "$url/health")"
           echo "$health"
           grep -iq "^access-control-allow-origin: $frontend_origin" /tmp/health.headers
-          node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==52 || p.auth_configuration!=="ready") process.exit(1)' "$health"
-          pages_url="https://migration-cloudflare-auth-co.pcg-missions.pages.dev"
+          node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==53 || p.auth_configuration!=="ready") process.exit(1)' "$health"
+          pages_url="https://migration-cloudflare-auth-co-ebot.pcg-missions.pages.dev"
           curl --retry 3 --retry-delay 2 --retry-all-errors --fail --silent --show-error "$pages_url/" -o /tmp/pcg-preview-pages.html
           pages_health="$(curl --retry 3 --retry-delay 2 --retry-all-errors --fail --silent --show-error "$pages_url/api/v1/health")"
-          node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==52) process.exit(1)' "$pages_health"
+          node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==53) process.exit(1)' "$pages_health"
           pages_me_status="$(curl --silent --show-error -o /tmp/pages-me.json -w "%{http_code}" "$pages_url/api/v1/me")"
           test "$pages_me_status" = "401"
           echo "Pages preview and same-origin Worker health/anonymous boundary passed."
