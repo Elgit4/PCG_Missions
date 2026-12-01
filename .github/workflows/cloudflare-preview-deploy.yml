@@ -102,7 +102,7 @@ jobs:
           npm test
           npm run build
 
-      - name: Apply forward-only schema 52 to the isolated EU preview D1
+      - name: Apply forward-only schema 53 to the isolated EU preview D1
         shell: bash
         run: |
           set -euo pipefail
@@ -126,7 +126,7 @@ jobs:
           fi
 
       - name: Preflight Worker script write permission without changing traffic
-        run: npx wrangler versions upload --env preview --message "PCG Missions Better Auth schema 52 deployment preflight"
+        run: npx wrangler versions upload --env preview --message "PCG Missions Better Auth schema 53 deployment preflight"
 
       # BETTER_AUTH_SECRET was provisioned directly on the isolated preview Worker.
       # Keep it out of GitHub logs and repository configuration.
