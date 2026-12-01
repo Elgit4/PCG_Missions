@@ -13,6 +13,7 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         cls.production = (WORKFLOWS / "cloudflare-production-worker-deploy.yml").read_text(encoding="utf-8")
         cls.preview = (WORKFLOWS / "cloudflare-preview-deploy.yml").read_text(encoding="utf-8")
         cls.restore = (WORKFLOWS / "cloudflare-d1-restore-rehearsal.yml").read_text(encoding="utf-8")
+        cls.production_data_restore = (WORKFLOWS / "cloudflare-production-data-restore-rehearsal.yml").read_text(encoding="utf-8")
 
     def test_production_requires_full_restore_and_authenticated_acceptance(self):
         self.assertIn("uses: ./.github/workflows/cloudflare-d1-restore-rehearsal.yml", self.production)
@@ -38,6 +39,25 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn('if [ "$SCHEMA" = "53" ]', self.restore)
         self.assertIn('[ "$MIGRATIONS" = "53" ]', self.restore)
         self.assertIn("schema_version=53", self.restore)
+
+
+    def test_production_data_clone_rehearses_all_migrations_and_staff_deletion_before_restore(self):
+        workflow = self.production_data_restore
+        self.assertIn("d1 migrations apply", workflow)
+        self.assertIn("Number(row.schema_version)!==53", workflow)
+        self.assertIn("Number(r.schema_version)!==53", workflow)
+        self.assertIn("Number(r.migration_count)!==53", workflow)
+        self.assertIn("Preflight owner-directed deletion on the migrated production-data clone", workflow)
+        self.assertIn("Rehearse the exact owner-directed permanent-deletion SQL on the clone", workflow)
+        self.assertIn("--file scripts/reconcile_owner_directed_staff_cleanup.sql", workflow)
+        self.assertIn("staff_account_deletion_audit", workflow)
+        self.assertIn("credentials_remaining:0", workflow)
+        self.assertIn("profile_pii_remaining:0", workflow)
+        self.assertIn("auth_pii_remaining:0", workflow)
+        self.assertIn("invitation_pii_remaining:0", workflow)
+        self.assertIn("PRAGMA foreign_key_check", workflow)
+        self.assertLess(workflow.index("d1 migrations apply"), workflow.index("Rehearse the exact owner-directed permanent-deletion SQL on the clone"))
+        self.assertLess(workflow.index("Rehearse the exact owner-directed permanent-deletion SQL on the clone"), workflow.index("Capture clone bookmark, write a controlled probe, restore and recheck"))
 
     def test_production_preflight_accepts_schema_53_as_the_latest_release_candidate(self):
         self.assertIn("[45, 46, 47, 48, 49, 50, 51, 52, 53]", self.production)
