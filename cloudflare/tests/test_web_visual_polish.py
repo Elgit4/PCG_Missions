@@ -9,6 +9,7 @@ WEB_SRC = ROOT / "web" / "src"
 STYLE_FILES = (
     WEB_SRC / "ui-refresh.css",
     WEB_SRC / "production-polish.css",
+    WEB_SRC / "mobile-workspace-stability.css",
 )
 
 
@@ -58,6 +59,35 @@ class WebVisualPolishTests(unittest.TestCase):
             'import "../production.css";',
             'import "./ui-refresh.css";',
             'import "./production-polish.css";',
+        )
+        positions = [main.index(item) for item in imports]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_mobile_workspace_uses_document_scroll_compact_header_and_fixed_navigation(self):
+        mobile = (WEB_SRC / "mobile-workspace-stability.css").read_text(encoding="utf-8")
+        self.assertIn("@media (max-width: 820px)", mobile)
+        self.assertIn("height: auto !important;", mobile)
+        self.assertIn("overflow: visible !important;", mobile)
+        self.assertIn("grid-template-areas:", mobile)
+        self.assertIn("position: fixed !important;", mobile)
+        self.assertIn("position: sticky !important;", mobile)
+        self.assertIn(".cmi-mobile-nav", mobile)
+        self.assertIn("safe-area-inset-bottom", mobile)
+        self.assertIn("overscroll-behavior: contain", mobile)
+        self.assertNotRegex(mobile, re.compile(r"backdrop-filter\\s*:", re.IGNORECASE))
+        self.assertNotRegex(mobile, re.compile(r"(?:linear|radial|conic)-gradient\\s*\\(", re.IGNORECASE))
+
+    def test_mobile_workspace_layer_is_the_last_application_stylesheet(self):
+        main = (WEB_SRC / "main.tsx").read_text(encoding="utf-8")
+        imports = (
+            'import "./styles.css";',
+            'import "../production.css";',
+            'import "./ui-refresh.css";',
+            'import "./production-polish.css";',
+            'import "./frontend-system.css";',
+            'import "./workspace-layout-polish.css";',
+            'import "./sidebar-redesign.css";',
+            'import "./mobile-workspace-stability.css";',
         )
         positions = [main.index(item) for item in imports]
         self.assertEqual(positions, sorted(positions))
