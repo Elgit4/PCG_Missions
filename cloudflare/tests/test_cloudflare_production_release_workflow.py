@@ -135,6 +135,20 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertNotIn("Number(row.team_leader_roles)!==1", workflow)
         self.assertIn("idempotent owner-directed deletion reconciliation", workflow)
 
+    def test_final_production_deletion_gate_accepts_pending_or_already_reconciled_team_leader(self):
+        workflow = self.production
+        step = workflow.split(
+            "- name: Permanently delete owner-directed staff credentials and anonymize identities",
+            1,
+        )[1].split("- name: Verify production D1 write budget for Better Auth session storage", 1)[0]
+        self.assertIn("const teamLeaderRoles = Number(row?.owner_directed_team_leader_roles)", step)
+        self.assertIn("![0, 1].includes(teamLeaderRoles)", step)
+        self.assertIn("deletionAudits + teamLeaderRoles !== 2", step)
+        self.assertIn("roleRevocationAudits + teamLeaderRoles !== 1", step)
+        self.assertIn("owner_directed_deletion_audits", step)
+        self.assertIn("owner_directed_role_revocation_audits", step)
+        self.assertNotIn("Number(row.owner_directed_team_leader_roles) !== 1", step)
+
     def test_production_cron_verification_reads_cloudflare_schedules_envelope(self):
         self.assertIn("const schedules = response?.result?.schedules", self.production)
         self.assertIn("!Array.isArray(schedules)", self.production)
