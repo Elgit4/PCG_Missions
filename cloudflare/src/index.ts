@@ -3984,7 +3984,7 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     const replay=await eventReceiptReplay(env,eventId,"event_checkin",key,digest,requestId,origin);
     if(replay instanceof Response) return replay;
     if(replay){
-      const checkin=await env.DB.prepare("SELECT id,event_id,branch_id,registration_id,attendee_name_snapshot,checked_in_at,source FROM event_checkin WHERE id=?")
+      const checkin=await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,checked_in_at,source FROM event_checkin WHERE id=?")
         .bind(replay.resource_id).first();
       return json(200,{data:{checkin,replayed:true,response_status:replay.response_status}},requestId,origin);
     }
@@ -4005,7 +4005,7 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
       if(msg.includes("UNIQUE")) return json(409,{ok:false,error:{code:"ATTENDANCE_ALREADY_RECORDED"}},requestId,origin);
       throw error;
     }
-    const checkin=await env.DB.prepare("SELECT id,event_id,branch_id,registration_id,attendee_name_snapshot,checked_in_at,source FROM event_checkin WHERE id=?")
+    const checkin=await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,checked_in_at,source FROM event_checkin WHERE id=?")
       .bind(id).first();
     return json(201,{data:{checkin,replayed:false,response_status:201}},requestId,origin);
   }
