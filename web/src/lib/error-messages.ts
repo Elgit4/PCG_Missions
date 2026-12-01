@@ -31,6 +31,11 @@ export function formatApplicationError(error: unknown, fallback = "We couldn't c
     if (error.code === "STAFF_INVITATION_EMAIL_FAILED") return withReference("The staff account was created, but the invitation email wasn't delivered. Don't create the account again. Check the Staff list and resolve the email delivery issue before retrying.", reference);
     if (error.code === "AUTH_EMAIL_NOT_CONFIGURED") return withReference("Staff invitations are temporarily unavailable because email delivery hasn't been configured. No account was created.", reference);
     if (error.code === "STAFF_PROFILE_NOT_FOUND") return withReference("This account hasn't been set up for PCG Missions. Contact an authorised church administrator.", reference);
+    if (error.code === "STAFF_HAS_ACTIVE_RESPONSIBILITIES") return withReference("Reassign or formally close this staff member's open follow-up/contact work, event duties and sensitive-care assignments before deleting the account.", reference);
+    if (error.code === "STAFF_ACTIVE_IN_OTHER_BRANCHES") return withReference("This staff member still has an active role in another branch. Resolve that branch's access before deleting the account.", reference);
+    if (error.code === "LAST_ACTIVE_ADMIN_PASTOR_CANNOT_BE_DELETED") return withReference("The last active Admin/Pastor in a branch cannot be deleted. Appoint and approve another Admin/Pastor first.", reference);
+    if (error.code === "STAFF_ACCOUNT_ALREADY_DELETED") return withReference("This staff account has already been deleted.", reference);
+    if (error.code === "STAFF_ACCOUNT_DELETE_BLOCKED") return withReference("The account could not be deleted because a security or data-integrity safeguard blocked the operation. Refresh the staff list and try again, or resolve the reported access restriction first.", reference);
     if (error.code === "STAFF_ACCOUNT_NOT_ACTIVE") return withReference("This staff account is inactive. Contact an authorised church administrator.", reference);
     if (error.code === "NO_ACTIVE_BRANCH") return withReference("Your account doesn't have an active branch assignment. Contact an authorised church administrator.", reference);
     if (error.code === "PASSWORD_SETUP_EXPIRED") return withReference("Your temporary password has expired. Request a new password reset from the church administrator.", reference);
