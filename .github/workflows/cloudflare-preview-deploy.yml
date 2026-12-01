@@ -120,9 +120,6 @@ jobs:
       # BETTER_AUTH_SECRET was provisioned directly on the isolated preview Worker.
       # Keep it out of GitHub logs and repository configuration.
 
-      - name: Deploy Better Auth Worker to preview only
-        run: npx wrangler deploy --env preview
-
       - name: Build and test the Pages frontend for the preview release
         working-directory: web
         run: |
@@ -132,6 +129,9 @@ jobs:
           npm run lint
           npm test
           npm run build
+
+      - name: Deploy Better Auth Worker to preview only
+        run: npx wrangler deploy --env preview
 
       - name: Deploy the matching Pages build and Functions to the non-production preview branch
         working-directory: web
