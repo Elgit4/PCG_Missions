@@ -4473,3 +4473,13 @@ html, body, #root { max-width: 100%; overflow-x: clip; }
   --cmi-muted: #52647d;
   --cmi-brand-accent: #a62f42;
 }
+
+/* The real navigation toggle is the Telegram sidebar layout control. */
+.cmi-sidebar-layout-toggle {
+  width: 34px !important;
+  height: 34px !important;
+  min-width: 34px !important;
+  min-height: 34px !important;
+  padding: 5px !important;
+  border-radius: 9px !important;
+}
