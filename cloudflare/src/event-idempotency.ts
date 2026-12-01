@@ -40,3 +40,10 @@ export function digestBytesEqual(stored: unknown, expected: Uint8Array): boolean
   }
   return difference === 0;
 }
+
+/** Copy a digest into an exact-sized ArrayBuffer for the D1 BLOB binding API. */
+export function digestArrayBuffer(digest: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(digest.byteLength);
+  copy.set(digest);
+  return copy.buffer;
+}
