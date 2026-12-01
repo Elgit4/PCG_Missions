@@ -120,5 +120,16 @@ class WebVisualPolishTests(unittest.TestCase):
             self.assertNotIn(term.casefold(), source.casefold(), term)
 
 
+
+    def test_theme_aware_desktop_sidebar_and_consistent_card_elevation(self):
+        mobile = (ROOT / "web/src/mobile-workspace-stability.css").read_text()
+        self.assertIn("@media (min-width: 821px)", mobile)
+        self.assertIn('html[data-theme="dark"] .cmi-telegram-shell .cmi-telegram-sidebar', mobile)
+        self.assertIn("var(--cmi-shadow-panel)", mobile)
+        self.assertIn("--cmi-shadow-soft: 0 5px 18px", mobile)
+        self.assertIn("html:not([data-theme=\"dark\"])", mobile)
+        self.assertIn("grid-template-columns: minmax(0, 1fr) !important", mobile)
+        self.assertIn("overflow-x: auto", mobile)
+
 if __name__ == "__main__":
     unittest.main()
