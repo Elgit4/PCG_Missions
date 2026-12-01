@@ -152,8 +152,9 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
   } | null>(null);
   const [credentialCopied, setCredentialCopied] = useState(false);
   const [showMobileMore, setShowMobileMore] = useState(false);
-  const [staffStatusEdit, setStaffStatusEdit] = useState<{ profileId: string; nextStatus: "active" | "inactive" } | null>(null);
-  const [staffStatusReason, setStaffStatusReason] = useState("");
+  const [staffDeleteEdit, setStaffDeleteEdit] = useState<{ profileId: string; fullName: string } | null>(null);
+  const [staffDeleteReason, setStaffDeleteReason] = useState("");
+  const [staffDeleteConfirmation, setStaffDeleteConfirmation] = useState("");
   const [roleAction, setRoleAction] = useState<{
     profileId: string;
     action: "assign" | "revoke" | "elevate" | "revoke_admin";
@@ -313,8 +314,9 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     setStaffMembers([]);
     setTeams([]);
     setShowStaffForm(false);
-    setStaffStatusEdit(null);
-    setStaffStatusReason("");
+    setStaffDeleteEdit(null);
+    setStaffDeleteReason("");
+    setStaffDeleteConfirmation("");
     setResetReasons({});
     setLoadError("Your staff session has expired. Please sign in again.");
     setActionError("");
@@ -537,36 +539,33 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     }
   };
 
-  const updateStaffAccountStatus = async (event: FormEvent<HTMLFormElement>) => {
+  const deleteStaffAccount = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const target = staffDeleteEdit;
     if (
-      staffMutationInFlight.current || !staffStatusEdit || !branchId ||
+      staffMutationInFlight.current || !target || !branchId ||
       !canManageStaffAccounts || saving
     ) return;
-    const reason = staffStatusReason.trim();
+    const reason = staffDeleteReason.trim();
     if (reason.length < 10 || reason.length > 500) {
       setActionError("Provide an audit reason between 10 and 500 characters.");
+      return;
+    }
+    if (staffDeleteConfirmation !== "DELETE") {
+      setActionError("Type DELETE exactly to confirm permanent removal.");
       return;
     }
     staffMutationInFlight.current = true;
     setSaving(true); setActionError(""); setActionNotice("");
     try {
-      const result = await api.setStaffAccountStatus(
-        staffStatusEdit.profileId,
-        branchId,
-        staffStatusEdit.nextStatus,
-        reason,
+      await api.deleteStaffAccount(target.profileId, branchId, reason);
+      setStaffMembers((members) => members.filter((member) => member.id !== target.profileId));
+      setActionNotice(
+        `${target.fullName} was deleted. Sign-in credentials and personal details were removed; ministry history remains anonymized.`,
       );
-      setStaffMembers((members) => members.map((member) =>
-        member.id === staffStatusEdit.profileId
-          ? { ...member, account_status: result.data.account_status }
-          : member
-      ));
-      setActionNotice(result.data.account_status === "inactive"
-        ? "Staff account deactivated. Their application access has been revoked."
-        : "Staff account reactivated. They can sign in again.");
-      setStaffStatusEdit(null);
-      setStaffStatusReason("");
+      setStaffDeleteEdit(null);
+      setStaffDeleteReason("");
+      setStaffDeleteConfirmation("");
     } catch (error) { handleActionError(error); }
     finally {
       staffMutationInFlight.current = false;
@@ -1108,10 +1107,12 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
                   )}
                 </div>
                 <span className={member.account_status === "active" ? "cmi-task-status status-open" : "cmi-task-status status-cancelled"}>{member.account_status === "active" ? "Active" : "Inactive"}</span>
-                {canManageStaffAccounts && member.id !== session.staff.id && <button type="button" className="cmi-button cmi-button-secondary cmi-staff-status-action" onClick={() => { setStaffStatusEdit({ profileId: member.id, nextStatus: member.account_status === "active" ? "inactive" : "active" }); setStaffStatusReason(""); setActionError(""); }}>{member.account_status === "active" ? "Deactivate" : "Reactivate"}</button>}
-                {staffStatusEdit?.profileId === member.id && <form className="cmi-staff-status-form" onSubmit={updateStaffAccountStatus}>
-                  <label>Reason for {staffStatusEdit.nextStatus === "inactive" ? "deactivation" : "reactivation"}<textarea value={staffStatusReason} onChange={(event) => setStaffStatusReason(event.target.value)} minLength={10} maxLength={500} rows={2} required placeholder="Enter the authorisation or operational reason (10–500 characters)." /></label>
-                  <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => { setStaffStatusEdit(null); setStaffStatusReason(""); }}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={saving}>{saving ? "Saving…" : "Confirm " + (staffStatusEdit.nextStatus === "inactive" ? "deactivation" : "reactivation")}</button></div>
+                {canManageStaffAccounts && member.id !== session.staff.id && <button type="button" className="cmi-button cmi-button-secondary cmi-staff-status-action" onClick={() => { setStaffDeleteEdit({ profileId: member.id, fullName: member.full_name }); setStaffDeleteReason(""); setStaffDeleteConfirmation(""); setActionError(""); }}>Delete</button>}
+                {staffDeleteEdit?.profileId === member.id && <form className="cmi-staff-status-form" onSubmit={deleteStaffAccount}>
+                  <p className="cmi-scope-note"><strong>Permanent deletion:</strong> removes this person's sign-in access, password credentials, email, phone number and pending notifications. Historical ministry and audit records remain under an anonymized staff reference. Reassign or close their active work before continuing. This cannot be undone.</p>
+                  <label>Reason for permanent deletion<textarea value={staffDeleteReason} onChange={(event) => setStaffDeleteReason(event.target.value)} minLength={10} maxLength={500} rows={2} required placeholder="Record the authorised reason for deleting this staff account (10–500 characters)." /></label>
+                  <label>Type DELETE to confirm<input value={staffDeleteConfirmation} onChange={(event) => setStaffDeleteConfirmation(event.target.value)} autoComplete="off" spellCheck={false} required /></label>
+                  <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => { setStaffDeleteEdit(null); setStaffDeleteReason(""); setStaffDeleteConfirmation(""); }}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={saving || staffDeleteConfirmation !== "DELETE"}>{saving ? "Deleting…" : "Permanently delete account"}</button></div>
                 </form>}
               </article>)}
               {!staffMembers.length && !loading && <p className="cmi-empty-row">No staff accounts are available in this workspace yet.</p>}
