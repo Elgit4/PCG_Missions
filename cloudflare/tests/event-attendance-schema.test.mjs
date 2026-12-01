@@ -32,3 +32,12 @@ test("direct attendance remains branch-scoped, idempotent and protected by the D
   assert.doesNotMatch(worker, /parts\[4\]==="registrations"/);
   assert.doesNotMatch(worker, /parts\[4\]==="staff-registration"/);
 });
+
+test("public event publication is an explicit, authorised transition from a private draft", () => {
+  const publish = worker.match(/if\(parts\.length===5&&parts\[4\]==="publish"&&request\.method==="POST"\)\{([\s\S]*?)\n  \}/);
+  assert.ok(publish, "public event publishing endpoint must exist");
+  assert.match(publish[1], /eventHasScopedGrant\(context,"events\.manage","branch"\)/);
+  assert.match(publish[1], /event\.status!=="draft"\|\|event\.visibility!=="private"/);
+  assert.match(publish[1], /status='published',visibility='public'/);
+  assert.match(publish[1], /ends_at>\?/);
+});
