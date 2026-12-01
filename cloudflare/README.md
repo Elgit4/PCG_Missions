@@ -1,7 +1,11 @@
 # PCG Missions — Cloudflare Runtime
 
-**Runtime snapshot:** 1 December 2026  
+**Runtime snapshot:** 1 December 2026 (09:25 UTC)  
 **Current scope authority:** [Document 49 — Owner-Directed Product Scope](../docs/49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md)
+
+> **Release checkpoint:** PR [#222](https://github.com/Elgit4/PCG_Missions/pull/222) merged the retained core, scope retirement, direct event attendance, and preview-only SMS sandbox into `main` at 08:40 UTC. Its frontend, web, and Cloudflare D1 Foundation checks passed. The preview Worker is deployed from the merged source and preview D1 has schema 52 / 52 migration records. The Pages preview is still an older 29 November build (`b2f748e7`), so the current Worker and Pages preview are **not yet a verified matching release pair**. The full isolated schema-52 authenticated API/browser rehearsal is running under [workflow run 46615994823](https://github.com/Elgit4/PCG_Missions/actions/runs/46615994823); do not report it as passed until the restore/cleanup job completes successfully.
+>
+> **Production remains unchanged:** production D1 is schema 45 / 45 migration records; the production Worker and Pages have not been promoted to PR #222. Automatic Pages production deployment is disabled, and the guarded `DEPLOY-PRODUCTION` workflow has not been authorized. SMS, email and push production dispatch remain disabled. Scheduled reminders are not live: Cloudflare currently reports no Cron schedules on the deployed preview or production Worker, despite a production Cron declaration in the source config.
 
 PCG Missions runs on Cloudflare Pages, a Cloudflare Worker, Cloudflare D1 and private Cloudflare Workers KV. Better Auth manages staff authentication. This is the active runtime reference; Supabase and Vercel deployment instructions in older documentation are historical.
 
@@ -9,18 +13,19 @@ PCG Missions runs on Cloudflare Pages, a Cloudflare Worker, Cloudflare D1 and pr
 
 | Component | Production | Isolated preview |
 |---|---|---|
-| Pages | pcg-missions.pages.dev | Migration candidate Pages deployment |
-| Pages production branch | main | Migration/preview branch |
-| API Worker | pcg-missions-api-production | pcg-missions-api-preview |
+| Pages | `pcg-missions.pages.dev`; latest recorded deployment `026ff1cf` (25 Nov, older main commit) | `b2f748e7.pcg-missions.pages.dev` (29 Nov feature-branch build; not PR #222) |
+| Pages production branch | main; automatic production deployment disabled | Preview build currently older than the merged Worker |
+| API Worker | pcg-missions-api-production; not promoted to PR #222 | pcg-missions-api-preview; merged-source deployment at 08:41 UTC on 1 Dec |
 | Authentication | Better Auth on Worker | Better Auth on Worker |
 | Database | pcg-missions-production | pcg-missions-migration-test |
 | D1 jurisdiction | EU | EU |
-| D1 schema verified read-only (29 Nov) | **45** | **51** |
-| Migration ledger verified read-only (29 Nov) | 45 migrations | 51 migrations |
+| D1 schema verified read-only (1 Dec) | **45** | **52** |
+| Migration ledger verified read-only (1 Dec) | 45 migrations | 52 migrations |
+| Deployed Cron schedules (1 Dec) | **None reported** | **None reported** |
 
 Production and preview are separate environments. The production Worker is bound to production D1; the preview Worker uses isolated preview D1. Production Pages points to the production Worker, while preview Pages points to the preview Worker.
 
-The shared EU preview D1 was last verified at schema 51 with migrations 0050 and 0051 applied. Those Arkesel sandbox migrations and Worker changes are merged to main. Migration 0052 retires removed module capabilities while preserving their catalogue rows and historical grants; it advances schema 51 to 52 and remains source-only until the isolated preview release workflow applies it and its health/restore checks pass. Production D1 remains at schema 45. Preserve the forward-only migration order; never force, reverse or manually skip a migration.
+The shared EU preview D1 is verified at schema 52 with all 52 migration records. Migration 0052 retires removed module capabilities while preserving catalogue rows and historical role grants. Production D1 remains at schema 45. Preserve the forward-only migration order; never force, reverse or manually skip a migration.
 
 Automatic Pages production deployment is disabled. The guarded production workflow controls the reviewed Worker/Pages release.
 
@@ -60,7 +65,7 @@ Private notifications are not church-wide announcements. Event date/time fields 
 
 Production D1 was checked read-only on 29 November 2026 and remains on schema 45. The production release workflow is forward-only and guarded. It performs environment/roster preflight, validates the current migration chain, requires successful isolated restore and authenticated acceptance checks, applies pending migrations, deploys the Worker/Pages and runs production smoke tests.
 
-The workflow requires the exact owner confirmation token for manual production release or the one-file production authorization marker on main. Do not dispatch it, create the marker or change production secrets as part of PR #218 cleanup.
+The workflow requires the exact owner confirmation token for manual production release or the one-file production authorization marker on main. Do not dispatch it, create the marker or change production secrets as part of routine PR cleanup. Production promotion requires the exact owner authorization and all release gates.
 
 A preview deployment, green CI run, healthy Worker or passing migration replay is not a substitute for authenticated end-to-end acceptance or production approval.
 
@@ -110,4 +115,5 @@ The `sms.sandbox.test` capability is restricted to branch-scoped Admin/Pastor an
 - [Operations runbook](./OPERATIONS_RUNBOOK.md)
 - [Production cutover readiness](../docs/PRODUCTION_CUTOVER_READINESS_2026-11-24.md)
 - [Owner-directed scope baseline](../docs/49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md)
-- [Scope simplification PR #218](https://github.com/Elgit4/PCG_Missions/pull/218)
+- [Integrated retained-core PR #222](https://github.com/Elgit4/PCG_Missions/pull/222)
+- [Direct-attendance acceptance fix PR #223](https://github.com/Elgit4/PCG_Missions/pull/223)
