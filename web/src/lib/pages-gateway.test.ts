@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { onRequest } from "../../functions/api/[[path]]";
+import { onRequest as onApiMiddlewareRequest } from "../../functions/api/_middleware";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -56,6 +57,30 @@ describe("Cloudflare Pages same-origin API gateway", () => {
     expect(setCookies[0]).toContain("HttpOnly");
     expect(setCookies[1]).toContain("better-auth.session_token_expires_at=opaque-expiry");
     expect(response.headers.get("cache-control")).toBe("no-store, max-age=0");
+  });
+
+  it("forwards the trusted Cloudflare client IP through the live API middleware", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await onApiMiddlewareRequest({
+      request: new Request("https://pcg-missions.pages.dev/api/v1/auth/password-reset-requests", {
+        method: "POST",
+        headers: {
+          origin: "https://pcg-missions.pages.dev",
+          "content-type": "application/json",
+          "cf-connecting-ip": "203.0.113.45",
+        },
+        body: JSON.stringify({ email: "qa@example.test" }),
+      }),
+      env: { PCG_MISSIONS_API_ORIGIN: "https://pcg-missions-api-preview.pcg-missions-nonprod.workers.dev" },
+      next: async () => new Response(null, { status: 404 }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(new Headers(init.headers).get("cf-connecting-ip")).toBe("203.0.113.45");
   });
 
   it("rejects a cross-origin browser request before calling the API Worker", async () => {
