@@ -151,6 +151,19 @@ test("direct staff account provisioning rejects anonymous requests before databa
   assert.equal(calls.length, 0);
 });
 
+test("permanent staff account deletion rejects anonymous requests before database access", async () => {
+  const { env, calls } = fakeEnv();
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/staff/20000000-0000-4000-8000-000000000002", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason: "Approved permanent removal of this staff account" }),
+  }), env);
+  const payload = await response.json();
+  assert.equal(response.status, 401);
+  assert.equal(payload.error.code, "UNAUTHENTICATED");
+  assert.equal(calls.length, 0);
+});
+
 test("legacy staff invitation endpoints are permanently disabled", async () => {
   const { env, calls } = fakeEnv();
   const response = await worker.fetch(new Request("https://worker.example/api/v1/staff/invitations/accept", {
