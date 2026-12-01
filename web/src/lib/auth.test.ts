@@ -77,12 +77,23 @@ describe("Cloudflare Better Auth browser client", () => {
   it("signs out through Better Auth", async () => {
     const fetcher = vi.fn(async (..._args: Parameters<typeof fetch>) => new Response(JSON.stringify({ success: true }), { status: 200 }));
     const client = new PcgAuthClient(fetcher as typeof fetch);
-    await client.signOut();
+    await expect(client.signOut()).resolves.toEqual({ serverRevoked: true, deviceCookieCleared: true });
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/auth/sign-out");
     expect(init.method).toBe("POST");
     expect(new Headers(init.headers).get("Content-Type")).toBe("application/json");
     expect(JSON.parse(String(init.body))).toEqual({});
+  });
+
+  it("reports a device-only sign-out fallback without claiming server revocation", async () => {
+    const fetcher = vi.fn(async (..._args: Parameters<typeof fetch>) => new Response(JSON.stringify({
+      ok: true,
+      session_revoked: false,
+      device_cookie_cleared: true,
+      error: { code: "SESSION_REVOCATION_DEFERRED" },
+    }), { status: 202 }));
+    const client = new PcgAuthClient(fetcher as typeof fetch);
+    await expect(client.signOut()).resolves.toEqual({ serverRevoked: false, deviceCookieCleared: true });
   });
 
   it("surfaces a failed server sign-out instead of pretending the HttpOnly session was cleared", async () => {
