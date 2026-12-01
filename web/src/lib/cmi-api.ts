@@ -131,6 +131,7 @@ export interface EventCheckinRecord {
 }
 export interface EventAttendanceWorkspace {
   attendance: EventCheckinRecord[];
+  total_count: number;
 }
 export interface EventAttendanceResult {
   checkin: EventCheckinRecord;
