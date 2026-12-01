@@ -350,6 +350,8 @@ jobs:
 
       - name: Verify Pages upload permission with a non-production preflight deployment
         working-directory: web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
         run: |
           ../cloudflare/node_modules/.bin/wrangler pages project list
           ../cloudflare/node_modules/.bin/wrangler pages deploy dist \
@@ -664,6 +666,8 @@ jobs:
 
       - name: Deploy reviewed frontend and Pages Functions to production
         working-directory: web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
         run: |
           ../cloudflare/node_modules/.bin/wrangler pages deploy dist \
             --project-name pcg-missions \
