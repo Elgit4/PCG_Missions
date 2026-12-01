@@ -1,0 +1,72 @@
+name: PCG Missions Cloudflare Preview Runtime Smoke
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/cloudflare-preview-runtime-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pcg-missions-preview-runtime-smoke
+  cancel-in-progress: false
+
+jobs:
+  verify-preview-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WORKER_URL: https://pcg-missions-api-preview.pcg-missions-nonprod.workers.dev
+      PAGES_URL: https://migration-cloudflare-auth-co-ebot.pcg-missions.pages.dev
+    steps:
+      - name: Verify direct preview Worker health and schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          health="$(curl --retry 3 --retry-delay 2 --retry-all-errors --fail --silent --show-error "$WORKER_URL/health")"
+          printf '%s\n' "$health"
+          node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==52 || p.auth_configuration!=="ready") process.exit(1)' "$health"
+
+      - name: Verify published Pages preview and same-origin API health
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --retry 3 --retry-delay 2 --retry-all-errors --fail --silent --show-error "$PAGES_URL/" -o /tmp/pcg-preview-index.html
+          grep -q "PCG Missions" /tmp/pcg-preview-index.html
+          pages_health="$(curl --retry 3 --retry-delay 2 --retry-all-errors --fail --silent --show-error "$PAGES_URL/api/v1/health")"
+          printf '%s\n' "$pages_health"
+          node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==52) process.exit(1)' "$pages_health"
+
+      - name: Verify anonymous and provider boundaries through Pages
+        shell: bash
+        run: |
+          set -euo pipefail
+          me_status="$(curl --silent --show-error --output /tmp/pcg-preview-me.json --write-out "%{http_code}" "$PAGES_URL/api/v1/me")"
+          test "$me_status" = "401"
+          node -e 'const p=JSON.parse(require("node:fs").readFileSync("/tmp/pcg-preview-me.json","utf8")); if(p.error?.code!=="UNAUTHENTICATED") process.exit(1)'
+
+          provider_status="$(curl --silent --show-error --output /tmp/pcg-preview-provider.json --write-out "%{http_code}" "$PAGES_URL/api/v1/sms/provider-check")"
+          test "$provider_status" = "401"
+          node -e 'const p=JSON.parse(require("node:fs").readFileSync("/tmp/pcg-preview-provider.json","utf8")); if(p.error?.code!=="UNAUTHENTICATED") process.exit(1)'
+
+          session_status="$(curl --silent --show-error --output /tmp/pcg-preview-session.json --write-out "%{http_code}" "$PAGES_URL/api/auth/get-session")"
+          test "$session_status" = "200"
+          node -e 'const p=JSON.parse(require("node:fs").readFileSync("/tmp/pcg-preview-session.json","utf8")); if(p?.session && p.session.user) process.exit(1)'
+
+      - name: Verify trusted-origin CORS and authentication preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error --output /tmp/pcg-preview-preflight.body --write-out "%{http_code}" \
+            -X OPTIONS "$WORKER_URL/api/auth/sign-in/email" \
+            -H "Origin: $PAGES_URL" \
+            -H "Access-Control-Request-Method: POST" \
+            -H "Access-Control-Request-Headers: content-type" \
+            -D /tmp/pcg-preview-preflight.headers)"
+          test "$status" = "204"
+          grep -iq "^access-control-allow-origin: $PAGES_URL" /tmp/pcg-preview-preflight.headers
+          echo "Cloudflare preview Pages/Worker pairing, schema 52 health, same-origin proxy, anonymous denials, provider gate, session endpoint and trusted-origin CORS passed."
