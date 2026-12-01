@@ -13,6 +13,7 @@ on:
       - "cloudflare/tests/**"
       - "cloudflare/package.json"
       - "cloudflare/wrangler.toml"
+      - "web/**"
       - ".github/workflows/cloudflare-preview-deploy.yml"
   workflow_dispatch:
 
@@ -91,6 +92,16 @@ jobs:
           if-no-files-found: error
           retention-days: 2
 
+      - name: Build and test the Pages frontend for the preview release
+        working-directory: web
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
+
       - name: Apply forward-only schema 52 to the isolated EU preview D1
         shell: bash
         run: |
@@ -119,16 +130,6 @@ jobs:
 
       # BETTER_AUTH_SECRET was provisioned directly on the isolated preview Worker.
       # Keep it out of GitHub logs and repository configuration.
-
-      - name: Build and test the Pages frontend for the preview release
-        working-directory: web
-        run: |
-          set -euo pipefail
-          npm ci --no-audit --no-fund
-          npm run typecheck
-          npm run lint
-          npm test
-          npm run build
 
       - name: Deploy Better Auth Worker to preview only
         run: npx wrangler deploy --env preview
