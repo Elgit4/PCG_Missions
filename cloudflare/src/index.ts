@@ -3539,7 +3539,7 @@ async function eventOperationContext(request: Request, env: Env, branchId: strin
   const context=await resolveStaffContext(request,env);
   if(context.state!=="authenticated") return {response:mapCapabilityFailure(context.state,requestId,origin)} as const;
   if(!context.activeBranch||context.activeBranch.branchId!==branchId) return {response:json(403,{ok:false,error:{code:"BRANCH_NOT_AUTHORIZED"}},requestId,origin)} as const;
-  const event=await env.DB.prepare("SELECT id,branch_id,title,starts_at,ends_at,status,visibility,registration_state,capacity FROM event WHERE id=? AND branch_id=?").bind(eventId,branchId).first<Record<string,unknown>>();
+  const event=await env.DB.prepare("SELECT id,branch_id,title,starts_at,ends_at,status,visibility FROM event WHERE id=? AND branch_id=?").bind(eventId,branchId).first<Record<string,unknown>>();
   if(!event) return {response:json(404,{ok:false,error:{code:"EVENT_NOT_FOUND"}},requestId,origin)} as const;
   return {context,event} as const;
 }
@@ -3552,19 +3552,19 @@ function eventHasScopedGrant(
   return !!context.activeBranch?.capabilities.some(grant => grant.code===code && grant.scopeMode===scopeMode);
 }
 
-async function eventAssignmentAllows(env:Env,context:Extract<Awaited<ReturnType<typeof resolveStaffContext>>,{state:"authenticated"}>,eventId:string,branchId:string,now:string,operation:"register"|"checkin"):Promise<boolean>{
+async function eventAssignmentAllows(env:Env,context:Extract<Awaited<ReturnType<typeof resolveStaffContext>>,{state:"authenticated"}>,eventId:string,branchId:string,now:string):Promise<boolean>{
   const branchGrant=context.activeBranch?.capabilities.some(c=>
     c.code==="events.manage"&&c.scopeMode==="branch"
   );
   if(branchGrant) return true;
-  const roles=operation==="register"?["owner","organizer"]:["owner","organizer","checkin"];
-  const staffMarks=roles.map(()=>"?").join(",");
+  const staffRoles=["owner","organizer","checkin"];
+  const staffMarks=staffRoles.map(()=>"?").join(",");
   const staff=await env.DB.prepare(`SELECT 1 AS allowed FROM event_staff_assignment
     WHERE event_id=? AND branch_id=? AND staff_auth_user_id=? AND assignment_role IN (${staffMarks})
       AND revoked_at IS NULL AND starts_at<=? AND (ends_at IS NULL OR ends_at>?) LIMIT 1`)
-    .bind(eventId,branchId,context.staff.userId,...roles,now,now).first<{allowed:number}>();
+    .bind(eventId,branchId,context.staff.userId,...staffRoles,now,now).first<{allowed:number}>();
   if(staff) return true;
-  const teamRoles=operation==="register"?["organizer","ushering"]:["organizer","ushering"];
+  const teamRoles=["organizer","ushering"];
   const teamMarks=teamRoles.map(()=>"?").join(",");
   const team=await env.DB.prepare(`SELECT 1 AS allowed FROM event_team_assignment eta
     JOIN staff_team_membership stm ON stm.team_id=eta.team_id AND stm.branch_id=eta.branch_id
@@ -3573,8 +3573,7 @@ async function eventAssignmentAllows(env:Env,context:Extract<Awaited<ReturnType<
       AND eta.starts_at<=? AND (eta.ends_at IS NULL OR eta.ends_at>?)
       AND stm.starts_at<=? AND (stm.ends_at IS NULL OR stm.ends_at>?) LIMIT 1`)
     .bind(eventId,branchId,context.staff.profileId,...teamRoles,now,now,now,now).first<{allowed:number}>();
-  if(team) return true;
-  return false;
+  return !!team;
 }
 async function eventDigest(value:unknown):Promise<Uint8Array>{
   const bytes=new TextEncoder().encode(JSON.stringify(value,Object.keys(value as object).sort()));
@@ -3643,8 +3642,8 @@ async function serveSignedEventMedia(request:Request,env:Env,requestId:string,or
   return new Response(request.method==="HEAD"?null:stored.value,{status:200,headers});
 }
 async function handleEventFlyer(request:Request,env:Env,eventId:string,branchId:string,context:Extract<Awaited<ReturnType<typeof resolveStaffContext>>,{state:"authenticated"}>,requestId:string,origin?:string):Promise<Response>{
-  const event=await env.DB.prepare("SELECT id,branch_id,status,flyer_key,flyer_content_type,flyer_size FROM event WHERE id=? AND branch_id=? LIMIT 1")
-    .bind(eventId,branchId).first<{id:string;branch_id:string;status:string;flyer_key:string|null;flyer_content_type:string|null;flyer_size:number|null}>();
+  const event=await env.DB.prepare("SELECT id,branch_id,status,visibility,flyer_key,flyer_content_type,flyer_size FROM event WHERE id=? AND branch_id=? LIMIT 1")
+    .bind(eventId,branchId).first<{id:string;branch_id:string;status:string;visibility:string;flyer_key:string|null;flyer_content_type:string|null;flyer_size:number|null}>();
   if(!event) return json(404,{ok:false,error:{code:"EVENT_NOT_FOUND"}},requestId,origin);
   if(request.method==="GET"){
     if(!eventHasScopedGrant(context,"events.read","branch")&&!eventHasScopedGrant(context,"events.manage","branch"))
@@ -3657,7 +3656,7 @@ async function handleEventFlyer(request:Request,env:Env,eventId:string,branchId:
   }
   if(request.method!=="POST") return json(405,{ok:false,error:{code:"METHOD_NOT_ALLOWED"}},requestId,origin);
   if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
-  if(event.status!=="draft") return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
+  if(!((event.status==="draft"&&event.visibility==="private")||(event.status==="published"&&event.visibility==="public"))) return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
   const length=Number(request.headers.get("content-length")||0);
   if(length>5*1024*1024+65536) return json(413,{ok:false,error:{code:"EVENT_FLYER_TOO_LARGE"}},requestId,origin);
   let form:FormData;
@@ -3679,8 +3678,8 @@ async function handleEventFlyer(request:Request,env:Env,eventId:string,branchId:
   try{signedUrl=await signedEventMediaUrl(request,env,key);}
   catch{await env.EVENT_MEDIA.delete(key).catch(()=>undefined);return json(503,{ok:false,error:{code:"EVENT_FLYER_SIGNING_FAILED"}},requestId,origin);}
   const now=new Date().toISOString();
-  const updated=await env.DB.prepare("UPDATE event SET flyer_key=?,flyer_content_type=?,flyer_size=?,flyer_updated_at=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status='draft'")
-    .bind(key,type,file.size,now,context.staff.userId,now,eventId,branchId).run();
+  const updated=await env.DB.prepare("UPDATE event SET flyer_key=?,flyer_content_type=?,flyer_size=?,flyer_updated_at=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status=? AND visibility=?")
+    .bind(key,type,file.size,now,context.staff.userId,now,eventId,branchId,event.status,event.visibility).run();
   if(!updated.success||(updated.meta?.changes??0)<1){
     await env.EVENT_MEDIA.delete(key).catch(()=>undefined);
     return json(409,{ok:false,error:{code:"EVENT_CHANGED"}},requestId,origin);
@@ -3689,14 +3688,14 @@ async function handleEventFlyer(request:Request,env:Env,eventId:string,branchId:
   return json(200,{ok:true,data:{object_path:key,mime_type:type,size_bytes:file.size,signed_url:signedUrl,signed_url_expires_in:EVENT_MEDIA_URL_TTL_SECONDS}},requestId,origin);
 }
 
-const EVENT_RESPONSE_COLUMNS="id,branch_id,title,description,starts_at,ends_at,timezone,location,capacity,status,visibility,registration_state,flyer_content_type AS flyer_mime_type,flyer_size AS flyer_size_bytes,flyer_updated_at,created_at,updated_at";
+const EVENT_RESPONSE_COLUMNS="id,branch_id,title,description,starts_at,ends_at,timezone,location,status,visibility,flyer_content_type AS flyer_mime_type,flyer_size AS flyer_size_bytes,flyer_updated_at,created_at,updated_at";
 const EVENT_CLOSEOUT_RESPONSE_COLUMNS="id,event_id,branch_id,submitted_by,submitted_at,reviewed_by,reviewed_at,status,attendee_count,registration_count,summary_notes";
 
 function eventBranchId(request:Request,url:URL):string{
   return request.headers.get("x-branch-id")??url.searchParams.get("branch_id")??"";
 }
 function validEventFields(value:Record<string,unknown>,partial:boolean):{ok:true;values:Record<string,unknown>}|{ok:false}{
-  const allowed=["title","description","starts_at","ends_at","timezone","location","capacity"];
+  const allowed=["title","description","starts_at","ends_at","timezone","location"];
   if(Object.keys(value).some(k=>!allowed.includes(k))||(!partial&&["title","starts_at","ends_at","timezone"].some(k=>!(k in value)))) return {ok:false};
   const values:Record<string,unknown>={};
   if("title" in value){if(typeof value.title!=="string"||value.title.trim().length<2||value.title.trim().length>180)return {ok:false};values.title=value.title.trim();}
@@ -3705,7 +3704,6 @@ function validEventFields(value:Record<string,unknown>,partial:boolean):{ok:true
   if("ends_at" in value){if(typeof value.ends_at!=="string"||!Number.isFinite(Date.parse(value.ends_at)))return {ok:false};values.ends_at=new Date(value.ends_at).toISOString();}
   if("timezone" in value){if(typeof value.timezone!=="string"||value.timezone.trim().length<3||value.timezone.trim().length>64)return {ok:false};values.timezone=value.timezone.trim();}
   if("location" in value){if(value.location!==null&&typeof value.location!=="string")return {ok:false};if(typeof value.location==="string"&&value.location.length>240)return {ok:false};values.location=value.location;}
-  if("capacity" in value){if(value.capacity!==null&&(typeof value.capacity!=="number"||!Number.isInteger(value.capacity)||value.capacity<1||value.capacity>100000))return {ok:false};values.capacity=value.capacity;}
   const starts="starts_at" in values?String(values.starts_at):undefined,ends="ends_at" in values?String(values.ends_at):undefined;
   if(starts&&ends&&Date.parse(ends)<=Date.parse(starts))return {ok:false};
   return {ok:true,values};
@@ -3740,8 +3738,8 @@ async function handleEventCollection(request:Request,env:Env,requestId:string,or
   if(Date.parse(String(value.ends_at))<=Date.parse(String(value.starts_at))) return json(400,{ok:false,error:{code:"INVALID_EVENT_TIME_RANGE"}},requestId,origin);
   const id=crypto.randomUUID(),now=new Date().toISOString();
   try{
-    await env.DB.prepare("INSERT INTO event(id,branch_id,title,description,starts_at,ends_at,timezone,location,capacity,status,visibility,registration_state,transport_enabled,created_by,last_modified_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'draft','private','closed',0,?,?,?,?)")
-      .bind(id,branchId,value.title,value.description??null,value.starts_at,value.ends_at,value.timezone,value.location??null,value.capacity??null,context.staff.userId,context.staff.userId,now,now).run();
+    await env.DB.prepare("INSERT INTO event(id,branch_id,title,description,starts_at,ends_at,timezone,location,status,visibility,transport_enabled,created_by,last_modified_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?, 'draft','private',0,?,?,?,?)")
+      .bind(id,branchId,value.title,value.description??null,value.starts_at,value.ends_at,value.timezone,value.location??null,context.staff.userId,context.staff.userId,now,now).run();
   }catch(error){
     console.error(JSON.stringify({event:"EVENT_CREATE_FAILED",requestId,error:error instanceof Error?error.message:"unknown"}));
     return json(409,{ok:false,error:{code:"EVENT_CREATE_FAILED"}},requestId,origin);
@@ -3764,7 +3762,8 @@ async function handleEventItem(request:Request,env:Env,eventId:string,requestId:
   }
   if(request.method!=="PATCH") return json(405,{ok:false,error:{code:"METHOD_NOT_ALLOWED"}},requestId,origin);
   if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
-  if(event.status!=="draft"||event.visibility!=="private"||event.registration_state!=="closed") return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
+  const editable=(event.status==="draft"&&event.visibility==="private")||(event.status==="published"&&event.visibility==="public");
+  if(!editable||(event.status==="published"&&Date.parse(String(event.ends_at))<=Date.parse(new Date().toISOString()))) return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
   const parsed=await readJsonBody(request,12*1024);
   if(!parsed.ok||!isPlainObject(parsed.value)) return json(parsed.ok?400:parsed.status,{ok:false,error:{code:"INVALID_EVENT"}},requestId,origin);
   const fields=validEventFields(parsed.value,true);
@@ -3777,8 +3776,8 @@ async function handleEventItem(request:Request,env:Env,eventId:string,requestId:
   const now=new Date().toISOString();
   assignments.push("last_modified_by=?");values.push(context.staff.userId);
   assignments.push("updated_at=?");values.push(now);
-  const result=await env.DB.prepare("UPDATE event SET "+assignments.join(",")+" WHERE id=? AND branch_id=? AND status='draft' AND registration_state='closed'")
-    .bind(...values,eventId,branchId).run();
+  const result=await env.DB.prepare("UPDATE event SET "+assignments.join(",")+" WHERE id=? AND branch_id=? AND status=? AND visibility=?")
+    .bind(...values,eventId,branchId,event.status,event.visibility).run();
   if(!result.success||(result.meta?.changes??0)<1) return json(409,{ok:false,error:{code:"EVENT_CHANGED"}},requestId,origin);
   const row=await env.DB.prepare("SELECT "+EVENT_RESPONSE_COLUMNS+" FROM event WHERE id=? AND branch_id=?").bind(eventId,branchId).first<Record<string,unknown>>();
   return row?json(200,{ok:true,data:row},requestId,origin):json(404,{ok:false,error:{code:"EVENT_NOT_FOUND"}},requestId,origin);
@@ -3922,12 +3921,12 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
   }
   if(parts.length===6&&parts[4]==="flyer"&&parts[5]==="remove"&&request.method==="POST"){
     if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
-    if(event.status!=="draft") return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
+    if(!((event.status==="draft"&&event.visibility==="private")||(event.status==="published"&&event.visibility==="public"))) return json(409,{ok:false,error:{code:"EVENT_NOT_EDITABLE"}},requestId,origin);
     const current=await env.DB.prepare("SELECT flyer_key FROM event WHERE id=? AND branch_id=?").bind(eventId,branchId).first<{flyer_key:string|null}>();
     if(!current?.flyer_key) return json(200,{ok:true,data:{removed:false}},requestId,origin);
     const now=new Date().toISOString();
-    const result=await env.DB.prepare("UPDATE event SET flyer_key=NULL,flyer_content_type=NULL,flyer_size=NULL,flyer_updated_at=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status='draft' AND flyer_key=?")
-      .bind(now,context.staff.userId,now,eventId,branchId,current.flyer_key).run();
+    const result=await env.DB.prepare("UPDATE event SET flyer_key=NULL,flyer_content_type=NULL,flyer_size=NULL,flyer_updated_at=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status=? AND visibility=? AND flyer_key=?")
+      .bind(now,context.staff.userId,now,eventId,branchId,event.status,event.visibility,current.flyer_key).run();
     if(!result.success) return json(409,{ok:false,error:{code:"EVENT_CHANGED"}},requestId,origin);
     // D1's affected-row metadata can be zero even when a conditional update has
     // committed. Confirm the persisted state before reporting a conflict.
@@ -3942,105 +3941,75 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     return json(200,{ok:true,data:{removed:true}},requestId,origin);
   }
 
+  if(parts.length===5&&parts[4]==="publish"&&request.method==="POST"){
+    if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
+    if(event.status!=="draft"||event.visibility!=="private") return json(409,{ok:false,error:{code:"EVENT_NOT_PUBLISHABLE"}},requestId,origin);
+    if(Date.parse(String(event.ends_at))<=Date.parse(now)) return json(409,{ok:false,error:{code:"EVENT_ALREADY_ENDED"}},requestId,origin);
+    const result=await env.DB.prepare("UPDATE event SET status='published',visibility='public',last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status='draft' AND visibility='private' AND ends_at>?")
+      .bind(context.staff.userId,now,eventId,branchId,now).run();
+    if(!result.success||(result.meta?.changes??0)!==1) return json(409,{ok:false,error:{code:"EVENT_PUBLISH_CONFLICT"}},requestId,origin);
+    const published=await env.DB.prepare("SELECT "+EVENT_RESPONSE_COLUMNS+" FROM event WHERE id=? AND branch_id=?").bind(eventId,branchId).first();
+    return json(200,{ok:true,data:published},requestId,origin);
+  }
+
   if(parts.length===5&&parts[4]==="cancel"&&request.method==="POST"){
     if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
     if(event.status==="completed") return json(409,{ok:false,error:{code:"EVENT_ALREADY_COMPLETED"}},requestId,origin);
     if(event.status==="cancelled") return json(200,{ok:true,data:{event_id:eventId,status:"cancelled"}},requestId,origin);
-    const result=await env.DB.prepare("UPDATE event SET status='cancelled',registration_state='closed',last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status IN ('draft','published')")
+    const result=await env.DB.prepare("UPDATE event SET status='cancelled',last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status IN ('draft','published')")
       .bind(context.staff.userId,now,eventId,branchId).run();
     if(!result.success||(result.meta?.changes??0)<1) return json(409,{ok:false,error:{code:"EVENT_CANCELLATION_CONFLICT"}},requestId,origin);
     return json(200,{ok:true,data:{event_id:eventId,status:"cancelled"}},requestId,origin);
   }
 
-  if(parts.length===6&&parts[4]==="staff-registration"&&request.method==="POST"){
-    if(!eventHasScopedGrant(context,"events.manage","branch")) return json(403,{ok:false,error:{code:"CAPABILITY_DENIED"}},requestId,origin);
-    const action=parts[5]==="open"?"open":parts[5]==="close"?"close":null;
-    if(!action) return json(404,{ok:false,error:{code:"NOT_FOUND"}},requestId,origin);
-    const state=action==="open"?"open":"closed";
-    const result=await env.DB.prepare("UPDATE event SET registration_state=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=?")
-      .bind(state,context.staff.userId,now,eventId,branchId).run();
-    if((result.meta?.changes??0)<1) return json(404,{ok:false,error:{code:"EVENT_NOT_FOUND"}},requestId,origin);
-    return json(200,{data:{...event,registration_state:state,updated_at:now}},requestId,origin);
+  if(parts.length===5&&parts[4]==="attendance"&&request.method==="GET"){
+    const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now);
+    if(!allowed) return json(403,{ok:false,error:{code:"EVENT_CHECKIN_NOT_AUTHORIZED"}},requestId,origin);
+    const rows=await env.DB.prepare(`SELECT id,event_id,branch_id,attendee_name_snapshot,checked_in_at,source
+      FROM event_checkin WHERE event_id=? AND branch_id=? ORDER BY checked_in_at DESC,id DESC LIMIT 200`)
+      .bind(eventId,branchId).all();
+    const total=await env.DB.prepare("SELECT COUNT(*) AS total FROM event_checkin WHERE event_id=? AND branch_id=?")
+      .bind(eventId,branchId).first<{total:number}>();
+    return json(200,{data:{attendance:rows.results??[],total_count:total?.total??0}},requestId,origin);
   }
 
-  if(parts.length===5&&parts[4]==="registrations"&&request.method==="GET"){
-    const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now,"checkin");
-    if(!allowed) return json(403,{ok:false,error:{code:"EVENT_REGISTRATION_READ_NOT_AUTHORIZED"}},requestId,origin);
-    const rows=await env.DB.prepare(`SELECT er.id,er.event_id,er.branch_id,er.attendee_name_snapshot,er.attendee_phone_snapshot,er.status,er.registered_at,
-      (SELECT ec.checked_in_at FROM event_checkin ec WHERE ec.event_id=er.event_id AND ec.registration_id=er.id ORDER BY ec.checked_in_at DESC LIMIT 1) AS checked_in_at
-      FROM event_registration er WHERE er.event_id=? AND er.branch_id=? ORDER BY er.registered_at DESC,er.id DESC`).bind(eventId,branchId).all();
-    const active=await env.DB.prepare("SELECT COUNT(*) AS total FROM event_registration WHERE event_id=? AND branch_id=? AND status IN ('registered','attended')").bind(eventId,branchId).first<{total:number}>();
-    return json(200,{data:{registrations:rows.results??[],active_count:active?.total??0}},requestId,origin);
-  }
-
-  if(parts.length===5&&parts[4]==="registrations"&&request.method==="POST"){
-    const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now,"register");
-    if(!allowed) return json(403,{ok:false,error:{code:"EVENT_REGISTRATION_NOT_AUTHORIZED"}},requestId,origin);
-    const parsed=await readJsonBody(request,4096);
-    if(!parsed.ok||!isPlainObject(parsed.value)||Object.keys(parsed.value).some(k=>!["idempotency_key","attendee_name","attendee_phone"].includes(k))) return json(parsed.ok?400:parsed.status,{ok:false,error:{code:"INVALID_REGISTRATION"}},requestId,origin);
+  if(parts.length===5&&parts[4]==="attendance"&&request.method==="POST"){
+    const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now);
+    if(!allowed) return json(403,{ok:false,error:{code:"EVENT_CHECKIN_NOT_AUTHORIZED"}},requestId,origin);
+    if(event.status!=="published"||Date.parse(String(event.ends_at))<=Date.parse(now)) return json(409,{ok:false,error:{code:"EVENT_NOT_OPEN_FOR_ATTENDANCE"}},requestId,origin);
+    const parsed=await readJsonBody(request,2048);
+    if(!parsed.ok||!isPlainObject(parsed.value)||Object.keys(parsed.value).some(k=>![ "idempotency_key","attendee_name" ].includes(k))) return json(parsed.ok?400:parsed.status,{ok:false,error:{code:"INVALID_EVENT_ATTENDANCE"}},requestId,origin);
     const key=typeof parsed.value.idempotency_key==="string"?parsed.value.idempotency_key.trim():"";
     const name=typeof parsed.value.attendee_name==="string"?parsed.value.attendee_name.trim():"";
-    const phone=parsed.value.attendee_phone===null?null:typeof parsed.value.attendee_phone==="string"?parsed.value.attendee_phone.trim():null;
-    if(key.length<8||key.length>128||name.length<2||name.length>180||(phone!==null&&!/^\+[1-9]\d{7,14}$/.test(phone))) return json(400,{ok:false,error:{code:"INVALID_REGISTRATION"}},requestId,origin);
-    const digest=await eventDigest({attendee_name:name,attendee_phone:phone});
-    const replay=await eventReceiptReplay(env,eventId,"staff_registration",key,digest,requestId,origin);
+    if(key.length<8||key.length>128||name.length<2||name.length>180) return json(400,{ok:false,error:{code:"INVALID_EVENT_ATTENDANCE"}},requestId,origin);
+    const digest=await eventDigest({attendee_name:name,operation:"direct_event_attendance"});
+    const replay=await eventReceiptReplay(env,eventId,"event_checkin",key,digest,requestId,origin);
     if(replay instanceof Response) return replay;
     if(replay){
-      const registration=await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,attendee_phone_snapshot,status,registered_at FROM event_registration WHERE id=?").bind(replay.resource_id).first();
-      return json(200,{data:{registration,replayed:true,response_status:replay.response_status}},requestId,origin);
+      const checkin=await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,checked_in_at,source FROM event_checkin WHERE id=?")
+        .bind(replay.resource_id).first();
+      return json(200,{data:{checkin,replayed:true,response_status:replay.response_status}},requestId,origin);
     }
     const id=crypto.randomUUID();
     const statements=[
-      env.DB.prepare(`INSERT INTO event_registration(id,event_id,branch_id,attendee_name_snapshot,attendee_phone_snapshot,registration_source,status,registered_at,client_request_id,created_by)
-        VALUES(?,?,?,?,?,'staff','registered',?,?,?)`).bind(id,eventId,branchId,name,phone,now,key,context.staff.userId),
+      env.DB.prepare("INSERT INTO event_checkin(id,event_id,branch_id,registration_id,contact_id,attendee_name_snapshot,checked_in_at,recorded_by,source,client_request_id) VALUES(?,?,?,NULL,NULL,?,?,?,'staff',?)")
+        .bind(id,eventId,branchId,name,now,context.staff.userId,key),
       env.DB.prepare(`INSERT INTO event_idempotency_receipt(id,event_id,branch_id,operation,caller_class,actor_user_id,idempotency_key,digest_key_version,request_digest,resource_type,resource_id,response_status,created_at)
-        VALUES(?,?,?,'staff_registration','staff',?,?,1,?,'event_registration',?,201,?)`).bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,id,now),
+        VALUES(?,?,?,'event_checkin','staff',?,?,1,?,'event_checkin',?,201,?)`)
+        .bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,id,now),
     ];
-    try{const results=await env.DB.batch(statements);if(results.some(x=>!x.success)) throw new Error("EVENT_REGISTRATION_WRITE_FAILED");}
-    catch(error){const msg=error instanceof Error?error.message:"";if(msg.includes("EVENT_REGISTRATION_CLOSED"))return json(409,{ok:false,error:{code:"EVENT_REGISTRATION_CLOSED"}},requestId,origin);if(msg.includes("EVENT_CAPACITY_REACHED"))return json(409,{ok:false,error:{code:"EVENT_CAPACITY_REACHED"}},requestId,origin);if(msg.includes("UNIQUE"))return json(409,{ok:false,error:{code:"REGISTRATION_ALREADY_EXISTS"}},requestId,origin);throw error;}
-    const registration=await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,attendee_phone_snapshot,status,registered_at FROM event_registration WHERE id=?").bind(id).first();
-    return json(201,{data:{registration,replayed:false,response_status:201}},requestId,origin);
-  }
-
-  const registrationIndex=parts.indexOf("registrations");
-  const registrationId=registrationIndex>=0?parts[registrationIndex+1]:"";
-  const cancel=registrationIndex>=0&&parts[registrationIndex+2]==="cancel";
-  const checkin=registrationIndex>=0&&parts[registrationIndex+2]==="check-in";
-  if((cancel||checkin)&&request.method==="POST"&&isUuidValue(registrationId)){
-    const allowed=await eventAssignmentAllows(env,context,eventId,branchId,now,checkin?"checkin":"register");
-    if(!allowed) return json(403,{ok:false,error:{code:checkin?"EVENT_CHECKIN_NOT_AUTHORIZED":"EVENT_REGISTRATION_NOT_AUTHORIZED"}},requestId,origin);
-    const parsed=await readJsonBody(request,2048);
-    if(!parsed.ok||!isPlainObject(parsed.value)||Object.keys(parsed.value).some(k=>k!=="idempotency_key")) return json(parsed.ok?400:parsed.status,{ok:false,error:{code:"INVALID_EVENT_OPERATION"}},requestId,origin);
-    const key=typeof parsed.value.idempotency_key==="string"?parsed.value.idempotency_key.trim():"";
-    if(key.length<8||key.length>128) return json(400,{ok:false,error:{code:"INVALID_IDEMPOTENCY_KEY"}},requestId,origin);
-    const op=checkin?"event_checkin":"registration_cancel";
-    const digest=await eventDigest({registration_id:registrationId,operation:op});
-    const replay=await eventReceiptReplay(env,eventId,op,key,digest,requestId,origin);
-    if(replay instanceof Response) return replay;
-    if(replay){
-      const resource=checkin?await env.DB.prepare("SELECT id,event_id,branch_id,registration_id,attendee_name_snapshot,checked_in_at,recorded_by,source FROM event_checkin WHERE id=?").bind(replay.resource_id).first():await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,attendee_phone_snapshot,status,registered_at FROM event_registration WHERE id=?").bind(replay.resource_id).first();
-      return json(200,{data:checkin?{checkin:resource,replayed:true,response_status:replay.response_status}:{registration:resource,replayed:true,response_status:replay.response_status}},requestId,origin);
+    try{
+      const results=await env.DB.batch(statements);
+      if(results.some(x=>!x.success)) throw new Error("EVENT_ATTENDANCE_WRITE_FAILED");
+    }catch(error){
+      const msg=error instanceof Error?error.message:"";
+      if(msg.includes("EVENT_CHECKIN_NOT_AUTHORIZED")) return json(403,{ok:false,error:{code:"EVENT_CHECKIN_NOT_AUTHORIZED"}},requestId,origin);
+      if(msg.includes("UNIQUE")) return json(409,{ok:false,error:{code:"ATTENDANCE_ALREADY_RECORDED"}},requestId,origin);
+      throw error;
     }
-    const registration=await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,status FROM event_registration WHERE id=? AND event_id=? AND branch_id=?").bind(registrationId,eventId,branchId).first<Record<string,unknown>>();
-    if(!registration) return json(404,{ok:false,error:{code:"REGISTRATION_NOT_FOUND"}},requestId,origin);
-    if(registration.status!=="registered") return json(409,{ok:false,error:{code:checkin?"REGISTRATION_NOT_ACTIVE":"REGISTRATION_NOT_CANCELLABLE"}},requestId,origin);
-    const resourceId=crypto.randomUUID();
-    const stmts=checkin?[
-      env.DB.prepare("INSERT INTO event_checkin(id,event_id,branch_id,registration_id,attendee_name_snapshot,checked_in_at,recorded_by,source,client_request_id) VALUES(?,?,?,?,?,?,?,'staff',?)")
-        .bind(resourceId,eventId,branchId,registrationId,registration.attendee_name_snapshot,now,context.staff.userId,key),
-      env.DB.prepare("UPDATE event_registration SET status='attended' WHERE id=? AND status='registered'").bind(registrationId),
-      env.DB.prepare(`INSERT INTO event_idempotency_receipt(id,event_id,branch_id,operation,caller_class,actor_user_id,idempotency_key,digest_key_version,request_digest,resource_type,resource_id,response_status,created_at)
-        VALUES(?,?,?,'event_checkin','staff',?,?,1,?,'event_checkin',?,201,?)`).bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,resourceId,now),
-    ]:[
-      env.DB.prepare("UPDATE event_registration SET status='cancelled',cancelled_by=?,cancelled_at=?,cancellation_request_key=? WHERE id=? AND status='registered'")
-        .bind(context.staff.userId,now,key,registrationId),
-      env.DB.prepare(`INSERT INTO event_idempotency_receipt(id,event_id,branch_id,operation,caller_class,actor_user_id,idempotency_key,digest_key_version,request_digest,resource_type,resource_id,response_status,created_at)
-        VALUES(?,?,?,'registration_cancel','staff',?,?,1,?,'event_registration',?,200,?)`).bind(crypto.randomUUID(),eventId,branchId,context.staff.userId,key,digest,registrationId,now),
-    ];
-    try{const results=await env.DB.batch(stmts);if(results.some(x=>!x.success))throw new Error("EVENT_OPERATION_WRITE_FAILED");}
-    catch(error){const msg=error instanceof Error?error.message:"";if(msg.includes("EVENT_CHECKIN_NOT_AUTHORIZED"))return json(403,{ok:false,error:{code:"EVENT_CHECKIN_NOT_AUTHORIZED"}},requestId,origin);if(msg.includes("UNIQUE"))return json(409,{ok:false,error:{code:checkin?"ALREADY_CHECKED_IN":"REGISTRATION_ALREADY_CANCELLED"}},requestId,origin);throw error;}
-    const resource=checkin?await env.DB.prepare("SELECT id,event_id,branch_id,registration_id,attendee_name_snapshot,checked_in_at,recorded_by,source FROM event_checkin WHERE id=?").bind(resourceId).first():await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,attendee_phone_snapshot,status,registered_at FROM event_registration WHERE id=?").bind(registrationId).first();
-    return json(checkin?201:200,{data:checkin?{checkin:resource,replayed:false,response_status:201}:{registration:resource,replayed:false,response_status:200}},requestId,origin);
+    const checkin=await env.DB.prepare("SELECT id,event_id,branch_id,attendee_name_snapshot,checked_in_at,source FROM event_checkin WHERE id=?")
+      .bind(id).first();
+    return json(201,{data:{checkin,replayed:false,response_status:201}},requestId,origin);
   }
 
   if(parts.length===5&&parts[4]==="closeout"&&request.method==="GET"){
@@ -4065,7 +4034,8 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     if(replay){const closeout=await env.DB.prepare("SELECT "+EVENT_CLOSEOUT_RESPONSE_COLUMNS+" FROM event_closeout WHERE id=?").bind(replay.resource_id).first();return json(200,{data:{closeout,replayed:true,response_status:replay.response_status}},requestId,origin);}
     const counts=await env.DB.prepare(`SELECT
       (SELECT COUNT(*) FROM event_checkin WHERE event_id=? AND branch_id=?) AS attendee_count,
-      (SELECT COUNT(*) FROM event_registration WHERE event_id=? AND branch_id=? AND status IN ('registered','attended')) AS registration_count`).bind(eventId,branchId,eventId,branchId).first<Record<string,number>>();
+      (SELECT COUNT(*) FROM event_checkin WHERE event_id=? AND branch_id=?) AS registration_count`)
+      .bind(eventId,branchId,eventId,branchId).first<Record<string,number>>();
     const existing=await env.DB.prepare("SELECT id,status FROM event_closeout WHERE event_id=? AND branch_id=?").bind(eventId,branchId).first<{id:string;status:string}>();
     if(existing && existing.status!=="returned") return json(409,{ok:false,error:{code:"CLOSEOUT_ALREADY_SUBMITTED"}},requestId,origin);
     const closeoutId=existing?.id??crypto.randomUUID();
