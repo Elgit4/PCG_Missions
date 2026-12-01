@@ -13,6 +13,7 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         cls.production = (WORKFLOWS / "cloudflare-production-worker-deploy.yml").read_text(encoding="utf-8")
         cls.preview = (WORKFLOWS / "cloudflare-preview-deploy.yml").read_text(encoding="utf-8")
         cls.restore = (WORKFLOWS / "cloudflare-d1-restore-rehearsal.yml").read_text(encoding="utf-8")
+        cls.production_data_restore = (WORKFLOWS / "cloudflare-production-data-restore-rehearsal.yml").read_text(encoding="utf-8")
 
     def test_production_requires_full_restore_and_authenticated_acceptance(self):
         self.assertIn("uses: ./.github/workflows/cloudflare-d1-restore-rehearsal.yml", self.production)
@@ -26,7 +27,7 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("production-data-restore-rehearsal:\n    needs: restore-rehearsal", self.production)
         self.assertIn("production-worker:\n    needs: [restore-rehearsal, production-data-restore-rehearsal]", self.production)
         self.assertIn("needs.production-data-restore-rehearsal.result == 'success'", self.production)
-        self.assertIn("Require active Admin/Pastor owner and verify owner-directed cleanup candidates before restore rehearsal", self.production)
+        self.assertIn("Require active Admin/Pastor owner and verify owner-directed deletion candidates before restore rehearsal", self.production)
 
     def test_preview_and_production_health_gates_require_schema_53(self):
         self.assertIn("schema_version!==53", self.preview)
@@ -39,6 +40,28 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn('[ "$MIGRATIONS" = "53" ]', self.restore)
         self.assertIn("schema_version=53", self.restore)
 
+
+    def test_production_data_clone_rehearses_all_migrations_and_staff_deletion_before_restore(self):
+        workflow = self.production_data_restore
+        self.assertIn("d1 migrations apply", workflow)
+        self.assertIn("Number(row.schema_version)!==53", workflow)
+        self.assertIn("Number(r.schema_version)!==53", workflow)
+        self.assertIn("Number(r.migration_count)!==53", workflow)
+        self.assertIn("Preflight owner-directed deletion on the migrated production-data clone", workflow)
+        self.assertIn("Rehearse the exact owner-directed permanent-deletion SQL on the clone", workflow)
+        self.assertIn("--file scripts/reconcile_owner_directed_staff_cleanup.sql", workflow)
+        self.assertIn("staff_account_deletion_audit", workflow)
+        self.assertIn("DELETE FROM verification", (ROOT / "cloudflare" / "scripts" / "reconcile_owner_directed_staff_cleanup.sql").read_text(encoding="utf-8"))
+        self.assertNotIn("verifications_remaining", workflow)
+        self.assertNotIn("owner_directed_verifications_remaining", self.production)
+        self.assertIn("credentials_remaining:0", workflow)
+        self.assertIn("profile_pii_remaining:0", workflow)
+        self.assertIn("auth_pii_remaining:0", workflow)
+        self.assertIn("invitation_pii_remaining:0", workflow)
+        self.assertIn("PRAGMA foreign_key_check", workflow)
+        self.assertLess(workflow.index("d1 migrations apply"), workflow.index("Rehearse the exact owner-directed permanent-deletion SQL on the clone"))
+        self.assertLess(workflow.index("Rehearse the exact owner-directed permanent-deletion SQL on the clone"), workflow.index("Capture clone bookmark, write a controlled probe, restore and recheck"))
+
     def test_production_preflight_accepts_schema_53_as_the_latest_release_candidate(self):
         self.assertIn("[45, 46, 47, 48, 49, 50, 51, 52, 53]", self.production)
 
@@ -46,16 +69,51 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("owner_directed_orphan_profiles", self.production)
         self.assertIn("owner_directed_stale_assignments", self.production)
         self.assertIn("scripts/reconcile_owner_directed_staff_cleanup.sql", self.production)
-        self.assertIn("staff_account_audit", self.production)
+        self.assertIn("staff_account_deletion_audit", self.production)
         self.assertIn("owner_directed_role_revocation_audits", self.production)
+        self.assertIn("owner_directed_deletion_audits", self.production)
+        self.assertIn("owner_directed_credentials_remaining", self.production)
+        self.assertIn("owner_directed_active_responsibilities", self.production)
         self.assertLess(
             self.production.index("Verify production schema and migration ledger after migration"),
-            self.production.index("Reconcile owner-directed staff deactivation and stale team-leader assignment"),
+            self.production.index("Permanently delete owner-directed staff credentials and anonymize identities"),
         )
         self.assertLess(
-            self.production.index("Reconcile owner-directed staff deactivation and stale team-leader assignment"),
+            self.production.index("Permanently delete owner-directed staff credentials and anonymize identities"),
             self.production.index("Deploy reviewed Worker code to production"),
         )
+
+    def test_owner_directed_reconciliation_matches_the_application_staff_deletion_contract(self):
+        cleanup = (ROOT / "cloudflare" / "scripts" / "reconcile_owner_directed_staff_cleanup.sql").read_text(encoding="utf-8")
+        for statement in (
+            "UPDATE staff_profile",
+            "deleted_at",
+            "deleted_by_profile_id",
+            "deletion_branch_id",
+            "DELETE FROM staff_notification",
+            "DELETE FROM staff_push_subscription",
+            "DELETE FROM verification",
+            "DELETE FROM session",
+            "DELETE FROM account",
+            'UPDATE "user"',
+            "UPDATE staff_invitation",
+            "UPDATE staff_password_reset_request",
+            "INSERT OR IGNORE INTO staff_account_deletion_audit",
+            "'account_deleted'",
+            "'owner_directed_account_deletion_reconciled'",
+        ):
+            self.assertIn(statement, cleanup)
+        self.assertNotIn("identity_retained_for_ministry_history", cleanup)
+        self.assertIn("summary.owner_directed_non_team_leader_roles === 0", self.production)
+        self.assertIn("summary.owner_directed_team_leader_roles === summary.owner_directed_stale_assignments", self.production)
+        self.assertIn("summary.owner_directed_active_responsibilities === 0", self.production)
+        self.assertIn("summary.owner_directed_sessions === 0", self.production)
+
+    def test_owner_deletion_preflight_is_compatible_with_schema_45(self):
+        preflight = self.production.split("restore-rehearsal:", 1)[0]
+        self.assertIn("staff_account_audit deletion_audit", preflight)
+        self.assertIn("owner_directed_deleted_profiles", preflight)
+        self.assertNotIn("s.deleted_at", preflight)
 
     def test_current_source_gates_accept_successful_main_or_migration_branch_runs(self):
         self.assertIn("for source_branch in main migration/cloudflare-auth-consolidation; do", self.production)
@@ -128,6 +186,9 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         )
         self.assertNotIn("triggers", config)
         self.assertNotIn("triggers", config["env"].get("preview", {}))
+        self.assertIn("/workers/scripts/pcg-missions-api-production/schedules", self.production)
+        self.assertIn('actual[0] !== "*/15 * * * *"', self.production)
+        self.assertIn("Production follow-up reminder Cron is active", self.production)
 
 
 if __name__ == "__main__":

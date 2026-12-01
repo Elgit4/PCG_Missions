@@ -34,7 +34,9 @@ permissions:
 
 concurrency:
   group: pcg-missions-d1-restore-rehearsal-trigger
-  cancel-in-progress: false
+  # A newer PR commit supersedes an obsolete PR call; the reusable workflow
+  # always deletes its isolated D1 database during cancellation cleanup.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   restore-and-acceptance:

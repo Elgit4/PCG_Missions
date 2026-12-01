@@ -494,11 +494,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 ("2026-11-27T12:00:00.000Z", assignment_id),
             )
 
-    def test_owner_directed_staff_cleanup_reconciles_only_audited_profiles(self):
+    def test_owner_directed_staff_cleanup_permanently_deletes_only_audited_identities(self):
         now = "2026-11-24T12:00:00.000Z"
         church_id = "owner-cleanup-church"
         branch_id = "owner-cleanup-branch"
-        reason = "Owner-directed removal of login access; preserve ministry history."
+        old_reason = "Owner-directed removal of login access; preserve ministry history."
+        deletion_reason = "Owner-directed permanent account deletion; preserve ministry audit history."
         self.db.execute(
             "INSERT INTO church(id,name,created_at,updated_at) VALUES(?,?,?,?)",
             (church_id, "Owner Cleanup Test Church", now, now),
@@ -548,7 +549,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                    account_status_changed_branch_id=?,
                    account_status_reason=?,updated_at=?
                WHERE id='cleanup-inactive-profile'""",
-            (now, branch_id, reason, now),
+            (now, branch_id, old_reason, now),
         )
         for audit_id, target_id in [
             ("cleanup-orphan-owner-audit", "cleanup-orphan-profile"),
@@ -559,7 +560,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                    (id,branch_id,actor_profile_id,target_profile_id,action,reason,metadata,created_at)
                    VALUES(?,?,?,?,?,?,?,?)""",
                 (audit_id, branch_id, "cleanup-admin-profile", target_id, "account_deactivated",
-                 reason, '{"operation":"owner_directed_account_reset","identity_anonymized":true}', now),
+                 old_reason, '{"operation":"owner_directed_account_reset","identity_anonymized":true}', now),
             )
 
         for user_id in ("cleanup-orphan-user", "cleanup-inactive-user"):
@@ -567,50 +568,123 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 "INSERT INTO account(id,accountId,providerId,userId,password,createdAt,updatedAt) VALUES(?,?,'credential',?,?,1,1)",
                 (user_id + ":credential", user_id, user_id, "synthetic-bcrypt-hash"),
             )
+            self.db.execute(
+                """INSERT INTO session(id,expiresAt,token,createdAt,updatedAt,userId)
+                   VALUES(?,9999999999,?,1,1,?)""",
+                (user_id + ":session", user_id + ":opaque-session", user_id),
+            )
+            email = user_id.replace("-user", "") + "@example.test"
+            self.db.execute(
+                """INSERT INTO verification(id,identifier,value,expiresAt,createdAt,updatedAt)
+                   VALUES(?,?,?,9999999999,1,1)""",
+                (user_id + ":verification", email, "one-time-token"),
+            )
+
+        self.db.execute(
+            """INSERT INTO staff_invitation
+               (id,branch_id,invited_by,email,full_name,phone_e164,role_id,token_hash,expires_at,
+                status,accepted_at,accepted_user_id,accepted_profile_id,revoked_at,revoked_by,
+                reason,created_at,updated_at)
+               VALUES('cleanup-inactive-invitation',?,'cleanup-admin-profile','accepted-invite@example.test',
+                'Inactive Leader',NULL,?,NULL,'2026-12-01T00:00:00.000Z','accepted',
+                '2026-11-20T12:00:00.000Z','cleanup-inactive-user','cleanup-inactive-profile',
+                NULL,NULL,'Accepted during controlled cleanup test',?,?)""",
+            (branch_id, leader_role_id, now, now),
+        )
+        self.db.execute(
+            """INSERT INTO staff_password_reset_request
+               (id,target_profile_id,branch_id,email_normalized,email_fingerprint,ip_fingerprint,
+                status,requested_at,expires_at)
+               VALUES('cleanup-reset-request','cleanup-orphan-profile',?,'cleanup-orphan@example.test',
+                ?,?,'pending',?,?)""",
+            (branch_id, "a" * 64, "b" * 64, now, "2026-12-01T00:00:00.000Z"),
+        )
 
         script = (Path(__file__).resolve().parents[1] / "scripts" /
                   "reconcile_owner_directed_staff_cleanup.sql").read_text(encoding="utf-8")
         self.db.executescript(script)
+        first_tombstones = self.db.execute(
+            'SELECT email FROM "user" WHERE id IN (\'cleanup-orphan-user\',\'cleanup-inactive-user\') ORDER BY id'
+        ).fetchall()
+        first_invitations = self.db.execute(
+            "SELECT email FROM staff_invitation WHERE id='cleanup-inactive-invitation'"
+        ).fetchone()
         self.db.executescript(script)
+        self.assertEqual(
+            self.db.execute(
+                'SELECT email FROM "user" WHERE id IN (\'cleanup-orphan-user\',\'cleanup-inactive-user\') ORDER BY id'
+            ).fetchall(),
+            first_tombstones,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT email FROM staff_invitation WHERE id='cleanup-inactive-invitation'"
+            ).fetchone(),
+            first_invitations,
+        )
 
-        orphan = self.db.execute(
-            "SELECT account_status,full_name,email FROM staff_profile WHERE id='cleanup-orphan-profile'"
-        ).fetchone()
-        self.assertEqual(orphan, ("inactive", "Orphan Member", "cleanup-orphan@example.test"))
+        for profile_id in ("cleanup-orphan-profile", "cleanup-inactive-profile"):
+            self.assertEqual(
+                self.db.execute(
+                    "SELECT account_status,full_name,email,phone_e164,must_change_password,deleted_at IS NOT NULL FROM staff_profile WHERE id=?",
+                    (profile_id,),
+                ).fetchone(),
+                ("inactive", "Deleted staff member", None, None, 0, 1),
+            )
         self.assertEqual(
-            self.db.execute("""SELECT COUNT(*) FROM staff_account_audit
-                               WHERE target_profile_id='cleanup-orphan-profile'
-                                 AND action='account_deactivated' AND reason=?""", (reason,)).fetchone()[0],
-            1,
-        )
-        self.assertEqual(
-            self.db.execute("""SELECT COUNT(*) FROM staff_access_audit
-                               WHERE id='owner-reset-reconciled-cleanup-orphan-profile'
-                                 AND action='account_deactivated'
-                                 AND json_extract(metadata,'$.identity_anonymized')=0""").fetchone()[0],
-            1,
-        )
-        inactive = self.db.execute(
-            "SELECT account_status,full_name,email FROM staff_profile WHERE id='cleanup-inactive-profile'"
-        ).fetchone()
-        self.assertEqual(inactive, ("inactive", "Inactive Leader", "cleanup-inactive@example.test"))
-        self.assertEqual(
-            self.db.execute('SELECT name,email,emailVerified FROM "user" WHERE id=?', ("cleanup-orphan-user",)).fetchone(),
-            ("Orphan Member", "cleanup-orphan@example.test", 1),
-        )
-        self.assertEqual(
-            self.db.execute("SELECT COUNT(*) FROM account WHERE userId IN ('cleanup-orphan-user','cleanup-inactive-user')").fetchone()[0],
+            self.db.execute("""SELECT COUNT(*) FROM staff_account_deletion_audit
+                               WHERE target_profile_id IN ('cleanup-orphan-profile','cleanup-inactive-profile')
+                                 AND action='account_deleted'
+                                 AND json_extract(metadata,'$.operation')='owner_directed_account_deletion_reconciled'""").fetchone()[0],
             2,
         )
+        self.assertEqual(
+            self.db.execute("""SELECT COUNT(DISTINCT target_profile_id) FROM staff_account_audit
+                               WHERE target_profile_id IN ('cleanup-orphan-profile','cleanup-inactive-profile')
+                                 AND action='account_deactivated'
+                                 AND reason=?""", (deletion_reason,)).fetchone()[0],
+            2,
+        )
+        self.assertEqual(
+            self.db.execute('SELECT name,emailVerified,image FROM "user" WHERE id=?', ("cleanup-orphan-user",)).fetchone(),
+            ("Deleted staff member", 0, None),
+        )
+        tombstone_email = self.db.execute(
+            'SELECT email FROM "user" WHERE id="cleanup-orphan-user"'
+        ).fetchone()[0]
+        self.assertRegex(tombstone_email, r"^deleted\+[0-9a-f]{32}@deleted\.invalid$")
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM account WHERE userId IN ('cleanup-orphan-user','cleanup-inactive-user')").fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM session WHERE userId IN ('cleanup-orphan-user','cleanup-inactive-user')").fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM verification WHERE identifier IN ('cleanup-orphan@example.test','cleanup-inactive@example.test')").fetchone()[0],
+            0,
+        )
+        reset = self.db.execute(
+            "SELECT target_profile_id,email_normalized,length(email_fingerprint) FROM staff_password_reset_request WHERE id='cleanup-reset-request'"
+        ).fetchone()
+        self.assertEqual(reset, (None, None, 64))
+        invite = self.db.execute(
+            "SELECT full_name,phone_e164,email FROM staff_invitation WHERE id='cleanup-inactive-invitation'"
+        ).fetchone()
+        self.assertEqual(invite[:2], ("Deleted staff member", None))
+        self.assertRegex(invite[2], r"^deleted\+[0-9a-f]{32}@deleted\.invalid$")
+
         assignment = self.db.execute(
             "SELECT revoked_at,revoked_by,reason FROM staff_role_assignment WHERE id='cleanup-inactive-assignment'"
         ).fetchone()
         self.assertIsNotNone(assignment[0])
-        self.assertEqual(assignment[1:], ("cleanup-admin-profile", reason))
+        self.assertEqual(assignment[1:], ("cleanup-admin-profile", deletion_reason))
         self.assertEqual(
             self.db.execute("""SELECT COUNT(*) FROM staff_access_audit
-                               WHERE id='owner-reset-role-revoked-cleanup-inactive-assignment'
-                                 AND action='role_revoked'""").fetchone()[0],
+                               WHERE id='owner-reset-deletion-role-revoked-cleanup-inactive-assignment'
+                                 AND action='role_revoked'
+                                 AND json_extract(metadata,'$.operation')='owner_directed_account_deletion_reconciled'""").fetchone()[0],
             1,
         )
         self.assertEqual(
@@ -618,15 +692,10 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             "active",
         )
         self.assertEqual(
-            self.db.execute("SELECT COUNT(*) FROM staff_access_audit WHERE id='owner-reset-reconciled-cleanup-orphan-profile'").fetchone()[0],
-            1,
-        )
-        self.assertEqual(
-            self.db.execute("SELECT COUNT(*) FROM staff_access_audit WHERE id='owner-reset-role-revoked-cleanup-inactive-assignment'").fetchone()[0],
-            1,
+            self.db.execute("SELECT COUNT(*) FROM staff_access_audit WHERE id IN ('cleanup-orphan-owner-audit','cleanup-inactive-owner-audit')").fetchone()[0],
+            2,
         )
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
-
 
     def test_event_registration_staff_checkin_and_closeout_lifecycle(self):
         now = "2026-11-22T23:00:00.000Z"
