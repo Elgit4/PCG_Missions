@@ -132,9 +132,20 @@ function EventCard({ event }: { event: PublicEvent }) {
         <h3>{event.title}</h3>
         <p>{excerpt(event.description, 150) || "Join us for this upcoming church gathering."}</p>
         <div className="visitor-event-meta">
-          <span><Clock3 size={14} />{formatDate(event.starts_at, event.timezone)}</span>
+          <span><Clock3 size={14} />Starts {formatDate(event.starts_at, event.timezone)}</span>
+          {event.ends_at && <span><Clock3 size={14} />Ends {formatDate(event.ends_at, event.timezone)}</span>}
           {event.location && <span><MapPin size={14} />{event.location}</span>}
         </div>
+        <details className="visitor-event-details">
+          <summary>View event details</summary>
+          <div className="visitor-event-details-body">
+            {event.description && <p>{event.description}</p>}
+            <dl>
+              <div><dt>Date and time</dt><dd>{formatDate(event.starts_at, event.timezone)}{event.ends_at ? ` – ${formatDate(event.ends_at, event.timezone)}` : ""}</dd></div>
+              {event.location && <div><dt>Venue</dt><dd>{event.location}</dd></div>}
+            </dl>
+          </div>
+        </details>
       </div>
     </article>
   );
