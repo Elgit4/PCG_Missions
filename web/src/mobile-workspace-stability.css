@@ -688,3 +688,165 @@
     display: none !important;
   }
 }
+
+
+/* Unified PCG Missions design tokens and surfaces.
+   Navy is the structural brand; restrained PCG red is reserved for emphasis. */
+:root {
+  --cmi-brand: #1e3a8a;
+  --cmi-brand-soft: #edf2ff;
+  --cmi-accent: #982237;
+  --cmi-accent-soft: #f9e9ed;
+  --cmi-focus-color: #315f9b;
+  --cmi-shadow-soft: 0 5px 18px rgb(23 36 59 / 9%), 0 1px 3px rgb(23 36 59 / 6%);
+  --cmi-shadow-panel: 0 10px 28px rgb(23 36 59 / 10%), 0 2px 6px rgb(23 36 59 / 5%);
+}
+html[data-theme="dark"] {
+  --cmi-brand: #b7cbff;
+  --cmi-brand-soft: #202f52;
+  --cmi-accent: #ff8b9a;
+  --cmi-accent-soft: #38242a;
+  --cmi-focus-color: #9bc5da;
+  --cmi-shadow-soft: 0 5px 18px rgb(0 0 0 / 22%), 0 1px 3px rgb(0 0 0 / 18%);
+  --cmi-shadow-panel: 0 10px 28px rgb(0 0 0 / 28%), 0 2px 6px rgb(0 0 0 / 20%);
+}
+
+/* Desktop sidebar follows the global theme instead of remaining permanently dark. */
+@media (min-width: 821px) {
+  .cmi-telegram-shell .cmi-telegram-sidebar {
+    border-color: var(--cmi-stroke) !important;
+    background: var(--cmi-panel) !important;
+    color: var(--cmi-ink) !important;
+    box-shadow: var(--cmi-shadow-panel) !important;
+  }
+  .cmi-telegram-shell .cmi-brand strong,
+  .cmi-telegram-shell .cmi-user-card strong { color: var(--cmi-ink) !important; }
+  .cmi-telegram-shell .cmi-brand small,
+  .cmi-telegram-shell .cmi-user-card small,
+  .cmi-telegram-shell .cmi-sidebar-attribution { color: var(--cmi-copy-soft) !important; }
+  .cmi-telegram-shell .cmi-brand,
+  .cmi-telegram-shell .cmi-user-card { border-color: var(--cmi-stroke) !important; }
+  .cmi-telegram-shell .cmi-brand img,
+  .cmi-telegram-shell .cmi-user-avatar {
+    border-color: var(--cmi-stroke) !important;
+    background: var(--cmi-brand-soft) !important;
+    color: var(--cmi-brand) !important;
+  }
+  .cmi-telegram-shell .cmi-sidebar-layout-toggle,
+  .cmi-telegram-shell .cmi-sidebar-search,
+  .cmi-telegram-shell .cmi-access-note {
+    border-color: var(--cmi-stroke) !important;
+    background: var(--cmi-panel-soft) !important;
+    color: var(--cmi-copy) !important;
+  }
+  .cmi-telegram-shell .cmi-sidebar-search input { color: var(--cmi-ink) !important; }
+  .cmi-telegram-shell .cmi-sidebar-search input::placeholder { color: var(--cmi-copy-soft) !important; }
+  .cmi-telegram-shell .cmi-sidebar-label { color: var(--cmi-copy-soft) !important; }
+  .cmi-telegram-shell .cmi-nav button { color: var(--cmi-copy) !important; }
+  .cmi-telegram-shell .cmi-nav button > svg { color: var(--cmi-copy-soft) !important; }
+  .cmi-telegram-shell .cmi-nav button:hover {
+    border-color: var(--cmi-stroke) !important;
+    background: var(--cmi-panel-soft) !important;
+    color: var(--cmi-ink) !important;
+  }
+  .cmi-telegram-shell .cmi-nav button.active {
+    border-color: #e8c8d0 !important;
+    background: var(--cmi-accent-soft) !important;
+    color: #842036 !important;
+    box-shadow: inset 3px 0 var(--cmi-accent) !important;
+  }
+  .cmi-telegram-shell .cmi-nav button.active > svg { color: var(--cmi-accent) !important; }
+  .cmi-telegram-shell .cmi-nav button em {
+    border-color: var(--cmi-stroke) !important;
+    background: var(--cmi-panel) !important;
+    color: var(--cmi-copy) !important;
+  }
+  html[data-theme="dark"] .cmi-telegram-shell .cmi-telegram-sidebar {
+    border-color: var(--cmi-stroke) !important;
+    background: #17243a !important;
+    color: var(--cmi-ink) !important;
+  }
+  html[data-theme="dark"] .cmi-telegram-shell .cmi-nav button.active {
+    border-color: #75414b !important;
+    background: #38242a !important;
+    color: #ffd9dd !important;
+  }
+  html[data-theme="dark"] .cmi-telegram-shell .cmi-nav button.active > svg { color: var(--cmi-accent) !important; }
+}
+
+/* Give light-mode cards a clear, consistent elevation without a floating/glass effect. */
+html:not([data-theme="dark"]) .cmi-telegram-shell .cmi-content :is(
+  .cmi-panel, .cmi-overview-card, .cmi-stat-card, .cmi-dashboard-hero,
+  .cmi-dashboard-metric, .cmi-dashboard-queue, .cmi-dashboard-quick-actions,
+  .cmi-dashboard-access, .cmi-structure-detail, .cmi-structure-index-card,
+  .cmi-prayer-card, .ministry-report-card, .cmi-reset-card,
+  .cmi-operations-prerequisite, .cmi-task-prerequisite, .cmi-overview-disclosure
+) {
+  box-shadow: var(--cmi-shadow-soft) !important;
+}
+
+/* Phone composition: comfortable reading width, predictable controls and no sideways page drift. */
+@media (max-width: 820px) {
+  html, body, #root { width: 100%; max-width: 100%; overflow-x: clip; }
+  .cmi-telegram-shell .cmi-content {
+    box-sizing: border-box;
+    display: grid;
+    align-content: start;
+    gap: 14px;
+    width: 100%;
+    max-width: 100%;
+  }
+  .cmi-telegram-shell .cmi-content :is(.cmi-panel, .cmi-overview-card, .cmi-stat-card, .cmi-dashboard-hero, .cmi-dashboard-metric) {
+    box-sizing: border-box;
+    width: 100%;
+    border-radius: 14px;
+    padding: 16px;
+  }
+  .cmi-telegram-shell .cmi-content :is(.cmi-panel-heading, .cmi-operations-heading, .cmi-prayer-heading) {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .cmi-telegram-shell .cmi-content :is(.cmi-operations-actions, .cmi-form-actions, .cmi-detail-form-actions, .cmi-detail-form-footer) {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .cmi-telegram-shell .cmi-content :is(.cmi-operations-actions, .cmi-form-actions, .cmi-detail-form-actions, .cmi-detail-form-footer) > button {
+    min-height: 44px;
+  }
+  .cmi-telegram-shell .cmi-content :is(.cmi-form-grid, .cmi-operations-form, .cmi-detail-form, .cmi-detail-form-grid, .cmi-structure-form, .cmi-structure-assignment-form, .ministry-report-form-grid) {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 12px;
+  }
+  .cmi-telegram-shell .cmi-content :is(.cmi-table-wrap, .cmi-table-scroll, .cmi-directory-table-wrap, .cmi-data-table-wrap) {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .cmi-telegram-shell .cmi-content :is(.cmi-table, table) {
+    min-width: 620px;
+  }
+  .cmi-telegram-shell .cmi-content :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-height: 44px;
+  }
+  .cmi-telegram-shell .cmi-content :is(.cmi-task-row, .cmi-dashboard-task, .cmi-structure-person) {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .cmi-telegram-shell .cmi-content :is(.cmi-task-copy, .cmi-dashboard-task-copy, .cmi-structure-person > div) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .cmi-telegram-shell .cmi-mobile-nav-items > button { min-width: 0; }
+  .cmi-telegram-shell .cmi-mobile-nav-items > button span { font-size: clamp(8px, 2.3vw, 10px); }
+}
+@media (max-width: 390px) {
+  .cmi-telegram-shell .cmi-content { padding-right: 10px !important; padding-left: 10px !important; }
+  .cmi-telegram-shell .cmi-content :is(.cmi-panel, .cmi-overview-card, .cmi-stat-card, .cmi-dashboard-hero, .cmi-dashboard-metric) {
+    padding: 13px;
+    border-radius: 12px;
+  }
+  .cmi-telegram-shell .cmi-mobile-nav { padding-right: 4px !important; padding-left: 4px !important; }
+}
