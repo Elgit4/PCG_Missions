@@ -7,8 +7,21 @@
  * every otherwise-identical replay look like a payload conflict.
  */
 export function digestBytesEqual(stored: unknown, expected: Uint8Array): boolean {
-  let actual: Uint8Array;
+  // Read BLOB digests through SQLite hex() in the Worker. This avoids relying
+  // on D1/workerd binary marshalling details across isolate boundaries.
+  if (typeof stored === "string") {
+    if (stored.length !== expected.byteLength * 2 || !/^[0-9a-f]+$/i.test(stored)) {
+      return false;
+    }
+    let difference = 0;
+    for (let index = 0; index < expected.byteLength; index += 1) {
+      const actualByte = Number.parseInt(stored.slice(index * 2, index * 2 + 2), 16);
+      difference |= actualByte ^ expected[index];
+    }
+    return difference === 0;
+  }
 
+  let actual: Uint8Array;
   if (stored instanceof Uint8Array) {
     actual = stored;
   } else if (stored instanceof ArrayBuffer) {
@@ -21,5 +34,9 @@ export function digestBytesEqual(stored: unknown, expected: Uint8Array): boolean
   }
 
   if (actual.byteLength !== expected.byteLength) return false;
-  return actual.every((value, index) => value === expected[index]);
+  let difference = 0;
+  for (let index = 0; index < expected.byteLength; index += 1) {
+    difference |= actual[index] ^ expected[index];
+  }
+  return difference === 0;
 }
