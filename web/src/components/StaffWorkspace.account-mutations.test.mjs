@@ -30,6 +30,12 @@ describe("staff account and password-reset mutation concurrency", () => {
     expect(source).toContain("canApproveStaffRoles, debouncedQuery");
   });
 
+  it("keeps Admin/Pastor onboarding behind the two-person approval path", () => {
+    expect(source).toContain("Admin/Pastor access follows the two-person approval process");
+    expect(source).toContain("Request Admin/Pastor access");
+    expect(source).toContain("requestAdminElevation");
+  });
+
   it("prevents the requester from reviewing their own Admin/Pastor role request", () => {
     expect(source).toContain("if (request.requested_by === session.staff.id)");
     expect(source).toContain("A different Admin/Pastor must review this request.");
