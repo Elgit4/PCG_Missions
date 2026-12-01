@@ -192,4 +192,4 @@ END;
 
 UPDATE app_meta
 SET schema_version = 53
-WHERE id = 1 AND schema_version = 52 AND environment = 'non-production';
+WHERE id = 1 AND schema_version = 52;
