@@ -183,6 +183,9 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         )
         self.assertNotIn("triggers", config)
         self.assertNotIn("triggers", config["env"].get("preview", {}))
+        self.assertIn("/workers/scripts/pcg-missions-api-production/schedules", self.production)
+        self.assertIn('actual[0] !== "*/15 * * * *"', self.production)
+        self.assertIn("Production follow-up reminder Cron is active", self.production)
 
 
 if __name__ == "__main__":
