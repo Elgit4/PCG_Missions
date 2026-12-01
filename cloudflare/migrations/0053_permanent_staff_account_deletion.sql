@@ -173,6 +173,10 @@ BEGIN
   SELECT RAISE(ABORT, 'STAFF_INVITATION_IMMUTABLE_FIELDS');
 END;
 
+UPDATE capability
+SET description = 'Create and permanently delete staff accounts; trigger invitation and password reset workflows.'
+WHERE code = 'staff.account.manage';
+
 UPDATE app_meta
 SET schema_version = 53
 WHERE id = 1 AND schema_version = 52;
