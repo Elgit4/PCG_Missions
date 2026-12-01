@@ -35,14 +35,14 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("Number(row.migration_count) !== 53", self.production)
 
     def test_restore_rehearsal_verifies_schema_53_bookmark_and_migration_ledger(self):
-        self.assertIn('if [ "$SCHEMA" = "52" ]', self.restore)
-        self.assertIn('[ "$MIGRATIONS" = "52" ]', self.restore)
+        self.assertIn('if [ "$SCHEMA" = "53" ]', self.restore)
+        self.assertIn('[ "$MIGRATIONS" = "53" ]', self.restore)
         self.assertIn("schema_version=53", self.restore)
 
     def test_production_preflight_accepts_schema_53_as_the_latest_release_candidate(self):
         self.assertIn("[45, 46, 47, 48, 49, 50, 51, 52, 53]", self.production)
 
-    def test_owner_directed_staff_cleanup_runs_after_schema_52_and_before_worker_deploy(self):
+    def test_owner_directed_staff_cleanup_runs_after_schema_53_and_before_worker_deploy(self):
         self.assertIn("owner_directed_orphan_profiles", self.production)
         self.assertIn("owner_directed_stale_assignments", self.production)
         self.assertIn("scripts/reconcile_owner_directed_staff_cleanup.sql", self.production)
