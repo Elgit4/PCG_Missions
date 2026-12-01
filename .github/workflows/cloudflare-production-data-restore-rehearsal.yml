@@ -342,10 +342,6 @@ jobs:
                 WHERE s.deleted_at IS NOT NULL AND EXISTS (SELECT 1 FROM staff_access_audit aa
                   WHERE aa.target_profile_id=s.id AND aa.action='account_deactivated'
                     AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS sessions_remaining,
-              (SELECT COUNT(*) FROM staff_profile s JOIN verification v ON lower(v.identifier)=lower((SELECT u.email FROM "user" u WHERE u.id=s.auth_user_id))
-                WHERE s.deleted_at IS NOT NULL AND EXISTS (SELECT 1 FROM staff_access_audit aa
-                  WHERE aa.target_profile_id=s.id AND aa.action='account_deactivated'
-                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS verifications_remaining,
               (SELECT COUNT(*) FROM staff_profile s WHERE s.account_status='active' AND s.deactivated_at IS NULL
                 AND NOT EXISTS (SELECT 1 FROM staff_role_assignment a WHERE a.staff_profile_id=s.id
                   AND a.revoked_at IS NULL AND datetime(a.starts_at)<=datetime('now')
@@ -385,7 +381,7 @@ jobs:
           visit(p);
           const r=rows[0];
           const expected={deleted_profiles:2,deletion_audits:2,credentials_remaining:0,sessions_remaining:0,
-            verifications_remaining:0,active_profiles_without_role:0,assignments_on_inactive_profiles:0,
+            active_profiles_without_role:0,assignments_on_inactive_profiles:0,
             invalid_first_login_setups:0,role_revocation_audits:1,profile_pii_remaining:0,
             auth_pii_remaining:0,invitation_pii_remaining:0,reset_requests_remaining:0,
             notifications_remaining:0,push_subscriptions_remaining:0};

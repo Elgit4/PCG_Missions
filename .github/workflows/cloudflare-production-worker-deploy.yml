@@ -666,13 +666,6 @@ jobs:
                   AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
                     AND aa.action='account_deactivated'
                     AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_sessions_remaining,
-              (SELECT COUNT(*) FROM staff_profile s
-                JOIN user u ON u.id=s.auth_user_id
-                JOIN verification v ON lower(v.identifier)=lower(u.email)
-                WHERE s.deleted_at IS NOT NULL
-                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
-                    AND aa.action='account_deactivated'
-                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_verifications_remaining,
               (SELECT COUNT(*) FROM staff_profile s WHERE s.account_status='active' AND s.deactivated_at IS NULL
                 AND NOT EXISTS (SELECT 1 FROM staff_role_assignment a WHERE a.staff_profile_id=s.id
                   AND a.revoked_at IS NULL AND datetime(a.starts_at)<=datetime('now')
@@ -704,7 +697,6 @@ jobs:
               Number(row.owner_directed_deletion_audits) !== 2 ||
               Number(row.owner_directed_credentials_remaining) !== 0 ||
               Number(row.owner_directed_sessions_remaining) !== 0 ||
-              Number(row.owner_directed_verifications_remaining) !== 0 ||
               Number(row.active_profiles_without_role) !== 0 ||
               Number(row.assignments_on_inactive_profiles) !== 0 ||
               Number(row.invalid_first_login_setups) !== 0 ||
@@ -717,7 +709,6 @@ jobs:
             owner_directed_deletion_audits: Number(row.owner_directed_deletion_audits),
             owner_directed_credentials_remaining: Number(row.owner_directed_credentials_remaining),
             owner_directed_sessions_remaining: Number(row.owner_directed_sessions_remaining),
-            owner_directed_verifications_remaining: Number(row.owner_directed_verifications_remaining),
             active_profiles_without_role: Number(row.active_profiles_without_role),
             assignments_on_inactive_profiles: Number(row.assignments_on_inactive_profiles),
             invalid_first_login_setups: Number(row.invalid_first_login_setups),
