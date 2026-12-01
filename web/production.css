@@ -4468,3 +4468,5 @@ html, body, #root { max-width: 100%; overflow-x: clip; }
   padding: 5px !important;
   border-radius: 9px !important;
 }
+
+/* Production Pages release trigger: balanced staff login restored in PR #236. */
