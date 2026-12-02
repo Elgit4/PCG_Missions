@@ -1,6 +1,26 @@
-const CACHE_NAME = "pcg-missions-shell-v4";
+const CACHE_NAME = "pcg-missions-shell-v5";
 const SHELL_URLS = ["/", "/offline.html", "/logo.svg", "/manifest.webmanifest", "/pwa-icon-192.svg", "/pwa-icon-maskable.svg"];
 const API_PREFIXES = ["/api/", "/functions/v1/", "/auth/v1/", "/rest/v1/", "/storage/v1/"];
+
+function hasExpectedAssetMimeType(request, response) {
+  const contentType = (response.headers.get("content-type") || "").split(";", 1)[0].trim().toLowerCase();
+  switch (request.destination) {
+    case "script":
+      return contentType === "application/javascript"
+        || contentType === "text/javascript"
+        || contentType === "application/ecmascript"
+        || contentType === "text/ecmascript"
+        || contentType === "application/wasm";
+    case "style":
+      return contentType === "text/css";
+    case "image":
+      return contentType.startsWith("image/");
+    case "font":
+      return contentType.startsWith("font/");
+    default:
+      return false;
+  }
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
@@ -37,11 +57,15 @@ self.addEventListener("fetch", (event) => {
 
   if (["script", "style", "image", "font"].includes(request.destination)) {
     event.respondWith((async () => {
-      const cached = await caches.match(request);
-      if (cached) return cached;
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(request);
+      if (cached && hasExpectedAssetMimeType(request, cached)) return cached;
+      if (cached) await cache.delete(request);
+
       const response = await fetch(request);
-      if (response.ok && response.type === "basic") {
-        const cache = await caches.open(CACHE_NAME);
+      // Pages can return the SPA HTML fallback with status 200 for a missing
+      // asset. Never poison the immutable-asset cache with that HTML response.
+      if (response.ok && response.type === "basic" && hasExpectedAssetMimeType(request, response)) {
         await cache.put(request, response.clone());
       }
       return response;
