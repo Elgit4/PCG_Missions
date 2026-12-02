@@ -88,5 +88,5 @@ jobs:
 
       - name: Run Python visual-polish checks
         working-directory: ..
-        run: python -m unittest cloudflare.tests.test_web_visual_polish
+        run: python -m unittest discover -s cloudflare/tests -p "test_web_visual_polish.py"
 
