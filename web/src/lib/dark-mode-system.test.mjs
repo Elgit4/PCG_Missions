@@ -44,6 +44,13 @@ describe("unified dark-mode colour contract", () => {
     expect(buttonRule).not.toContain("color: #FFFFFF");
   });
 
+
+  it("uses crimson only for destructive actions with an accessible foreground", () => {
+    const dangerButton = dark.match(/html\[data-theme="dark"\]\s*\.cmi-button-danger,[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(dangerButton).toContain("background: #EF4444");
+    expect(dangerButton).toContain("color: #000000");
+  });
+
   it("uses only the black canvas and charcoal neutral surfaces", () => {
     expect(dark).not.toMatch(/#(?:090D16|111827|172554|191919|202f49|202f4b|202f52|263754|1c2d4d|0f172a)\b/i);
     expect(frontend).not.toMatch(/html\[data-theme="dark"\]\s*\{[\s\S]{0,600}--cmi-page:\s*#(?:090D16|111827|172554)/i);
