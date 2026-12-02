@@ -106,6 +106,26 @@ test("allows the exact dedicated Arkesel Pages preview origin in the configured 
   assert.equal(calls.length, 1);
 });
 
+test("allows current and future deployment URLs only for the configured PCG Pages preview project", async () => {
+  const { env, calls } = fakeEnv();
+  env.APP_ALLOWED_ORIGINS = "https://preview.example,https://*.pcg-missions.pages.dev";
+  env.BETTER_AUTH_TRUSTED_ORIGINS = "https://preview.example,https://*.pcg-missions.pages.dev";
+
+  const deploymentOrigin = "https://2f610d1a.pcg-missions.pages.dev";
+  const allowed = await worker.fetch(new Request("https://worker.example/api/v1/health", {
+    headers: { Origin: deploymentOrigin },
+  }), env);
+  assert.equal(allowed.status, 200);
+  assert.equal(allowed.headers.get("Access-Control-Allow-Origin"), deploymentOrigin);
+
+  const attacker = await worker.fetch(new Request("https://worker.example/api/v1/health", {
+    headers: { Origin: "https://pcg-missions.pages.dev.attacker.example" },
+  }), env);
+  assert.equal(attacker.status, 403);
+  assert.equal((await attacker.json()).error.code, "ORIGIN_NOT_ALLOWED");
+  assert.equal(calls.length, 1);
+});
+
 test("answers preflight only for configured origins and required headers", async () => {
   const { env, calls } = fakeEnv();
   const response = await worker.fetch(new Request("https://worker.example/api/v1/contacts", {
