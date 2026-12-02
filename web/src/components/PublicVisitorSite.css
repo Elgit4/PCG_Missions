@@ -24,19 +24,19 @@
   -webkit-font-smoothing: antialiased;
 }
 html[data-theme="dark"] .visitor-site {
-  --visitor-bg: #090D16;
-  --visitor-surface: #111827;
-  --visitor-surface-soft: #172554;
-  --visitor-ink: #F8FAFC;
-  --visitor-muted: #CBD5E1;
-  --visitor-subtle: #94A3B8;
-  --visitor-line: #1E293B;
-  --visitor-brand: #60A5FA;
-  --visitor-brand-deep: #0b1730;
-  --visitor-red: #F87171;
-  --visitor-red-hover: #FCA5A5;
-  --visitor-link: #60A5FA;
-  --visitor-shadow: 0 10px 28px rgb(0 0 0 / 22%);
+  --visitor-bg: var(--cmi-page);
+  --visitor-surface: var(--cmi-surface);
+  --visitor-surface-soft: var(--cmi-surface);
+  --visitor-ink: var(--cmi-text);
+  --visitor-muted: var(--cmi-muted);
+  --visitor-subtle: var(--cmi-muted);
+  --visitor-line: var(--cmi-border);
+  --visitor-brand: var(--cmi-primary);
+  --visitor-brand-deep: var(--cmi-surface);
+  --visitor-red: var(--cmi-danger);
+  --visitor-red-hover: var(--cmi-danger);
+  --visitor-link: var(--cmi-primary);
+  --visitor-shadow: 0 10px 28px rgb(0 0 0 / 38%);
   color-scheme: dark;
 }
 .visitor-site *,
@@ -531,4 +531,48 @@ html[data-theme="dark"] .visitor-quick-icon { border-color: var(--visitor-line);
 @media (max-width: 600px) {
   .visitor-section-heading p, .visitor-featured-event > p { font-size: 15px; }
   .visitor-dialog-body { font-size: 15px; }
+}
+
+
+/* Public pages use the same dark interaction and semantic rules as the staff workspace. */
+html[data-theme="dark"] .visitor-site .visitor-header-cta,
+html[data-theme="dark"] .visitor-site .visitor-primary-action,
+html[data-theme="dark"] .visitor-site .visitor-header-cta:hover,
+html[data-theme="dark"] .visitor-site .visitor-primary-action:hover {
+  border-color: var(--cmi-primary);
+  color: #000000;
+  background: var(--cmi-primary);
+}
+html[data-theme="dark"] .visitor-site .visitor-nav a[aria-current="location"] {
+  box-shadow: inset 0 -2px 0 var(--cmi-primary);
+}
+html[data-theme="dark"] .visitor-site .visitor-eyebrow,
+html[data-theme="dark"] .visitor-site .visitor-hero-intro,
+html[data-theme="dark"] .visitor-site .visitor-hero h1 em {
+  color: var(--cmi-muted);
+}
+html[data-theme="dark"] .visitor-site .visitor-eyebrow span,
+html[data-theme="dark"] .visitor-site .visitor-next-card .visitor-card-eyebrow,
+html[data-theme="dark"] .visitor-site .visitor-next-card .visitor-event-meta svg,
+html[data-theme="dark"] .visitor-site .visitor-featured-event .visitor-card-eyebrow,
+html[data-theme="dark"] .visitor-site .visitor-event-meta svg,
+html[data-theme="dark"] .visitor-site .visitor-quick-item > svg,
+html[data-theme="dark"] .visitor-site .visitor-section-icon,
+html[data-theme="dark"] .visitor-site .visitor-quick-icon,
+html[data-theme="dark"] .visitor-site .visitor-icon-button,
+html[data-theme="dark"] .visitor-site .visitor-footer-staff:hover,
+html[data-theme="dark"] .visitor-site .visitor-text-button:hover {
+  color: var(--cmi-primary);
+}
+html[data-theme="dark"] .visitor-site .visitor-eyebrow span {
+  background: var(--cmi-primary);
+}
+html[data-theme="dark"] .visitor-site .visitor-status.is-live {
+  border-color: rgba(59, 130, 246, 0.32);
+  color: #000000;
+  background: var(--cmi-primary);
+}
+html[data-theme="dark"] .visitor-site :focus-visible {
+  outline: 2px solid var(--cmi-focus-color);
+  outline-offset: 3px;
 }
