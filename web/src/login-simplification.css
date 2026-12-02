@@ -185,17 +185,17 @@
   font-weight: 700;
 }
 html[data-theme="dark"] .staff-login-page-simple {
-  --login-ink: #edf2f7;
-  --login-muted: #a8b4c2;
-  --login-line: #354255;
-  --login-panel: #1d293a;
-  --login-canvas: #111a28;
+  --login-ink: var(--cmi-text);
+  --login-muted: var(--cmi-muted);
+  --login-line: var(--cmi-surface);
+  --login-panel: var(--cmi-surface);
+  --login-canvas: var(--cmi-surface);
 }
 html[data-theme="dark"] .staff-login-page-simple .staff-login-brand-mark,
 html[data-theme="dark"] .staff-login-page-simple .staff-login-auth-field input,
 html[data-theme="dark"] .staff-login-page-simple .staff-login-password-field {
-  background: #152133;
-  color: #edf2f7;
+  background: var(--cmi-surface);
+  color: var(--cmi-text);
 }
 html[data-theme="dark"] .staff-login-page-simple .staff-login-auth-field,
 html[data-theme="dark"] .staff-login-page-simple .staff-login-heading h2,
@@ -204,7 +204,7 @@ html[data-theme="dark"] .staff-login-page-simple .staff-login-inline-link {
   color: var(--login-ink);
 }
 html[data-theme="dark"] .staff-login-page-simple .staff-login-security-label {
-  background: #152133;
+  background: var(--cmi-surface);
 }
 @media (max-width: 560px) {
   .staff-login-page-simple {
