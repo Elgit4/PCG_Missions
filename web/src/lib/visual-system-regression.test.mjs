@@ -82,6 +82,8 @@ describe('semantic text contrast', () => {
     expect(contrast(mutedOnBlack, '#000000')).toBeGreaterThanOrEqual(4.5);
     expect(contrast(mutedOnSurface, '#121212')).toBeGreaterThanOrEqual(4.5);
     expect(contrast(primary, '#121212')).toBeGreaterThanOrEqual(4.5);
+    expect(contrast('#000000', primary)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast('#000000', '#EF4444')).toBeGreaterThanOrEqual(4.5);
     expect(contrast(warning, '#121212')).toBeGreaterThanOrEqual(4.5);
   });;
 });
