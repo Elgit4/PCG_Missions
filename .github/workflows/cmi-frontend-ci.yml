@@ -81,3 +81,12 @@ jobs:
       - name: Build production assets
         run: npm run build
 
+      - name: Set up Python for repository visual checks
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Python visual-polish checks
+        working-directory: ..
+        run: python -m unittest cloudflare.tests.test_web_visual_polish
+
