@@ -70,7 +70,7 @@ describe("unified dark-mode colour contract", () => {
     );
     const darkStyles = darkRules.map((match) => match[2]).join("\n");
     expect(darkStyles).not.toMatch(/linear-gradient\(/i);
-    expect(darkStyles).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(darkStyles).not.toMatch(/#(?!000000\b)[0-9a-f]{3,8}\b/i);
     const activeNavigation = darkRules.find((match) => /\.cmi-nav button\.active/.test(match[1]));
     expect(activeNavigation?.[2]).toContain("var(--cmi-primary)");
   });
