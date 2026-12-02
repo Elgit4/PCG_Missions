@@ -405,8 +405,6 @@ button, input, select, textarea { font-family: var(--cmi-font-ui); }
     background: var(--cmi-panel-soft); text-align: left; font-size: 10px; font-weight: 700;
   }
   .cmi-mobile-more button.active { border-color: #f0d8dd; color: #962236; background: var(--cmi-accent-soft); }
-  html[data-theme="dark"] .cmi-mobile-nav { background: var(--cmi-panel); }
-  html[data-theme="dark"] .cmi-mobile-nav-items button.active { background: var(--cmi-accent-soft); color: #ffd9dd; }
   .cmi-sms-sandbox-history-item { align-items: stretch; flex-direction: column; }
 }
 @media (max-width: 420px) {
@@ -441,7 +439,6 @@ body, button, input, select, textarea { font-family: var(--cmi-font-ui); }
 .cmi-panel-heading h3, .cmi-operations-heading h2, .cmi-operations-heading h3, .cmi-structure-heading h2 { font-size: 19px; }
 .cmi-form-grid input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .cmi-form-grid select, .cmi-form-grid textarea, .cmi-operations-form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .cmi-operations-form select, .cmi-operations-form textarea, .cmi-detail-form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .cmi-detail-form select, .cmi-detail-form textarea, .cmi-detail-form-grid input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .cmi-detail-form-grid select, .cmi-detail-form-grid textarea { font-size: 14px; }
 .cmi-table tbody td { font-size: 13px; }
-html[data-theme="dark"] .cmi-topbar { background: rgb(23 36 58 / 97%); }
 
 /* Final type scale: labels remain compact, but never collapse into unreadable microcopy. */
 .cmi-workspace { font-size: 14px; }
