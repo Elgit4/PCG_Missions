@@ -1,0 +1,101 @@
+name: Pages production asset smoke test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/pages-production-asset-smoke.yml"
+      - "web/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  asset-smoke:
+    name: Verify live Pages HTML and JavaScript assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect production and pinned deployment assets
+        env:
+          PRODUCTION_ORIGIN: https://pcg-missions.pages.dev
+          DEPLOYMENT_ORIGIN: https://195e853a.pcg-missions.pages.dev
+        run: |
+          node --input-type=module <<'NODE'
+          const origins = [process.env.PRODUCTION_ORIGIN, process.env.DEPLOYMENT_ORIGIN];
+          let failed = false;
+          const isJavaScript = (type = "") =>
+            ["application/javascript", "text/javascript", "application/ecmascript", "text/ecmascript"]
+              .includes(type.split(";", 1)[0].trim().toLowerCase());
+
+          for (const origin of origins) {
+            console.log("ORIGIN", origin);
+            const htmlResponse = await fetch(origin + "/", {
+              cache: "no-store",
+              headers: { "Cache-Control": "no-cache", "Pragma": "no-cache" },
+            });
+            const html = await htmlResponse.text();
+            console.log("HTML", {
+              status: htmlResponse.status,
+              contentType: htmlResponse.headers.get("content-type"),
+              cache: htmlResponse.headers.get("cf-cache-status"),
+              length: html.length,
+            });
+            if (!htmlResponse.ok || !htmlResponse.headers.get("content-type")?.includes("text/html")) {
+              failed = true;
+              continue;
+            }
+
+            const references = [...html.matchAll(/(?:src|href)=["']([^"']+[.]js(?:[?][^"']*)?)["']/g)]
+              .map((match) => new URL(match[1], origin).toString());
+            const appReferences = [...new Set(references)];
+            console.log("HTML JavaScript references", appReferences);
+
+            const jsResponses = [];
+            for (const url of appReferences) {
+              const response = await fetch(url, { cache: "no-store", headers: { "Cache-Control": "no-cache" } });
+              const body = await response.text();
+              console.log("JS", {
+                url,
+                status: response.status,
+                contentType: response.headers.get("content-type"),
+                cache: response.headers.get("cf-cache-status"),
+                age: response.headers.get("age"),
+                bytes: body.length,
+                preview: body.slice(0, 70),
+              });
+              if (!response.ok || !isJavaScript(response.headers.get("content-type"))) failed = true;
+              jsResponses.push(body);
+            }
+
+            const joined = jsResponses.join("");
+            const chunkMatch = joined.match(/(?:[/]assets[/])?(StaffWorkspace-[A-Za-z0-9_-]+[.]js)/);
+            const chunkName = chunkMatch?.[1] ?? "StaffWorkspace-DcWXLiex.js";
+            const chunkUrl = new URL("/assets/" + chunkName, origin);
+            for (const cacheBust of [false, true]) {
+              const url = new URL(chunkUrl);
+              if (cacheBust) url.searchParams.set("__pcg_asset_probe", String(Date.now()));
+              const response = await fetch(url, { cache: "no-store", headers: { "Cache-Control": "no-cache" } });
+              const body = await response.text();
+              const type = response.headers.get("content-type");
+              console.log("STAFF CHUNK", {
+                cacheBust,
+                url: url.toString(),
+                status: response.status,
+                contentType: type,
+                cache: response.headers.get("cf-cache-status"),
+                age: response.headers.get("age"),
+                bytes: body.length,
+                preview: body.slice(0, 70),
+              });
+              if (!response.ok || !isJavaScript(type)) failed = true;
+            }
+          }
+
+          if (failed) {
+            console.error("One or more live Pages HTML/JavaScript asset checks failed.");
+            process.exit(1);
+          }
+          console.log("All live Pages JavaScript asset checks passed.");
+          NODE
