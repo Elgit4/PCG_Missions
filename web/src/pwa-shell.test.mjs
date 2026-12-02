@@ -10,6 +10,7 @@ const serviceWorker = readFileSync(
   "utf8",
 );
 const entry = readFileSync(new URL("./main.tsx", import.meta.url), "utf8");
+const mobileNavigation = readFileSync(new URL("./mobile-navigation-restoration.css", import.meta.url), "utf8");
 const offlinePage = readFileSync(
   new URL("../public/offline.html", import.meta.url),
   "utf8",
@@ -97,5 +98,19 @@ describe("PCG Missions offline privacy boundary", () => {
     expect(offlinePage).toContain("PCG Missions needs an internet connection");
     expect(offlinePage).toContain("No staff or ministry data is available offline.");
     expect(serviceWorker).toContain('caches.match("/offline.html")');
+  });
+});
+
+describe("PCG Missions mobile workspace navigation", () => {
+  it("keeps the bottom navigation visible on phones", () => {
+    expect(entry).toContain('import "./mobile-navigation-restoration.css";');
+    expect(mobileNavigation).toContain(".cmi-telegram-shell .cmi-mobile-nav");
+    expect(mobileNavigation).toContain("display: block !important;");
+  });
+
+  it("uses compact two-column overview metrics and a labelled mobile sign-out", () => {
+    expect(mobileNavigation).toContain("grid-template-columns: repeat(2, minmax(0, 1fr)) !important;");
+    expect(mobileNavigation).toContain(".cmi-telegram-shell .cmi-mobile-signout");
+    expect(mobileNavigation).toContain("display: inline-flex !important;");
   });
 });
