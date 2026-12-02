@@ -12,6 +12,7 @@ import "./mobile-workspace-stability.css";
 import "./login-simplification.css";
 import "./mobile-navigation-restoration.css";
 import "./mobile-usability-final.css";
+import "./brand-palette.css";
 import App from "./App";
 import { ThemeProvider } from "./lib/theme";
 
