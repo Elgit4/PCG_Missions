@@ -543,6 +543,12 @@ html[data-theme="dark"] .visitor-site .visitor-primary-action:hover {
   color: #000000;
   background: var(--cmi-primary);
 }
+
+html[data-theme="dark"] .visitor-site .visitor-header-cta svg,
+html[data-theme="dark"] .visitor-site .visitor-primary-action svg {
+  color: #000000;
+}
+
 html[data-theme="dark"] .visitor-site .visitor-nav a[aria-current="location"] {
   box-shadow: inset 0 -2px 0 var(--cmi-primary);
 }
