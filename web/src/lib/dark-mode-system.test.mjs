@@ -1,0 +1,68 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const dark = readFileSync(new URL("../dark-mode-black.css", import.meta.url), "utf8");
+const frontend = readFileSync(new URL("../frontend-system.css", import.meta.url), "utf8");
+const layout = readFileSync(new URL("../workspace-layout-polish.css", import.meta.url), "utf8");
+const visitor = readFileSync(new URL("../components/PublicVisitorSite.css", import.meta.url), "utf8");
+
+function rootTokens(css) {
+  return css.match(/html\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+}
+
+function token(block, name) {
+  return block.match(new RegExp("--" + name + ":\\s*([^;]+);"))?.[1]?.trim() ?? null;
+}
+
+describe("unified dark-mode colour contract", () => {
+  const root = rootTokens(dark);
+
+  it("defines the approved canonical palette", () => {
+    expect(token(root, "cmi-page")).toBe("#000000");
+    expect(token(root, "cmi-surface")).toBe("#121212");
+    expect(token(root, "cmi-text")).toBe("#F8FAFC");
+    expect(token(root, "cmi-muted")).toBe("rgba(248, 250, 252, 0.65)");
+    expect(token(root, "cmi-border")).toBe("rgba(255, 255, 255, 0.12)");
+    expect(token(root, "cmi-primary")).toBe("#3B82F6");
+    expect(token(root, "cmi-danger")).toBe("#EF4444");
+  });
+
+  it("maps legacy neutral aliases to the canonical roles", () => {
+    expect(token(root, "canvas")).toBe("var(--cmi-page)");
+    expect(token(root, "paper")).toBe("var(--cmi-surface)");
+    expect(token(root, "surface")).toBe("var(--cmi-surface)");
+    expect(token(root, "surface-soft")).toBe("var(--cmi-surface)");
+  });
+
+  it("uses black foreground for blue primary actions", () => {
+    const buttonRule = dark.match(/html\[data-theme="dark"\]\s*:is\(\s*\.cmi-button-primary[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(buttonRule).toContain("color: #000000");
+    expect(buttonRule).not.toContain("color: #FFFFFF");
+  });
+
+  it("uses only the black canvas and charcoal neutral surfaces", () => {
+    expect(dark).not.toMatch(/#(?:090D16|111827|172554|191919|202f49|202f4b|202f52|263754|1c2d4d|0f172a)\b/i);
+    expect(frontend).not.toMatch(/html\[data-theme="dark"\]\s*\{[\s\S]{0,600}--cmi-page:\s*#(?:090D16|111827|172554)/i);
+    expect(layout).not.toMatch(/html\[data-theme="dark"\][\s\S]{0,900}(?:#202f(?:49|4b|52)|#102a56|#0b1f4d|linear-gradient)/i);
+  });
+
+  it("does not use class-substring selectors to assign dark surfaces", () => {
+    expect(dark).not.toMatch(/\[class\*="(?:panel|card|modal|dialog|drawer|popover|dropdown|menu|table-wrap|form-section)/i);
+  });
+
+  it("maps the public visitor dark palette to shared tokens", () => {
+    const publicDark = visitor.match(/html\[data-theme="dark"\]\s+\.visitor-site\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(publicDark).toContain("--visitor-bg: var(--cmi-page)");
+    expect(publicDark).toContain("--visitor-surface: var(--cmi-surface)");
+    expect(publicDark).toContain("--visitor-ink: var(--cmi-text)");
+    expect(publicDark).toContain("--visitor-brand: var(--cmi-primary)");
+    expect(publicDark).toContain("--visitor-red: var(--cmi-danger)");
+  });
+
+  it("uses blue, not crimson, for public visitor primary actions", () => {
+    const publicDark = visitor.match(/html\[data-theme="dark"\]\s+\.visitor-site\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(publicDark).toContain("--visitor-brand: var(--cmi-primary)");
+    expect(publicDark).not.toContain("--visitor-brand: #60A5FA");
+    expect(publicDark).not.toContain("--visitor-red: #F87171");
+  });
+});
