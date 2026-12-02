@@ -6,6 +6,9 @@ const frontend = readFileSync(new URL("../frontend-system.css", import.meta.url)
 const layout = readFileSync(new URL("../workspace-layout-polish.css", import.meta.url), "utf8");
 const visitor = readFileSync(new URL("../components/PublicVisitorSite.css", import.meta.url), "utf8");
 const production = readFileSync(new URL("../../production.css", import.meta.url), "utf8");
+const productionPolish = readFileSync(new URL("../production-polish.css", import.meta.url), "utf8");
+const loginSimplification = readFileSync(new URL("../login-simplification.css", import.meta.url), "utf8");
+const mobileStability = readFileSync(new URL("../mobile-workspace-stability.css", import.meta.url), "utf8");
 
 function rootTokens(css) {
   return css.match(/html\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
@@ -53,10 +56,12 @@ describe("unified dark-mode colour contract", () => {
 
 
   it("maps legacy production dark overrides to the shared semantic palette", () => {
-    const darkRules = [...production.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-      .filter((match) => /html\[data-theme=["']dark["']\]/.test(match[1]));
+    const stylesheets = [production, productionPolish, loginSimplification, mobileStability];
+    const darkRules = stylesheets.flatMap((stylesheet) =>
+      [...stylesheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter((match) => /html\[data-theme=["']dark["']\]/.test(match[1]))
+    );
     const darkStyles = darkRules.map((match) => match[2]).join("\n");
-    expect(darkStyles).not.toMatch(/#(?:101722|182332|2a394b|223247|3a202b|64303e|ffdce2|e15a70)\b/i);
     expect(darkStyles).not.toMatch(/linear-gradient\(/i);
     expect(darkStyles).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     const activeNavigation = darkRules.find((match) => /\.cmi-nav button\.active/.test(match[1]));
