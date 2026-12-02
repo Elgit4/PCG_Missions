@@ -38,7 +38,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
     const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (themeColor) themeColor.content = theme === "dark" ? "#090D18" : "#F3F6F8";
+    if (themeColor) themeColor.content = theme === "dark" ? "#050505" : "#F8FAFC";
     const colorScheme = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
     if (colorScheme) colorScheme.content = theme;
   }, [theme]);
