@@ -5,6 +5,33 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#000000" />
     <meta name="color-scheme" content="light dark" />
+    <script id="theme-bootstrap">
+      (() => {
+        let saved = null;
+        let system = "light";
+        try {
+          const value = window.localStorage.getItem("pcg-missions-theme");
+          if (value === "light" || value === "dark") saved = value;
+        } catch {
+          // Storage can be disabled by browser privacy settings.
+        }
+        try {
+          if (typeof window.matchMedia === "function") {
+            system = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+          }
+        } catch {
+          // Default to light when the system preference cannot be read.
+        }
+        const theme = saved || system;
+        const root = document.documentElement;
+        root.dataset.theme = theme;
+        root.style.colorScheme = theme;
+        const themeColor = document.querySelector('meta[name="theme-color"]');
+        if (themeColor) themeColor.content = theme === "dark" ? "#000000" : "#F8FAFC";
+        const colorScheme = document.querySelector('meta[name="color-scheme"]');
+        if (colorScheme) colorScheme.content = theme;
+      })();
+    </script>
     <meta name="description" content="PCG Missions — church ministry coordination and follow-up." />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
