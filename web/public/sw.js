@@ -1,4 +1,4 @@
-const CACHE_NAME = "pcg-missions-shell-v5";
+const CACHE_NAME = "pcg-missions-shell-v6";
 const SHELL_URLS = ["/", "/offline.html", "/logo.svg", "/manifest.webmanifest", "/pwa-icon-192.svg", "/pwa-icon-maskable.svg"];
 const API_PREFIXES = ["/api/", "/functions/v1/", "/auth/v1/", "/rest/v1/", "/storage/v1/"];
 
@@ -35,6 +35,12 @@ self.addEventListener("activate", (event) => {
     const keys = await caches.keys();
     await Promise.all(keys.filter((key) => key.startsWith("pcg-missions-") && key !== CACHE_NAME).map((key) => caches.delete(key)));
     await self.clients.claim();
+
+    // Existing tabs may still be running an older entry bundle whose hashed
+    // lazy chunks were removed by the new Pages deployment. Reload each open
+    // tab once when this worker activates so HTML and chunks come from one build.
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    await Promise.all(windows.map((client) => client.navigate(client.url).catch(() => null)));
   })());
 });
 
