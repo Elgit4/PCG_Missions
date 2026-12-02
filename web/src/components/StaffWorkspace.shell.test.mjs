@@ -215,12 +215,16 @@ it('meets WCAG AA contrast for primary and secondary sidebar text', () => {
 
 describe('mobile More menu account actions', () => {
   it('removes sign-out from the mobile top bar and exposes it in More', () => {
-    const topbar = workspace.match(/<header className="cmi-topbar">([\\s\\S]*?)<\\/header>/)?.[1] ?? '';
-    const moreMenu = workspace.match(/className="cmi-mobile-more"[\\s\\S]*?<\\/div>\\s*\\)}/)?.[0] ?? '';
+    const topbarStart = workspace.indexOf('<header className="cmi-topbar">');
+    const topbarEnd = workspace.indexOf('</header>', topbarStart);
+    const topbar = workspace.slice(topbarStart, topbarEnd);
+    const moreStart = workspace.indexOf('className="cmi-mobile-more"');
+    const moreEnd = workspace.indexOf('className="cmi-mobile-nav-items"', moreStart);
+    const moreMenu = workspace.slice(moreStart, moreEnd);
     expect(topbar).not.toContain('cmi-mobile-signout');
-    expect(workspace).toContain('className="cmi-mobile-more-signout"');
-    expect(workspace).toContain('onClick={() => void signOut()} disabled={signingOut}');
-    expect(workspace).toContain('mobilePrimaryPages.length + 1');
+    expect(moreMenu).toContain('className="cmi-mobile-more-signout"');
+    expect(moreMenu).toContain('onClick={() => void signOut()} disabled={signingOut}');
     expect(moreMenu).toContain('Sign out');
+    expect(workspace).toContain('mobilePrimaryPages.length + 1');
   });
 });

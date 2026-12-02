@@ -1100,13 +1100,11 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
               {navigationIcon(item, 19)}<span>{item === "Overview" ? "Home" : item === "Contacts" ? "People" : item === "Follow-up" ? "Tasks" : item}</span>
             </button>
           ))}
-          {(
-            <button type="button" className={showMobileMore || mobileMorePages.includes(page) ? "active" : ""}
+          <button type="button" className={showMobileMore || mobileMorePages.includes(page) ? "active" : ""}
               aria-expanded={showMobileMore} aria-controls="cmi-mobile-more-list"
               onClick={() => setShowMobileMore((value) => !value)}>
-              <MoreHorizontal size={20} strokeWidth={1.9} /><span>More</span>
-            </button>
-          )}
+            <MoreHorizontal size={20} strokeWidth={1.9} /><span>More</span>
+          </button>
         </div>
       </nav>
       <main className="cmi-main">
