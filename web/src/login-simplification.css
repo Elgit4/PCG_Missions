@@ -8,7 +8,11 @@
 }
 
 .staff-login-page-simple {
+  width: 100%;
   min-height: 100svh;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  box-sizing: border-box;
   display: grid;
   place-items: center;
   padding: clamp(20px, 4vw, 48px);
@@ -16,6 +20,7 @@
   color: var(--login-ink);
 }
 .staff-login-page-simple .staff-login-main {
+  grid-column: 1 / -1;
   width: min(100%, 520px);
   min-height: 0;
   display: flex;
