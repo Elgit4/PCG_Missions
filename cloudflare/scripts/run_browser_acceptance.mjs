@@ -65,10 +65,16 @@ async function assertDarkRootPalette(page) {
 async function assertBluePrimaryAction(page, selector) {
   const result = await page.locator(selector).first().evaluate((element) => {
     const style = getComputedStyle(element);
-    return { background: style.backgroundColor, foreground: style.color };
+    const icon = element.querySelector("svg");
+    return {
+      background: style.backgroundColor,
+      foreground: style.color,
+      iconForeground: icon ? getComputedStyle(icon).color : null,
+    };
   });
   assert(result.background === "rgb(59, 130, 246)", "Primary action is not using the approved blue fill.");
   assert(result.foreground === "rgb(0, 0, 0)", "Primary blue action does not use the accessible black foreground.");
+  assert(result.iconForeground === null || result.iconForeground === "rgb(0, 0, 0)", "Primary blue action icon does not use the accessible black foreground.");
 }
 
 async function assertMobileOverviewWorkspace(page) {
