@@ -27,7 +27,7 @@ function contrast(foreground, background) {
 
 function composite(foreground, background) {
   if (foreground.startsWith("#")) return foreground;
-  const [, r, g, b, alpha] = foreground.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+),\\s*([\\d.]+)\\)/) ?? [];
+  const [, r, g, b, alpha] = foreground.match(/rgba?\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/) ?? [];
   if (r === undefined) throw new Error("Unsupported colour token: " + foreground);
   const bg = [1, 3, 5].map((index) => parseInt(background.slice(index, index + 2), 16));
   const values = [Number(r), Number(g), Number(b)].map((channel, i) => Math.round(channel * Number(alpha) + bg[i] * (1 - Number(alpha))));
@@ -36,7 +36,7 @@ function composite(foreground, background) {
 
 describe("PCG frontend system", () => {
   const light = css.match(/:root\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
-  const dark = css.match(/html\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+  const dark = darkCss.match(/html\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
 
   it("provides the shared font stack, responsive staff shell and touch-sized controls", () => {
     expect(css).toContain('"Inter Variable"');
