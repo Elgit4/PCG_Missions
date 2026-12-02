@@ -110,10 +110,11 @@ describe("PCG Missions mobile workspace navigation", () => {
     expect(mobileNavigation).toContain("display: block !important;");
   });
 
-  it("uses compact two-column overview metrics and a labelled mobile sign-out", () => {
+  it("uses compact overview metrics and places mobile sign-out in the More menu", () => {
     expect(mobileNavigation).toContain("grid-template-columns: repeat(2, minmax(0, 1fr)) !important;");
-    expect(mobileNavigation).toContain(".cmi-telegram-shell .cmi-mobile-signout");
-    expect(mobileNavigation).toContain("display: inline-flex !important;");
+    expect(mobileNavigation).toContain(".cmi-telegram-shell .cmi-mobile-more-signout");
+    expect(mobileNavigation).toContain("display: flex;");
+    expect(mobileNavigation).toContain(".cmi-telegram-shell .cmi-user-card > button");
   });
 });
 
