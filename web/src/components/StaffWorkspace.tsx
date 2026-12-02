@@ -1124,7 +1124,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
               <RefreshCw size={17} className={refreshing ? "is-spinning" : undefined} />
             </button>
             <button type="button" className="cmi-icon-action cmi-mobile-signout" onClick={() => void signOut()} disabled={signingOut} aria-label={signingOut ? "Signing out" : "Sign out"} title="Sign out">
-              <LogOut size={17} />
+              <LogOut size={17} /><span>{signingOut ? "Signing out…" : "Sign out"}</span>
             </button>
           </div>
         </header>
