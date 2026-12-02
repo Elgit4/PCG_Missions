@@ -11,6 +11,7 @@ const serviceWorker = readFileSync(
 );
 const entry = readFileSync(new URL("./main.tsx", import.meta.url), "utf8");
 const mobileNavigation = readFileSync(new URL("./mobile-navigation-restoration.css", import.meta.url), "utf8");
+const viteConfig = readFileSync(new URL("../vite.config.ts", import.meta.url), "utf8");
 const offlinePage = readFileSync(
   new URL("../public/offline.html", import.meta.url),
   "utf8",
@@ -112,5 +113,12 @@ describe("PCG Missions mobile workspace navigation", () => {
     expect(mobileNavigation).toContain("grid-template-columns: repeat(2, minmax(0, 1fr)) !important;");
     expect(mobileNavigation).toContain(".cmi-telegram-shell .cmi-mobile-signout");
     expect(mobileNavigation).toContain("display: inline-flex !important;");
+  });
+});
+
+describe("PCG Missions production asset contract", () => {
+  it("builds one release-safe JavaScript and CSS bundle", () => {
+    expect(viteConfig).toContain("cssCodeSplit: false");
+    expect(viteConfig).toContain("inlineDynamicImports: true");
   });
 });

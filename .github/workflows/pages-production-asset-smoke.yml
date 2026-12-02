@@ -83,8 +83,8 @@ jobs:
           }
 
           console.log("Checked recursive JavaScript asset count:", checked.size);
-          if (failed || checked.size === 0) {
-            console.error("One or more canonical Pages JavaScript assets failed status or MIME validation.");
+          if (failed || checked.size !== 1) {
+            console.error("The production release must expose exactly one valid JavaScript bundle; one or more assets failed status or MIME validation.");
             process.exit(1);
           }
           console.log("All recursively referenced live Pages JavaScript assets passed.");
