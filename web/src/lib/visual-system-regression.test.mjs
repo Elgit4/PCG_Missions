@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const stylesheet = readFileSync(new URL('../../production.css', import.meta.url), 'utf8');
+const darkStylesheet = readFileSync(new URL('../dark-mode-black.css', import.meta.url), 'utf8');
 
 describe('visual system regression contracts', () => {
   it('uses a valid focus-ring colour token rather than a box-shadow token as an outline colour', () => {
@@ -44,6 +45,15 @@ function contrast(foreground, background) {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
+function composite(foreground, background) {
+  if (foreground.startsWith('#')) return foreground;
+  const [, r, g, b, alpha] = foreground.match(/rgba?\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/) ?? [];
+  if (r === undefined) throw new Error('Unsupported colour token: ' + foreground);
+  const bg = [1, 3, 5].map((index) => parseInt(background.slice(index, index + 2), 16));
+  const values = [Number(r), Number(g), Number(b)].map((channel, i) => Math.round(channel * Number(alpha) + bg[i] * (1 - Number(alpha))));
+  return '#' + values.map((value) => value.toString(16).padStart(2, '0')).join('');
+}
+
 describe('semantic text contrast', () => {
   it('keeps secondary and subtle light-theme text at WCAG AA contrast', () => {
     const lightBlocks = [...stylesheet.matchAll(/:root\s*\{([\s\S]*?)\n\}/g)];
@@ -59,14 +69,19 @@ describe('semantic text contrast', () => {
     expect(contrast(accent, '#ffffff')).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('keeps dark-theme secondary text and gold accent readable', () => {
-    const darkBlocks = [...stylesheet.matchAll(/html\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/g)];
-    const dark = darkBlocks.at(-1)?.[1] ?? '';
-    const subtle = dark.match(/--cmi-subtle:\s*(#[0-9a-f]{6})/i)?.[1];
-    const muted = dark.match(/--cmi-muted:\s*(#[0-9a-f]{6})/i)?.[1];
-    const accent = dark.match(/--cmi-brand-accent:\s*(#[0-9a-f]{6})/i)?.[1];
-    expect(contrast(subtle, '#18232e')).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(muted, '#18232e')).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(accent, '#18232e')).toBeGreaterThanOrEqual(4.5);
-  });
+  it('keeps dark-theme secondary text, blue actions and warning status readable', () => {
+    const dark = darkStylesheet.match(/html\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
+    const muted = dark.match(/--cmi-muted:\s*(rgba?\([^;]+\))/i)?.[1];
+    const primary = dark.match(/--cmi-primary:\s*(#[0-9a-f]{6})/i)?.[1];
+    const warning = dark.match(/--cmi-warning:\s*(#[0-9a-f]{6})/i)?.[1];
+    expect(muted).toBeTruthy();
+    expect(primary).toBe('#3B82F6');
+    expect(warning).toBe('#FBBF24');
+    const mutedOnBlack = composite(muted, '#000000');
+    const mutedOnSurface = composite(muted, '#121212');
+    expect(contrast(mutedOnBlack, '#000000')).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(mutedOnSurface, '#121212')).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(primary, '#121212')).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(warning, '#121212')).toBeGreaterThanOrEqual(4.5);
+  });;
 });
