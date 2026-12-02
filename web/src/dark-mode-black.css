@@ -1,99 +1,189 @@
-/* PCG Missions — true-black dark theme.
-   Loaded last so the selected theme is consistent across the workspace and login. */
+/* PCG Missions — unified OLED-black / royal-blue dark palette.
+   Imported last from main.tsx so every routed module inherits the same tokens. */
 html[data-theme="dark"] {
   color-scheme: dark;
-  --cmi-page: #050505;
-  --cmi-panel: #0D0D0D;
-  --cmi-panel-soft: #151515;
+
+  /* Core palette */
+  --cmi-page: #000000;
+  --cmi-panel: #121212;
+  --cmi-panel-soft: #121212;
   --cmi-ink: #F8FAFC;
-  --cmi-copy: #CBD5E1;
-  --cmi-copy-soft: #94A3B8;
-  --cmi-stroke: #292929;
-  --cmi-stroke-soft: #202020;
-  --cmi-brand: #60A5FA;
-  --cmi-brand-soft: #172554;
-  --cmi-accent: #F87171;
-  --cmi-accent-soft: #2A1114;
+  --cmi-copy: #F8FAFC;
+  --cmi-copy-soft: rgba(248, 250, 252, 0.65);
+  --cmi-stroke: rgba(255, 255, 255, 0.12);
+  --cmi-stroke-soft: rgba(255, 255, 255, 0.12);
+  --cmi-brand: #3B82F6;
+  --cmi-brand-soft: rgba(59, 130, 246, 0.14);
+  --cmi-accent: #3B82F6;
+  --cmi-accent-soft: rgba(59, 130, 246, 0.14);
   --cmi-positive: #4ADE80;
   --cmi-warning: #FBBF24;
-  --cmi-negative: #F87171;
-  --cmi-focus-color: #60A5FA;
-  --cmi-shadow-soft: 0 3px 14px rgb(0 0 0 / 28%);
-  --cmi-shadow-panel: 0 8px 24px rgb(0 0 0 / 32%);
+  --cmi-negative: #EF4444;
+  --cmi-focus-color: #3B82F6;
+
+  /* Legacy application tokens mapped onto the same palette */
+  --ink: #F8FAFC;
+  --muted: rgba(248, 250, 252, 0.65);
+  --quiet: rgba(248, 250, 252, 0.65);
+  --line: rgba(255, 255, 255, 0.12);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --paper: #121212;
+  --canvas: #000000;
+  --forest: #3B82F6;
+  --forest-2: #3B82F6;
+  --forest-3: #3B82F6;
+  --mint: rgba(59, 130, 246, 0.14);
+  --ochre: #EF4444;
+  --ochre-tint: rgba(239, 68, 68, 0.14);
+  --clay: #4ADE80;
+  --clay-tint: rgba(74, 222, 128, 0.14);
+  --blue: #3B82F6;
+  --blue-tint: rgba(59, 130, 246, 0.14);
+  --danger: #EF4444;
+  --danger-tint: rgba(239, 68, 68, 0.14);
+  --surface: #121212;
+  --surface-soft: #121212;
+  --surface-hover: #191919;
+  --text-strong: #F8FAFC;
+  --text-subtle: rgba(248, 250, 252, 0.65);
+
+  --cmi-bg: #000000;
+  --cmi-bg-raised: #121212;
+  --cmi-surface: #121212;
+  --cmi-surface-raised: #121212;
+  --cmi-surface-soft: #121212;
+  --cmi-surface-muted: #121212;
+  --cmi-text: #F8FAFC;
+  --cmi-muted: rgba(248, 250, 252, 0.65);
+  --cmi-subtle: rgba(248, 250, 252, 0.65);
+  --cmi-border: rgba(255, 255, 255, 0.12);
+  --cmi-border-soft: rgba(255, 255, 255, 0.12);
+  --cmi-primary: #3B82F6;
+  --cmi-primary-hover: #3B82F6;
+  --cmi-primary-soft: rgba(59, 130, 246, 0.14);
+  --cmi-navy: #121212;
+  --cmi-navy-soft: #121212;
+  --cmi-crimson: #EF4444;
+  --cmi-crimson-soft: rgba(239, 68, 68, 0.14);
+  --cmi-green: #4ADE80;
+  --cmi-success: #4ADE80;
+  --cmi-success-soft: rgba(74, 222, 128, 0.14);
+  --cmi-warning: #FBBF24;
+  --cmi-warning-soft: rgba(251, 191, 36, 0.14);
+  --cmi-danger: #EF4444;
+  --cmi-danger-soft: rgba(239, 68, 68, 0.14);
+  --cmi-indigo: #3B82F6;
+  --cmi-indigo-strong: #3B82F6;
+  --cmi-ochre: #EF4444;
+  --cmi-soft: rgba(59, 130, 246, 0.14);
+  --cmi-focus: 0 0 0 3px rgba(59, 130, 246, 0.32);
+  --cmi-shadow-soft: 0 3px 14px rgba(0, 0, 0, 0.32);
+  --cmi-shadow-panel: 0 8px 24px rgba(0, 0, 0, 0.38);
+  --cmi-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.34);
+  --cmi-shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42);
+
   --login-ink: #F8FAFC;
-  --login-muted: #94A3B8;
-  --login-line: #292929;
-  --login-panel: #0D0D0D;
-  --login-canvas: #050505;
-  --login-accent: #F87171;
-  background: #050505;
+  --login-muted: rgba(248, 250, 252, 0.65);
+  --login-line: rgba(255, 255, 255, 0.12);
+  --login-panel: #121212;
+  --login-canvas: #000000;
+  --login-accent: #3B82F6;
+
+  background: #000000;
+  color: #F8FAFC;
 }
 
+/* The viewport and all page-level shells stay true black. */
 html[data-theme="dark"],
 html[data-theme="dark"] body,
-html[data-theme="dark"] #root {
-  background: #050505;
-  color: #F8FAFC;
-}
-
+html[data-theme="dark"] #root,
+html[data-theme="dark"] .app-frame,
+html[data-theme="dark"] .app-main,
+html[data-theme="dark"] .app-main > main,
+html[data-theme="dark"] .content-area,
 html[data-theme="dark"] .cmi-workspace,
 html[data-theme="dark"] .cmi-main,
-html[data-theme="dark"] .cmi-content {
-  background: #050505;
+html[data-theme="dark"] .cmi-content,
+html[data-theme="dark"] .cmi-telegram-shell,
+html[data-theme="dark"] .cmi-telegram-shell .cmi-main,
+html[data-theme="dark"] .cmi-telegram-shell .cmi-content {
+  background-color: #000000 !important;
   color: #F8FAFC;
 }
 
+/* All raised containers use one neutral charcoal surface. */
 html[data-theme="dark"] :is(
   .cmi-sidebar, .cmi-topbar, .cmi-panel, .cmi-stat-card, .cmi-welcome,
   .cmi-dashboard-hero, .cmi-dashboard-metric, .cmi-dashboard-queue,
   .cmi-dashboard-side, .cmi-dashboard-quick-actions, .cmi-dashboard-access,
   .cmi-overview-card, .cmi-quick-actions, .cmi-table-wrap, .cmi-table-scroll,
   .cmi-search, .cmi-mobile-nav, .cmi-mobile-more, .cmi-notification-panel,
-  .cmi-modal, .cmi-dialog, .cmi-popover, .cmi-dropdown, .cmi-menu
+  .cmi-modal, .cmi-dialog, .cmi-popover, .cmi-dropdown, .cmi-menu,
+  .sidebar, .topbar, .role-menu, .cmi-footer
+),
+html[data-theme="dark"] :is(
+  [class*="panel"], [class*="card"], [class*="modal"], [class*="dialog"],
+  [class*="drawer"], [class*="popover"], [class*="dropdown"], [class*="menu"],
+  [class*="table-wrap"], [class*="table-scroll"], [class*="table-container"],
+  [class*="empty-state"], [class*="empty-row"], [class*="form-section"],
+  [class*="detail-section"], [class*="summary-card"], [class*="stat-card"],
+  [class*="metric-card"], [class*="list-container"], [class*="filter-bar"],
+  [class*="toolbar"], [class*="calendar-grid"], [class*="calendar-day"],
+  [class*="event-card"], [class*="report-card"], [class*="visitor-card"],
+  [class*="followup-card"], [class*="team-card"], [class*="staff-card"],
+  [class*="settings-card"]
 ) {
-  background-color: #0D0D0D;
-  border-color: #292929;
+  background-color: #121212 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
   color: #F8FAFC;
 }
 
-html[data-theme="dark"] .cmi-topbar {
-  background: rgb(13 13 13 / 96%);
-  border-bottom-color: #292929;
-}
-
+/* Keep nested layout regions neutral rather than introducing tinted surfaces. */
 html[data-theme="dark"] :is(
   .cmi-form-grid, .cmi-operations-form, .cmi-detail-form,
   .cmi-detail-form-grid, .cmi-staff-status-form, .cmi-access-note,
   .cmi-dashboard-empty, .cmi-dashboard-no-actions, .cmi-scope-note,
-  .cmi-detail-muted, .cmi-overview-disclosure, .cmi-disclosure-body
+  .cmi-detail-muted, .cmi-overview-disclosure, .cmi-disclosure-body,
+  [class*="section-header"], [class*="table-header"], [class*="filter-group"],
+  [class*="form-grid"], [class*="field-group"], [class*="detail-row"],
+  [class*="list-row"], [class*="toolbar-group"], [class*="calendar-header"]
 ) {
-  background-color: #151515;
-  border-color: #292929;
-  color: #CBD5E1;
+  background-color: #121212 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
 }
 
+/* Inputs are elevated surfaces too; do not use a second near-black shade. */
 html[data-theme="dark"] :is(
-  .cmi-branch-picker select, .cmi-form-grid input, .cmi-form-grid select,
-  .cmi-form-grid textarea, .cmi-operations-form input, .cmi-operations-form select,
-  .cmi-operations-form textarea, .cmi-detail-form input, .cmi-detail-form select,
-  .cmi-detail-form textarea, .cmi-detail-form-grid input, .cmi-detail-form-grid select,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select, textarea, .cmi-branch-picker select, .cmi-form-grid input,
+  .cmi-form-grid select, .cmi-form-grid textarea, .cmi-operations-form input,
+  .cmi-operations-form select, .cmi-operations-form textarea,
+  .cmi-detail-form input, .cmi-detail-form select, .cmi-detail-form textarea,
+  .cmi-detail-form-grid input, .cmi-detail-form-grid select,
   .cmi-detail-form-grid textarea, .cmi-staff-status-form textarea,
   .cmi-search input, .cmi-followup-toolbar select, .cmi-field input,
   .cmi-field select, .cmi-field textarea
 ) {
-  background: #090909;
-  border-color: #333333;
-  color: #F8FAFC;
   color-scheme: dark;
+  background-color: #121212 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  color: #F8FAFC !important;
+}
+html[data-theme="dark"] :is(input, textarea)::placeholder {
+  color: rgba(248, 250, 252, 0.65);
+  opacity: 1;
 }
 
+/* Main and secondary typography. */
 html[data-theme="dark"] :is(
   .cmi-brand strong, .cmi-topbar-heading h1, .cmi-welcome h2,
   .cmi-dashboard-hero h2, .cmi-dashboard-metric > div > strong,
   .cmi-panel-heading h3, .cmi-dashboard-section-heading h3,
   .cmi-overview-card-heading h3, .cmi-task-copy strong,
   .cmi-dashboard-task-copy strong, .cmi-user-card strong,
-  .cmi-table tbody td strong
+  .cmi-table tbody td strong, .app-frame h1, .app-frame h2,
+  .app-frame h3, .app-frame h4, .cmi-telegram-shell h1,
+  .cmi-telegram-shell h2, .cmi-telegram-shell h3, .cmi-telegram-shell h4
 ) { color: #F8FAFC; }
 
 html[data-theme="dark"] :is(
@@ -103,96 +193,129 @@ html[data-theme="dark"] :is(
   .cmi-welcome p, .cmi-dashboard-section-heading p,
   .cmi-overview-card-heading p, .cmi-task-copy p,
   .cmi-task-copy small, .cmi-user-card small, .cmi-footer,
-  .cmi-table tbody td, .cmi-table tbody td small
-) { color: #94A3B8; }
+  .cmi-table tbody td, .cmi-table tbody td small,
+  .app-frame p, .app-frame small, .app-frame .muted,
+  .app-frame .text-muted, .cmi-telegram-shell p,
+  .cmi-telegram-shell small, .cmi-telegram-shell .muted,
+  .cmi-telegram-shell .text-muted
+) { color: rgba(248, 250, 252, 0.65); }
+
+/* Royal blue is the only interactive brand color. */
+html[data-theme="dark"] :is(a, .cmi-inline-link, .cmi-link) { color: #3B82F6; }
+html[data-theme="dark"] :is(a, .cmi-inline-link, .cmi-link):hover { color: #3B82F6; }
+html[data-theme="dark"] :is(button, [role="button"], a, input, select, textarea):focus-visible {
+  outline: 2px solid #3B82F6;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.20);
+}
 
 html[data-theme="dark"] .cmi-nav button {
-  color: #CBD5E1;
+  color: rgba(248, 250, 252, 0.65);
   background: transparent;
+  border-color: transparent;
 }
 html[data-theme="dark"] .cmi-nav button:hover,
-html[data-theme="dark"] .cmi-dashboard-metric > button:hover {
-  background: #171717;
-  border-color: #333333;
-  color: #60A5FA;
+html[data-theme="dark"] .cmi-nav button.active,
+html[data-theme="dark"] .cmi-nav button[aria-current="page"] {
+  background: rgba(59, 130, 246, 0.14);
+  border-color: rgba(59, 130, 246, 0.24);
+  color: #3B82F6;
+  box-shadow: none;
 }
-html[data-theme="dark"] .cmi-nav button.active {
-  background: #241416;
-  border-color: #54252A;
-  color: #FCA5A5;
-  box-shadow: inset 3px 0 0 #F87171;
-}
-html[data-theme="dark"] .cmi-nav button.active > svg { color: #F87171; }
+html[data-theme="dark"] .cmi-nav button.active > svg { color: #3B82F6; }
 html[data-theme="dark"] .cmi-nav button em {
-  background: #1C1012;
-  border-color: #54252A;
-  color: #FCA5A5;
+  background: #121212;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #F8FAFC;
 }
+
 html[data-theme="dark"] .cmi-user-avatar,
 html[data-theme="dark"] .cmi-welcome-mark,
 html[data-theme="dark"] .cmi-dashboard-metric-icon,
 html[data-theme="dark"] .cmi-dashboard-branch-mark {
-  background: #172554;
-  border-color: #263B69;
-  color: #60A5FA;
+  background: rgba(59, 130, 246, 0.14);
+  border-color: rgba(59, 130, 246, 0.24);
+  color: #3B82F6;
 }
 html[data-theme="dark"] .cmi-button-primary,
 html[data-theme="dark"] .staff-login-submit {
-  background: #2563EB;
-  border-color: #2563EB;
-  color: #FFFFFF;
+  background: #3B82F6 !important;
+  border-color: #3B82F6 !important;
+  color: #FFFFFF !important;
 }
 html[data-theme="dark"] .cmi-button-primary:hover:not(:disabled),
 html[data-theme="dark"] .staff-login-submit:hover {
-  background: #1D4ED8;
-  border-color: #1D4ED8;
+  background: #3B82F6 !important;
+  border-color: #3B82F6 !important;
 }
 html[data-theme="dark"] .cmi-button-secondary,
 html[data-theme="dark"] .cmi-icon-action,
 html[data-theme="dark"] .cmi-theme-toggle {
-  background: #151515;
-  border-color: #333333;
-  color: #E2E8F0;
+  background: #121212;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #F8FAFC;
 }
-html[data-theme="dark"] .cmi-table thead th {
-  background: #151515;
-  color: #CBD5E1;
-}
-html[data-theme="dark"] .cmi-table tbody tr:hover { background: #141414; }
 html[data-theme="dark"] .cmi-mobile-nav {
-  background: #090909;
-  border-top-color: #292929;
-  box-shadow: 0 -5px 20px rgb(0 0 0 / 40%);
+  background: #121212;
+  border-top-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 -5px 20px rgba(0, 0, 0, 0.40);
 }
-html[data-theme="dark"] .cmi-mobile-nav-items > button.active {
-  color: #60A5FA;
+html[data-theme="dark"] .cmi-mobile-nav-items > button.active,
+html[data-theme="dark"] .cmi-mobile-nav-items > button[aria-current="page"] {
+  color: #3B82F6;
 }
-html[data-theme="dark"] .cmi-mobile-nav-items > button.active::before {
-  background: #60A5FA;
-}
+html[data-theme="dark"] .cmi-mobile-nav-items > button.active::before { background: #3B82F6; }
 html[data-theme="dark"] .cmi-mobile-more-signout {
-  background: #151515;
-  border-color: #333333;
+  background: #121212;
+  border-color: rgba(255, 255, 255, 0.12);
   color: #F8FAFC;
 }
 
-/* The simplified staff sign-in follows the same black/charcoal surfaces. */
+/* Crimson is reserved for urgent/error/destructive signals and alert badges. */
+html[data-theme="dark"] :is(
+  .cmi-badge-danger, .cmi-badge-urgent, .badge-danger, .badge-urgent,
+  [class*="notification-count"], [class*="notification-badge"],
+  [class*="urgent-badge"], [class*="danger-badge"], [class*="destructive"],
+  [aria-invalid="true"]
+) {
+  color: #EF4444;
+  border-color: rgba(239, 68, 68, 0.42);
+}
+html[data-theme="dark"] :is(
+  .cmi-badge-danger, .cmi-badge-urgent, .badge-danger, .badge-urgent,
+  [class*="notification-count"], [class*="notification-badge"],
+  [class*="urgent-badge"], [class*="danger-badge"]
+) { background-color: rgba(239, 68, 68, 0.14); }
+html[data-theme="dark"] :is(
+  .cmi-alert, .cmi-error, .alert-danger, .alert-error,
+  [role="alert"], [class*="status-danger"], [class*="status-error"]
+) { border-color: rgba(239, 68, 68, 0.42); }
+html[data-theme="dark"] :is(
+  .cmi-table, table, th, td
+) { border-color: rgba(255, 255, 255, 0.12); }
+html[data-theme="dark"] :is(.cmi-table thead th, thead, [class*="table-head"]) {
+  background-color: #121212;
+  color: rgba(248, 250, 252, 0.65);
+}
+html[data-theme="dark"] tbody tr:hover { background-color: #191919; }
+
+/* Simplified sign-in page uses the same palette as the authenticated workspace. */
 html[data-theme="dark"] .staff-login-page,
 html[data-theme="dark"] .staff-login-page-simple {
-  background: #050505;
+  background: #000000;
   color: #F8FAFC;
 }
 html[data-theme="dark"] .staff-login-page-simple .staff-login-form-wrap {
-  background: #0D0D0D;
-  border-color: #292929;
-  box-shadow: 0 18px 48px rgb(0 0 0 / 38%);
+  background: #121212;
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.38);
 }
 html[data-theme="dark"] .staff-login-page-simple .staff-login-brand-mark,
 html[data-theme="dark"] .staff-login-page-simple .staff-login-auth-field input,
 html[data-theme="dark"] .staff-login-page-simple .staff-login-password-field,
 html[data-theme="dark"] .staff-login-page-simple .staff-login-security-label {
-  background: #090909;
-  border-color: #333333;
+  background: #121212;
+  border-color: rgba(255, 255, 255, 0.12);
   color: #F8FAFC;
 }
 html[data-theme="dark"] .staff-login-page-simple .staff-login-heading h2,
@@ -205,81 +328,15 @@ html[data-theme="dark"] .staff-login-page-simple .staff-login-visitor-link {
 html[data-theme="dark"] .staff-login-page-simple .staff-login-heading > p:last-child,
 html[data-theme="dark"] .staff-login-page-simple .staff-login-support p,
 html[data-theme="dark"] .staff-login-page-simple .staff-login-footer {
-  color: #94A3B8;
+  color: rgba(248, 250, 252, 0.65);
 }
-html[data-theme="dark"] .staff-login-page-simple .staff-login-section-label,
-html[data-theme="dark"] .staff-login-page-simple .staff-login-security-label i {
-  color: #F87171;
-}
-html[data-theme="dark"] .staff-login-page-simple .staff-login-security-label i {
-  background: #241416;
+html[data-theme="dark"] .staff-login-page-simple :is(
+  .staff-login-section-label, .staff-login-inline-link, .staff-login-visitor-link
+) { color: #3B82F6; }
+html[data-theme="dark"] .staff-login-page-simple .staff-login-submit {
+  background: #3B82F6;
+  border-color: #3B82F6;
 }
 
-
-/* Application-wide dark palette: covers every routed module, not only overview. */
-html[data-theme="dark"] {
-  --ink:#F8FAFC; --muted:#CBD5E1; --quiet:#94A3B8; --line:#292929; --line-strong:#383838;
-  --paper:#0D0D0D; --canvas:#050505; --forest:#1E3A8A; --forest-2:#2563EB; --forest-3:#60A5FA;
-  --mint:#172554; --ochre:#F87171; --ochre-tint:#241416; --clay:#4ADE80; --clay-tint:#102317;
-  --blue:#60A5FA; --blue-tint:#172554; --danger:#F87171; --danger-tint:#2A1114;
-  --surface:#0D0D0D; --surface-soft:#151515; --surface-hover:#1C1C1C; --text-strong:#F8FAFC; --text-subtle:#94A3B8;
-  --cmi-bg:#050505; --cmi-bg-raised:#0D0D0D; --cmi-surface:#0D0D0D; --cmi-surface-raised:#151515;
-  --cmi-surface-soft:#151515; --cmi-surface-muted:#151515; --cmi-text:#F8FAFC; --cmi-muted:#CBD5E1;
-  --cmi-subtle:#94A3B8; --cmi-border:#292929; --cmi-border-soft:#202020; --cmi-primary:#60A5FA;
-  --cmi-primary-hover:#93C5FD; --cmi-primary-soft:#172554; --cmi-navy:#0D0D0D; --cmi-navy-soft:#151515;
-  --cmi-crimson:#F87171; --cmi-crimson-soft:#2A1114; --cmi-green:#4ADE80; --cmi-success:#4ADE80;
-  --cmi-success-soft:#102317; --cmi-warning:#FBBF24; --cmi-warning-soft:#2A210D;
-  --cmi-danger:#F87171; --cmi-danger-soft:#2A1114; --cmi-indigo:#60A5FA; --cmi-indigo-strong:#93C5FD;
-  --cmi-ochre:#F87171; --cmi-accent:#F87171; --cmi-soft:#172554;
-  --cmi-focus:0 0 0 3px rgb(96 165 250 / 32%); --cmi-focus-color:#60A5FA;
-  --cmi-shadow-sm:0 2px 10px rgb(0 0 0 / 34%); --cmi-shadow-md:0 10px 28px rgb(0 0 0 / 42%);
-  --login-ink:#F8FAFC; --login-muted:#94A3B8; --login-line:#292929; --login-panel:#0D0D0D; --login-canvas:#050505;
-  color-scheme:dark;
-}
-html[data-theme="dark"] body, html[data-theme="dark"] #root,
-html[data-theme="dark"] .app-frame, html[data-theme="dark"] .app-main,
-html[data-theme="dark"] .app-main > main, html[data-theme="dark"] .cmi-workspace,
-html[data-theme="dark"] .cmi-main, html[data-theme="dark"] .cmi-content,
-html[data-theme="dark"] .cmi-telegram-shell, html[data-theme="dark"] .cmi-telegram-shell .cmi-main,
-html[data-theme="dark"] .cmi-telegram-shell .cmi-content {
-  background-color:#050505 !important; color:#F8FAFC;
-}
-/* Shared surface treatment for all feature modules and routed screens. */
-html[data-theme="dark"] :is(
-  [class*="panel"],[class*="card"],[class*="modal"],[class*="dialog"],[class*="drawer"],
-  [class*="popover"],[class*="dropdown"],[class*="menu"],[class*="table-wrap"],
-  [class*="table-scroll"],[class*="table-container"],[class*="empty-state"],[class*="empty-row"],
-  [class*="form-section"],[class*="detail-section"],[class*="summary"],[class*="stat-card"],
-  [class*="metric-card"],[class*="list-container"],[class*="filter-bar"],[class*="toolbar"],
-  [class*="notification-panel"],[class*="calendar-grid"],[class*="calendar-day"],
-  [class*="event-card"],[class*="report-card"],[class*="visitor-card"],[class*="followup-card"],
-  [class*="team-card"],[class*="staff-card"],[class*="settings-card"]
-) { background-color:#0D0D0D; border-color:#292929; color:#F8FAFC; }
-html[data-theme="dark"] :is(
-  [class*="subtle"],[class*="muted"],[class*="secondary-surface"],[class*="section-header"],
-  [class*="table-header"],[class*="filter-group"],[class*="form-grid"],[class*="field-group"],
-  [class*="detail-row"],[class*="list-row"],[class*="toolbar-group"],[class*="calendar-header"]
-) { background-color:#151515; border-color:#292929; color:#CBD5E1; }
-html[data-theme="dark"] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),select,textarea) {
-  color-scheme:dark; background-color:#090909; border-color:#383838; color:#F8FAFC;
-}
-html[data-theme="dark"] input::placeholder, html[data-theme="dark"] textarea::placeholder { color:#7C8A9B; opacity:1; }
-html[data-theme="dark"] :is(table,th,td) { border-color:#292929; }
-html[data-theme="dark"] :is(thead,[class*="table-head"],[class*="table-header"]) { background-color:#151515; color:#CBD5E1; }
-html[data-theme="dark"] tbody tr:hover { background-color:#171717; }
-html[data-theme="dark"] :is(.app-frame p,.app-frame small,.app-frame .muted,.app-frame .text-muted,
-  .cmi-telegram-shell p,.cmi-telegram-shell small,.cmi-telegram-shell .muted,.cmi-telegram-shell .text-muted) { color:#94A3B8; }
-html[data-theme="dark"] :is(.app-frame h1,.app-frame h2,.app-frame h3,.app-frame h4,
-  .cmi-telegram-shell h1,.cmi-telegram-shell h2,.cmi-telegram-shell h3,.cmi-telegram-shell h4) { color:#F8FAFC; }
-html[data-theme="dark"] .sidebar { background:#0D0D0D; border-color:#292929; color:#F8FAFC; }
-html[data-theme="dark"] .topbar, html[data-theme="dark"] .role-menu, html[data-theme="dark"] .role-menu button {
-  background:#0D0D0D; border-color:#292929; color:#F8FAFC;
-}
-html[data-theme="dark"] .content-area, html[data-theme="dark"] .cmi-app-loading, html[data-theme="dark"] .cmi-no-branch {
-  background:#050505; color:#F8FAFC;
-}
-html[data-theme="dark"] .cmi-no-branch h1 { color:#F8FAFC; }
-html[data-theme="dark"] .cmi-no-branch p { color:#94A3B8; }
-html[data-theme="dark"] .cmi-footer { background:#0D0D0D; border-color:#292929; color:#94A3B8; }
-html[data-theme="dark"] { color-scheme:dark; }
-html[data-theme="dark"] { --theme-color:#050505; }
+/* Browser chrome follows the OLED canvas while the selected theme is dark. */
+html[data-theme="dark"] { --theme-color: #000000; }
