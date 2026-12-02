@@ -2828,7 +2828,7 @@ html[data-theme="dark"]{color-scheme:dark;background:var(--cmi-page)}
 html[data-theme="dark"] body{background:var(--cmi-page);color:var(--cmi-text)}
 html[data-theme="dark"] .cmi-workspace,html[data-theme="dark"] .cmi-main{background:var(--cmi-page);color:var(--cmi-text)}
 html[data-theme="dark"] .cmi-sidebar,html[data-theme="dark"] .cmi-topbar,html[data-theme="dark"] .cmi-panel,html[data-theme="dark"] .cmi-stat-card,html[data-theme="dark"] .cmi-welcome,html[data-theme="dark"] .cmi-quick-actions,html[data-theme="dark"] .cmi-table-wrap,html[data-theme="dark"] .cmi-table-scroll{background:var(--cmi-surface);border-color:var(--cmi-border);color:var(--cmi-text)}
-html[data-theme="dark"] .cmi-topbar{background:rgb(24 35 50 / 97%)}
+html[data-theme="dark"] .cmi-topbar { background: var(--cmi-surface); }
 html[data-theme="dark"] .cmi-brand strong,html[data-theme="dark"] .cmi-topbar-heading h1,html[data-theme="dark"] .cmi-welcome h2,html[data-theme="dark"] .cmi-stat-card strong,html[data-theme="dark"] .cmi-panel-heading h3,html[data-theme="dark"] .cmi-task-copy strong,html[data-theme="dark"] .cmi-contact-open strong{color:var(--cmi-text)}
 html[data-theme="dark"] .cmi-brand img,html[data-theme="dark"] .cmi-user-avatar,html[data-theme="dark"] .cmi-welcome-mark{background:var(--cmi-surface);border-color:var(--cmi-border);color:var(--cmi-text)}
 html[data-theme="dark"] .cmi-nav button{color:var(--cmi-muted)}
@@ -3046,41 +3046,6 @@ html[data-theme="dark"] .cmi-icon-action:hover,html[data-theme="dark"] .cmi-them
   --cmi-ink: var(--cmi-text);
 }
 html { color-scheme: light; background: var(--cmi-bg); }
-html[data-theme="dark"] {
-  color-scheme: dark;
-  --cmi-bg: var(--cmi-surface);
-  --cmi-surface: var(--cmi-surface);
-  --cmi-surface-muted: var(--cmi-surface);
-  --cmi-surface-raised: var(--cmi-surface);
-  --cmi-text: var(--cmi-text);
-  --cmi-muted: var(--cmi-muted);
-  --cmi-subtle: var(--cmi-muted);
-  --cmi-border: var(--cmi-danger);
-  --cmi-border-soft: var(--cmi-danger);
-  --cmi-primary: var(--cmi-muted);
-  --cmi-primary-hover: var(--cmi-muted);
-  --cmi-primary-soft: var(--cmi-surface);
-  --cmi-brand-accent: var(--cmi-warning);
-  --cmi-brand-soft: var(--cmi-warning-soft);
-  --cmi-success: var(--cmi-success);
-  --cmi-success-soft: var(--cmi-success-soft);
-  --cmi-warning: var(--cmi-warning);
-  --cmi-warning-soft: var(--cmi-warning-soft);
-  --cmi-danger: var(--cmi-danger);
-  --cmi-danger-soft: var(--cmi-danger-soft);
-  --cmi-focus: 0 0 0 3px rgb(133 174 204 / 32%);
-  --cmi-focus-color: var(--cmi-danger);
-  --cmi-shadow-sm: 0 2px 8px rgb(0 0 0 / 18%);
-  --cmi-shadow-md: 0 10px 28px rgb(0 0 0 / 24%);
-  --cmi-crimson: var(--cmi-danger);
-  --cmi-crimson-soft: var(--cmi-danger-soft);
-  --cmi-indigo: var(--cmi-primary);
-  --cmi-indigo-strong: var(--cmi-primary-hover);
-  --cmi-ochre: var(--cmi-brand-accent);
-  --cmi-accent: var(--cmi-brand-accent);
-  --cmi-soft: var(--cmi-primary-soft);
-  --cmi-ink: var(--cmi-text);
-}
 
 html, body, #root { min-height: 100%; }
 body { background: var(--cmi-bg) !important; color: var(--cmi-text); }
