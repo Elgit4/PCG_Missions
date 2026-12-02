@@ -11,8 +11,14 @@ interface ThemeContextValue { theme: Theme; toggleTheme: () => void }
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 const STORAGE_KEY = "pcg-missions-theme";
 
-function getSystemTheme(): Theme {
-  return typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+export function getSystemTheme(): Theme {
+  if (typeof window === "undefined") return "light";
+  try {
+    return typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  } catch {
+    return "light";
+  }
 }
 function getSavedTheme(): Theme | null {
   if (typeof window === "undefined") return null;
@@ -28,7 +34,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const theme = savedTheme ?? systemTheme;
 
   useEffect(() => {
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    if (typeof window.matchMedia !== "function") return;
+    let media: MediaQueryList;
+    try {
+      media = window.matchMedia("(prefers-color-scheme: dark)");
+    } catch {
+      return;
+    }
     const update = () => setSystemTheme(media.matches ? "dark" : "light");
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
