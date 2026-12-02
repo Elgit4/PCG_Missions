@@ -27,5 +27,7 @@ describe('simplified PCG Missions staff sign-in', () => {
   it('keeps the sign-in panel responsive on narrow screens', () => {
     expect(stylesheet).toMatch(/@media\s*\(max-width:\s*560px\)/);
     expect(stylesheet).toMatch(/\.staff-login-page-simple/);
+    expect(stylesheet).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(stylesheet).toMatch(/\.staff-login-page-simple \.staff-login-main\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/s);
   });
 });
