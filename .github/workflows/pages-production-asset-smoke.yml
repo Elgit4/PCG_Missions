@@ -23,17 +23,14 @@ jobs:
           DEPLOYMENT_ORIGIN: https://195e853a.pcg-missions.pages.dev
         run: |
           node --input-type=module <<'NODE'
-          const origins = [
-            process.env.PRODUCTION_ORIGIN,
-            process.env.DEPLOYMENT_ORIGIN,
-          ];
+          const origins = [process.env.PRODUCTION_ORIGIN, process.env.DEPLOYMENT_ORIGIN];
           let failed = false;
           const isJavaScript = (type = "") =>
             ["application/javascript", "text/javascript", "application/ecmascript", "text/ecmascript"]
               .includes(type.split(";", 1)[0].trim().toLowerCase());
 
           for (const origin of origins) {
-            console.log(`\\n=== ${origin} ===`);
+            console.log("ORIGIN", origin);
             const htmlResponse = await fetch(origin + "/", {
               cache: "no-store",
               headers: { "Cache-Control": "no-cache", "Pragma": "no-cache" },
@@ -50,7 +47,7 @@ jobs:
               continue;
             }
 
-            const references = [...html.matchAll(/(?:src|href)=["']([^"']+\\.js(?:\\?[^"']*)?)["']/g)]
+            const references = [...html.matchAll(/(?:src|href)=["']([^"']+[.]js(?:[?][^"']*)?)["']/g)]
               .map((match) => new URL(match[1], origin).toString());
             const appReferences = [...new Set(references)];
             console.log("HTML JavaScript references", appReferences);
@@ -72,8 +69,8 @@ jobs:
               jsResponses.push(body);
             }
 
-            const joined = jsResponses.join("\\n");
-            const chunkMatch = joined.match(/(?:\\/assets\\/)?(StaffWorkspace-[A-Za-z0-9_-]+\\.js)/);
+            const joined = jsResponses.join("");
+            const chunkMatch = joined.match(/(?:[/]assets[/])?(StaffWorkspace-[A-Za-z0-9_-]+[.]js)/);
             const chunkName = chunkMatch?.[1] ?? "StaffWorkspace-DcWXLiex.js";
             const chunkUrl = new URL("/assets/" + chunkName, origin);
             for (const cacheBust of [false, true]) {
@@ -100,5 +97,5 @@ jobs:
             console.error("One or more live Pages HTML/JavaScript asset checks failed.");
             process.exit(1);
           }
-          console.log("\\nAll live Pages JavaScript asset checks passed.");
+          console.log("All live Pages JavaScript asset checks passed.");
           NODE
