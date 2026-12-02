@@ -3,94 +3,89 @@
 html[data-theme="dark"] {
   color-scheme: dark;
 
-  /* Core palette */
+  /* Canonical design roles */
   --cmi-page: #000000;
-  --cmi-panel: #121212;
-  --cmi-panel-soft: #121212;
-  --cmi-ink: #F8FAFC;
-  --cmi-copy: #F8FAFC;
-  --cmi-copy-soft: rgba(248, 250, 252, 0.65);
-  --cmi-stroke: rgba(255, 255, 255, 0.12);
-  --cmi-stroke-soft: rgba(255, 255, 255, 0.12);
-  --cmi-brand: #3B82F6;
-  --cmi-brand-soft: rgba(59, 130, 246, 0.14);
-  --cmi-accent: #3B82F6;
-  --cmi-accent-soft: rgba(59, 130, 246, 0.14);
-  --cmi-positive: #4ADE80;
-  --cmi-warning: #FBBF24;
-  --cmi-negative: #EF4444;
-  --cmi-focus-color: #3B82F6;
-
-  /* Legacy application tokens mapped onto the same palette */
-  --ink: #F8FAFC;
-  --muted: rgba(248, 250, 252, 0.65);
-  --quiet: rgba(248, 250, 252, 0.65);
-  --line: rgba(255, 255, 255, 0.12);
-  --line-strong: rgba(255, 255, 255, 0.12);
-  --paper: #121212;
-  --canvas: #000000;
-  --forest: #3B82F6;
-  --forest-2: #3B82F6;
-  --forest-3: #3B82F6;
-  --mint: rgba(59, 130, 246, 0.14);
-  --ochre: #3B82F6;
-  --ochre-tint: rgba(59, 130, 246, 0.14);
-  --clay: #4ADE80;
-  --clay-tint: rgba(74, 222, 128, 0.14);
-  --blue: #3B82F6;
-  --blue-tint: rgba(59, 130, 246, 0.14);
-  --danger: #EF4444;
-  --danger-tint: rgba(239, 68, 68, 0.14);
-  --surface: #121212;
-  --surface-soft: #121212;
-  --surface-hover: #191919;
-  --text-strong: #F8FAFC;
-  --text-subtle: rgba(248, 250, 252, 0.65);
-
-  --cmi-bg: #000000;
-  --cmi-bg-raised: #121212;
   --cmi-surface: #121212;
-  --cmi-surface-raised: #121212;
-  --cmi-surface-soft: #121212;
-  --cmi-surface-muted: #121212;
   --cmi-text: #F8FAFC;
   --cmi-muted: rgba(248, 250, 252, 0.65);
-  --cmi-subtle: rgba(248, 250, 252, 0.65);
   --cmi-border: rgba(255, 255, 255, 0.12);
-  --cmi-border-soft: rgba(255, 255, 255, 0.12);
   --cmi-primary: #3B82F6;
-  --cmi-primary-hover: #3B82F6;
   --cmi-primary-soft: rgba(59, 130, 246, 0.14);
-  --cmi-navy: #121212;
-  --cmi-navy-soft: #121212;
-  --cmi-crimson: #EF4444;
-  --cmi-crimson-soft: rgba(239, 68, 68, 0.14);
-  --cmi-green: #4ADE80;
-  --cmi-success: #4ADE80;
-  --cmi-success-soft: rgba(74, 222, 128, 0.14);
-  --cmi-warning: #FBBF24;
-  --cmi-warning-soft: rgba(251, 191, 36, 0.14);
   --cmi-danger: #EF4444;
   --cmi-danger-soft: rgba(239, 68, 68, 0.14);
-  --cmi-indigo: #3B82F6;
-  --cmi-indigo-strong: #3B82F6;
-  --cmi-ochre: #3B82F6;
-  --cmi-soft: rgba(59, 130, 246, 0.14);
+  --cmi-success: #4ADE80;
+  --cmi-warning: #FBBF24;
+  --cmi-focus-color: #3B82F6;
+
+  /* Compatibility aliases — never independent palettes */
+  --cmi-panel: var(--cmi-surface);
+  --cmi-panel-soft: var(--cmi-surface);
+  --cmi-ink: var(--cmi-text);
+  --cmi-copy: var(--cmi-text);
+  --cmi-copy-soft: var(--cmi-muted);
+  --cmi-stroke: var(--cmi-border);
+  --cmi-stroke-soft: var(--cmi-border);
+  --cmi-brand: var(--cmi-primary);
+  --cmi-brand-soft: var(--cmi-primary-soft);
+  --cmi-accent: var(--cmi-primary);
+  --cmi-accent-soft: var(--cmi-primary-soft);
+  --cmi-positive: var(--cmi-success);
+  --cmi-negative: var(--cmi-danger);
+  --cmi-bg: var(--cmi-page);
+  --cmi-bg-raised: var(--cmi-surface);
+  --cmi-surface-raised: var(--cmi-surface);
+  --cmi-surface-soft: var(--cmi-surface);
+  --cmi-surface-muted: var(--cmi-surface);
+  --cmi-subtle: var(--cmi-muted);
+  --cmi-border-soft: var(--cmi-border);
+  --cmi-primary-hover: var(--cmi-primary);
+  --cmi-navy: var(--cmi-surface);
+  --cmi-navy-soft: var(--cmi-surface);
+  --cmi-crimson: var(--cmi-danger);
+  --cmi-crimson-soft: var(--cmi-danger-soft);
+  --cmi-green: var(--cmi-success);
+  --cmi-success-soft: rgba(74, 222, 128, 0.14);
+  --cmi-warning-soft: rgba(251, 191, 36, 0.14);
+  --cmi-indigo: var(--cmi-primary);
+  --cmi-indigo-strong: var(--cmi-primary);
+  --cmi-ochre: var(--cmi-primary);
+  --cmi-soft: var(--cmi-primary-soft);
   --cmi-focus: 0 0 0 3px rgba(59, 130, 246, 0.32);
-  --cmi-shadow-soft: 0 3px 14px rgba(0, 0, 0, 0.32);
-  --cmi-shadow-panel: 0 8px 24px rgba(0, 0, 0, 0.38);
-  --cmi-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.34);
-  --cmi-shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42);
 
-  --login-ink: #F8FAFC;
-  --login-muted: rgba(248, 250, 252, 0.65);
-  --login-line: rgba(255, 255, 255, 0.12);
-  --login-panel: #121212;
-  --login-canvas: #000000;
-  --login-accent: #3B82F6;
+  --ink: var(--cmi-text);
+  --muted: var(--cmi-muted);
+  --quiet: var(--cmi-muted);
+  --line: var(--cmi-border);
+  --line-strong: var(--cmi-border);
+  --paper: var(--cmi-surface);
+  --canvas: var(--cmi-page);
+  --forest: var(--cmi-primary);
+  --forest-2: var(--cmi-primary);
+  --forest-3: var(--cmi-primary);
+  --mint: var(--cmi-primary-soft);
+  --ochre: var(--cmi-primary);
+  --ochre-tint: var(--cmi-primary-soft);
+  --clay: var(--cmi-success);
+  --clay-tint: rgba(74, 222, 128, 0.14);
+  --blue: var(--cmi-primary);
+  --blue-tint: var(--cmi-primary-soft);
+  --danger: var(--cmi-danger);
+  --danger-tint: var(--cmi-danger-soft);
+  --surface: var(--cmi-surface);
+  --surface-soft: var(--cmi-surface);
+  --surface-hover: var(--cmi-surface);
+  --text-strong: var(--cmi-text);
+  --text-subtle: var(--cmi-muted);
 
-  background: #000000;
-  color: #F8FAFC;
+  --login-ink: var(--cmi-text);
+  --login-muted: var(--cmi-muted);
+  --login-line: var(--cmi-border);
+  --login-panel: var(--cmi-surface);
+  --login-canvas: var(--cmi-page);
+  --login-accent: var(--cmi-primary);
+
+  background: var(--cmi-page);
+  color: var(--cmi-text);
 }
 
 /* The viewport and all page-level shells stay true black. */
@@ -121,32 +116,12 @@ html[data-theme="dark"] :is(
   .cmi-modal, .cmi-dialog, .cmi-popover, .cmi-dropdown, .cmi-menu,
   .sidebar, .topbar, .role-menu, .cmi-footer
 ),
-html[data-theme="dark"] :is(
-  [class*="panel"], [class*="card"], [class*="modal"], [class*="dialog"],
-  [class*="drawer"], [class*="popover"], [class*="dropdown"], [class*="menu"],
-  [class*="table-wrap"], [class*="table-scroll"], [class*="table-container"],
-  [class*="empty-state"], [class*="empty-row"], [class*="form-section"],
-  [class*="detail-section"], [class*="summary-card"], [class*="stat-card"],
-  [class*="metric-card"], [class*="list-container"], [class*="filter-bar"],
-  [class*="toolbar"], [class*="calendar-grid"], [class*="calendar-day"],
-  [class*="event-card"], [class*="report-card"], [class*="visitor-card"],
-  [class*="followup-card"], [class*="team-card"], [class*="staff-card"],
-  [class*="settings-card"]
-) {
-  background-color: #121212 !important;
-  border-color: rgba(255, 255, 255, 0.12) !important;
-  color: #F8FAFC;
-}
-
 /* Keep nested layout regions neutral rather than introducing tinted surfaces. */
 html[data-theme="dark"] :is(
   .cmi-form-grid, .cmi-operations-form, .cmi-detail-form,
   .cmi-detail-form-grid, .cmi-staff-status-form, .cmi-access-note,
   .cmi-dashboard-empty, .cmi-dashboard-no-actions, .cmi-scope-note,
-  .cmi-detail-muted, .cmi-overview-disclosure, .cmi-disclosure-body,
-  [class*="section-header"], [class*="table-header"], [class*="filter-group"],
-  [class*="form-grid"], [class*="field-group"], [class*="detail-row"],
-  [class*="list-row"], [class*="toolbar-group"], [class*="calendar-header"]
+  .cmi-detail-muted, .cmi-overview-disclosure, .cmi-disclosure-body
 ) {
   background-color: #121212 !important;
   border-color: rgba(255, 255, 255, 0.12) !important;
@@ -241,7 +216,7 @@ html[data-theme="dark"] .cmi-button-primary,
 html[data-theme="dark"] .staff-login-submit {
   background: #3B82F6 !important;
   border-color: #3B82F6 !important;
-  color: #FFFFFF !important;
+  color: #000000 !important;
 }
 html[data-theme="dark"] .cmi-button-primary:hover:not(:disabled),
 html[data-theme="dark"] .staff-login-submit:hover {
@@ -274,30 +249,26 @@ html[data-theme="dark"] .cmi-mobile-more-signout {
 /* Crimson is reserved for urgent/error/destructive signals and alert badges. */
 html[data-theme="dark"] :is(
   .cmi-badge-danger, .cmi-badge-urgent, .badge-danger, .badge-urgent,
-  [class*="notification-count"], [class*="notification-badge"],
-  [class*="urgent-badge"], [class*="danger-badge"], [class*="destructive"],
   [aria-invalid="true"]
 ) {
   color: #EF4444;
   border-color: rgba(239, 68, 68, 0.42);
 }
 html[data-theme="dark"] :is(
-  .cmi-badge-danger, .cmi-badge-urgent, .badge-danger, .badge-urgent,
-  [class*="notification-count"], [class*="notification-badge"],
-  [class*="urgent-badge"], [class*="danger-badge"]
+  .cmi-badge-danger, .cmi-badge-urgent, .badge-danger, .badge-urgent
 ) { background-color: rgba(239, 68, 68, 0.14); }
 html[data-theme="dark"] :is(
   .cmi-alert, .cmi-error, .alert-danger, .alert-error,
-  [role="alert"], [class*="status-danger"], [class*="status-error"]
+  [role="alert"]
 ) { border-color: rgba(239, 68, 68, 0.42); }
 html[data-theme="dark"] :is(
   .cmi-table, table, th, td
 ) { border-color: rgba(255, 255, 255, 0.12); }
-html[data-theme="dark"] :is(.cmi-table thead th, thead, [class*="table-head"]) {
+html[data-theme="dark"] :is(.cmi-table thead th, thead) {
   background-color: #121212;
   color: rgba(248, 250, 252, 0.65);
 }
-html[data-theme="dark"] tbody tr:hover { background-color: #191919; }
+html[data-theme="dark"] tbody tr:hover { background-color: var(--cmi-surface); }
 
 /* Simplified sign-in page uses the same palette as the authenticated workspace. */
 html[data-theme="dark"] .staff-login-page,
