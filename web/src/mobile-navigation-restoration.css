@@ -1,0 +1,74 @@
+/* Restore the mobile workspace tab bar and keep sign-out discoverable. */
+@media (max-width: 820px) {
+  .cmi-telegram-shell .cmi-mobile-nav {
+    display: block !important;
+  }
+
+  .cmi-telegram-shell .cmi-content {
+    padding-bottom: calc(86px + env(safe-area-inset-bottom)) !important;
+  }
+
+  .cmi-telegram-shell .cmi-dashboard-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 9px !important;
+  }
+
+  .cmi-telegram-shell .cmi-dashboard-metric {
+    min-width: 0;
+    min-height: 104px;
+    padding: 12px;
+    border-radius: 13px;
+  }
+
+  .cmi-telegram-shell .cmi-dashboard-metric > div {
+    min-width: 0;
+  }
+
+  .cmi-telegram-shell .cmi-dashboard-metric > div > strong {
+    font-size: 25px;
+  }
+
+  .cmi-telegram-shell .cmi-dashboard-metric > div > span {
+    font-size: 10px;
+    line-height: 1.35;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-signout {
+    display: inline-flex !important;
+    width: auto !important;
+    min-width: 0 !important;
+    height: 38px !important;
+    min-height: 38px !important;
+    flex: 0 0 auto !important;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 10px !important;
+    border: 1px solid var(--cmi-stroke);
+    border-radius: 10px;
+    background: var(--cmi-panel-soft);
+    color: var(--cmi-ink);
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-signout span {
+    display: inline;
+  }
+}
+
+@media (max-width: 380px) {
+  .cmi-telegram-shell .cmi-dashboard-metric {
+    padding: 10px;
+  }
+
+  .cmi-telegram-shell .cmi-dashboard-metric > div > strong {
+    font-size: 22px;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-signout {
+    padding: 0 8px !important;
+    font-size: 10px;
+  }
+}
