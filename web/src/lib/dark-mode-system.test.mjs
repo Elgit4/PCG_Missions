@@ -109,6 +109,13 @@ describe("unified dark-mode colour contract", () => {
     expect(publicDark).toContain("--visitor-red: var(--cmi-danger)");
   });
 
+
+  it("keeps public primary-action icons black on the blue fill", () => {
+    const iconRule = visitor.match(/html\[data-theme="dark"\]\s*\.visitor-site \.visitor-header-cta svg,[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(iconRule).toContain("color: #000000");
+    expect(iconRule).toContain(".visitor-primary-action svg");
+  });
+
   it("uses blue, not crimson, for public visitor primary actions", () => {
     const publicDark = visitor.match(/html\[data-theme="dark"\]\s+\.visitor-site\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
     expect(publicDark).toContain("--visitor-brand: var(--cmi-primary)");
