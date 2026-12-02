@@ -41,6 +41,9 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
+      - name: Validate isolated browser acceptance script syntax
+        run: node --check ../cloudflare/scripts/run_browser_acceptance.mjs
+
       - name: Install locked dependencies
         run: npm ci
 
