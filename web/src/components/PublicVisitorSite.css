@@ -547,9 +547,11 @@ html[data-theme="dark"] .visitor-site .visitor-nav a[aria-current="location"] {
   box-shadow: inset 0 -2px 0 var(--cmi-primary);
 }
 html[data-theme="dark"] .visitor-site .visitor-eyebrow,
-html[data-theme="dark"] .visitor-site .visitor-hero-intro,
-html[data-theme="dark"] .visitor-site .visitor-hero h1 em {
+html[data-theme="dark"] .visitor-site .visitor-hero-intro {
   color: var(--cmi-muted);
+}
+html[data-theme="dark"] .visitor-site .visitor-hero h1 em {
+  color: var(--cmi-primary);
 }
 html[data-theme="dark"] .visitor-site .visitor-eyebrow span,
 html[data-theme="dark"] .visitor-site .visitor-next-card .visitor-card-eyebrow,
