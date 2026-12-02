@@ -27,6 +27,15 @@ html[data-theme="dark"] {
   --cmi-stroke-soft: var(--cmi-border);
   --cmi-brand: var(--cmi-primary);
   --cmi-brand-soft: var(--cmi-primary-soft);
+  --cmi-brand-accent: var(--cmi-primary);
+  --cmi-control-border: var(--cmi-border);
+  --cmi-focus-ring: rgba(59, 130, 246, 0.32);
+  --cmi-loader-accent: var(--cmi-primary);
+  --cmi-login-deep: var(--cmi-surface);
+  --cmi-login-navy: var(--cmi-surface);
+  --cmi-red: var(--cmi-danger);
+  --cmi-surface-subtle: var(--cmi-surface);
+  --cmi-text-muted: var(--cmi-muted);
   --cmi-accent: var(--cmi-primary);
   --cmi-accent-soft: var(--cmi-primary-soft);
   --cmi-positive: var(--cmi-success);
