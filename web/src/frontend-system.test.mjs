@@ -63,7 +63,8 @@ describe("PCG frontend system", () => {
 
   it("uses the PCG blue and red identity without the green patch palette", () => {
     expect(token(light, "cmi-brand")).toBe("#1e3a8a");
-    expect(token(light, "cmi-accent")).toBe("#e31b23");
+    expect(token(light, "cmi-positive")).toBe("#15803D");
+    expect(token(light, "cmi-accent")).toBe("#B91C1C");
     expect(css).not.toContain("#173f38");
     expect(css).not.toContain("#9cc8ad");
     expect(css).not.toContain("rgb(23 63 56");
@@ -77,7 +78,7 @@ describe("PCG frontend system", () => {
     expect(publicCss).not.toContain('"Inter"');
     expect(publicCss).toContain('"Inter Variable"');
     expect(publicCss).toContain("--visitor-brand: #1e3a8a");
-    expect(publicCss).toContain("--visitor-red: #e31b23");
+    expect(publicCss).toContain("--visitor-red: #B91C1C");
     expect(publicCss).toContain(".visitor-quick-strip");
     expect(publicCss).not.toContain("#123a35");
     expect(publicCss).not.toContain("#17352e");

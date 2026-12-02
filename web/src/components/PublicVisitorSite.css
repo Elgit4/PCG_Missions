@@ -1,17 +1,17 @@
 /* PCG Missions public site — editorial, accessible and responsive. */
 .visitor-site {
-  --visitor-bg: #f5f7fb;
+  --visitor-bg: #F8FAFC;
   color-scheme: light;
   --visitor-surface: #ffffff;
-  --visitor-surface-soft: #edf2fb;
-  --visitor-ink: #17243b;
-  --visitor-muted: #52617a;
-  --visitor-subtle: #66758f;
-  --visitor-line: #dce4ef;
+  --visitor-surface-soft: #EFF6FF;
+  --visitor-ink: #0F172A;
+  --visitor-muted: #475569;
+  --visitor-subtle: #475569;
+  --visitor-line: #CBD5E1;
   --visitor-brand: #1e3a8a;
   --visitor-brand-deep: #102a56;
-  --visitor-red: #e31b23;
-  --visitor-red-hover: #c71920;
+  --visitor-red: #B91C1C;
+  --visitor-red-hover: #991B1B;
   --visitor-link: #1e3a8a;
   --visitor-shadow: 0 8px 28px rgb(23 36 59 / 7%);
   --visitor-display: "Inter Variable", "Segoe UI", system-ui, sans-serif;
@@ -24,18 +24,18 @@
   -webkit-font-smoothing: antialiased;
 }
 html[data-theme="dark"] .visitor-site {
-  --visitor-bg: #0f172a;
-  --visitor-surface: #17243a;
-  --visitor-surface-soft: #202f4b;
-  --visitor-ink: #f1f5ff;
-  --visitor-muted: #c4cee2;
-  --visitor-subtle: #9eacc7;
-  --visitor-line: #2d3c5b;
-  --visitor-brand: #a8c3ff;
+  --visitor-bg: #090D16;
+  --visitor-surface: #111827;
+  --visitor-surface-soft: #172554;
+  --visitor-ink: #F8FAFC;
+  --visitor-muted: #CBD5E1;
+  --visitor-subtle: #94A3B8;
+  --visitor-line: #1E293B;
+  --visitor-brand: #60A5FA;
   --visitor-brand-deep: #0b1730;
-  --visitor-red: #ff737b;
-  --visitor-red-hover: #ff9aa0;
-  --visitor-link: #a8c8ff;
+  --visitor-red: #F87171;
+  --visitor-red-hover: #FCA5A5;
+  --visitor-link: #60A5FA;
   --visitor-shadow: 0 10px 28px rgb(0 0 0 / 22%);
   color-scheme: dark;
 }

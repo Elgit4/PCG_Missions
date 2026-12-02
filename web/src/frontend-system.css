@@ -4,22 +4,22 @@
 :root {
   --cmi-font-ui: "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --cmi-font-display: "Inter Variable", "Segoe UI", system-ui, sans-serif;
-  --cmi-page: #f5f7fb;
-  --cmi-panel: #ffffff;
-  --cmi-panel-soft: #f7f9fd;
-  --cmi-ink: #17243b;
-  --cmi-copy: #4b5a72;
-  --cmi-copy-soft: #66758f;
-  --cmi-stroke: #e1e7f0;
-  --cmi-stroke-soft: #edf1f7;
+  --cmi-page: #F8FAFC;
+  --cmi-panel: #FFFFFF;
+  --cmi-panel-soft: #EFF6FF;
+  --cmi-ink: #0F172A;
+  --cmi-copy: #475569;
+  --cmi-copy-soft: #475569;
+  --cmi-stroke: #CBD5E1;
+  --cmi-stroke-soft: #E2E8F0;
   --cmi-brand: #1e3a8a;
   --cmi-brand-soft: #edf2ff;
-  --cmi-accent: #e31b23;
-  --cmi-accent-soft: #fff0f1;
-  --cmi-positive: #2453a6;
+  --cmi-accent: #B91C1C;
+  --cmi-accent-soft: #FEF2F2;
+  --cmi-positive: #15803D;
   --cmi-warning: #895b18;
   --cmi-negative: #a82c40;
-  --cmi-focus-color: #315f9b;
+  --cmi-focus-color: #1E3A8A;
   --cmi-shadow-soft: 0 3px 14px rgb(23 36 59 / 4%);
   --cmi-shadow-panel: 0 8px 24px rgb(23 36 59 / 4%);
   --cmi-radius-control: 10px;
@@ -90,8 +90,8 @@ button, input, select, textarea { font-family: var(--cmi-font-ui); }
 .cmi-nav button > svg { flex: 0 0 auto; color: var(--cmi-copy-soft); }
 .cmi-nav button:hover { border-color: var(--cmi-stroke-soft); background: var(--cmi-panel-soft); color: var(--cmi-brand); }
 .cmi-nav button.active {
-  border-color: #f0d8dd; background: var(--cmi-accent-soft);
-  color: #982237; box-shadow: inset 3px 0 0 var(--cmi-accent);
+  border-color: #FECACA; background: var(--cmi-accent-soft);
+  color: #991B1B; box-shadow: inset 3px 0 0 var(--cmi-accent);
 }
 .cmi-nav button.active > svg { color: var(--cmi-accent); }
 .cmi-nav button em {
@@ -338,22 +338,22 @@ button, input, select, textarea { font-family: var(--cmi-font-ui); }
 /* Intentional dark-mode palette — no light-only panels bleeding through. */
 html[data-theme="dark"] {
   color-scheme: dark;
-  --cmi-page: #0f172a;
-  --cmi-panel: #17243a;
-  --cmi-panel-soft: #1d2b46;
-  --cmi-ink: #f1f5ff;
-  --cmi-copy: #c4cee2;
-  --cmi-copy-soft: #9eacc7;
-  --cmi-stroke: #344361;
-  --cmi-stroke-soft: #293652;
-  --cmi-brand: #a8c3ff;
-  --cmi-brand-soft: #202f52;
-  --cmi-accent: #ff7180;
-  --cmi-accent-soft: #38242a;
-  --cmi-positive: #9dbdff;
+  --cmi-page: #090D16;
+  --cmi-panel: #111827;
+  --cmi-panel-soft: #172554;
+  --cmi-ink: #F8FAFC;
+  --cmi-copy: #CBD5E1;
+  --cmi-copy-soft: #94A3B8;
+  --cmi-stroke: #1E293B;
+  --cmi-stroke-soft: #263449;
+  --cmi-brand: #60A5FA;
+  --cmi-brand-soft: #172554;
+  --cmi-accent: #F87171;
+  --cmi-accent-soft: #3B1F28;
+  --cmi-positive: #4ADE80;
   --cmi-warning: #e8c58b;
   --cmi-negative: #ff9aa6;
-  --cmi-focus-color: #9bc5da;
+  --cmi-focus-color: #60A5FA;
   --cmi-shadow-soft: 0 3px 15px rgb(0 0 0 / 18%);
   --cmi-shadow-panel: 0 8px 26px rgb(0 0 0 / 22%);
   background: var(--cmi-page);
@@ -385,9 +385,9 @@ html[data-theme="dark"] .cmi-topbar { background: rgb(23 36 58 / 97%); }
 html[data-theme="dark"] .cmi-nav button { color: var(--cmi-copy); }
 html[data-theme="dark"] .cmi-nav button > svg { color: var(--cmi-copy-soft); }
 html[data-theme="dark"] .cmi-nav button:hover { border-color: var(--cmi-stroke); background: var(--cmi-panel-soft); color: var(--cmi-ink); }
-html[data-theme="dark"] .cmi-nav button.active { border-color: #75414b; background: #38242a; color: #ffd9dd; box-shadow: inset 3px 0 0 var(--cmi-accent); }
+html[data-theme="dark"] .cmi-nav button.active { border-color: #7F1D1D; background: #3B1F28; color: #FECACA; box-shadow: inset 3px 0 0 var(--cmi-accent); }
 html[data-theme="dark"] .cmi-nav button.active > svg { color: var(--cmi-accent); }
-html[data-theme="dark"] .cmi-nav button em { border-color: #69424a; background: #30232a; color: #ffd1d7; }
+html[data-theme="dark"] .cmi-nav button em { border-color: #7F1D1D; background: #3B1F28; color: #FECACA; }
 html[data-theme="dark"] .cmi-brand img, html[data-theme="dark"] .cmi-user-avatar, html[data-theme="dark"] .cmi-welcome-mark,
 html[data-theme="dark"] .cmi-dashboard-branch-mark, html[data-theme="dark"] .cmi-dashboard-metric-icon {
   border-color: var(--cmi-stroke); background: var(--cmi-brand-soft); color: var(--cmi-positive);
