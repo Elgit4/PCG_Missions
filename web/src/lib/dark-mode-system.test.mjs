@@ -35,7 +35,7 @@ describe("unified dark-mode colour contract", () => {
   });
 
   it("uses black foreground for blue primary actions", () => {
-    const buttonRule = dark.match(/html\[data-theme="dark"\]\s*:is\(\s*\.cmi-button-primary[\s\S]*?\n\}/)?.[0] ?? "";
+    const buttonRule = dark.match(/html\[data-theme="dark"\]\s*\.cmi-button-primary,[\s\S]*?\n\}/)?.[0] ?? "";
     expect(buttonRule).toContain("color: #000000");
     expect(buttonRule).not.toContain("color: #FFFFFF");
   });
