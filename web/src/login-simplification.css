@@ -1,0 +1,238 @@
+:root {
+  --login-ink: #17243b;
+  --login-muted: #687789;
+  --login-line: #e3e8ee;
+  --login-panel: #ffffff;
+  --login-canvas: #f3f5f7;
+  --login-accent: #c62836;
+}
+
+.staff-login-page-simple {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: clamp(20px, 4vw, 48px);
+  background: var(--login-canvas);
+  color: var(--login-ink);
+}
+.staff-login-page-simple .staff-login-main {
+  width: min(100%, 520px);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 22px;
+  padding: 0;
+  background: transparent;
+}
+.staff-login-simple-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 0 auto;
+}
+.staff-login-page-simple .staff-login-brand-mark {
+  flex-basis: 44px;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--login-line);
+  border-radius: 12px;
+  background: #fff;
+}
+.staff-login-page-simple .staff-login-brand-mark img {
+  width: 33px;
+  height: 37px;
+}
+.staff-login-page-simple .staff-login-brand-copy strong {
+  color: var(--login-ink);
+  font-size: 12px;
+  letter-spacing: .12em;
+}
+.staff-login-page-simple .staff-login-brand-copy small {
+  color: var(--login-muted);
+  font-size: 9px;
+  letter-spacing: .16em;
+}
+.staff-login-page-simple .staff-login-form-wrap {
+  width: 100%;
+  margin: 0;
+  padding: clamp(25px, 5vw, 40px);
+  border: 1px solid var(--login-line);
+  border-radius: 18px;
+  background: var(--login-panel);
+  box-shadow: 0 18px 48px rgba(23, 36, 59, .08);
+}
+.staff-login-page-simple .staff-login-theme-row {
+  display: flex;
+  justify-content: flex-end;
+  min-height: 28px;
+  margin: 0 0 16px;
+}
+.staff-login-page-simple .staff-login-security-label {
+  border-color: var(--login-line);
+  border-radius: 7px;
+  background: #f7f8fa;
+  color: var(--login-muted);
+}
+.staff-login-page-simple .staff-login-security-label svg {
+  color: var(--login-ink);
+}
+.staff-login-page-simple .staff-login-security-label i {
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: #f8e9eb;
+  color: var(--login-accent);
+  font-size: 8px;
+  font-style: normal;
+}
+.staff-login-page-simple .staff-login-heading {
+  margin: 25px 0 26px;
+}
+.staff-login-page-simple .staff-login-section-label {
+  color: var(--login-accent);
+}
+.staff-login-page-simple .staff-login-heading h2 {
+  color: var(--login-ink);
+  font-size: clamp(30px, 5vw, 36px);
+  letter-spacing: -.04em;
+}
+.staff-login-page-simple .staff-login-heading > p:last-child {
+  color: var(--login-muted);
+  font-size: 13px;
+}
+.staff-login-page-simple .staff-login-auth-field {
+  color: #344257;
+}
+.staff-login-page-simple .staff-login-auth-field input {
+  min-height: 48px;
+  border: 1px solid var(--login-line);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--login-ink);
+}
+.staff-login-page-simple .staff-login-auth-field input:focus {
+  border-color: #7b899b;
+  box-shadow: 0 0 0 3px rgba(23, 36, 59, .08);
+  outline: none;
+}
+.staff-login-page-simple .staff-login-password-field {
+  border: 1px solid var(--login-line);
+  border-radius: 9px;
+  background: #fff;
+}
+.staff-login-page-simple .staff-login-password-field:focus-within {
+  border-color: #7b899b;
+  box-shadow: 0 0 0 3px rgba(23, 36, 59, .08);
+}
+.staff-login-page-simple .staff-login-password-field input {
+  border: 0;
+  box-shadow: none;
+}
+.staff-login-page-simple .staff-login-submit {
+  width: 100%;
+  min-height: 49px;
+  justify-content: center;
+  margin-top: 9px;
+  border-color: var(--login-ink);
+  border-radius: 9px;
+  background: var(--login-ink);
+  color: #fff;
+}
+.staff-login-page-simple .staff-login-submit:hover {
+  border-color: #263a5b;
+  background: #263a5b;
+  box-shadow: 0 7px 18px rgba(23, 36, 59, .14);
+}
+.staff-login-page-simple .staff-login-auth-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  margin-top: 17px;
+}
+.staff-login-page-simple .staff-login-inline-link,
+.staff-login-page-simple a {
+  color: var(--login-ink);
+}
+.staff-login-page-simple .staff-login-inline-link:hover,
+.staff-login-page-simple a:hover {
+  color: var(--login-accent);
+}
+.staff-login-page-simple .staff-login-support {
+  margin-top: 25px;
+  padding-top: 18px;
+  border-color: var(--login-line);
+}
+.staff-login-page-simple .staff-login-support > span {
+  color: var(--login-ink);
+}
+.staff-login-page-simple .staff-login-support p {
+  color: var(--login-muted);
+}
+.staff-login-page-simple .staff-login-footer {
+  flex-wrap: wrap;
+  padding-top: 0;
+  color: var(--login-muted);
+}
+.staff-login-page-simple .staff-login-visitor-link {
+  color: var(--login-ink);
+  font-weight: 700;
+}
+html[data-theme="dark"] .staff-login-page-simple {
+  --login-ink: #edf2f7;
+  --login-muted: #a8b4c2;
+  --login-line: #354255;
+  --login-panel: #1d293a;
+  --login-canvas: #111a28;
+}
+html[data-theme="dark"] .staff-login-page-simple .staff-login-brand-mark,
+html[data-theme="dark"] .staff-login-page-simple .staff-login-auth-field input,
+html[data-theme="dark"] .staff-login-page-simple .staff-login-password-field {
+  background: #152133;
+  color: #edf2f7;
+}
+html[data-theme="dark"] .staff-login-page-simple .staff-login-auth-field,
+html[data-theme="dark"] .staff-login-page-simple .staff-login-heading h2,
+html[data-theme="dark"] .staff-login-page-simple .staff-login-support > span,
+html[data-theme="dark"] .staff-login-page-simple .staff-login-inline-link {
+  color: var(--login-ink);
+}
+html[data-theme="dark"] .staff-login-page-simple .staff-login-security-label {
+  background: #152133;
+}
+@media (max-width: 560px) {
+  .staff-login-page-simple {
+    min-height: 100svh;
+    padding: max(18px, env(safe-area-inset-top)) 15px max(16px, env(safe-area-inset-bottom));
+  }
+  .staff-login-page-simple .staff-login-main {
+    width: 100%;
+    gap: 18px;
+  }
+  .staff-login-page-simple .staff-login-form-wrap {
+    padding: 23px 19px;
+    border-radius: 15px;
+  }
+  .staff-login-page-simple .staff-login-heading {
+    margin: 22px 0;
+  }
+  .staff-login-page-simple .staff-login-heading h2 {
+    font-size: 31px;
+  }
+  .staff-login-page-simple .staff-login-support {
+    margin-top: 22px;
+  }
+  .staff-login-page-simple .staff-login-footer {
+    gap: 7px;
+    padding-bottom: 4px;
+    font-size: 9px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .staff-login-page-simple * {
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+  }
+}
