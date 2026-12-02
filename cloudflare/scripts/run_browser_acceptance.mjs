@@ -105,8 +105,8 @@ try {
 
   const initialResponse = await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
   assert(initialResponse?.ok(), "The Pages application did not load successfully.");
-  await page.getByLabel("Staff email address").waitFor({ state: "visible", timeout: 20_000 });
   await assertDarkRootPalette(page);
+  await page.getByLabel("Staff email address").waitFor({ state: "visible", timeout: 20_000 });
   await assertBluePrimaryAction(page, ".staff-login-submit");
 
   const signInResponsePromise = page.waitForResponse(
@@ -210,7 +210,24 @@ try {
     !cookiesAfterSignOut.some((cookie) => cookie.name.includes("session_token") && cookie.value),
     "The server did not clear the browser's authenticated session cookie on sign-out.",
   );
+  await page.evaluate(() => localStorage.setItem("pcg-missions-theme", "light"));
   await page.goto(new URL("/visit", baseUrl).toString(), { waitUntil: "domcontentloaded" });
+  await page.locator(".visitor-site").waitFor({ state: "visible", timeout: 20_000 });
+  const publicLight = await page.evaluate(() => ({
+    theme: document.documentElement.dataset.theme,
+    themeColor: document.querySelector('meta[name="theme-color"]')?.content,
+    surface: getComputedStyle(document.querySelector(".visitor-site")).backgroundColor,
+  }));
+  assert(publicLight.theme === "light" && publicLight.themeColor === "#F8FAFC", "Public visitor light mode did not retain the light theme.");
+  assert(publicLight.surface === "rgb(248, 250, 252)", "Public visitor light surface changed unexpectedly.");
+  const publicLightCta = await page.locator(".visitor-header-cta").first().evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { background: style.backgroundColor, foreground: style.color };
+  });
+  assert(publicLightCta.background === "rgb(185, 28, 28)" && publicLightCta.foreground === "rgb(255, 255, 255)", "Public visitor light CTA appearance changed unexpectedly.");
+
+  await page.evaluate(() => localStorage.setItem("pcg-missions-theme", "dark"));
+  await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".visitor-site").waitFor({ state: "visible", timeout: 20_000 });
   await assertDarkRootPalette(page);
   await assertBluePrimaryAction(page, ".visitor-header-cta");
