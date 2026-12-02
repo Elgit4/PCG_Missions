@@ -2834,7 +2834,7 @@ html[data-theme="dark"] .cmi-brand img,html[data-theme="dark"] .cmi-user-avatar,
 html[data-theme="dark"] .cmi-nav button{color:var(--cmi-muted)}
 html[data-theme="dark"] .cmi-nav button>svg{color:var(--cmi-muted)}
 html[data-theme="dark"] .cmi-nav button:hover{background:var(--cmi-surface);border-color:var(--cmi-border);color:var(--cmi-text)}
-html[data-theme="dark"] .cmi-nav button.active{background:var(--cmi-primary-soft);border-color:var(--cmi-danger);color:var(--cmi-primary);box-shadow:inset 3px 0 0 #e15a70}
+html[data-theme="dark"] .cmi-nav button.active{background:var(--cmi-primary-soft);border-color:var(--cmi-danger);color:var(--cmi-primary);box-shadow:inset 3px 0 0 var(--cmi-primary)}
 html[data-theme="dark"] .cmi-nav button.active>svg{color:var(--cmi-primary)}
 html[data-theme="dark"] .cmi-nav button em{background:var(--cmi-danger-soft);border-color:var(--cmi-danger);color:var(--cmi-danger)}
 html[data-theme="dark"] .cmi-sidebar-label,html[data-theme="dark"] .cmi-breadcrumb,html[data-theme="dark"] .cmi-eyebrow,html[data-theme="dark"] .cmi-stat-card span,html[data-theme="dark"] .cmi-stat-card small,html[data-theme="dark"] .cmi-panel-heading p:not(.cmi-eyebrow),html[data-theme="dark"] .cmi-welcome p:not(.cmi-eyebrow),html[data-theme="dark"] .cmi-task-copy p,html[data-theme="dark"] .cmi-task-copy small{color:var(--cmi-muted)}
@@ -3048,26 +3048,26 @@ html[data-theme="dark"] .cmi-icon-action:hover,html[data-theme="dark"] .cmi-them
 html { color-scheme: light; background: var(--cmi-bg); }
 html[data-theme="dark"] {
   color-scheme: dark;
-  --cmi-bg: #101820;
-  --cmi-surface: #18232e;
-  --cmi-surface-muted: #202d38;
-  --cmi-surface-raised: #24323e;
-  --cmi-text: #eef3f7;
-  --cmi-muted: #c0cbd5;
-  --cmi-subtle: #a1afbd;
+  --cmi-bg: var(--cmi-surface);
+  --cmi-surface: var(--cmi-surface);
+  --cmi-surface-muted: var(--cmi-surface);
+  --cmi-surface-raised: var(--cmi-surface);
+  --cmi-text: var(--cmi-text);
+  --cmi-muted: var(--cmi-muted);
+  --cmi-subtle: var(--cmi-muted);
   --cmi-border: var(--cmi-danger);
   --cmi-border-soft: var(--cmi-danger);
-  --cmi-primary: #b6cadb;
-  --cmi-primary-hover: #d0dce6;
-  --cmi-primary-soft: #263a4b;
-  --cmi-brand-accent: #c7b06d;
-  --cmi-brand-soft: #383426;
-  --cmi-success: #65b894;
-  --cmi-success-soft: #203a32;
-  --cmi-warning: #e4b86a;
-  --cmi-warning-soft: #3a3324;
-  --cmi-danger: #e48a94;
-  --cmi-danger-soft: #3d272d;
+  --cmi-primary: var(--cmi-muted);
+  --cmi-primary-hover: var(--cmi-muted);
+  --cmi-primary-soft: var(--cmi-surface);
+  --cmi-brand-accent: var(--cmi-warning);
+  --cmi-brand-soft: var(--cmi-warning-soft);
+  --cmi-success: var(--cmi-success);
+  --cmi-success-soft: var(--cmi-success-soft);
+  --cmi-warning: var(--cmi-warning);
+  --cmi-warning-soft: var(--cmi-warning-soft);
+  --cmi-danger: var(--cmi-danger);
+  --cmi-danger-soft: var(--cmi-danger-soft);
   --cmi-focus: 0 0 0 3px rgb(133 174 204 / 32%);
   --cmi-focus-color: var(--cmi-danger);
   --cmi-shadow-sm: 0 2px 8px rgb(0 0 0 / 18%);
