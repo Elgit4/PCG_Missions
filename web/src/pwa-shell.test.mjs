@@ -12,6 +12,8 @@ const serviceWorker = readFileSync(
 const entry = readFileSync(new URL("./main.tsx", import.meta.url), "utf8");
 const loginStyles = readFileSync(new URL("./login-simplification.css", import.meta.url), "utf8");
 const mobileNavigation = readFileSync(new URL("./mobile-navigation-restoration.css", import.meta.url), "utf8");
+const mobileUsability = readFileSync(new URL("./mobile-usability-final.css", import.meta.url), "utf8");
+const mobileStability = readFileSync(new URL("./mobile-workspace-stability.css", import.meta.url), "utf8");
 const viteConfig = readFileSync(new URL("../vite.config.ts", import.meta.url), "utf8");
 const offlinePage = readFileSync(
   new URL("../public/offline.html", import.meta.url),
@@ -136,5 +138,29 @@ describe("PCG Missions desktop login layout", () => {
   it("adapts the login card to shorter desktop viewports without changing mobile rules", () => {
     expect(loginStyles).toContain("@media (min-width: 900px) and (max-height: 760px)");
     expect(loginStyles).toContain("@media (max-width: 560px)");
+  });
+});
+
+
+describe("PCG Missions final mobile usability", () => {
+  it("keeps the notification inbox visible while hiding only refresh on mobile", () => {
+    expect(mobileStability).toContain(".cmi-topbar-actions > .cmi-icon-action");
+    expect(mobileStability).toContain(".cmi-notification-center .cmi-notification-trigger");
+    expect(mobileStability).not.toContain(".cmi-topbar-actions .cmi-notification-trigger {\n    display: none");
+  });
+  it("gives More menu sign-out a full-width, comfortable touch target", () => {
+    expect(mobileUsability).toContain(".cmi-mobile-more > .cmi-mobile-more-signout");
+    expect(mobileUsability).toContain("grid-column: 1 / -1");
+    expect(mobileUsability).toContain("min-height: 48px");
+  });
+  it("keeps notifications inside the phone viewport and above the bottom bar", () => {
+    expect(mobileUsability).toContain(".cmi-notification-panel");
+    expect(mobileUsability).toContain("bottom: calc(78px + env(safe-area-inset-bottom))");
+    expect(mobileUsability).toContain("z-index: 126 !important");
+  });
+  it("preserves safe-area spacing and horizontal table scrolling on small screens", () => {
+    expect(mobileUsability).toContain("env(safe-area-inset-bottom)");
+    expect(mobileUsability).toContain("overscroll-behavior-x: contain");
+    expect(mobileUsability).toContain("font-size: 16px !important");
   });
 });

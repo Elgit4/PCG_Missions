@@ -683,9 +683,16 @@
 }
 
 @media (max-width: 820px) {
-  /* Keep the compact header from crowding the brand on narrow phones. */
-  .cmi-telegram-shell .cmi-topbar-actions > .cmi-icon-action:not(.cmi-mobile-signout) {
+  /* Keep the header focused on notifications; hide only the direct refresh action. */
+  .cmi-telegram-shell .cmi-topbar-actions > .cmi-icon-action {
     display: none !important;
+  }
+  .cmi-telegram-shell .cmi-notification-center .cmi-notification-trigger {
+    display: inline-grid !important;
+    width: 44px !important;
+    min-width: 44px !important;
+    height: 44px !important;
+    min-height: 44px !important;
   }
 }
 
@@ -897,28 +904,6 @@ html:not([data-theme="dark"]) .cmi-telegram-shell .cmi-content :is(
     flex: 0 0 27px;
   }
 
-  .cmi-telegram-shell .cmi-mobile-signout {
-    display: inline-flex !important;
-    width: auto !important;
-    min-width: 84px;
-    min-height: 38px;
-    grid-auto-flow: column;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 0 10px !important;
-    border: 1px solid var(--cmi-stroke) !important;
-    border-radius: 10px !important;
-    background: var(--cmi-panel) !important;
-    color: var(--cmi-ink) !important;
-    font-size: 11px;
-    font-weight: 650;
-    white-space: nowrap;
-  }
-
-  .cmi-telegram-shell .cmi-mobile-signout span {
-    display: inline !important;
-  }
 }
 
 @media (max-width: 360px) {
