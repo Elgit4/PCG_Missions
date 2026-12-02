@@ -211,3 +211,16 @@ it('meets WCAG AA contrast for primary and secondary sidebar text', () => {
   expect(contrastRatio("#f5f9ff", "#263f5b")).toBeGreaterThanOrEqual(4.5);
   expect(sidebarRedesignStyles).toContain(":focus-visible");
 });
+
+
+describe('mobile More menu account actions', () => {
+  it('removes sign-out from the mobile top bar and exposes it in More', () => {
+    const topbar = workspace.match(/<header className="cmi-topbar">([\\s\\S]*?)<\\/header>/)?.[1] ?? '';
+    const moreMenu = workspace.match(/className="cmi-mobile-more"[\\s\\S]*?<\\/div>\\s*\\)}/)?.[0] ?? '';
+    expect(topbar).not.toContain('cmi-mobile-signout');
+    expect(workspace).toContain('className="cmi-mobile-more-signout"');
+    expect(workspace).toContain('onClick={() => void signOut()} disabled={signingOut}');
+    expect(workspace).toContain('mobilePrimaryPages.length + 1');
+    expect(moreMenu).toContain('Sign out');
+  });
+});
