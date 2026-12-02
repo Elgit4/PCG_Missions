@@ -144,9 +144,9 @@ describe("PCG Missions desktop login layout", () => {
 
 describe("PCG Missions final mobile usability", () => {
   it("keeps the notification inbox visible while hiding only refresh on mobile", () => {
-    expect(mobileStability).toContain(".cmi-topbar-actions > .cmi-icon-action:not(.cmi-notification-trigger)");
-    expect(mobileStability).toContain(".cmi-topbar-actions .cmi-notification-trigger");
-    expect(mobileStability).not.toContain(".cmi-topbar-actions > .cmi-icon-action:not(.cmi-mobile-signout)");
+    expect(mobileStability).toContain(".cmi-topbar-actions > .cmi-icon-action");
+    expect(mobileStability).toContain(".cmi-notification-center .cmi-notification-trigger");
+    expect(mobileStability).not.toContain(".cmi-topbar-actions .cmi-notification-trigger {\n    display: none");
   });
   it("gives More menu sign-out a full-width, comfortable touch target", () => {
     expect(mobileUsability).toContain(".cmi-mobile-more > .cmi-mobile-more-signout");

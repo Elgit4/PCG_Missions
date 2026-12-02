@@ -683,11 +683,11 @@
 }
 
 @media (max-width: 820px) {
-  /* Preserve the notification inbox on phones; hide only the low-priority refresh action. */
-  .cmi-telegram-shell .cmi-topbar-actions > .cmi-icon-action:not(.cmi-notification-trigger) {
+  /* Keep the header focused on notifications; hide only the direct refresh action. */
+  .cmi-telegram-shell .cmi-topbar-actions > .cmi-icon-action {
     display: none !important;
   }
-  .cmi-telegram-shell .cmi-topbar-actions .cmi-notification-trigger {
+  .cmi-telegram-shell .cmi-notification-center .cmi-notification-trigger {
     display: inline-grid !important;
     width: 44px !important;
     min-width: 44px !important;
