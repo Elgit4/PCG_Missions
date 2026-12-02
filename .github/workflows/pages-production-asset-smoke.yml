@@ -22,84 +22,70 @@ jobs:
           PRODUCTION_ORIGIN: https://pcg-missions.pages.dev
         run: |
           node --input-type=module <<'NODE'
-          const origins = [process.env.PRODUCTION_ORIGIN];
-          let failed = false;
+          const origin = process.env.PRODUCTION_ORIGIN;
           const isJavaScript = (type = "") =>
             ["application/javascript", "text/javascript", "application/ecmascript", "text/ecmascript"]
               .includes(type.split(";", 1)[0].trim().toLowerCase());
+          const htmlResponse = await fetch(origin + "/", {
+            cache: "no-store",
+            headers: { "Cache-Control": "no-cache", "Pragma": "no-cache" },
+          });
+          const html = await htmlResponse.text();
+          console.log("HTML", {
+            status: htmlResponse.status,
+            contentType: htmlResponse.headers.get("content-type"),
+            cache: htmlResponse.headers.get("cf-cache-status"),
+            length: html.length,
+          });
+          if (!htmlResponse.ok || !htmlResponse.headers.get("content-type")?.includes("text/html")) {
+            throw new Error("Canonical Pages URL did not return HTML.");
+          }
 
-          for (const origin of origins) {
-            console.log("ORIGIN", origin);
-            const htmlResponse = await fetch(origin + "/", {
+          const queue = [...html.matchAll(/(?:src|href)=["']([^"']+[.]js(?:[?][^"']*)?)["']/g)]
+            .map((match) => new URL(match[1], origin));
+          const checked = new Set();
+          let failed = false;
+          while (queue.length) {
+            const url = queue.shift();
+            if (url.origin !== origin || !url.pathname.startsWith("/assets/") || checked.has(url.href)) continue;
+            checked.add(url.href);
+            const response = await fetch(url, {
               cache: "no-store",
               headers: { "Cache-Control": "no-cache", "Pragma": "no-cache" },
             });
-            const html = await htmlResponse.text();
-            console.log("HTML", {
-              status: htmlResponse.status,
-              contentType: htmlResponse.headers.get("content-type"),
-              cache: htmlResponse.headers.get("cf-cache-status"),
-              length: html.length,
+            const body = await response.text();
+            const type = response.headers.get("content-type");
+            console.log("JS ASSET", {
+              url: url.href,
+              status: response.status,
+              contentType: type,
+              cache: response.headers.get("cf-cache-status"),
+              age: response.headers.get("age"),
+              bytes: body.length,
             });
-            if (!htmlResponse.ok || !htmlResponse.headers.get("content-type")?.includes("text/html")) {
+            if (!response.ok || !isJavaScript(type)) {
               failed = true;
               continue;
             }
 
-            const references = [...html.matchAll(/(?:src|href)=["']([^"']+[.]js(?:[?][^"']*)?)["']/g)]
-              .map((match) => new URL(match[1], origin).toString());
-            const appReferences = [...new Set(references)];
-            console.log("HTML JavaScript references", appReferences);
-
-            const jsResponses = [];
-            for (const url of appReferences) {
-              const response = await fetch(url, { cache: "no-store", headers: { "Cache-Control": "no-cache" } });
-              const body = await response.text();
-              console.log("JS", {
-                url,
-                status: response.status,
-                contentType: response.headers.get("content-type"),
-                cache: response.headers.get("cf-cache-status"),
-                age: response.headers.get("age"),
-                bytes: body.length,
-                preview: body.slice(0, 70),
-              });
-              if (!response.ok || !isJavaScript(response.headers.get("content-type"))) failed = true;
-              jsResponses.push(body);
-            }
-
-            const joined = jsResponses.join("");
-            const chunkMatch = joined.match(/(?:[/]assets[/])?(StaffWorkspace-[A-Za-z0-9_-]+[.]js)/);
-            if (!chunkMatch) {
-              console.error("The entry bundle did not expose a StaffWorkspace lazy chunk reference.");
-              failed = true;
-              continue;
-            }
-            const chunkName = chunkMatch[1];
-            const chunkUrl = new URL("/assets/" + chunkName, origin);
-            for (const cacheBust of [false, true]) {
-              const url = new URL(chunkUrl);
-              if (cacheBust) url.searchParams.set("__pcg_asset_probe", String(Date.now()));
-              const response = await fetch(url, { cache: "no-store", headers: { "Cache-Control": "no-cache" } });
-              const body = await response.text();
-              const type = response.headers.get("content-type");
-              console.log("STAFF CHUNK", {
-                cacheBust,
-                url: url.toString(),
-                status: response.status,
-                contentType: type,
-                cache: response.headers.get("cf-cache-status"),
-                age: response.headers.get("age"),
-                bytes: body.length,
-                preview: body.slice(0, 70),
-              });
-              if (!response.ok || !isJavaScript(type)) failed = true;
+            // Recursively inspect local static and dynamic imports, including
+            // nested dashboard and icon chunks.
+            const imports = /import\s*(?:\(\s*)?["']([^"']+[.]js(?:[?][^"']*)?)["']\s*\)?|from\s*["']([^"']+[.]js(?:[?][^"']*)?)["']/g;
+            for (const match of body.matchAll(imports)) {
+              const specifier = match[1] || match[2];
+              try {
+                const dependency = new URL(specifier, url);
+                if (dependency.origin === origin && dependency.pathname.startsWith("/assets/")) queue.push(dependency);
+              } catch {
+                failed = true;
+              }
             }
           }
 
-          if (failed) {
-            console.error("One or more live Pages HTML/JavaScript asset checks failed.");
+          console.log("Checked recursive JavaScript asset count:", checked.size);
+          if (failed || checked.size === 0) {
+            console.error("One or more canonical Pages JavaScript assets failed status or MIME validation.");
             process.exit(1);
           }
-          console.log("All live Pages JavaScript asset checks passed.");
+          console.log("All recursively referenced live Pages JavaScript assets passed.");
           NODE
