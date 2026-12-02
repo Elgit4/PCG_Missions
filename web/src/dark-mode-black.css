@@ -236,6 +236,13 @@ html[data-theme="dark"] .staff-login-submit:hover {
   background: #3B82F6 !important;
   border-color: #3B82F6 !important;
 }
+
+html[data-theme="dark"] .cmi-button-primary :is(svg, span, strong),
+html[data-theme="dark"] .staff-login-submit :is(svg, span, strong),
+html[data-theme="dark"] .cmi-button-danger :is(svg, span, strong) {
+  color: #000000 !important;
+}
+
 html[data-theme="dark"] .cmi-button-secondary,
 html[data-theme="dark"] .cmi-icon-action,
 html[data-theme="dark"] .cmi-theme-toggle {
