@@ -1,5 +1,5 @@
 import { CrestOutlineLoader } from "./components/CrestOutlineLoader";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { StaffLogin, type StaffAuthView } from "./components/StaffLogin";
 
 const CHUNK_RECOVERY_PREFIX = "pcg-missions:chunk-recovery:";
@@ -32,6 +32,36 @@ async function importWithStaleChunkRecovery<T>(
       }
     }
     throw error;
+  }
+}
+
+
+class LazyChunkRecoveryBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: Error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/failed to fetch dynamically imported module|importing a module script failed|loading chunk .+ failed/i.test(message)) return;
+    try {
+      // Nested React.lazy imports (for example OverviewDashboard and its icon
+      // chunks) can fail after StaffWorkspace itself has loaded. Give each
+      // missing hashed URL one recovery reload, without creating a reload loop.
+      const key = CHUNK_RECOVERY_PREFIX + "nested:" + message;
+      if (window.sessionStorage.getItem(key) !== "1") {
+        window.sessionStorage.setItem(key, "1");
+        window.location.reload();
+      }
+    } catch {
+      // Storage can be unavailable in privacy-restricted browser contexts.
+    }
+  }
+
+  render() {
+    return this.state.failed ? <CrestOutlineLoader /> : this.props.children;
   }
 }
 
@@ -353,9 +383,11 @@ function StaffApp() {
 
   if (staffSession && !staffSession.must_change_password && api) {
     return (
-      <Suspense fallback={<CrestOutlineLoader />}>
-        <StaffWorkspace api={api} session={staffSession} onSignOut={async () => await signOut()} />
-      </Suspense>
+      <LazyChunkRecoveryBoundary>
+        <Suspense fallback={<CrestOutlineLoader />}>
+          <StaffWorkspace api={api} session={staffSession} onSignOut={async () => await signOut()} />
+        </Suspense>
+      </LazyChunkRecoveryBoundary>
     );
   }
 
