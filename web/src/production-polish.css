@@ -1288,9 +1288,9 @@ html[data-theme="dark"] .cmi-workspace .cmi-mobile-more button {
 }
 
 html[data-theme="dark"] .cmi-workspace .cmi-mobile-more button.active {
-  border-color: var(--cmi-danger) !important;
-  background-color: var(--cmi-danger-soft) !important;
-  color: var(--cmi-danger) !important;
+  border-color: var(--cmi-primary) !important;
+  background-color: var(--cmi-primary-soft) !important;
+  color: var(--cmi-primary) !important;
 }
 
 
