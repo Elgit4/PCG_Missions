@@ -64,7 +64,20 @@ function requestOriginAllowed(request: Request, env: Env): boolean {
   const origin = request.headers.get("Origin");
   if (!origin) return true;
   try {
-    return allowedOrigins(env).has(new URL(origin).origin);
+    const parsed = new URL(origin);
+    const configured = allowedOrigins(env);
+    if (configured.has(parsed.origin)) return true;
+
+    // Cloudflare Pages creates a unique 8-character hostname for each preview
+    // deployment. Permit only HTTPS subdomains of this one Pages project when
+    // the preview environment explicitly configures the project wildcard.
+    const suffix = ".pcg-missions.pages.dev";
+    const label = parsed.hostname.endsWith(suffix)
+      ? parsed.hostname.slice(0, -suffix.length)
+      : "";
+    return configured.has("https://*.pcg-missions.pages.dev") &&
+      parsed.protocol === "https:" &&
+      /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label);
   } catch {
     return false;
   }
