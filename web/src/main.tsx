@@ -9,8 +9,8 @@ import "./frontend-system.css";
 import "./workspace-layout-polish.css";
 import "./sidebar-redesign.css";
 import "./mobile-workspace-stability.css";
-import "./mobile-navigation-restoration.css";
 import "./login-simplification.css";
+import "./mobile-navigation-restoration.css";
 import App from "./App";
 import { ThemeProvider } from "./lib/theme";
 
