@@ -33,6 +33,9 @@ describe("unified dark-mode colour contract", () => {
     expect(token(root, "cmi-brand-soft")).toBe("var(--cmi-primary-soft)");
     expect(token(root, "cmi-loader-accent")).toBe("var(--cmi-primary)");
     expect(token(root, "cmi-red")).toBe("var(--cmi-danger)");
+    expect(token(root, "cmi-control-border")).toBe("var(--cmi-border)");
+    expect(token(root, "cmi-focus-ring")).toBe("rgba(59, 130, 246, 0.32)");
+    expect(token(root, "cmi-shadow-soft")).toContain("rgb(0 0 0 / 22%)");
   });
 
   it("maps legacy neutral aliases to the canonical roles", () => {
