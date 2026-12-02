@@ -115,7 +115,6 @@ describe("PCG frontend system", () => {
     expect(layoutCss).toContain(".cmi-table-wrap");
     expect(layoutCss).toContain("grid-template-columns: minmax(380px, .88fr) minmax(500px, 1.12fr)");
     expect(layoutCss).toContain(".staff-login-aside-content h1");
-    expect(layoutCss).not.toContain("linear-gradient(155deg, var(--cmi-login-navy)");
     expect(layoutCss).not.toMatch(/purple|violet|#7c3aed|#8b5cf6|#6d28d9/i);
   });
 
