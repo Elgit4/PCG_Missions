@@ -1,6 +1,6 @@
 # PCG Missions unified dark-mode colour system — design
 
-**Status:** Proposed; awaiting approval  
+**Status:** Approved by user on 2026-12-02  
 **Date:** 2026-12-02
 
 ## Intent
