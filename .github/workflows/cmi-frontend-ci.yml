@@ -87,6 +87,6 @@ jobs:
           python-version: "3.12"
 
       - name: Run Python visual-polish checks
-        working-directory: ..
+        working-directory: .
         run: python -m unittest discover -s cloudflare/tests -p "test_web_visual_polish.py"
 
