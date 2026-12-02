@@ -1,4 +1,4 @@
-const CACHE_NAME = "pcg-missions-shell-v7";
+const CACHE_NAME = "pcg-missions-shell-v8";
 const SHELL_URLS = ["/", "/offline.html", "/logo.svg", "/manifest.webmanifest", "/pwa-icon-192.svg", "/pwa-icon-maskable.svg"];
 const API_PREFIXES = ["/api/", "/functions/v1/", "/auth/v1/", "/rest/v1/", "/storage/v1/"];
 
@@ -64,17 +64,21 @@ self.addEventListener("fetch", (event) => {
   if (["script", "style", "image", "font"].includes(request.destination)) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
-      const cached = await cache.match(request);
-      if (cached && hasExpectedAssetMimeType(request, cached)) return cached;
-      if (cached) await cache.delete(request);
-
-      const response = await fetch(request);
-      // Pages can return the SPA HTML fallback with status 200 for a missing
-      // asset. Never poison the immutable-asset cache with that HTML response.
-      if (response.ok && response.type === "basic" && hasExpectedAssetMimeType(request, response)) {
-        await cache.put(request, response.clone());
+      try {
+        // Revalidate hashed assets against the active Pages release first.
+        // Cache-first can keep an obsolete JS chunk alive across deployments.
+        const response = await fetch(request, { cache: "no-cache" });
+        // Pages may return the SPA HTML fallback with status 200 for a missing
+        // asset. Never cache or treat that response as a valid script/style.
+        if (response.ok && response.type === "basic" && hasExpectedAssetMimeType(request, response)) {
+          await cache.put(request, response.clone());
+        }
+        return response;
+      } catch {
+        const cached = await cache.match(request);
+        if (cached && hasExpectedAssetMimeType(request, cached)) return cached;
+        return Response.error();
       }
-      return response;
     })());
   }
 });
