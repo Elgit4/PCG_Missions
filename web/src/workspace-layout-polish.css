@@ -294,27 +294,7 @@
   .staff-login-form-wrap { padding: 19px 15px; }
 }
 
-/* Dark mode: the same geometry, with coherent navy surfaces and readable copy */
-html[data-theme="dark"] .cmi-dashboard-hero {
-  border-color: var(--cmi-stroke);
-  background: radial-gradient(circle at 92% 10%, rgb(168 195 255 / 11%), transparent 30%), linear-gradient(112deg, var(--cmi-panel) 0%, var(--cmi-panel-soft) 100%);
-}
-html[data-theme="dark"] .cmi-dashboard-hero .cmi-dashboard-eyebrow { border-color: #40557d; background: #202f52; color: #d4e1ff; }
-html[data-theme="dark"] .cmi-dashboard-hero-meta, html[data-theme="dark"] .cmi-dashboard-branch-mark { border-color: var(--cmi-stroke); background: var(--cmi-panel-soft); color: var(--cmi-ink); }
-html[data-theme="dark"] .cmi-dashboard-action:hover { border-color: #52688e; background: #202f4b; }
-html[data-theme="dark"] .cmi-dashboard-trust-note { border-color: var(--cmi-stroke); background: var(--cmi-panel-soft); }
-html[data-theme="dark"] .cmi-table thead th { background: #202f49; color: #d4deed; }
-html[data-theme="dark"] .cmi-structure-index-card { border-color: var(--cmi-stroke); background: var(--cmi-panel); color: var(--cmi-ink); }
-html[data-theme="dark"] .cmi-structure-index-card.active { border-color: #52688e; background: #202f4b; box-shadow: inset 3px 0 var(--cmi-accent); }
-html[data-theme="dark"] .cmi-prayer-privacy-note { border-color: #40557d; background: #202f52; color: #d4e1ff; }
-html[data-theme="dark"] .cmi-prayer-card { border-color: var(--cmi-stroke); background: var(--cmi-panel-soft); }
-html[data-theme="dark"] .staff-login-main { background: var(--cmi-page); }
-html[data-theme="dark"] .staff-login-form-wrap { border-color: var(--cmi-stroke); background: var(--cmi-panel); box-shadow: 0 16px 45px rgb(0 0 0 / 22%); }
-html[data-theme="dark"] .staff-login-heading h2, html[data-theme="dark"] .staff-login-heading h1 { color: var(--cmi-ink); }
-html[data-theme="dark"] .staff-login-heading > p:last-child, html[data-theme="dark"] .staff-login-support p { color: var(--cmi-copy); }
-html[data-theme="dark"] .staff-login-aside { background: radial-gradient(circle at 82% 16%, rgb(168 195 255 / 8%), transparent 34%), linear-gradient(155deg, #102a56 0%, #0b1f4d 100%); color: #f1f5ff; }
-html[data-theme="dark"] .staff-login-aside-content h1, html[data-theme="dark"] .staff-login-brand-copy strong { color: #f1f5ff; }
-html[data-theme="dark"] .staff-login-aside-content h1 em, html[data-theme="dark"] .staff-login-aside-description, html[data-theme="dark"] .staff-login-aside-foot { color: #cbd9f1; }
+/* Dark-mode presentation is owned by dark-mode-black.css. */
 
 @media (max-width: 1050px) {
   .cmi-workspace { grid-template-columns: 236px minmax(0, 1fr); }
