@@ -68,6 +68,24 @@ describe("unified dark-mode colour contract", () => {
     expect(activeNavigation?.[2]).toContain("var(--cmi-primary)");
   });
 
+
+  it("keeps staff navigation, tabs and primary actions blue rather than crimson", () => {
+    const stylesheets = [production, productionPolish, loginSimplification, mobileStability];
+    const darkRules = stylesheets.flatMap((stylesheet) =>
+      [...stylesheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter((match) => /html\[data-theme=["']dark["']\]/.test(match[1]))
+    );
+    const brandSelectors = /cmi-nav button\.active|cmi-operations-tabs button\.active|cmi-structure-tabs button\.active|cmi-mobile-nav-items button\.active|cmi-mobile-more button\.active|cmi-structure-index-card\.active|cmi-button-primary|staff-login-aside-content h1 em/;
+    const brandRules = darkRules.filter((match) => brandSelectors.test(match[1]));
+    expect(brandRules.length).toBeGreaterThan(0);
+    for (const rule of brandRules) {
+      expect(rule[2]).not.toContain("var(--cmi-danger)");
+    }
+    const primaryButton = brandRules.find((rule) => /cmi-button-primary/.test(rule[1]));
+    expect(primaryButton?.[2]).toContain("var(--cmi-primary)");
+    expect(primaryButton?.[2]).toContain("#000000");
+  });
+
   it("maps the public visitor dark palette to shared tokens", () => {
     const publicDark = visitor.match(/html\[data-theme="dark"\]\s+\.visitor-site\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
     expect(publicDark).toContain("--visitor-bg: var(--cmi-page)");
