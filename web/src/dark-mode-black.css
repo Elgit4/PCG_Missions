@@ -137,13 +137,13 @@ html[data-theme="dark"] .cmi-dashboard-branch-mark {
   color: #60A5FA;
 }
 html[data-theme="dark"] .cmi-button-primary,
-html[data-theme="dark"] .cmi-staff-login-submit {
+html[data-theme="dark"] .staff-login-submit {
   background: #2563EB;
   border-color: #2563EB;
   color: #FFFFFF;
 }
 html[data-theme="dark"] .cmi-button-primary:hover:not(:disabled),
-html[data-theme="dark"] .cmi-staff-login-submit:hover {
+html[data-theme="dark"] .staff-login-submit:hover {
   background: #1D4ED8;
   border-color: #1D4ED8;
 }
