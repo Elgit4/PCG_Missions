@@ -246,6 +246,15 @@ html[data-theme="dark"] .cmi-mobile-more-signout {
   color: #F8FAFC;
 }
 
+
+/* Destructive actions alone receive the crimson fill; black foreground preserves AA contrast. */
+html[data-theme="dark"] .cmi-button-danger,
+html[data-theme="dark"] .cmi-button-danger:hover:not(:disabled) {
+  border-color: #EF4444 !important;
+  color: #000000 !important;
+  background: #EF4444 !important;
+}
+
 /* Crimson is reserved for urgent/error/destructive signals and alert badges. */
 html[data-theme="dark"] :is(
   .cmi-badge-danger, .cmi-badge-urgent, .badge-danger, .badge-urgent,
