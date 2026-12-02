@@ -2,12 +2,13 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync(new URL("./frontend-system.css", import.meta.url), "utf8");
+const darkCss = readFileSync(new URL("./dark-mode-black.css", import.meta.url), "utf8");
 const layoutCss = readFileSync(new URL("./workspace-layout-polish.css", import.meta.url), "utf8");
 const publicCss = readFileSync(new URL("./components/PublicVisitorSite.css", import.meta.url), "utf8");
 const entry = readFileSync(new URL("./main.tsx", import.meta.url), "utf8");
 
 function token(block, name) {
-  return block.match(new RegExp("--" + name + ":\\s*(#[0-9a-f]{6})", "i"))?.[1] ?? null;
+  return block.match(new RegExp("--" + name + ":\\s*(#[0-9a-f]{6}|rgba?\\([^;]+\\))", "i"))?.[1] ?? null;
 }
 
 function luminance(hex) {
@@ -22,6 +23,15 @@ function contrast(foreground, background) {
   const a = luminance(foreground);
   const b = luminance(background);
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+function composite(foreground, background) {
+  if (foreground.startsWith("#")) return foreground;
+  const [, r, g, b, alpha] = foreground.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+),\\s*([\\d.]+)\\)/) ?? [];
+  if (r === undefined) throw new Error("Unsupported colour token: " + foreground);
+  const bg = [1, 3, 5].map((index) => parseInt(background.slice(index, index + 2), 16));
+  const values = [Number(r), Number(g), Number(b)].map((channel, i) => Math.round(channel * Number(alpha) + bg[i] * (1 - Number(alpha))));
+  return "#" + values.map((value) => value.toString(16).padStart(2, "0")).join("");
 }
 
 describe("PCG frontend system", () => {
@@ -50,15 +60,18 @@ describe("PCG frontend system", () => {
   });
 
   it("keeps dark-mode normal and secondary copy at WCAG AA contrast", () => {
-    const ink = token(dark, "cmi-ink");
-    const copy = token(dark, "cmi-copy");
-    const copySoft = token(dark, "cmi-copy-soft");
-    expect(ink).toBeTruthy();
-    expect(copy).toBeTruthy();
-    expect(copySoft).toBeTruthy();
-    expect(contrast(ink, "#17243a")).toBeGreaterThanOrEqual(7);
-    expect(contrast(copy, "#17243a")).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(copySoft, "#17243a")).toBeGreaterThanOrEqual(4.5);
+    const ink = token(dark, "cmi-text");
+    const copy = token(dark, "cmi-text");
+    const copySoft = token(dark, "cmi-muted");
+    expect(ink).toBe("#F8FAFC");
+    expect(copy).toBe("#F8FAFC");
+    expect(copySoft).toBe("rgba(248, 250, 252, 0.65)");
+    expect(contrast(ink, "#000000")).toBeGreaterThanOrEqual(7);
+    expect(contrast(copy, "#121212")).toBeGreaterThanOrEqual(7);
+    const secondaryOnBlack = composite(copySoft, "#000000");
+    const secondaryOnSurface = composite(copySoft, "#121212");
+    expect(contrast(secondaryOnBlack, "#000000")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(secondaryOnSurface, "#121212")).toBeGreaterThanOrEqual(4.5);
   });
 
   it("uses the PCG blue and red identity without the green patch palette", () => {
@@ -116,7 +129,7 @@ describe("PCG frontend system", () => {
   it("does not introduce purple palette values or force a single color scheme", () => {
     expect(css).not.toMatch(/purple|violet|#7c3aed|#8b5cf6|#6d28d9/i);
     expect(css).toContain('color-scheme: light');
-    expect(css).toContain('color-scheme: dark');
+    expect(darkCss).toContain('color-scheme: dark');
   });
 
   it("respects reduced-motion settings and visible keyboard focus", () => {
