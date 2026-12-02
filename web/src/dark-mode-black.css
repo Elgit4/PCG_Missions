@@ -26,15 +26,15 @@ html[data-theme="dark"] {
   --muted: rgba(248, 250, 252, 0.65);
   --quiet: rgba(248, 250, 252, 0.65);
   --line: rgba(255, 255, 255, 0.12);
-  --line-strong: rgba(255, 255, 255, 0.18);
+  --line-strong: rgba(255, 255, 255, 0.12);
   --paper: #121212;
   --canvas: #000000;
   --forest: #3B82F6;
   --forest-2: #3B82F6;
   --forest-3: #3B82F6;
   --mint: rgba(59, 130, 246, 0.14);
-  --ochre: #EF4444;
-  --ochre-tint: rgba(239, 68, 68, 0.14);
+  --ochre: #3B82F6;
+  --ochre-tint: rgba(59, 130, 246, 0.14);
   --clay: #4ADE80;
   --clay-tint: rgba(74, 222, 128, 0.14);
   --blue: #3B82F6;
@@ -74,7 +74,7 @@ html[data-theme="dark"] {
   --cmi-danger-soft: rgba(239, 68, 68, 0.14);
   --cmi-indigo: #3B82F6;
   --cmi-indigo-strong: #3B82F6;
-  --cmi-ochre: #EF4444;
+  --cmi-ochre: #3B82F6;
   --cmi-soft: rgba(59, 130, 246, 0.14);
   --cmi-focus: 0 0 0 3px rgba(59, 130, 246, 0.32);
   --cmi-shadow-soft: 0 3px 14px rgba(0, 0, 0, 0.32);
