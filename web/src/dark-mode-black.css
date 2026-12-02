@@ -1,0 +1,216 @@
+/* PCG Missions — true-black dark theme.
+   Loaded last so the selected theme is consistent across the workspace and login. */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --cmi-page: #050505;
+  --cmi-panel: #0D0D0D;
+  --cmi-panel-soft: #151515;
+  --cmi-ink: #F8FAFC;
+  --cmi-copy: #CBD5E1;
+  --cmi-copy-soft: #94A3B8;
+  --cmi-stroke: #292929;
+  --cmi-stroke-soft: #202020;
+  --cmi-brand: #60A5FA;
+  --cmi-brand-soft: #172554;
+  --cmi-accent: #F87171;
+  --cmi-accent-soft: #2A1114;
+  --cmi-positive: #4ADE80;
+  --cmi-warning: #FBBF24;
+  --cmi-negative: #F87171;
+  --cmi-focus-color: #60A5FA;
+  --cmi-shadow-soft: 0 3px 14px rgb(0 0 0 / 28%);
+  --cmi-shadow-panel: 0 8px 24px rgb(0 0 0 / 32%);
+  --login-ink: #F8FAFC;
+  --login-muted: #94A3B8;
+  --login-line: #292929;
+  --login-panel: #0D0D0D;
+  --login-canvas: #050505;
+  --login-accent: #F87171;
+  background: #050505;
+}
+
+html[data-theme="dark"],
+html[data-theme="dark"] body,
+html[data-theme="dark"] #root {
+  background: #050505;
+  color: #F8FAFC;
+}
+
+html[data-theme="dark"] .cmi-workspace,
+html[data-theme="dark"] .cmi-main,
+html[data-theme="dark"] .cmi-content {
+  background: #050505;
+  color: #F8FAFC;
+}
+
+html[data-theme="dark"] :is(
+  .cmi-sidebar, .cmi-topbar, .cmi-panel, .cmi-stat-card, .cmi-welcome,
+  .cmi-dashboard-hero, .cmi-dashboard-metric, .cmi-dashboard-queue,
+  .cmi-dashboard-side, .cmi-dashboard-quick-actions, .cmi-dashboard-access,
+  .cmi-overview-card, .cmi-quick-actions, .cmi-table-wrap, .cmi-table-scroll,
+  .cmi-search, .cmi-mobile-nav, .cmi-mobile-more, .cmi-notification-panel,
+  .cmi-modal, .cmi-dialog, .cmi-popover, .cmi-dropdown, .cmi-menu
+) {
+  background-color: #0D0D0D;
+  border-color: #292929;
+  color: #F8FAFC;
+}
+
+html[data-theme="dark"] .cmi-topbar {
+  background: rgb(13 13 13 / 96%);
+  border-bottom-color: #292929;
+}
+
+html[data-theme="dark"] :is(
+  .cmi-form-grid, .cmi-operations-form, .cmi-detail-form,
+  .cmi-detail-form-grid, .cmi-staff-status-form, .cmi-access-note,
+  .cmi-dashboard-empty, .cmi-dashboard-no-actions, .cmi-scope-note,
+  .cmi-detail-muted, .cmi-overview-disclosure, .cmi-disclosure-body
+) {
+  background-color: #151515;
+  border-color: #292929;
+  color: #CBD5E1;
+}
+
+html[data-theme="dark"] :is(
+  .cmi-branch-picker select, .cmi-form-grid input, .cmi-form-grid select,
+  .cmi-form-grid textarea, .cmi-operations-form input, .cmi-operations-form select,
+  .cmi-operations-form textarea, .cmi-detail-form input, .cmi-detail-form select,
+  .cmi-detail-form textarea, .cmi-detail-form-grid input, .cmi-detail-form-grid select,
+  .cmi-detail-form-grid textarea, .cmi-staff-status-form textarea,
+  .cmi-search input, .cmi-followup-toolbar select, .cmi-field input,
+  .cmi-field select, .cmi-field textarea
+) {
+  background: #090909;
+  border-color: #333333;
+  color: #F8FAFC;
+  color-scheme: dark;
+}
+
+html[data-theme="dark"] :is(
+  .cmi-brand strong, .cmi-topbar-heading h1, .cmi-welcome h2,
+  .cmi-dashboard-hero h2, .cmi-dashboard-metric > div > strong,
+  .cmi-panel-heading h3, .cmi-dashboard-section-heading h3,
+  .cmi-overview-card-heading h3, .cmi-task-copy strong,
+  .cmi-dashboard-task-copy strong, .cmi-user-card strong,
+  .cmi-table tbody td strong
+) { color: #F8FAFC; }
+
+html[data-theme="dark"] :is(
+  .cmi-breadcrumb, .cmi-eyebrow, .cmi-sidebar-label,
+  .cmi-dashboard-eyebrow, .cmi-dashboard-hero-meta small,
+  .cmi-dashboard-metric > div > small, .cmi-dashboard-metric > div > span,
+  .cmi-welcome p, .cmi-dashboard-section-heading p,
+  .cmi-overview-card-heading p, .cmi-task-copy p,
+  .cmi-task-copy small, .cmi-user-card small, .cmi-footer,
+  .cmi-table tbody td, .cmi-table tbody td small
+) { color: #94A3B8; }
+
+html[data-theme="dark"] .cmi-nav button {
+  color: #CBD5E1;
+  background: transparent;
+}
+html[data-theme="dark"] .cmi-nav button:hover,
+html[data-theme="dark"] .cmi-dashboard-metric > button:hover {
+  background: #171717;
+  border-color: #333333;
+  color: #60A5FA;
+}
+html[data-theme="dark"] .cmi-nav button.active {
+  background: #241416;
+  border-color: #54252A;
+  color: #FCA5A5;
+  box-shadow: inset 3px 0 0 #F87171;
+}
+html[data-theme="dark"] .cmi-nav button.active > svg { color: #F87171; }
+html[data-theme="dark"] .cmi-nav button em {
+  background: #1C1012;
+  border-color: #54252A;
+  color: #FCA5A5;
+}
+html[data-theme="dark"] .cmi-user-avatar,
+html[data-theme="dark"] .cmi-welcome-mark,
+html[data-theme="dark"] .cmi-dashboard-metric-icon,
+html[data-theme="dark"] .cmi-dashboard-branch-mark {
+  background: #172554;
+  border-color: #263B69;
+  color: #60A5FA;
+}
+html[data-theme="dark"] .cmi-button-primary,
+html[data-theme="dark"] .cmi-staff-login-submit {
+  background: #2563EB;
+  border-color: #2563EB;
+  color: #FFFFFF;
+}
+html[data-theme="dark"] .cmi-button-primary:hover:not(:disabled),
+html[data-theme="dark"] .cmi-staff-login-submit:hover {
+  background: #1D4ED8;
+  border-color: #1D4ED8;
+}
+html[data-theme="dark"] .cmi-button-secondary,
+html[data-theme="dark"] .cmi-icon-action,
+html[data-theme="dark"] .cmi-theme-toggle {
+  background: #151515;
+  border-color: #333333;
+  color: #E2E8F0;
+}
+html[data-theme="dark"] .cmi-table thead th {
+  background: #151515;
+  color: #CBD5E1;
+}
+html[data-theme="dark"] .cmi-table tbody tr:hover { background: #141414; }
+html[data-theme="dark"] .cmi-mobile-nav {
+  background: #090909;
+  border-top-color: #292929;
+  box-shadow: 0 -5px 20px rgb(0 0 0 / 40%);
+}
+html[data-theme="dark"] .cmi-mobile-nav-items > button.active {
+  color: #60A5FA;
+}
+html[data-theme="dark"] .cmi-mobile-nav-items > button.active::before {
+  background: #60A5FA;
+}
+html[data-theme="dark"] .cmi-mobile-more-signout {
+  background: #151515;
+  border-color: #333333;
+  color: #F8FAFC;
+}
+
+/* The simplified staff sign-in follows the same black/charcoal surfaces. */
+html[data-theme="dark"] .staff-login-page,
+html[data-theme="dark"] .staff-login-page-simple {
+  background: #050505;
+  color: #F8FAFC;
+}
+html[data-theme="dark"] .staff-login-page-simple .staff-login-form-wrap {
+  background: #0D0D0D;
+  border-color: #292929;
+  box-shadow: 0 18px 48px rgb(0 0 0 / 38%);
+}
+html[data-theme="dark"] .staff-login-page-simple .staff-login-brand-mark,
+html[data-theme="dark"] .staff-login-page-simple .staff-login-auth-field input,
+html[data-theme="dark"] .staff-login-page-simple .staff-login-password-field,
+html[data-theme="dark"] .staff-login-page-simple .staff-login-security-label {
+  background: #090909;
+  border-color: #333333;
+  color: #F8FAFC;
+}
+html[data-theme="dark"] .staff-login-page-simple .staff-login-heading h2,
+html[data-theme="dark"] .staff-login-page-simple .staff-login-auth-field,
+html[data-theme="dark"] .staff-login-page-simple .staff-login-support > span,
+html[data-theme="dark"] .staff-login-page-simple .staff-login-inline-link,
+html[data-theme="dark"] .staff-login-page-simple .staff-login-visitor-link {
+  color: #F8FAFC;
+}
+html[data-theme="dark"] .staff-login-page-simple .staff-login-heading > p:last-child,
+html[data-theme="dark"] .staff-login-page-simple .staff-login-support p,
+html[data-theme="dark"] .staff-login-page-simple .staff-login-footer {
+  color: #94A3B8;
+}
+html[data-theme="dark"] .staff-login-page-simple .staff-login-section-label,
+html[data-theme="dark"] .staff-login-page-simple .staff-login-security-label i {
+  color: #F87171;
+}
+html[data-theme="dark"] .staff-login-page-simple .staff-login-security-label i {
+  background: #241416;
+}
