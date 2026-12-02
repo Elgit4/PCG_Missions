@@ -1077,8 +1077,8 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
       )}
 
       <nav className="cmi-mobile-nav" aria-label="Primary navigation" onKeyDown={(event) => { if (event.key === "Escape") setShowMobileMore(false); }}>
-        {showMobileMore && mobileMorePages.length > 0 && (
-          <div id="cmi-mobile-more-list" className="cmi-mobile-more" role="group" aria-label="More workspace pages">
+        {showMobileMore && (
+          <div id="cmi-mobile-more-list" className="cmi-mobile-more" role="group" aria-label="More workspace pages and account actions">
             {mobileMorePages.map((item) => (
               <button key={item} type="button" className={page === item ? "active" : ""}
                 onClick={() => { setPage(item); setNavigationQuery(""); setMobileSidebarOpen(false); setShowMobileMore(false); }}>
@@ -1086,9 +1086,13 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
                 {item === "Follow-up" && openTasks.length > 0 ? <em>{openTasks.length}</em> : null}
               </button>
             ))}
+            <div className="cmi-mobile-more-divider" />
+            <button type="button" className="cmi-mobile-more-signout" onClick={() => void signOut()} disabled={signingOut}>
+              <LogOut size={17} /><span>{signingOut ? "Signing out…" : "Sign out"}</span>
+            </button>
           </div>
         )}
-        <div className="cmi-mobile-nav-items" style={{ gridTemplateColumns: `repeat(${mobilePrimaryPages.length + (mobileMorePages.length > 0 ? 1 : 0)}, minmax(0, 1fr))` }}>
+        <div className="cmi-mobile-nav-items" style={{ gridTemplateColumns: `repeat(${mobilePrimaryPages.length + 1}, minmax(0, 1fr))` }}>
           {mobilePrimaryPages.map((item) => (
             <button key={item} type="button" className={page === item ? "active" : ""}
               aria-current={page === item ? "page" : undefined}
@@ -1096,13 +1100,11 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
               {navigationIcon(item, 19)}<span>{item === "Overview" ? "Home" : item === "Contacts" ? "People" : item === "Follow-up" ? "Tasks" : item}</span>
             </button>
           ))}
-          {mobileMorePages.length > 0 && (
-            <button type="button" className={showMobileMore || mobileMorePages.includes(page) ? "active" : ""}
+          <button type="button" className={showMobileMore || mobileMorePages.includes(page) ? "active" : ""}
               aria-expanded={showMobileMore} aria-controls="cmi-mobile-more-list"
               onClick={() => setShowMobileMore((value) => !value)}>
-              <MoreHorizontal size={20} strokeWidth={1.9} /><span>More</span>
-            </button>
-          )}
+            <MoreHorizontal size={20} strokeWidth={1.9} /><span>More</span>
+          </button>
         </div>
       </nav>
       <main className="cmi-main">
@@ -1122,9 +1124,6 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
             <ThemeToggle />
             <button type="button" className="cmi-icon-action" onClick={() => void refresh()} disabled={refreshing || loading} aria-label={refreshing ? "Refreshing workspace" : "Refresh workspace"} title={refreshing ? "Refreshing" : "Refresh"}>
               <RefreshCw size={17} className={refreshing ? "is-spinning" : undefined} />
-            </button>
-            <button type="button" className="cmi-icon-action cmi-mobile-signout" onClick={() => void signOut()} disabled={signingOut} aria-label={signingOut ? "Signing out" : "Sign out"} title="Sign out">
-              <LogOut size={17} /><span>{signingOut ? "Signing out…" : "Sign out"}</span>
             </button>
           </div>
         </header>
