@@ -10,6 +10,7 @@ const serviceWorker = readFileSync(
   "utf8",
 );
 const entry = readFileSync(new URL("./main.tsx", import.meta.url), "utf8");
+const loginStyles = readFileSync(new URL("./login-simplification.css", import.meta.url), "utf8");
 const mobileNavigation = readFileSync(new URL("./mobile-navigation-restoration.css", import.meta.url), "utf8");
 const viteConfig = readFileSync(new URL("../vite.config.ts", import.meta.url), "utf8");
 const offlinePage = readFileSync(
@@ -120,5 +121,19 @@ describe("PCG Missions production asset contract", () => {
   it("builds one release-safe JavaScript and CSS bundle", () => {
     expect(viteConfig).toContain("cssCodeSplit: false");
     expect(viteConfig).toContain("inlineDynamicImports: true");
+  });
+});
+
+describe("PCG Missions desktop login layout", () => {
+  it("keeps a single aligned login column with a balanced card on desktop", () => {
+    expect(loginStyles).toContain("@media (min-width: 900px)");
+    expect(loginStyles).toContain("width: min(100%, 500px)");
+    expect(loginStyles).toContain("justify-content: flex-start");
+    expect(loginStyles).toContain("padding: 32px 38px 30px");
+  });
+
+  it("adapts the login card to shorter desktop viewports without changing mobile rules", () => {
+    expect(loginStyles).toContain("@media (min-width: 900px) and (max-height: 760px)");
+    expect(loginStyles).toContain("@media (max-width: 560px)");
   });
 });
