@@ -2,15 +2,52 @@ import { CrestOutlineLoader } from "./components/CrestOutlineLoader";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { StaffLogin, type StaffAuthView } from "./components/StaffLogin";
 
-const StaffWorkspace = lazy(async () => {
-  const module = await import("./components/StaffWorkspace");
-  return { default: module.StaffWorkspace };
-});
+const CHUNK_RECOVERY_PREFIX = "pcg-missions:chunk-recovery:";
 
-const PublicVisitorSite = lazy(async () => {
-  const module = await import("./components/PublicVisitorSite");
-  return { default: module.PublicVisitorSite };
-});
+async function importWithStaleChunkRecovery<T>(
+  load: () => Promise<T>,
+  chunkName: string,
+): Promise<T> {
+  const recoveryKey = CHUNK_RECOVERY_PREFIX + chunkName;
+  try {
+    const module = await load();
+    if (typeof window !== "undefined") {
+      window.sessionStorage.removeItem(recoveryKey);
+    }
+    return module;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const isChunkLoadFailure = /failed to fetch dynamically imported module|importing a module script failed|loading chunk .+ failed/i.test(message);
+    if (isChunkLoadFailure && typeof window !== "undefined") {
+      try {
+        // A tab can outlive a deployment. Its old entry bundle may request a
+        // hashed lazy chunk that no longer exists in the newly active release.
+        // Reload once to obtain a matching HTML + asset manifest; never loop.
+        if (window.sessionStorage.getItem(recoveryKey) !== "1") {
+          window.sessionStorage.setItem(recoveryKey, "1");
+          window.location.reload();
+        }
+      } catch {
+        // Storage can be unavailable in privacy-restricted browser contexts.
+      }
+    }
+    throw error;
+  }
+}
+
+const StaffWorkspace = lazy(() =>
+  importWithStaleChunkRecovery(
+    () => import("./components/StaffWorkspace").then((module) => ({ default: module.StaffWorkspace })),
+    "staff-workspace",
+  ),
+);
+
+const PublicVisitorSite = lazy(() =>
+  importWithStaleChunkRecovery(
+    () => import("./components/PublicVisitorSite").then((module) => ({ default: module.PublicVisitorSite })),
+    "public-visitor-site",
+  ),
+);
 import { AuthClientError, PcgAuthClient } from "./lib/auth";
 import { CmiApiClient, CmiApiError, type StaffSession } from "./lib/cmi-api";
 import { ThemeToggle } from "./lib/theme";

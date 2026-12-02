@@ -84,6 +84,13 @@ describe("PCG Missions offline privacy boundary", () => {
     expect(serviceWorker).not.toMatch(/caches\.open\([^)]*\)\.put\(url/i);
   });
 
+
+  it("forces already-open tabs onto the new asset manifest when a deployment activates", () => {
+    expect(serviceWorker).toContain('const CACHE_NAME = "pcg-missions-shell-v6";');
+    expect(serviceWorker).toContain('self.clients.matchAll({ type: "window", includeUncontrolled: true })');
+    expect(serviceWorker).toContain("client.navigate(client.url)");
+  });
+
   it("shows an offline notice without displaying staff or ministry records", () => {
     expect(offlinePage).toContain("PCG Missions needs an internet connection");
     expect(offlinePage).toContain("No staff or ministry data is available offline.");

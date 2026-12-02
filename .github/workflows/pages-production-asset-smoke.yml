@@ -20,10 +20,9 @@ jobs:
       - name: Inspect production and pinned deployment assets
         env:
           PRODUCTION_ORIGIN: https://pcg-missions.pages.dev
-          DEPLOYMENT_ORIGIN: https://195e853a.pcg-missions.pages.dev
         run: |
           node --input-type=module <<'NODE'
-          const origins = [process.env.PRODUCTION_ORIGIN, process.env.DEPLOYMENT_ORIGIN];
+          const origins = [process.env.PRODUCTION_ORIGIN];
           let failed = false;
           const isJavaScript = (type = "") =>
             ["application/javascript", "text/javascript", "application/ecmascript", "text/ecmascript"]
@@ -71,7 +70,12 @@ jobs:
 
             const joined = jsResponses.join("");
             const chunkMatch = joined.match(/(?:[/]assets[/])?(StaffWorkspace-[A-Za-z0-9_-]+[.]js)/);
-            const chunkName = chunkMatch?.[1] ?? "StaffWorkspace-DcWXLiex.js";
+            if (!chunkMatch) {
+              console.error("The entry bundle did not expose a StaffWorkspace lazy chunk reference.");
+              failed = true;
+              continue;
+            }
+            const chunkName = chunkMatch[1];
             const chunkUrl = new URL("/assets/" + chunkName, origin);
             for (const cacheBust of [false, true]) {
               const url = new URL(chunkUrl);
