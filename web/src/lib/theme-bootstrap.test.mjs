@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
 
 function runBootstrap({ saved = null, systemDark = false, storageThrows = false } = {}) {
-  const script = html.match(/<script id="theme-bootstrap">([\\s\\S]*?)<\\/script>/)?.[1];
+  const script = html.match(/<script id="theme-bootstrap">([\s\S]*?)<\/script>/)?.[1];
   if (!script) throw new Error("Missing pre-paint theme bootstrap script");
 
   const meta = {
