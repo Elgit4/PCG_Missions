@@ -5,6 +5,7 @@ const dark = readFileSync(new URL("../dark-mode-black.css", import.meta.url), "u
 const frontend = readFileSync(new URL("../frontend-system.css", import.meta.url), "utf8");
 const layout = readFileSync(new URL("../workspace-layout-polish.css", import.meta.url), "utf8");
 const visitor = readFileSync(new URL("../components/PublicVisitorSite.css", import.meta.url), "utf8");
+const production = readFileSync(new URL("../../production.css", import.meta.url), "utf8");
 
 function rootTokens(css) {
   return css.match(/html\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
@@ -48,6 +49,17 @@ describe("unified dark-mode colour contract", () => {
 
   it("does not use class-substring selectors to assign dark surfaces", () => {
     expect(dark).not.toMatch(/\[class\*="(?:panel|card|modal|dialog|drawer|popover|dropdown|menu|table-wrap|form-section)/i);
+  });
+
+
+  it("maps legacy production dark overrides to the shared semantic palette", () => {
+    const darkRules = [...production.matchAll(/([^{}]+)\\{([^{}]*)\\}/g)]
+      .filter((match) => /html\\[data-theme=["']dark["']\\]/.test(match[1]));
+    const darkStyles = darkRules.map((match) => match[2]).join("\\n");
+    expect(darkStyles).not.toMatch(/#(?:101722|182332|2a394b|223247|3a202b|64303e|ffdce2|e15a70)\\b/i);
+    expect(darkStyles).not.toMatch(/linear-gradient\\(/i);
+    const activeNavigation = darkRules.find((match) => /\\.cmi-nav button\\.active/.test(match[1]));
+    expect(activeNavigation?.[2]).toContain("var(--cmi-primary)");
   });
 
   it("maps the public visitor dark palette to shared tokens", () => {
