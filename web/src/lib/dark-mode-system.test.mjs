@@ -53,12 +53,12 @@ describe("unified dark-mode colour contract", () => {
 
 
   it("maps legacy production dark overrides to the shared semantic palette", () => {
-    const darkRules = [...production.matchAll(/([^{}]+)\\{([^{}]*)\\}/g)]
-      .filter((match) => /html\\[data-theme=["']dark["']\\]/.test(match[1]));
-    const darkStyles = darkRules.map((match) => match[2]).join("\\n");
-    expect(darkStyles).not.toMatch(/#(?:101722|182332|2a394b|223247|3a202b|64303e|ffdce2|e15a70)\\b/i);
-    expect(darkStyles).not.toMatch(/linear-gradient\\(/i);
-    const activeNavigation = darkRules.find((match) => /\\.cmi-nav button\\.active/.test(match[1]));
+    const darkRules = [...production.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((match) => /html\[data-theme=["']dark["']\]/.test(match[1]));
+    const darkStyles = darkRules.map((match) => match[2]).join("\n");
+    expect(darkStyles).not.toMatch(/#(?:101722|182332|2a394b|223247|3a202b|64303e|ffdce2|e15a70)\b/i);
+    expect(darkStyles).not.toMatch(/linear-gradient\(/i);
+    const activeNavigation = darkRules.find((match) => /\.cmi-nav button\.active/.test(match[1]));
     expect(activeNavigation?.[2]).toContain("var(--cmi-primary)");
   });
 
