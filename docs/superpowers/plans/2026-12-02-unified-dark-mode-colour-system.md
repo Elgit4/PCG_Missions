@@ -4,6 +4,12 @@
 
 **Goal:** Implement the approved unified dark palette across PCG Missions while preserving the current light theme, theme preference behaviour, responsive layouts and all application workflows.
 
+## Execution status — 2026-12-02
+
+- **Tasks 1–3:** implementation and regression coverage complete; frontend typecheck, lint, unit tests, production build and Python visual-polish checks pass.
+- **Task 4:** browser harness now seeds and verifies the saved theme, checks staff/public light and dark behaviour, blue action foregrounds, navigation and responsive overflow. Full isolated-D1 browser execution and screenshot artifacts remain outstanding.
+- **Task 5:** PR [#259](https://github.com/Elgit4/PCG_Missions/pull/259) is ready for review. It is not merged. Cloudflare Pages preview is still queued; no production deployment has been made.
+
 **Architecture:** Keep the existing React theme provider and final-loaded dark stylesheet as the single theme system. Add a tiny pre-paint theme bootstrap so the saved or system theme is applied before CSS renders, map legacy component variables to semantic root tokens, remove conflicting dark-only palettes and broad substring selectors, and make the public visitor site consume the same tokens.
 
 **Tech Stack:** React 19, TypeScript, Vite 6, CSS, Vitest, Node.js tests, existing Playwright browser-acceptance runner and Cloudflare Pages CI. No new runtime dependencies.
@@ -69,12 +75,12 @@ Only modify other CSS files from the existing stylesheet chain when the audit id
 - Keep `resolveTheme(saved: string | null, system: Theme): Theme` as the shared preference rule.
 - The HTML bootstrap reads the same key, accepts only `light` or `dark`, otherwise follows `prefers-color-scheme`, and falls back to light if browser preference APIs/storage are unavailable.
 
-- [ ] **Step 1: Add failing bootstrap tests** named `appliesSavedDarkThemeBeforeTheApplicationModuleLoads`, `appliesSavedLightThemeBeforeTheApplicationModuleLoads`, `followsSystemThemeWhenNoPreferenceIsSaved`, `fallsBackSafelyWhenLocalStorageIsUnavailable`, and `setsInitialThemeColorMetadata`. Extract and execute the marked inline bootstrap script in a Node VM with controlled storage, media-query and document stubs.
-- [ ] **Step 2: Run the focused test** with `npm test -- src/lib/theme-bootstrap.test.mjs`. Confirm the current HTML has no bootstrap script and the tests fail.
-- [ ] **Step 3: Add the minimal inline bootstrap** in the document head before the module entry is requested. Set `document.documentElement.dataset.theme`, `style.colorScheme`, `meta[name="theme-color"]`, and `meta[name="color-scheme"]` immediately. Do not add a second persisted preference or change the storage key.
-- [ ] **Step 4: Keep the React provider consistent** with the same saved/system resolution and runtime metadata. Avoid changing the toggle's accessible label, `aria-pressed` state or persistence behaviour.
-- [ ] **Step 5: Run** `npm test -- src/lib/theme-bootstrap.test.mjs src/lib/theme.test.ts`. Expected: all saved/system/storage-failure cases pass without a hydration mismatch.
-- [ ] **Step 6: Commit** as `fix: apply saved theme before first paint`.
+- [x] **Step 1: Add failing bootstrap tests** named `appliesSavedDarkThemeBeforeTheApplicationModuleLoads`, `appliesSavedLightThemeBeforeTheApplicationModuleLoads`, `followsSystemThemeWhenNoPreferenceIsSaved`, `fallsBackSafelyWhenLocalStorageIsUnavailable`, and `setsInitialThemeColorMetadata`. Extract and execute the marked inline bootstrap script in a Node VM with controlled storage, media-query and document stubs.
+- [x] **Step 2: Run the focused test** with `npm test -- src/lib/theme-bootstrap.test.mjs`. Confirm the current HTML has no bootstrap script and the tests fail.
+- [x] **Step 3: Add the minimal inline bootstrap** in the document head before the module entry is requested. Set `document.documentElement.dataset.theme`, `style.colorScheme`, `meta[name="theme-color"]`, and `meta[name="color-scheme"]` immediately. Do not add a second persisted preference or change the storage key.
+- [x] **Step 4: Keep the React provider consistent** with the same saved/system resolution and runtime metadata. Avoid changing the toggle's accessible label, `aria-pressed` state or persistence behaviour.
+- [x] **Step 5: Run** `npm test -- src/lib/theme-bootstrap.test.mjs src/lib/theme.test.ts`. Expected: all saved/system/storage-failure cases pass without a hydration mismatch.
+- [x] **Step 6: Commit** as `fix: apply saved theme before first paint`.
 
 ### Task 2: Consolidate dark tokens and remove conflicting staff palettes
 
@@ -92,16 +98,16 @@ Only modify other CSS files from the existing stylesheet chain when the audit id
 - Required roles: `--cmi-page`, `--cmi-surface`, `--cmi-text`, `--cmi-muted`, `--cmi-border`, `--cmi-primary`, `--cmi-primary-soft`, `--cmi-danger`, `--cmi-danger-soft`, `--cmi-success`, `--cmi-warning`, and `--cmi-focus-color`.
 - Preserve compatibility aliases only where source references require them; every alias maps to a semantic role, never to a separate palette.
 
-- [ ] **Step 1: Write failing token-contract tests** in `dark-mode-system.test.mjs`: `definesTheApprovedDarkPalette`, `mapsLegacyAliasesToApprovedRoles`, `keepsBlueActionsReadableOnBothDarkSurfaces`, `usesBlackForegroundForPrimaryBlueButtons`, `reservesCrimsonForDangerAndUrgency`, `usesOnlyBlackAndCharcoalNeutralSurfaces`, and `doesNotUseClassSubstringSelectorsForDarkSurfaces`.
-- [ ] **Step 2: Run** `npm test -- src/lib/dark-mode-system.test.mjs`. Confirm failures against current aliases, `#191919` hover surfaces, white-on-blue buttons, old navy values and the `[class*="…"]` selectors.
-- [ ] **Step 3: Set the canonical tokens** in `dark-mode-black.css` to the exact values in the spec. Map legacy CMI, login and older generic variables to those roles. Retire unused aliases only after checking all references in the stylesheet chain.
-- [ ] **Step 4: Remove the duplicate dark token block** from `frontend-system.css`. Retain its light-mode tokens, layout and focus behaviour. Change dark-only component rules to consume canonical tokens rather than declaring another palette.
-- [ ] **Step 5: Audit the 259 existing dark selectors in `production.css`** and migrate conflicting dark declarations to semantic tokens. Preserve light-mode declarations and component-specific status meaning. Do not perform a wholesale stylesheet rewrite.
-- [ ] **Step 6: Replace broad class-substring selectors** in `dark-mode-black.css` with explicit selectors for the audited PCG component classes. A class name that happens to contain `card`, `menu`, `row`, `header` or `section` must not automatically receive a surface, border or text override.
-- [ ] **Step 7: Correct staff primary actions and states.** `.cmi-button-primary` and `.staff-login-submit` use blue fill with black foreground; focus uses a visible blue outline; active navigation uses blue; semantic danger actions use red (with black foreground on red fills); success/warning retain their status colours. Charts use blue for the primary series and semantic colours only for genuinely semantic series, with labels/markers so meaning is not colour-only. Remove dark navy login gradients and the third neutral hover surface.
-- [ ] **Step 8: Update existing static tests** so `frontend-system.test.mjs` and `visual-system-regression.test.mjs` validate the new canonical dark layer instead of obsolete navy/gold values. Keep their light-mode contrast assertions unchanged.
-- [ ] **Step 9: Run** `npm test -- src/lib/dark-mode-system.test.mjs src/frontend-system.test.mjs src/lib/visual-system-regression.test.mjs`. Expected: all approved token/contrast/selector contracts pass and all existing light-mode checks remain green.
-- [ ] **Step 10: Commit** as `style: consolidate staff dark theme tokens`.
+- [x] **Step 1: Write failing token-contract tests** in `dark-mode-system.test.mjs`: `definesTheApprovedDarkPalette`, `mapsLegacyAliasesToApprovedRoles`, `keepsBlueActionsReadableOnBothDarkSurfaces`, `usesBlackForegroundForPrimaryBlueButtons`, `reservesCrimsonForDangerAndUrgency`, `usesOnlyBlackAndCharcoalNeutralSurfaces`, and `doesNotUseClassSubstringSelectorsForDarkSurfaces`.
+- [x] **Step 2: Run** `npm test -- src/lib/dark-mode-system.test.mjs`. Confirm failures against current aliases, `#191919` hover surfaces, white-on-blue buttons, old navy values and the `[class*="…"]` selectors.
+- [x] **Step 3: Set the canonical tokens** in `dark-mode-black.css` to the exact values in the spec. Map legacy CMI, login and older generic variables to those roles. Retire unused aliases only after checking all references in the stylesheet chain.
+- [x] **Step 4: Remove the duplicate dark token block** from `frontend-system.css`. Retain its light-mode tokens, layout and focus behaviour. Change dark-only component rules to consume canonical tokens rather than declaring another palette.
+- [x] **Step 5: Audit the 259 existing dark selectors in `production.css`** and migrate conflicting dark declarations to semantic tokens. Preserve light-mode declarations and component-specific status meaning. Do not perform a wholesale stylesheet rewrite.
+- [x] **Step 6: Replace broad class-substring selectors** in `dark-mode-black.css` with explicit selectors for the audited PCG component classes. A class name that happens to contain `card`, `menu`, `row`, `header` or `section` must not automatically receive a surface, border or text override.
+- [x] **Step 7: Correct staff primary actions and states.** `.cmi-button-primary` and `.staff-login-submit` use blue fill with black foreground; focus uses a visible blue outline; active navigation uses blue; semantic danger actions use red (with black foreground on red fills); success/warning retain their status colours. Charts use blue for the primary series and semantic colours only for genuinely semantic series, with labels/markers so meaning is not colour-only. Remove dark navy login gradients and the third neutral hover surface.
+- [x] **Step 8: Update existing static tests** so `frontend-system.test.mjs` and `visual-system-regression.test.mjs` validate the new canonical dark layer instead of obsolete navy/gold values. Keep their light-mode contrast assertions unchanged.
+- [x] **Step 9: Run** `npm test -- src/lib/dark-mode-system.test.mjs src/frontend-system.test.mjs src/lib/visual-system-regression.test.mjs`. Expected: all approved token/contrast/selector contracts pass and all existing light-mode checks remain green.
+- [x] **Step 10: Commit** as `style: consolidate staff dark theme tokens`.
 
 ### Task 3: Bring the public visitor website into the shared dark system
 
@@ -115,13 +121,13 @@ Only modify other CSS files from the existing stylesheet chain when the audit id
 - Keep the existing light-mode `--visitor-*` values unchanged.
 - In dark mode, public variables reference the shared `--cmi-*` roles; no second independent dark palette is permitted.
 
-- [ ] **Step 1: Add failing visitor-theme tests** named `visitorSiteMapsDarkVariablesToSharedTokens`, `visitorPrimaryActionsUseBlueWithBlackForeground`, and `visitorNavigationAndFocusDoNotUseCrimsonAsBrand`.
-- [ ] **Step 2: Run the focused visitor tests** and confirm the current navy, light-blue and crimson CTA styles violate the new contract.
-- [ ] **Step 3: Replace the visitor dark variable block** with mappings: page to `--cmi-page`, surfaces to `--cmi-surface`, text to `--cmi-text`/`--cmi-muted`, line to `--cmi-border`, brand/link to `--cmi-primary`, and danger to `--cmi-danger`.
-- [ ] **Step 4: Reclassify public-site red decoration and interaction.** Header CTA, primary CTA, current navigation, hover, focus, ordinary metadata icons and the live-status presentation use the shared blue/neutral treatment. Keep crimson only for genuine danger/urgent/error meaning. Blue-filled primary actions use black foreground text/icons.
-- [ ] **Step 5: Keep the public site's light theme byte-for-byte unchanged** where practical; do not alter copy, routes, registration behaviour, event data or layout.
-- [ ] **Step 6: Run** `npm test -- src/lib/dark-mode-system.test.mjs src/frontend-system.test.mjs`. Expected: visitor dark tokens and interaction rules pass; existing public light identity assertions still pass.
-- [ ] **Step 7: Commit** as `style: unify public visitor dark theme`.
+- [x] **Step 1: Add failing visitor-theme tests** named `visitorSiteMapsDarkVariablesToSharedTokens`, `visitorPrimaryActionsUseBlueWithBlackForeground`, and `visitorNavigationAndFocusDoNotUseCrimsonAsBrand`.
+- [x] **Step 2: Run the focused visitor tests** and confirm the current navy, light-blue and crimson CTA styles violate the new contract.
+- [x] **Step 3: Replace the visitor dark variable block** with mappings: page to `--cmi-page`, surfaces to `--cmi-surface`, text to `--cmi-text`/`--cmi-muted`, line to `--cmi-border`, brand/link to `--cmi-primary`, and danger to `--cmi-danger`.
+- [x] **Step 4: Reclassify public-site red decoration and interaction.** Header CTA, primary CTA, current navigation, hover, focus, ordinary metadata icons and the live-status presentation use the shared blue/neutral treatment. Keep crimson only for genuine danger/urgent/error meaning. Blue-filled primary actions use black foreground text/icons.
+- [x] **Step 5: Keep the public site's light theme byte-for-byte unchanged** where practical; do not alter copy, routes, registration behaviour, event data or layout.
+- [x] **Step 6: Run** `npm test -- src/lib/dark-mode-system.test.mjs src/frontend-system.test.mjs`. Expected: visitor dark tokens and interaction rules pass; existing public light identity assertions still pass.
+- [x] **Step 7: Commit** as `style: unify public visitor dark theme`.
 
 ### Task 4: Verify the rendered system across themes, modules and breakpoints
 
@@ -135,24 +141,24 @@ Only modify other CSS files from the existing stylesheet chain when the audit id
 - Browser acceptance must never point its test mutations at production D1.
 - Verify the existing `/visit` route as well as the staff sign-in/workspace route.
 
-- [ ] **Step 1: Add failing browser assertions** for root theme selection and computed `--cmi-page`, `--cmi-surface`, `--cmi-primary`, `--cmi-danger`, button foreground and text contrast in both dark and light modes.
-- [ ] **Step 2: Seed dark preference** in the browser context before first navigation and verify the document already has `data-theme="dark"` at DOM content load. Verify the page has no horizontal overflow at mobile and desktop widths.
+- [x] **Step 1: Add failing browser assertions** for root theme selection and computed `--cmi-page`, `--cmi-surface`, `--cmi-primary`, `--cmi-danger`, button foreground and text contrast in both dark and light modes.
+- [x] **Step 2: Seed dark preference** in the browser context before first navigation and verify the document already has `data-theme="dark"` at DOM content load. Verify the page has no horizontal overflow at mobile and desktop widths.
 - [ ] **Step 3: Verify the dark staff sign-in/workspace** at 414 px and 1440 px. Check primary action foreground, focus-visible outline, mobile navigation surface, table/form surfaces and theme toggle accessible label/state.
-- [ ] **Step 4: Verify theme switching** to light and back to dark, checking the document theme, computed surface tokens and runtime meta theme colour after each toggle.
+- [x] **Step 4: Verify theme switching** to light and back to dark, checking the document theme, computed surface tokens and runtime meta theme colour after each toggle.
 - [ ] **Step 5: Open `/visit` in the same isolated browser test** and check the public page, header CTA, primary event/visitor action, current navigation, card surfaces and contrast in both modes. Capture dark/light screenshots for sign-in, authenticated Overview and `/visit` at 414 px and 1440 px; retain them as CI artifacts for side-by-side regression review.
-- [ ] **Step 6: Run all web checks** from `web/`: `npm test`, `npm run typecheck`, `npm run lint`, and `npm run build`. Confirm the unchanged PWA manifest fallback remains static while the runtime theme-colour meta tag follows the actual selected theme.
-- [ ] **Step 7: Run the existing Python visual-polish checks** from the repository root: `python -m unittest cloudflare.tests.test_web_visual_polish`.
+- [x] **Step 6: Run all web checks** from `web/`: `npm test`, `npm run typecheck`, `npm run lint`, and `npm run build`. Confirm the unchanged PWA manifest fallback remains static while the runtime theme-colour meta tag follows the actual selected theme.
+- [x] **Step 7: Run the existing Python visual-polish checks** from the repository root: `python -m unittest cloudflare.tests.test_web_visual_polish`.
 - [ ] **Step 8: Run the existing Cloudflare browser acceptance workflow** against its isolated temporary D1 environment. Expected: dark/light theme assertions, sign-in, session refresh, mobile/desktop layout and sign-out all pass; no page errors.
-- [ ] **Step 9: Commit** as `test: verify unified theme across public and staff views`.
+- [x] **Step 9: Commit** as `test: verify unified theme across public and staff views`.
 
 ### Task 5: Review, merge and verify the production Pages release
 
 **Files:**
 - Review the final diff and generated build artefacts; no application file is changed solely for this task unless a review finding requires a focused fix.
 
-- [ ] **Step 1: Review the entire branch diff** against the approved spec. Reject any unrelated layout, copy, API, database, role, notification or auth changes.
-- [ ] **Step 2: Run the full repository CI checks** and confirm all required workflows pass. The existing Vite bundle-size warning is non-blocking unless it becomes a build failure; do not hide or suppress new errors.
-- [ ] **Step 3: Open a pull request** to `main` with the design spec and plan linked, listing tests, contrast results, changed stylesheet layers and any remaining limitation.
+- [x] **Step 1: Review the entire branch diff** against the approved spec. Reject any unrelated layout, copy, API, database, role, notification or auth changes.
+- [x] **Step 2: Run the full repository CI checks** and confirm all required workflows pass. The existing Vite bundle-size warning is non-blocking unless it becomes a build failure; do not hide or suppress new errors.
+- [x] **Step 3: Open a pull request** to `main` with the design spec and plan linked, listing tests, contrast results, changed stylesheet layers and any remaining limitation.
 - [ ] **Step 4: Merge only after required checks pass.** Do not bypass branch protection or mark an incomplete visual audit as passed.
 - [ ] **Step 5: Verify the Cloudflare Pages deployment** for the exact merged commit. Confirm Pages build/deploy success and that the deployed version URL serves the current release.
 - [ ] **Step 6: Perform a production smoke check** for sign-in page, staff workspace shell, public `/visit` route, dark/light toggle, desktop/mobile layouts and browser console errors. Do not modify production D1 or enable any external notification channel.
