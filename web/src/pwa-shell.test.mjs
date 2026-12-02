@@ -86,7 +86,7 @@ describe("PCG Missions offline privacy boundary", () => {
 
 
   it("forces already-open tabs onto the new asset manifest when a deployment activates", () => {
-    expect(serviceWorker).toContain('const CACHE_NAME = "pcg-missions-shell-v6";');
+    expect(serviceWorker).toContain('const CACHE_NAME = "pcg-missions-shell-v7";');
     expect(serviceWorker).toContain('self.clients.matchAll({ type: "window", includeUncontrolled: true })');
     expect(serviceWorker).toContain("client.navigate(client.url)");
   });
