@@ -41,40 +41,37 @@ function assert(condition, message) {
 }
 
 
-async function assertDarkRootPalette(page) {
-  let palette;
+async function evaluateWithNavigationRetry(page, pageFunction) {
   let lastError;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
-      // The Pages shell can complete a client/server redirect after the login
-      // form first appears. Wait for the active document and retry only the
-      // transient Playwright navigation-context error.
       await page.waitForLoadState("load", { timeout: 10_000 }).catch(() => undefined);
-      await page.locator("html").waitFor({ state: "attached", timeout: 5_000 });
-      palette = await page.evaluate(() => {
-        const root = document.documentElement;
-        const style = getComputedStyle(root);
-        return {
-          theme: root.dataset.theme,
-          page: style.getPropertyValue("--cmi-page").trim(),
-          surface: style.getPropertyValue("--cmi-surface").trim(),
-          primary: style.getPropertyValue("--cmi-primary").trim(),
-          danger: style.getPropertyValue("--cmi-danger").trim(),
-          themeColor: document.querySelector('meta[name="theme-color"]')?.content,
-        };
-      });
-      break;
+      return await page.evaluate(pageFunction);
     } catch (cause) {
       lastError = cause;
       const message = cause instanceof Error ? cause.message : String(cause);
       const navigationRace = /execution context was destroyed|context.*destroyed|cannot find context/i.test(message);
-      if (!navigationRace || attempt === 3) throw cause;
+      if (!navigationRace || attempt === 4) throw cause;
       await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
-      await page.locator('.staff-login-page-simple input[name="email"]')
-        .waitFor({ state: "visible", timeout: 10_000 }).catch(() => undefined);
+      await page.waitForTimeout(250).catch(() => undefined);
     }
   }
-  if (!palette) throw lastError ?? new Error("Could not read the dark-mode root palette after navigation retries.");
+  throw lastError ?? new Error("Page evaluation did not stabilize after navigation retries.");
+}
+
+async function assertDarkRootPalette(page) {
+  const palette = await evaluateWithNavigationRetry(page, () => {
+    const root = document.documentElement;
+    const style = getComputedStyle(root);
+    return {
+      theme: root.dataset.theme,
+      page: style.getPropertyValue("--cmi-page").trim(),
+      surface: style.getPropertyValue("--cmi-surface").trim(),
+      primary: style.getPropertyValue("--cmi-primary").trim(),
+      danger: style.getPropertyValue("--cmi-danger").trim(),
+      themeColor: document.querySelector('meta[name="theme-color"]')?.content,
+    };
+  });
   assert(palette.theme === "dark", "The saved dark theme was not applied before the application rendered.");
   assert(palette.page === "#000000", "Dark page canvas token is not OLED black.");
   assert(palette.surface === "#121212", "Dark elevated surface token is not charcoal.");
@@ -82,7 +79,6 @@ async function assertDarkRootPalette(page) {
   assert(palette.danger === "#EF4444", "Dark danger token is not crimson.");
   assert(palette.themeColor === "#000000", "Browser theme-colour metadata does not follow dark mode.");
 }
-
 async function assertBluePrimaryAction(page, selector) {
   const result = await page.locator(selector).first().evaluate((element) => {
     const style = getComputedStyle(element);
@@ -168,7 +164,7 @@ try {
       .waitFor({ state: "visible", timeout: 20_000 });
     await page.getByLabel("Staff email address").waitFor({ state: "visible", timeout: 2_000 });
   } catch (cause) {
-    const dom = await page.evaluate(() => ({
+    const dom = await evaluateWithNavigationRetry(page, () => ({
       url: location.href,
       title: document.title,
       readyState: document.readyState,
@@ -176,6 +172,10 @@ try {
       rootHtml: document.querySelector("#root")?.innerHTML?.slice(0, 6_000) ?? null,
       scripts: Array.from(document.scripts).map((script) => ({ src: script.src, type: script.type })),
       stylesheets: Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map((link) => link.href),
+      resources: performance.getEntriesByType("resource")
+        .map((entry) => ({ name: entry.name, initiatorType: entry.initiatorType, duration: Math.round(entry.duration) }))
+        .filter((entry) => entry.name.startsWith(location.origin))
+        .slice(-80),
     })).catch((error) => ({
       url: page.url(),
       evaluationError: error instanceof Error ? error.message : String(error),
@@ -191,7 +191,7 @@ try {
   try {
     await assertDarkRootPalette(page);
   } catch (cause) {
-    const dom = await page.evaluate(() => ({
+    const dom = await evaluateWithNavigationRetry(page, () => ({
       url: location.href,
       title: document.title,
       readyState: document.readyState,
@@ -202,7 +202,7 @@ try {
     console.error("BROWSER_THEME_DIAGNOSTICS " + JSON.stringify({ url: page.url(), dom, ...diagnostics }));
     throw cause;
   }
-  const loginControlDiagnostics = await page.evaluate(() => ({
+  const loginControlDiagnostics = await evaluateWithNavigationRetry(page, () => ({
     forms: Array.from(document.querySelectorAll("form")).map((form) => ({
       className: form.className,
       text: (form.innerText || "").slice(0, 400),
@@ -249,7 +249,7 @@ try {
     .evaluate((element) => getComputedStyle(element).backgroundColor);
   assert(mobileNavigationSurface === "rgb(18, 18, 18)", "Mobile navigation is not using the shared charcoal surface.");
 
-  const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  const mobileOverflow = await evaluateWithNavigationRetry(page, () => document.documentElement.scrollWidth > window.innerWidth);
   assert(!mobileOverflow, "The authenticated mobile workspace has horizontal overflow.");
 
   const initialCookies = await context.cookies(baseUrl);
@@ -289,7 +289,7 @@ try {
 
   const lightModeToggle = page.getByRole("button", { name: "Switch to light mode" });
   await lightModeToggle.click();
-  const lightTheme = await page.evaluate(() => ({
+  const lightTheme = await evaluateWithNavigationRetry(page, () => ({
     theme: document.documentElement.dataset.theme,
     themeColor: document.querySelector('meta[name="theme-color"]')?.content,
   }));
@@ -298,7 +298,7 @@ try {
   await assertDarkRootPalette(page);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  const desktopOverflow = await evaluateWithNavigationRetry(page, () => document.documentElement.scrollWidth > window.innerWidth);
   assert(!desktopOverflow, "The authenticated desktop workspace has horizontal overflow.");
 
   const signOutResponsePromise = page.waitForResponse(
@@ -323,10 +323,10 @@ try {
     !cookiesAfterSignOut.some((cookie) => cookie.name.includes("session_token") && cookie.value),
     "The server did not clear the browser's authenticated session cookie on sign-out.",
   );
-  await page.evaluate(() => localStorage.setItem("pcg-missions-theme", "light"));
+  await evaluateWithNavigationRetry(page, () => localStorage.setItem("pcg-missions-theme", "light"));
   await page.goto(new URL("/visit", baseUrl).toString(), { waitUntil: "domcontentloaded" });
   await page.locator(".visitor-site").waitFor({ state: "visible", timeout: 20_000 });
-  const publicLight = await page.evaluate(() => ({
+  const publicLight = await evaluateWithNavigationRetry(page, () => ({
     theme: document.documentElement.dataset.theme,
     themeColor: document.querySelector('meta[name="theme-color"]')?.content,
     surface: getComputedStyle(document.querySelector(".visitor-site")).backgroundColor,
@@ -339,7 +339,7 @@ try {
   });
   assert(publicLightCta.background === "rgb(185, 28, 28)" && publicLightCta.foreground === "rgb(255, 255, 255)", "Public visitor light CTA appearance changed unexpectedly.");
 
-  await page.evaluate(() => localStorage.setItem("pcg-missions-theme", "dark"));
+  await evaluateWithNavigationRetry(page, () => localStorage.setItem("pcg-missions-theme", "dark"));
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".visitor-site").waitFor({ state: "visible", timeout: 20_000 });
   await assertDarkRootPalette(page);
@@ -347,10 +347,10 @@ try {
   const publicSurface = await page.locator(".visitor-site").evaluate((element) => getComputedStyle(element).backgroundColor);
   assert(publicSurface === "rgb(0, 0, 0)", "Public visitor page is not using the shared black canvas.");
   await page.setViewportSize({ width: 414, height: 896 });
-  const publicMobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  const publicMobileOverflow = await evaluateWithNavigationRetry(page, () => document.documentElement.scrollWidth > window.innerWidth);
   assert(!publicMobileOverflow, "The public visitor page has horizontal overflow on mobile.");
   await page.setViewportSize({ width: 1440, height: 900 });
-  const publicDesktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  const publicDesktopOverflow = await evaluateWithNavigationRetry(page, () => document.documentElement.scrollWidth > window.innerWidth);
   assert(!publicDesktopOverflow, "The public visitor page has horizontal overflow on desktop.");
 
   assert(pageErrors.length === 0, "The authenticated/public browser flow raised page errors: " + pageErrors.join(" | "));
