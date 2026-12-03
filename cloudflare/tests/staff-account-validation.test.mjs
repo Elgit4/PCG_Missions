@@ -5,7 +5,7 @@ import { isValidStaffLoginEmail } from "../src/staff-account-validation.ts";
 test("accepts standard staff login email addresses", () => {
   assert.equal(isValidStaffLoginEmail("nanaseiboateng15@gmail.com"), true);
   assert.equal(isValidStaffLoginEmail("  NANASEIBOATENG15@GMAIL.COM  "), true);
-  assert.equal(isValidStaffLoginEmail("nanaseiboateng15@gmail.com\\n"), true);
+  assert.equal(isValidStaffLoginEmail("nanaseiboateng15@gmail.com\n"), true);
   assert.equal(isValidStaffLoginEmail("field.worker+missions@example.org"), true);
 });
 
