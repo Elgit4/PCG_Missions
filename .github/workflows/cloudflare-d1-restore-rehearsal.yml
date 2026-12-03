@@ -211,6 +211,7 @@ jobs:
           echo "Captured schema 53 pre-acceptance bookmark."
 
       - name: Run authenticated API and browser acceptance through temporary Pages proxy
+        timeout-minutes: 45
         working-directory: cloudflare
         env:
           DB_ID: ${{ steps.database.outputs.id }}
