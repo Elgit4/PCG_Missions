@@ -40,7 +40,7 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertNotIn("\n  push:", self.restore)
         self.assertNotIn("\n  pull_request:", self.restore)
         self.assertIn("uses: ./.github/workflows/cloudflare-d1-restore-rehearsal.yml", self.production)
-        self.assertIn("needs: restore-rehearsal", self.production)
+        self.assertIn("needs: [production-roster-preflight, restore-rehearsal]", self.production)
 
     def test_preview_and_production_health_gates_require_schema_53(self):
         self.assertIn("schema_version!==53", self.preview)
