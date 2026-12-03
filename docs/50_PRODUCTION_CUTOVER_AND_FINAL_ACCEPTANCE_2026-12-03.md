@@ -54,6 +54,20 @@ The live Admin/Pastor bootstrap and D1 schema are in a usable foundation state. 
 
 The newly reported staff login address was not found in either the production `staff_profile` or Better Auth `user` table during the read-only lookup. No account creation was attempted by this audit, and no temporary credential was generated.
 
+
+### 2A. Pages deployment control verified
+
+The Cloudflare Pages project currently has Git deployments enabled for production, with `main` as the production branch and `web/*` as the source path include. The latest verified successful production Pages deployment is:
+
+- Deployment: `fd13d8c1-7705-4e0b-a383-cb16eb40c4dc`
+- URL: https://fd13d8c1.pcg-missions.pages.dev
+- Source commit: `77795bd8a458b375f1aaf8c22e984599f1c4b6f3`
+- Created: 2 December 2026
+
+The current candidate's Pages preview completed successfully at https://03317fd0.pcg-missions.pages.dev from commit `96b3f3fe5a7aaf9680d455d9647c77a2e8d63452`. Its configured `PCG_MISSIONS_API_ORIGIN` points to the preview Worker. This is build/deployment evidence; the full isolated browser acceptance is still a separate gate.
+
+Because `production_deployments_enabled=true`, merging a web-path change to `main` automatically triggers a Pages production deployment. The PR is frontend-only (no Worker route, D1 migration or secret changes), so compatibility with the existing production Worker must be preserved. Do not describe that automatic Pages deployment as a full Worker/data cutover.
+
 ## 3. Staff account creation: defect and corrective behaviour
 
 Production telemetry recorded repeated `POST /api/v1/staff/accounts` requests ending in HTTP 400 with normal Worker execution outcomes. The telemetry intentionally does not retain the request body or response body, so it cannot prove which field failed for the supplied request reference.
@@ -163,12 +177,12 @@ The guarded entry point is `.github/workflows/cloudflare-production-worker-deplo
 | Production Cron configuration | Verified attached; live invocation evidence still required |
 | Production Admin/Pastor bootstrap | Verified ready |
 | Six-role catalogue | Verified configured; only one effective role code currently staffed |
-| Staff account create validation | Fix implemented on PR branch; CI/preview verification pending |
-| Dark login primary action | Foreground fix implemented on PR branch; browser re-run pending |
-| Exact isolated schema-53 API/browser acceptance and Time Travel restore | Failed browser style check; restore step skipped; scratch DB cleanup succeeded |
-| Current-code Pages preview | Not yet built; recent Pages attempts were skipped because they changed no `web/` files |
+| Staff account create validation | Implemented; unit/CI checks passed on commit `96b3f3fe5a7aaf9680d455d9647c77a2e8d63452`; latest head CI rerun pending after temporary workflow cleanup |
+| Dark login primary action | Blue fill/black foreground implemented; CSS contract test passed; isolated browser rerun in progress |
+| Exact isolated schema-53 API/browser acceptance and Time Travel restore | First run failed on the login-button computed-style assertion and skipped restore; scratch DB cleanup succeeded. Corrected candidate rerun is active as Actions run [47179012148](https://github.com/Elgit4/PCG_Missions/actions/runs/47179012148) |
+| Current-code Pages preview | Successful Pages preview [03317fd0](https://03317fd0.pcg-missions.pages.dev) built from commit `96b3f3fe5a7aaf9680d455d9647c77a2e8d63452`, paired to the preview Worker origin |
 | PR #259 merge | Blocked pending full required gates |
-| Production Pages/Worker cutover | Not authorized or performed by this change |
+| Production Pages/Worker cutover | Not merged or performed yet. A merge will trigger the configured Pages production deployment automatically; Worker deployment remains on its separate guarded workflow |
 | Live SMS/email/push | Must remain disabled |
 
 **Go/no-go rule:** do not mark this release shipped until every required gate above is evidenced by a successful run or an explicit documented owner exception. The current production service remains on its existing release while the new candidate is corrected and verified.
