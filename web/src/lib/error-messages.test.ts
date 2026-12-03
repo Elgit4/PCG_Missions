@@ -22,6 +22,27 @@ describe("formatApplicationError", () => {
     expect(formatApplicationError(new CmiApiError(415, "UNSUPPORTED_MEDIA", "raw mime", null))).toContain("file type isn't supported");
   });
 
+  it("explains staff account validation failures without hiding the request reference", () => {
+    const error = new CmiApiError(400, "INVALID_STAFF_ACCOUNT_DETAILS", "raw worker details", "staff-ref-123");
+    const message = formatApplicationError(error);
+    expect(message).toContain("full name");
+    expect(message).toContain("login email");
+    expect(message).toContain("10–500 characters");
+    expect(message).toContain("staff-ref-123");
+    expect(message).not.toContain("raw worker details");
+  });
+
+  it("routes Admin/Pastor staff creation through dual control", () => {
+    const error = new CmiApiError(400, "ADMIN_PASTOR_REQUIRES_DUAL_CONTROL", "raw worker details", null);
+    expect(formatApplicationError(error)).toContain("two-person Admin/Pastor access request");
+  });
+
+  it("explains unavailable role and secure provisioning failures", () => {
+    expect(formatApplicationError(new CmiApiError(400, "ROLE_NOT_AVAILABLE", "raw", null))).toContain("Refresh the Staff page");
+    expect(formatApplicationError(new CmiApiError(503, "STAFF_AUTH_ADMIN_UNAVAILABLE", "raw", null))).toContain("Secure sign-in setup did not complete");
+    expect(formatApplicationError(new CmiApiError(409, "STAFF_ACCOUNT_PROVISIONING_FAILED", "raw", null))).toContain("avoid a duplicate account");
+  });
+
   it("uses a generic credential message to avoid account enumeration", () => {
     const error = new AuthClientError(400, "invalid_credentials", "raw auth response");
     expect(formatApplicationError(error)).toBe("The email address or password isn't correct. Check your details and try again.");
