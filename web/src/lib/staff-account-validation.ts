@@ -1,5 +1,8 @@
 import type { StaffAccountCreateInput } from "./cmi-api";
 
+const STAFF_EMAIL_PATTERN =
+  /^[a-z0-9_%+-]+(?:\.[a-z0-9_%+-]+)*@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+
 const STANDARD_STAFF_ROLES = new Set<StaffAccountCreateInput["role_code"]>([
   "coordinator",
   "team_leader",
@@ -31,9 +34,13 @@ export function validateStaffAccountCreateInput(
     };
   }
 
+  const emailSeparator = email.lastIndexOf("@");
   if (
     email.length > 254 ||
-    !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)
+    emailSeparator < 1 ||
+    emailSeparator > 64 ||
+    emailSeparator === email.length - 1 ||
+    !STAFF_EMAIL_PATTERN.test(email)
   ) {
     return {
       field: "email",
