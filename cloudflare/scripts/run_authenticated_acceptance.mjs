@@ -261,6 +261,64 @@ const followupVolunteerCookie = await signIn(followupVolunteer, "Follow-up Volun
 const prayerIntercessorCookie = await signIn(prayerIntercessor, "Prayer Intercessor");
 console.log("BETTER_AUTH_SESSIONS_CREATED");
 
+const staffAccountEmail = "pcg-account-create-" + runId + "@example.test";
+const staffAccountReason = "Authenticated acceptance verifies valid staff account provisioning.";
+const staffAccountCreate = await api(adminCookie, "/api/v1/staff/accounts", "POST", {
+  branch_id: branchId,
+  full_name: "PCG QA Provisioned Worker",
+  email: staffAccountEmail,
+  role_code: "field_worker",
+  reason: staffAccountReason,
+});
+if (staffAccountCreate.status !== 201 ||
+    staffAccountCreate.payload?.account_created !== true ||
+    staffAccountCreate.payload?.email !== staffAccountEmail ||
+    staffAccountCreate.payload?.email_sent !== false ||
+    staffAccountCreate.payload?.manual_handoff_required !== true ||
+    typeof staffAccountCreate.payload?.temporary_password !== "string" ||
+    staffAccountCreate.payload.temporary_password.length < 12) {
+  throw new Error("Valid staff account provisioning did not return the expected private credential handoff contract: " +
+    staffAccountCreate.status + " " + JSON.stringify({
+      code: staffAccountCreate.payload?.error?.code,
+      account_created: staffAccountCreate.payload?.account_created,
+      email_sent: staffAccountCreate.payload?.email_sent,
+      manual_handoff_required: staffAccountCreate.payload?.manual_handoff_required,
+    }));
+}
+const provisionedStaff = await d1(
+  "SELECT " +
+    "(SELECT COUNT(*) FROM staff_profile WHERE email=? AND account_status='active' AND must_change_password=1) AS active_profile, " +
+    "(SELECT COUNT(*) FROM [user] WHERE email=?) AS auth_user, " +
+    "(SELECT COUNT(*) FROM staff_access_audit WHERE action='account_created' AND reason=?) AS creation_audit",
+  [staffAccountEmail, staffAccountEmail, staffAccountReason],
+);
+if (Number(provisionedStaff[0]?.active_profile) !== 1 ||
+    Number(provisionedStaff[0]?.auth_user) !== 1 ||
+    Number(provisionedStaff[0]?.creation_audit) !== 1) {
+  throw new Error("Staff account provisioning did not create the staff profile, Better Auth identity and audit row.");
+}
+const invalidStaffEmail = "pcg-invalid-email-" + runId + "@example.test" + "\\";
+const invalidStaffAccount = await api(adminCookie, "/api/v1/staff/accounts", "POST", {
+  branch_id: branchId,
+  full_name: "PCG QA Invalid Email",
+  email: invalidStaffEmail,
+  role_code: "field_worker",
+  reason: "Authenticated acceptance rejects invalid trailing email characters.",
+});
+if (invalidStaffAccount.status !== 400 ||
+    invalidStaffAccount.payload?.error?.code !== "INVALID_STAFF_ACCOUNT_DETAILS") {
+  throw new Error("Staff account creation did not reject an email address with a trailing backslash.");
+}
+const rejectedStaffIdentity = await d1(
+  "SELECT COUNT(*) AS count FROM [user] WHERE email=?",
+  [invalidStaffEmail],
+);
+if (Number(rejectedStaffIdentity[0]?.count) !== 0) {
+  throw new Error("Rejected staff email unexpectedly created an authentication identity.");
+}
+console.log("STAFF_ACCOUNT_EMAIL_VALIDATION_AND_PROVISIONING_PASSED");
+
+
 const flyerStart = new Date(Date.now() + 24 * 60 * 60_000).toISOString();
 const flyerEnd = new Date(Date.now() + 25 * 60 * 60_000).toISOString();
 const flyerEventCreate = await api(adminCookie, "/api/v1/events", "POST", {
