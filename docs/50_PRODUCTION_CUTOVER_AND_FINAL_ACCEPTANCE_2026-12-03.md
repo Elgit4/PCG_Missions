@@ -178,8 +178,8 @@ The guarded entry point is `.github/workflows/cloudflare-production-worker-deplo
 | Production Admin/Pastor bootstrap | Verified ready |
 | Six-role catalogue | Verified configured; only one effective role code currently staffed |
 | Staff account create validation | Implemented; unit/CI checks passed on commit `96b3f3fe5a7aaf9680d455d9647c77a2e8d63452`; latest head CI rerun pending after temporary workflow cleanup |
-| Dark login primary action | Blue fill/black foreground implemented; CSS contract test passed; isolated browser rerun in progress |
-| Exact isolated schema-53 API/browser acceptance and Time Travel restore | First run failed on the login-button computed-style assertion and skipped restore; scratch DB cleanup succeeded. Corrected candidate rerun is active as Actions run [47179012148](https://github.com/Elgit4/PCG_Missions/actions/runs/47179012148) |
+| Dark login primary action | Blue fill/black foreground implemented for both the action class and semantic form submit; actual browser selector mismatch diagnosed; new selector/DOM diagnostics added; CI and browser rerun pending |
+| Exact isolated schema-53 API/browser acceptance and Time Travel restore | Both full API sequences passed; browser login submit locator failed on runs [47171631175](https://github.com/Elgit4/PCG_Missions/actions/runs/47171631175) and [47179012148](https://github.com/Elgit4/PCG_Missions/actions/runs/47179012148). Restore was skipped; scratch database deletion succeeded. Current candidate has a semantic submit selector and DOM diagnostics; rerun pending |
 | Current-code Pages preview | Successful Pages preview [03317fd0](https://03317fd0.pcg-missions.pages.dev) built from commit `96b3f3fe5a7aaf9680d455d9647c77a2e8d63452`, paired to the preview Worker origin |
 | PR #259 merge | Blocked pending full required gates |
 | Production Pages/Worker cutover | Not merged or performed yet. A merge will trigger the configured Pages production deployment automatically; Worker deployment remains on its separate guarded workflow |
