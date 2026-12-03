@@ -106,15 +106,58 @@ try {
     try { localStorage.setItem("pcg-missions-theme", "dark"); } catch { /* Browser storage may be restricted. */ }
   });
   const page = await context.newPage();
-  const pageErrors = [];
-  page.on("pageerror", (error) => pageErrors.push(error.message));
+  const diagnostics = {
+    pageErrors: [],
+    consoleErrors: [],
+    failedRequests: [],
+    httpErrors: [],
+  };
+  page.on("pageerror", (error) => diagnostics.pageErrors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") diagnostics.consoleErrors.push(message.text().slice(0, 500));
+  });
+  page.on("requestfailed", (request) => {
+    diagnostics.failedRequests.push({
+      path: new URL(request.url()).pathname,
+      error: request.failure()?.errorText ?? "unknown",
+    });
+  });
+  page.on("response", (response) => {
+    if (response.status() >= 400 && new URL(response.url()).origin === new URL(baseUrl).origin) {
+      diagnostics.httpErrors.push({ path: new URL(response.url()).pathname, status: response.status() });
+    }
+  });
 
   const initialResponse = await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
   assert(initialResponse?.ok(), "The Pages application did not load successfully.");
-  await page.getByLabel("Staff email address").waitFor({ state: "visible", timeout: 20_000 });
-  // Wait for linked stylesheets and fonts before forcing a computed-style/layout read.
-  await page.waitForLoadState("load");
+  await page.waitForLoadState("load").catch(() => undefined);
   await page.evaluate(() => document.fonts?.ready);
+
+  // Diagnose the actual rendered DOM before a generic locator timeout can hide
+  // whether the issue is a React mount failure, a stuck bootstrap loader,
+  // an asset/MIME error, or a misrouted local Pages request.
+  try {
+    await page.locator('.staff-login-page-simple input[name="email"]')
+      .waitFor({ state: "visible", timeout: 20_000 });
+    await page.getByLabel("Staff email address").waitFor({ state: "visible", timeout: 2_000 });
+  } catch (cause) {
+    const dom = await page.evaluate(() => ({
+      url: location.href,
+      title: document.title,
+      readyState: document.readyState,
+      rootText: document.querySelector("#root")?.innerText?.slice(0, 2_000) ?? null,
+      rootHtml: document.querySelector("#root")?.innerHTML?.slice(0, 6_000) ?? null,
+      scripts: Array.from(document.scripts).map((script) => ({ src: script.src, type: script.type })),
+      stylesheets: Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map((link) => link.href),
+    }));
+    const screenshotPath = process.env.PCG_BROWSER_DIAGNOSTICS_PATH;
+    if (screenshotPath) {
+      await page.screenshot({ path: screenshotPath, fullPage: true }).catch(() => undefined);
+    }
+    console.error("BROWSER_LOGIN_RENDER_DIAGNOSTICS " + JSON.stringify({ dom, ...diagnostics }));
+    throw new Error("The staff sign-in form did not render: " + (cause instanceof Error ? cause.message : String(cause)));
+  }
+
   await assertDarkRootPalette(page);
     const loginControlDiagnostics = await page.evaluate(() => ({
     forms: Array.from(document.querySelectorAll("form")).map((form) => ({
