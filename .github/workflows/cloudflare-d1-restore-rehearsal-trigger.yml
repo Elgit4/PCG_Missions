@@ -6,11 +6,6 @@ name: One-time Cloudflare D1 Restore and Expanded Authenticated Acceptance
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - feat/unified-dark-mode-system
-    paths:
-      - .github/workflows/cloudflare-d1-restore-rehearsal-trigger.yml
 
 permissions:
   contents: read
