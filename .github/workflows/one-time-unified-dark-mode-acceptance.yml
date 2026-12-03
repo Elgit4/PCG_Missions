@@ -1,0 +1,24 @@
+name: One-time isolated D1, staff account and browser acceptance
+
+# Temporary branch-specific trigger; remove after the isolated run is queued.
+# The called reusable workflow creates/restores/deletes only a disposable EU D1.
+on:
+  push:
+    branches:
+      - feat/unified-dark-mode-system
+    paths:
+      - .github/workflows/one-time-unified-dark-mode-acceptance.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pcg-missions-one-time-unified-dark-mode-acceptance
+  cancel-in-progress: false
+
+jobs:
+  isolated-acceptance:
+    if: ${{ !contains(github.event.head_commit.message, 'remove one-time browser acceptance bridge') }}
+    name: Full isolated EU D1 and browser acceptance
+    uses: ./.github/workflows/cloudflare-d1-restore-rehearsal.yml
+    secrets: inherit
