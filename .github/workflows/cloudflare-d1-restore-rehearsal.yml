@@ -279,7 +279,17 @@ jobs:
                 exit 1
               fi
 
+              set +e
               node scripts/run_browser_acceptance.mjs
+              BROWSER_EXIT=$?
+              set -e
+              if [[ "$BROWSER_EXIT" -ne 0 ]]; then
+                echo "===== Temporary Pages server diagnostics ====="
+                tail -n 250 "$RUNNER_TEMP/pcg-acceptance-pages.log" || true
+                echo "===== Temporary Worker diagnostics ====="
+                tail -n 250 "$RUNNER_TEMP/pcg-acceptance-worker.log" || true
+                exit "$BROWSER_EXIT"
+              fi
               exit 0
             fi
             sleep 1
@@ -293,7 +303,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pcg-browser-acceptance-diagnostics
-          path: ${{ runner.temp }}/pcg-browser-failure.png
+          path: |
+            ${{ runner.temp }}/pcg-browser-failure.png
+            ${{ runner.temp }}/pcg-acceptance-pages.log
+            ${{ runner.temp }}/pcg-acceptance-worker.log
           if-no-files-found: ignore
           retention-days: 7
 
