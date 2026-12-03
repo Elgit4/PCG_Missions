@@ -174,6 +174,9 @@ try {
       rootHtml: document.querySelector("#root")?.innerHTML?.slice(0, 6_000) ?? null,
       scripts: Array.from(document.scripts).map((script) => ({ src: script.src, type: script.type })),
       stylesheets: Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map((link) => link.href),
+    })).catch((error) => ({
+      url: page.url(),
+      evaluationError: error instanceof Error ? error.message : String(error),
     }));
     const screenshotPath = process.env.PCG_BROWSER_DIAGNOSTICS_PATH;
     if (screenshotPath) {
