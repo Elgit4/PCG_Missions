@@ -111,8 +111,11 @@ try {
 
   const initialResponse = await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
   assert(initialResponse?.ok(), "The Pages application did not load successfully.");
-  await assertDarkRootPalette(page);
   await page.getByLabel("Staff email address").waitFor({ state: "visible", timeout: 20_000 });
+  // Wait for linked stylesheets and fonts before forcing a computed-style/layout read.
+  await page.waitForLoadState("load");
+  await page.evaluate(() => document.fonts?.ready);
+  await assertDarkRootPalette(page);
   await assertBluePrimaryAction(page, ".staff-login-submit");
 
   const signInResponsePromise = page.waitForResponse(
