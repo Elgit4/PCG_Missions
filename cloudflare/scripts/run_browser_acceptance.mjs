@@ -156,7 +156,7 @@ try {
   const initialResponse = await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
   assert(initialResponse?.ok(), "The Pages application did not load successfully.");
   await page.waitForLoadState("load").catch(() => undefined);
-  await page.evaluate(() => document.fonts?.ready);
+  // The Pages shell may complete a client redirect after the first document load.\n  // Avoid evaluating the old document during that transition; the visible login\n  // locator below is the stable readiness condition for this flow.
 
   // Diagnose the actual rendered DOM before a generic locator timeout can hide
   // whether the issue is a React mount failure, a stuck bootstrap loader,
