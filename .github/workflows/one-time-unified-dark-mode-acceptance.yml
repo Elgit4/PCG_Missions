@@ -6,6 +6,7 @@ on:
       - feat/unified-dark-mode-system
     paths:
       - cloudflare/scripts/run_browser_acceptance.mjs
+      - .github/workflows/cloudflare-d1-restore-rehearsal.yml
       - .github/workflows/one-time-unified-dark-mode-acceptance.yml
 
 permissions:
