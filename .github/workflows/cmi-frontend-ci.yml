@@ -41,6 +41,9 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
+      - name: Validate isolated browser acceptance script syntax
+        run: node --check ../cloudflare/scripts/run_browser_acceptance.mjs
+
       - name: Install locked dependencies
         run: npm ci
 
@@ -77,4 +80,13 @@ jobs:
 
       - name: Build production assets
         run: npm run build
+
+      - name: Set up Python for repository visual checks
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Python visual-polish checks
+        working-directory: .
+        run: python -m unittest discover -s cloudflare/tests -p "test_web_visual_polish.py"
 

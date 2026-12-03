@@ -213,6 +213,20 @@ it('meets WCAG AA contrast for primary and secondary sidebar text', () => {
 });
 
 
+describe('staff account creation validation', () => {
+  it('validates normalized form values before acquiring the mutation lock or calling the API', () => {
+    const handlerStart = workspace.indexOf('const createStaffAccount = async');
+    const handlerEnd = workspace.indexOf('const deleteStaffAccount = async', handlerStart);
+    const handler = workspace.slice(handlerStart, handlerEnd);
+    const validation = handler.indexOf('validateStaffAccountCreateInput(input)');
+    const mutationLock = handler.indexOf('staffMutationInFlight.current = true');
+    expect(workspace).toContain('import { validateStaffAccountCreateInput } from "../lib/staff-account-validation"');
+    expect(validation).toBeGreaterThanOrEqual(0);
+    expect(mutationLock).toBeGreaterThan(validation);
+    expect(handler).toContain('setActionError(validationError.message)');
+  });
+});
+
 describe('mobile More menu account actions', () => {
   it('removes sign-out from the mobile top bar and exposes it in More', () => {
     const topbarStart = workspace.indexOf('<header className="cmi-topbar">');

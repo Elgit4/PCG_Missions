@@ -443,7 +443,7 @@
   html[data-theme="dark"] .cmi-telegram-shell .cmi-mobile-nav-items > button.active,
   html[data-theme="dark"] .cmi-telegram-shell .cmi-mobile-more > button.active {
     background: var(--cmi-accent-soft);
-    color: #ffd9de;
+    color: var(--cmi-primary);
   }
 }
 
@@ -709,11 +709,11 @@
   --cmi-shadow-panel: 0 14px 34px rgb(23 36 59 / 17%), 0 4px 10px rgb(23 36 59 / 9%), 0 1px 3px rgb(23 36 59 / 5%);
 }
 html[data-theme="dark"] {
-  --cmi-brand: #b7cbff;
-  --cmi-brand-soft: #202f52;
-  --cmi-accent: #ff8b9a;
-  --cmi-accent-soft: #38242a;
-  --cmi-focus-color: #9bc5da;
+  --cmi-brand: var(--cmi-danger);
+  --cmi-brand-soft: var(--cmi-danger);
+  --cmi-accent: var(--cmi-danger);
+  --cmi-accent-soft: var(--cmi-danger);
+  --cmi-focus-color: var(--cmi-danger);
   --cmi-shadow-soft: 0 5px 18px rgb(0 0 0 / 22%), 0 1px 3px rgb(0 0 0 / 18%);
   --cmi-shadow-panel: 0 10px 28px rgb(0 0 0 / 28%), 0 2px 6px rgb(0 0 0 / 20%);
 }
@@ -770,13 +770,13 @@ html[data-theme="dark"] {
   }
   html[data-theme="dark"] .cmi-telegram-shell .cmi-telegram-sidebar {
     border-color: var(--cmi-stroke) !important;
-    background: #17243a !important;
+    background: var(--cmi-surface) !important;
     color: var(--cmi-ink) !important;
   }
   html[data-theme="dark"] .cmi-telegram-shell .cmi-nav button.active {
-    border-color: #75414b !important;
-    background: #38242a !important;
-    color: #ffd9dd !important;
+    border-color: var(--cmi-primary) !important;
+    background: var(--cmi-primary-soft) !important;
+    color: var(--cmi-primary) !important;
   }
   html[data-theme="dark"] .cmi-telegram-shell .cmi-nav button.active > svg { color: var(--cmi-accent) !important; }
 }

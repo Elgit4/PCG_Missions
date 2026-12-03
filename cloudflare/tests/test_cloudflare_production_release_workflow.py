@@ -18,17 +18,18 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
 
     def test_production_requires_full_restore_and_authenticated_acceptance(self):
         self.assertIn("uses: ./.github/workflows/cloudflare-d1-restore-rehearsal.yml", self.production)
-        self.assertIn("needs: restore-rehearsal", self.production)
+        self.assertIn("needs: [production-roster-preflight, restore-rehearsal]", self.production)
         self.assertIn("needs.restore-rehearsal.result == 'success'", self.production)
         self.assertIn("inputs.confirm_production == 'DEPLOY-PRODUCTION'", self.production)
 
     def test_read_only_staff_preflight_runs_before_expensive_restore_rehearsal(self):
         self.assertIn("production-roster-preflight:", self.production)
         self.assertIn("restore-rehearsal:\n    needs: production-roster-preflight", self.production)
-        self.assertIn("production-data-restore-rehearsal:\n    needs: restore-rehearsal", self.production)
-        self.assertIn("production-worker:\n    needs: [restore-rehearsal, production-data-restore-rehearsal]", self.production)
+        self.assertIn("production-data-restore-rehearsal:\n    needs: [production-roster-preflight, restore-rehearsal]", self.production)
+        self.assertIn("production-worker:\n    needs: [production-roster-preflight, restore-rehearsal, production-data-restore-rehearsal]", self.production)
+        self.assertIn("needs.production-roster-preflight.result == 'success'", self.production)
         self.assertIn("needs.production-data-restore-rehearsal.result == 'success'", self.production)
-        self.assertIn("Require active Admin/Pastor owner and verify owner-directed deletion candidates before restore rehearsal", self.production)
+        self.assertIn("Require active Admin/Pastor owner and verify preserved staff identity state before restore rehearsal", self.production)
 
     def test_expensive_remote_restore_rehearsal_is_manual_only_unless_called_by_guarded_release(self):
         self.assertIn("workflow_dispatch:", self.restore_trigger)
@@ -39,7 +40,7 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertNotIn("\n  push:", self.restore)
         self.assertNotIn("\n  pull_request:", self.restore)
         self.assertIn("uses: ./.github/workflows/cloudflare-d1-restore-rehearsal.yml", self.production)
-        self.assertIn("needs: restore-rehearsal", self.production)
+        self.assertIn("needs: [production-roster-preflight, restore-rehearsal]", self.production)
 
     def test_preview_and_production_health_gates_require_schema_53(self):
         self.assertIn("schema_version!==53", self.preview)
@@ -77,25 +78,27 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
     def test_production_preflight_accepts_schema_53_as_the_latest_release_candidate(self):
         self.assertIn("[45, 46, 47, 48, 49, 50, 51, 52, 53]", self.production)
 
-    def test_owner_directed_staff_cleanup_runs_after_schema_53_and_before_worker_deploy(self):
+    def test_owner_directed_staff_preservation_is_read_only_and_precedes_worker_deploy(self):
         self.assertIn("owner_directed_orphan_profiles", self.production)
         self.assertIn("owner_directed_stale_assignments", self.production)
-        self.assertIn("scripts/reconcile_owner_directed_staff_cleanup.sql", self.production)
-        self.assertIn("staff_account_deletion_audit", self.production)
-        self.assertIn("owner_directed_role_revocation_audits", self.production)
-        self.assertIn("owner_directed_deletion_audits", self.production)
-        self.assertIn("owner_directed_credentials_remaining", self.production)
-        self.assertIn("owner_directed_active_responsibilities", self.production)
+        self.assertIn("Verify owner-directed staff identity preservation without deletion", self.production)
+        self.assertIn("deletion_audits", self.production)
+        self.assertIn("role_revocation_audits", self.production)
+        self.assertIn("credentials_remaining", self.production)
+        self.assertIn("sessions_remaining", self.production)
+        self.assertIn("Read-only staff preservation gate passed", self.production)
+        self.assertNotIn("scripts/reconcile_owner_directed_staff_cleanup.sql", self.production)
+        self.assertNotIn("Permanently delete owner-directed staff credentials and anonymize identities", self.production)
         self.assertLess(
             self.production.index("Verify production schema and migration ledger after migration"),
-            self.production.index("Permanently delete owner-directed staff credentials and anonymize identities"),
+            self.production.index("Verify owner-directed staff identity preservation without deletion"),
         )
         self.assertLess(
-            self.production.index("Permanently delete owner-directed staff credentials and anonymize identities"),
+            self.production.index("Verify owner-directed staff identity preservation without deletion"),
             self.production.index("Deploy reviewed Worker code to production"),
         )
 
-    def test_owner_directed_reconciliation_matches_the_application_staff_deletion_contract(self):
+    def test_staff_cleanup_sql_is_rehearsed_only_on_isolated_production_clone(self):
         cleanup = (ROOT / "cloudflare" / "scripts" / "reconcile_owner_directed_staff_cleanup.sql").read_text(encoding="utf-8")
         for statement in (
             "UPDATE staff_profile",
@@ -115,9 +118,11 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
             "'owner_directed_account_deletion_reconciled'",
         ):
             self.assertIn(statement, cleanup)
-        self.assertNotIn("identity_retained_for_ministry_history", cleanup)
+        self.assertIn("--file scripts/reconcile_owner_directed_staff_cleanup.sql", self.production_data_restore)
+        self.assertNotIn("--file scripts/reconcile_owner_directed_staff_cleanup.sql", self.production)
+        self.assertNotIn("DELETE FROM account", self.production)
+        self.assertIn("Read-only staff preservation gate passed", self.production)
         self.assertIn("summary.owner_directed_non_team_leader_roles === 0", self.production)
-        self.assertIn("summary.owner_directed_team_leader_roles === summary.owner_directed_stale_assignments", self.production)
         self.assertIn("summary.owner_directed_active_responsibilities === 0", self.production)
         self.assertIn("summary.owner_directed_sessions === 0", self.production)
 
@@ -128,13 +133,16 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertNotIn("s.deleted_at", preflight)
 
     def test_production_marker_check_uses_repository_root_from_cloudflare_working_directory(self):
-        self.assertIn('marker_file="$GITHUB_WORKSPACE/.github/production/DEPLOY-PRODUCTION"', self.production)
+        self.assertIn('      - ".github/production/DEPLOY-PRODUCTION-2026-12-03"', self.production)
+        self.assertIn('marker_file="$GITHUB_WORKSPACE/.github/production/DEPLOY-PRODUCTION-2026-12-03"', self.production)
         self.assertIn('test -f "$marker_file"', self.production)
         self.assertIn('test "$(cat "$marker_file")" = "DEPLOY-PRODUCTION"', self.production)
-        self.assertNotIn("test -f .github/production/DEPLOY-PRODUCTION", self.production)
+        self.assertIn('test "$changed_files" = ".github/production/DEPLOY-PRODUCTION-2026-12-03"', self.production)
+        self.assertNotIn('      - ".github/production/DEPLOY-PRODUCTION"', self.production)
+        self.assertNotIn("test -f .github/production/DEPLOY-PRODUCTION-2026-12-03", self.production)
 
-    def test_current_source_gates_accept_successful_main_or_migration_branch_runs(self):
-        self.assertIn("for source_branch in main migration/cloudflare-auth-consolidation; do", self.production)
+    def test_current_source_gates_accept_successful_main_migration_or_release_candidate_branch_runs(self):
+        self.assertIn("for source_branch in main migration/cloudflare-auth-consolidation feat/unified-dark-mode-system; do", self.production)
         self.assertIn('branch="$source_branch"', self.production)
         self.assertIn("sort -u", self.production)
 
@@ -147,19 +155,21 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertNotIn("Number(row.team_leader_roles)!==1", workflow)
         self.assertIn("idempotent owner-directed deletion reconciliation", workflow)
 
-    def test_final_production_deletion_gate_accepts_pending_or_already_reconciled_team_leader(self):
+    def test_final_production_staff_gate_preserves_identities_without_mutation(self):
         workflow = self.production
         step = workflow.split(
-            "- name: Permanently delete owner-directed staff credentials and anonymize identities",
+            "- name: Verify owner-directed staff identity preservation without deletion",
             1,
         )[1].split("- name: Verify production D1 write budget for Better Auth session storage", 1)[0]
-        self.assertIn("const teamLeaderRoles = Number(row?.owner_directed_team_leader_roles)", step)
-        self.assertIn("![0, 1].includes(teamLeaderRoles)", step)
-        self.assertIn("deletionAudits + teamLeaderRoles !== 2", step)
-        self.assertIn("roleRevocationAudits + teamLeaderRoles !== 1", step)
-        self.assertIn("owner_directed_deletion_audits", step)
-        self.assertIn("owner_directed_role_revocation_audits", step)
-        self.assertNotIn("Number(row.owner_directed_team_leader_roles) !== 1", step)
+        self.assertIn("owner_directed_targets: 2", step)
+        self.assertIn("deleted_profiles: 2", step)
+        self.assertIn("deletion_audits: 2", step)
+        self.assertIn("credentials_remaining: 0", step)
+        self.assertIn("sessions_remaining: 0", step)
+        self.assertIn("role_revocation_audits: 1", step)
+        self.assertIn("Read-only staff preservation gate passed", step)
+        self.assertNotIn("DELETE FROM", step)
+        self.assertNotIn("reconcile_owner_directed_staff_cleanup.sql", step)
 
     def test_production_cron_verification_reads_cloudflare_schedules_envelope(self):
         self.assertIn("const schedules = response?.result?.schedules", self.production)
@@ -200,6 +210,9 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("summary.active_staff_without_credential === 0", self.production)
         self.assertIn("if (!rosterReady)", self.production)
         self.assertIn("Production cutover blocked:", self.production)
+        self.assertIn("needs: [production-roster-preflight, restore-rehearsal]", self.production)
+        self.assertIn("needs: [production-roster-preflight, restore-rehearsal, production-data-restore-rehearsal]", self.production)
+        self.assertIn("needs.production-roster-preflight.result == 'success'", self.production)
         self.assertIn("Additional staff accounts may be added through staff account creation and first-login onboarding", self.production)
         self.assertNotIn("Production will enter Admin/Pastor bootstrap mode.", self.production)
 
@@ -221,7 +234,8 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertFalse((ROOT / ".github" / "workflows" / "pcg-test-account-reset.yml").exists())
         self.assertFalse((ROOT / "cloudflare" / "scripts" / "preflight_test_staff_login_cleanup.sql").exists())
         self.assertFalse((ROOT / "cloudflare" / "scripts" / "remove_test_staff_logins.sql").exists())
-        self.assertIn("scripts/reconcile_owner_directed_staff_cleanup.sql", self.production)
+        self.assertNotIn("scripts/reconcile_owner_directed_staff_cleanup.sql", self.production)
+        self.assertIn("scripts/reconcile_owner_directed_staff_cleanup.sql", self.production_data_restore)
         self.assertNotIn("remove_test_staff_logins.sql", self.production)
         self.assertNotIn("preflight_test_staff_login_cleanup.sql", self.production)
 

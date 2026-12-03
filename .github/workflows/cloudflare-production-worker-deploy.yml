@@ -19,7 +19,7 @@ on:
     branches:
       - main
     paths:
-      - ".github/production/DEPLOY-PRODUCTION"
+      - ".github/production/DEPLOY-PRODUCTION-2026-12-03"
 
 permissions:
   contents: read
@@ -31,7 +31,7 @@ concurrency:
 
 jobs:
   production-roster-preflight:
-    name: Require active Admin/Pastor owner and verify owner-directed deletion candidates before restore rehearsal
+    name: Require active Admin/Pastor owner and verify preserved staff identity state before restore rehearsal
     if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || ((github.ref == 'refs/heads/migration/cloudflare-auth-consolidation' || github.ref == 'refs/heads/main') && inputs.confirm_production == 'DEPLOY-PRODUCTION')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -227,7 +227,7 @@ jobs:
             console.error("Production cutover blocked: six role definitions and one credential-ready active Admin/Pastor account are required.");
             process.exit(1);
           }
-          const ownerDirectedCleanupIsExact =
+          const ownerDirectedAccessStateIsReconciled =
             summary.owner_directed_orphan_profiles <= 1 &&
             summary.owner_directed_stale_assignments <= 1 &&
             summary.owner_directed_targets === summary.owner_directed_orphan_profiles + summary.owner_directed_stale_assignments + summary.owner_directed_deleted_profiles &&
@@ -240,13 +240,13 @@ jobs:
             summary.owner_directed_sessions === 0;
           const rosterReady =
             summary.active_staff_profiles >= 1 &&
-            ownerDirectedCleanupIsExact &&
+            ownerDirectedAccessStateIsReconciled &&
             summary.active_staff_without_credential === 0;
           if (!rosterReady) {
-            console.error("Production cutover blocked: require one credential-ready active Admin/Pastor owner; all active accounts must have credentials. Owner-directed deletion candidates must match the exact audited roster, have no sessions or active ministry responsibilities, and have no live role other than the single legacy team_leader grant; all other roleless profiles, stale assignments and expired first-login setups block release.");
+            console.error("Production cutover blocked: require one credential-ready active Admin/Pastor owner; all active accounts must have credentials. Previously audited inactive staff identities must remain fully reconciled, without sessions or active ministry responsibilities; all other roleless profiles, stale assignments and expired first-login setups block release. This release does not delete or anonymize identities.");
             process.exit(1);
           }
-          console.log("Production staff readiness gate passed: active Admin/Pastor owner is ready; all active accounts have credentials; the exact owner-audited deletion targets have no sessions or active ministry responsibilities, and the single permitted stale team_leader grant is uniquely evidenced for schema-53 deletion reconciliation.");
+          console.log("Read-only production roster gate passed: the active Admin/Pastor owner is ready; all active accounts have credentials; previously audited inactive identities are already reconciled with no sessions or active ministry responsibilities. This release does not delete or anonymize staff identities.");
           console.log("Additional staff accounts may be added through staff account creation and first-login onboarding.");
           NODE
 
@@ -259,16 +259,16 @@ jobs:
     secrets: inherit
 
   production-data-restore-rehearsal:
-    needs: restore-rehearsal
+    needs: [production-roster-preflight, restore-rehearsal]
     name: Clone and recover real production D1 data in an isolated EU database
-    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || ((github.ref == 'refs/heads/migration/cloudflare-auth-consolidation' || github.ref == 'refs/heads/main') && inputs.confirm_production == 'DEPLOY-PRODUCTION')) && needs.restore-rehearsal.result == 'success' }}
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || ((github.ref == 'refs/heads/migration/cloudflare-auth-consolidation' || github.ref == 'refs/heads/main') && inputs.confirm_production == 'DEPLOY-PRODUCTION')) && needs.production-roster-preflight.result == 'success' && needs.restore-rehearsal.result == 'success' }}
     uses: ./.github/workflows/cloudflare-production-data-restore-rehearsal.yml
     secrets: inherit
 
   production-worker:
-    needs: [restore-rehearsal, production-data-restore-rehearsal]
+    needs: [production-roster-preflight, restore-rehearsal, production-data-restore-rehearsal]
     name: Validate, migrate and deploy the production Worker
-    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || ((github.ref == 'refs/heads/migration/cloudflare-auth-consolidation' || github.ref == 'refs/heads/main') && inputs.confirm_production == 'DEPLOY-PRODUCTION')) && needs.restore-rehearsal.result == 'success' && needs.production-data-restore-rehearsal.result == 'success' }}
+    if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || ((github.ref == 'refs/heads/migration/cloudflare-auth-consolidation' || github.ref == 'refs/heads/main') && inputs.confirm_production == 'DEPLOY-PRODUCTION')) && needs.production-roster-preflight.result == 'success' && needs.restore-rehearsal.result == 'success' && needs.production-data-restore-rehearsal.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     environment: production
@@ -313,11 +313,11 @@ jobs:
             test "$GITHUB_EVENT_NAME" = "workflow_dispatch"
           elif [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             test "$GITHUB_EVENT_NAME" = "push"
-            marker_file="$GITHUB_WORKSPACE/.github/production/DEPLOY-PRODUCTION"
+            marker_file="$GITHUB_WORKSPACE/.github/production/DEPLOY-PRODUCTION-2026-12-03"
             test -f "$marker_file"
             test "$(cat "$marker_file")" = "DEPLOY-PRODUCTION"
             changed_files="$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" | sed '/^$/d')"
-            test "$changed_files" = ".github/production/DEPLOY-PRODUCTION"
+            test "$changed_files" = ".github/production/DEPLOY-PRODUCTION-2026-12-03"
           else
             echo "::error title=Production release branch rejected::Only the reviewed migration branch or a one-file production authorization commit on main is allowed."
             exit 1
@@ -340,7 +340,7 @@ jobs:
             jq_filter=".workflow_runs[] | select(.path == \".github/workflows/${workflow_file}\" and .conclusion == \"success\") | .head_sha"
             runs="$(
               {
-                for source_branch in main migration/cloudflare-auth-consolidation; do
+                for source_branch in main migration/cloudflare-auth-consolidation feat/unified-dark-mode-system; do
                   gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/runs" -f branch="$source_branch" -F per_page=100 --jq "$jq_filter"
                 done
               } | awk 'NF' | sort -u
@@ -550,46 +550,51 @@ jobs:
           }));
           NODE
 
-      - name: Permanently delete owner-directed staff credentials and anonymize identities
+      - name: Verify owner-directed staff identity preservation without deletion
         shell: bash
         run: |
           set -euo pipefail
 
-          # Recheck the exact production targets after schema 53 is applied and immediately
-          # before PII/credential mutation. Never delete an account that gained active work.
+          # The two previously audited identities are already deactivated and reconciled.
+          # Release authorization does not authorize further deletion or anonymization.
           npx wrangler d1 execute pcg-missions-production --remote --env production --json --command "
             SELECT
-              COUNT(DISTINCT s.id) AS owner_directed_targets,
-              (SELECT COUNT(*) FROM staff_role_assignment a JOIN staff_profile s ON s.id=a.staff_profile_id
-                JOIN role r ON r.id=a.role_id
-                WHERE a.revoked_at IS NULL AND (a.ends_at IS NULL OR datetime(a.ends_at)>datetime('now'))
-                  AND r.code<>'team_leader'
-                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
-                    AND aa.action='account_deactivated'
-                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_non_team_leader_roles,
-              (SELECT COUNT(*) FROM staff_role_assignment a JOIN staff_profile s ON s.id=a.staff_profile_id
-                JOIN role r ON r.id=a.role_id AND r.code='team_leader'
-                WHERE a.revoked_at IS NULL AND (a.ends_at IS NULL OR datetime(a.ends_at)>datetime('now'))
-                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
-                    AND aa.action='account_deactivated'
-                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_team_leader_roles,
-              (SELECT COUNT(*) FROM staff_account_deletion_audit d JOIN staff_profile s ON s.id=d.target_profile_id
-                WHERE d.action='account_deleted'
-                  AND json_extract(d.metadata,'$.operation')='owner_directed_account_deletion_reconciled'
-                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
-                    AND aa.action='account_deactivated'
-                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_deletion_audits,
-              (SELECT COUNT(*) FROM staff_access_audit ra JOIN staff_profile s ON s.id=ra.target_profile_id
-                WHERE ra.action='role_revoked'
-                  AND json_extract(ra.metadata,'$.operation')='owner_directed_account_deletion_reconciled'
-                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
-                    AND aa.action='account_deactivated'
-                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_role_revocation_audits,
-              (SELECT COUNT(*) FROM staff_profile s
-                JOIN session se ON se.userId=s.auth_user_id
+              (SELECT COUNT(DISTINCT s.id) FROM staff_profile s
                 WHERE EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
                   AND aa.action='account_deactivated'
-                  AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_sessions,
+                  AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_targets,
+              (SELECT COUNT(*) FROM staff_profile s
+                WHERE s.deleted_at IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
+                    AND aa.action='account_deactivated'
+                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS deleted_profiles,
+              (SELECT COUNT(*) FROM staff_account_deletion_audit
+                WHERE action='account_deleted'
+                  AND json_extract(metadata,'$.operation')='owner_directed_account_deletion_reconciled') AS deletion_audits,
+              (SELECT COUNT(*) FROM staff_profile s JOIN account credential ON credential.userId=s.auth_user_id
+                WHERE s.deleted_at IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
+                    AND aa.action='account_deactivated'
+                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS credentials_remaining,
+              (SELECT COUNT(*) FROM staff_profile s JOIN session se ON se.userId=s.auth_user_id
+                WHERE s.deleted_at IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
+                    AND aa.action='account_deactivated'
+                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS sessions_remaining,
+              (SELECT COUNT(*) FROM staff_access_audit
+                WHERE action='role_revoked'
+                  AND json_extract(metadata,'$.operation')='owner_directed_account_deletion_reconciled') AS role_revocation_audits,
+              (SELECT COUNT(*) FROM staff_profile WHERE account_status='active' AND deactivated_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM staff_role_assignment a WHERE a.staff_profile_id=staff_profile.id
+                  AND a.revoked_at IS NULL AND datetime(a.starts_at)<=datetime('now')
+                  AND (a.ends_at IS NULL OR datetime(a.ends_at)>datetime('now')))) AS active_profiles_without_role,
+              (SELECT COUNT(*) FROM staff_role_assignment a JOIN staff_profile s ON s.id=a.staff_profile_id
+                WHERE a.revoked_at IS NULL AND datetime(a.starts_at)<=datetime('now')
+                  AND (a.ends_at IS NULL OR datetime(a.ends_at)>datetime('now'))
+                  AND (s.account_status<>'active' OR s.deactivated_at IS NOT NULL)) AS assignments_on_inactive_profiles,
+              (SELECT COUNT(*) FROM staff_profile s WHERE s.account_status='active' AND s.deactivated_at IS NULL
+                AND s.must_change_password=1 AND (s.password_setup_expires_at IS NULL
+                  OR datetime(s.password_setup_expires_at)<datetime('now'))) AS invalid_first_login_setups,
               (SELECT COUNT(*) FROM staff_profile s
                 WHERE EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
                   AND aa.action='account_deactivated'
@@ -609,12 +614,9 @@ jobs:
                     OR EXISTS (SELECT 1 FROM staff_team_membership tm WHERE tm.staff_profile_id=s.id
                       AND tm.revoked_at IS NULL AND (tm.ends_at IS NULL OR datetime(tm.ends_at)>datetime('now')))
                   )) AS owner_directed_active_responsibilities
-            FROM staff_profile s
-            WHERE EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
-              AND aa.action='account_deactivated'
-              AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')
-          " > /tmp/pcg-owner-directed-staff-delete-preflight.json
-          node - /tmp/pcg-owner-directed-staff-delete-preflight.json <<'NODE'
+          " > /tmp/pcg-owner-directed-staff-preservation.json
+
+          node - /tmp/pcg-owner-directed-staff-preservation.json <<'NODE'
           const fs = require("node:fs");
           const payload = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
           const rows = [];
@@ -626,130 +628,27 @@ jobs:
           };
           visit(payload);
           const row = rows[0];
-          const teamLeaderRoles = Number(row?.owner_directed_team_leader_roles);
-          const deletionAudits = Number(row?.owner_directed_deletion_audits);
-          const roleRevocationAudits = Number(row?.owner_directed_role_revocation_audits);
-          if (!row ||
-              Number(row.owner_directed_targets) !== 2 ||
-              Number(row.owner_directed_non_team_leader_roles) !== 0 ||
-              ![0, 1].includes(teamLeaderRoles) ||
-              deletionAudits + teamLeaderRoles !== 2 ||
-              roleRevocationAudits + teamLeaderRoles !== 1 ||
-              Number(row.owner_directed_sessions) !== 0 ||
-              Number(row.owner_directed_active_responsibilities) !== 0) {
-            console.error(JSON.stringify({
-              owner_directed_targets: Number(row?.owner_directed_targets),
-              owner_directed_non_team_leader_roles: Number(row?.owner_directed_non_team_leader_roles),
-              owner_directed_team_leader_roles: teamLeaderRoles,
-              owner_directed_deletion_audits: deletionAudits,
-              owner_directed_role_revocation_audits: roleRevocationAudits,
-              owner_directed_sessions: Number(row?.owner_directed_sessions),
-              owner_directed_active_responsibilities: Number(row?.owner_directed_active_responsibilities)
-            }, null, 2));
-            console.error("Production deletion preflight requires exactly two owner-audited targets, no non-Team-Leader roles, no sessions or active ministry work, and matching deletion/revocation audits whether the legacy Team Leader grant is pending or already reconciled. No credentials or identities were modified.");
-            process.exit(1);
-          }
-          console.log(JSON.stringify({
+          const expected = {
             owner_directed_targets: 2,
-            owner_directed_non_team_leader_roles: 0,
-            owner_directed_team_leader_roles: teamLeaderRoles,
-            owner_directed_deletion_audits: deletionAudits,
-            owner_directed_role_revocation_audits: roleRevocationAudits,
-            owner_directed_sessions: 0,
-            owner_directed_active_responsibilities: 0
-          }, null, 2));
-          console.log("Read-only deletion safety recheck passed: the exact two owner-audited targets are safe for idempotent cleanup in either the pending or already-reconciled state.");
-          NODE
-
-          set +e
-          npx wrangler d1 execute pcg-missions-production --remote --env production \
-            --file scripts/reconcile_owner_directed_staff_cleanup.sql 2>&1 | tee /tmp/pcg-owner-directed-staff-cleanup.log
-          cleanup_status=${PIPESTATUS[0]}
-          set -e
-          if [[ "$cleanup_status" -ne 0 ]] && grep -Eiq "7500|daily row write limit|free tier" /tmp/pcg-owner-directed-staff-cleanup.log; then
-            reset_at="$(date -u -d 'tomorrow 00:05:00' +%s)"
-            now="$(date -u +%s)"
-            wait_seconds=$((reset_at - now))
-            if [[ "$wait_seconds" -le 0 || "$wait_seconds" -gt 18000 ]]; then
-              echo "::error title=D1 free-tier daily write limit::Cloudflare D1 row-write quota is exhausted outside the supported five-hour wait window."
-              exit 1
-            fi
-            echo "::warning title=D1 daily write quota exhausted::Waiting until 00:05 UTC before retrying the idempotent owner-directed deletion reconciliation."
-            sleep "$wait_seconds"
-            npx wrangler d1 execute pcg-missions-production --remote --env production --file scripts/reconcile_owner_directed_staff_cleanup.sql
-          elif [[ "$cleanup_status" -ne 0 ]]; then
-            exit "$cleanup_status"
-          fi
-
-          npx wrangler d1 execute pcg-missions-production --remote --env production --json --command "
-            SELECT
-              (SELECT COUNT(*) FROM staff_profile s WHERE s.deleted_at IS NOT NULL
-                AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
-                  AND aa.action='account_deactivated'
-                  AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_deleted_profiles,
-              (SELECT COUNT(*) FROM staff_account_deletion_audit a
-                WHERE json_extract(a.metadata,'$.operation')='owner_directed_account_deletion_reconciled'
-                  AND a.action='account_deleted') AS owner_directed_deletion_audits,
-              (SELECT COUNT(*) FROM staff_profile s
-                JOIN account credential ON credential.userId=s.auth_user_id
-                WHERE s.deleted_at IS NOT NULL
-                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
-                    AND aa.action='account_deactivated'
-                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_credentials_remaining,
-              (SELECT COUNT(*) FROM staff_profile s
-                JOIN session se ON se.userId=s.auth_user_id
-                WHERE s.deleted_at IS NOT NULL
-                  AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
-                    AND aa.action='account_deactivated'
-                    AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_sessions_remaining,
-              (SELECT COUNT(*) FROM staff_profile s WHERE s.account_status='active' AND s.deactivated_at IS NULL
-                AND NOT EXISTS (SELECT 1 FROM staff_role_assignment a WHERE a.staff_profile_id=s.id
-                  AND a.revoked_at IS NULL AND datetime(a.starts_at)<=datetime('now')
-                  AND (a.ends_at IS NULL OR datetime(a.ends_at)>datetime('now')))) AS active_profiles_without_role,
-              (SELECT COUNT(*) FROM staff_role_assignment a JOIN staff_profile s ON s.id=a.staff_profile_id
-                WHERE a.revoked_at IS NULL AND datetime(a.starts_at)<=datetime('now')
-                  AND (a.ends_at IS NULL OR datetime(a.ends_at)>datetime('now'))
-                  AND (s.account_status<>'active' OR s.deactivated_at IS NOT NULL)) AS assignments_on_inactive_profiles,
-              (SELECT COUNT(*) FROM staff_profile s WHERE s.account_status='active' AND s.deactivated_at IS NULL
-                AND s.must_change_password=1 AND (s.password_setup_expires_at IS NULL
-                  OR datetime(s.password_setup_expires_at)<datetime('now'))) AS invalid_first_login_setups,
-              (SELECT COUNT(*) FROM staff_access_audit WHERE action='role_revoked'
-                AND json_extract(metadata,'$.operation')='owner_directed_account_deletion_reconciled') AS owner_directed_role_revocation_audits
-          " > /tmp/pcg-owner-directed-staff-delete-verify.json
-          node - /tmp/pcg-owner-directed-staff-delete-verify.json <<'NODE'
-          const fs = require("node:fs");
-          const payload = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-          const rows = [];
-          const visit = (value) => {
-            if (Array.isArray(value)) return value.forEach(visit);
-            if (!value || typeof value !== "object") return;
-            if (Object.hasOwn(value, "owner_directed_deleted_profiles")) rows.push(value);
-            Object.values(value).forEach(visit);
+            deleted_profiles: 2,
+            deletion_audits: 2,
+            credentials_remaining: 0,
+            sessions_remaining: 0,
+            role_revocation_audits: 1,
+            active_profiles_without_role: 0,
+            assignments_on_inactive_profiles: 0,
+            invalid_first_login_setups: 0,
+            owner_directed_active_responsibilities: 0,
           };
-          visit(payload);
-          const row = rows[0];
-          if (!row ||
-              Number(row.owner_directed_deleted_profiles) !== 2 ||
-              Number(row.owner_directed_deletion_audits) !== 2 ||
-              Number(row.owner_directed_credentials_remaining) !== 0 ||
-              Number(row.owner_directed_sessions_remaining) !== 0 ||
-              Number(row.active_profiles_without_role) !== 0 ||
-              Number(row.assignments_on_inactive_profiles) !== 0 ||
-              Number(row.invalid_first_login_setups) !== 0 ||
-              Number(row.owner_directed_role_revocation_audits) !== 1) {
-            console.error("Owner-directed permanent deletion failed its exact audit, credential-removal, session-removal or clean-roster verification.");
-            process.exit(1);
+          if (!row) throw new Error("Production staff preservation query returned no summary row.");
+          const actual = Object.fromEntries(Object.keys(expected).map(key => [key, Number(row[key])]));
+          console.log(JSON.stringify(actual, null, 2));
+          for (const [key, value] of Object.entries(expected)) {
+            if (actual[key] !== value) {
+              throw new Error("Staff identity preservation gate failed at " + key + "; refusing production cutover without changing staff data.");
+            }
           }
-          console.log(JSON.stringify({
-            owner_directed_deleted_profiles: Number(row.owner_directed_deleted_profiles),
-            owner_directed_deletion_audits: Number(row.owner_directed_deletion_audits),
-            owner_directed_credentials_remaining: Number(row.owner_directed_credentials_remaining),
-            owner_directed_sessions_remaining: Number(row.owner_directed_sessions_remaining),
-            active_profiles_without_role: Number(row.active_profiles_without_role),
-            assignments_on_inactive_profiles: Number(row.assignments_on_inactive_profiles),
-            invalid_first_login_setups: Number(row.invalid_first_login_setups),
-            owner_directed_role_revocation_audits: Number(row.owner_directed_role_revocation_audits)
-          }, null, 2));
+          console.log("Read-only staff preservation gate passed. Existing audited identities remain preserved; this release performed no deletion, anonymization, credential removal or role revocation.");
           NODE
 
       - name: Verify production D1 write budget for Better Auth session storage

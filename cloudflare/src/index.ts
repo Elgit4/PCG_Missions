@@ -2,6 +2,7 @@ import { createAuth, getAuthSession, createBetterAuthUser, deleteBetterAuthUser,
 import { authorizeRequestCapability, resolveStaffContext, type StaffEnvironment } from "./staff-context.ts";
 import { readPublicContent, PublicContentRequestError } from "./public-content.ts";
 import { digestArrayBuffer, digestBytesEqual } from "./event-idempotency.ts";
+import { isValidStaffLoginEmail } from "./staff-account-validation.ts";
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -899,7 +900,7 @@ async function createStaffAccount(request: Request, env: Env, requestId: string,
     return json(403, { ok: false, error: { code: "BRANCH_NOT_AUTHORIZED" } }, requestId, origin);
   }
   if (fullName.length < 2 || fullName.length > 180 ||
-      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email) || email.length > 254 ||
+      !isValidStaffLoginEmail(email) || email.length > 254 ||
       !STANDARD_ASSIGNABLE_ROLES.has(roleCode) || reason.length < 10 || reason.length > 500) {
     return json(400, { ok: false, error: { code: roleCode === "admin_pastor" ? "ADMIN_PASTOR_REQUIRES_DUAL_CONTROL" : "INVALID_STAFF_ACCOUNT_DETAILS" } }, requestId, origin);
   }

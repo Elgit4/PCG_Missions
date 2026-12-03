@@ -335,131 +335,8 @@ button, input, select, textarea { font-family: var(--cmi-font-ui); }
   }
 }
 
-/* Intentional dark-mode palette — no light-only panels bleeding through. */
-html[data-theme="dark"] {
-  color-scheme: dark;
-  --cmi-page: #090D16;
-  --cmi-panel: #111827;
-  --cmi-panel-soft: #172554;
-  --cmi-ink: #F8FAFC;
-  --cmi-copy: #CBD5E1;
-  --cmi-copy-soft: #94A3B8;
-  --cmi-stroke: #1E293B;
-  --cmi-stroke-soft: #263449;
-  --cmi-brand: #60A5FA;
-  --cmi-brand-soft: #172554;
-  --cmi-accent: #F87171;
-  --cmi-accent-soft: #3B1F28;
-  --cmi-positive: #4ADE80;
-  --cmi-warning: #e8c58b;
-  --cmi-negative: #ff9aa6;
-  --cmi-focus-color: #60A5FA;
-  --cmi-shadow-soft: 0 3px 15px rgb(0 0 0 / 18%);
-  --cmi-shadow-panel: 0 8px 26px rgb(0 0 0 / 22%);
-  background: var(--cmi-page);
-}
-html[data-theme="dark"] body,
-html[data-theme="dark"] .cmi-workspace,
-html[data-theme="dark"] .cmi-main,
-html[data-theme="dark"] .staff-login-page,
-html[data-theme="dark"] .staff-login-main {
-  color: var(--cmi-ink); background: var(--cmi-page);
-}
-html[data-theme="dark"] .cmi-sidebar,
-html[data-theme="dark"] .cmi-topbar,
-html[data-theme="dark"] .cmi-panel,
-html[data-theme="dark"] .cmi-welcome,
-html[data-theme="dark"] .cmi-dashboard-hero,
-html[data-theme="dark"] .cmi-dashboard-metric,
-html[data-theme="dark"] .cmi-dashboard-queue,
-html[data-theme="dark"] .cmi-dashboard-side,
-html[data-theme="dark"] .cmi-dashboard-quick-actions,
-html[data-theme="dark"] .cmi-dashboard-access,
-html[data-theme="dark"] .cmi-overview-card,
-html[data-theme="dark"] .cmi-table-wrap,
-html[data-theme="dark"] .cmi-table-scroll,
-html[data-theme="dark"] .cmi-staff-role-approvals {
-  border-color: var(--cmi-stroke); background: var(--cmi-panel); color: var(--cmi-ink);
-}
-html[data-theme="dark"] .cmi-topbar { background: rgb(23 36 58 / 97%); }
-html[data-theme="dark"] .cmi-nav button { color: var(--cmi-copy); }
-html[data-theme="dark"] .cmi-nav button > svg { color: var(--cmi-copy-soft); }
-html[data-theme="dark"] .cmi-nav button:hover { border-color: var(--cmi-stroke); background: var(--cmi-panel-soft); color: var(--cmi-ink); }
-html[data-theme="dark"] .cmi-nav button.active { border-color: #7F1D1D; background: #3B1F28; color: #FECACA; box-shadow: inset 3px 0 0 var(--cmi-accent); }
-html[data-theme="dark"] .cmi-nav button.active > svg { color: var(--cmi-accent); }
-html[data-theme="dark"] .cmi-nav button em { border-color: #7F1D1D; background: #3B1F28; color: #FECACA; }
-html[data-theme="dark"] .cmi-brand img, html[data-theme="dark"] .cmi-user-avatar, html[data-theme="dark"] .cmi-welcome-mark,
-html[data-theme="dark"] .cmi-dashboard-branch-mark, html[data-theme="dark"] .cmi-dashboard-metric-icon {
-  border-color: var(--cmi-stroke); background: var(--cmi-brand-soft); color: var(--cmi-positive);
-}
-html[data-theme="dark"] .cmi-dashboard-metric > button,
-html[data-theme="dark"] .cmi-quick-actions button,
-html[data-theme="dark"] .cmi-button-secondary,
-html[data-theme="dark"] .cmi-overview-disclosure {
-  border-color: var(--cmi-stroke); background: var(--cmi-panel-soft); color: var(--cmi-copy);
-}
-html[data-theme="dark"] .cmi-dashboard-metric > button:hover,
-html[data-theme="dark"] .cmi-button-secondary:hover:not(:disabled) { background: #263754; color: var(--cmi-ink); }
-html[data-theme="dark"] .cmi-welcome, html[data-theme="dark"] .cmi-dashboard-hero { background: var(--cmi-panel); }
-html[data-theme="dark"] .cmi-dashboard-hero-meta small, html[data-theme="dark"] .cmi-dashboard-hero-meta strong { color: var(--cmi-ink); }
-html[data-theme="dark"] .cmi-dashboard-hero-meta { border-color: var(--cmi-stroke); background: var(--cmi-panel-soft); }
-html[data-theme="dark"] .cmi-form-grid, html[data-theme="dark"] .cmi-operations-form,
-html[data-theme="dark"] .cmi-detail-form, html[data-theme="dark"] .cmi-detail-form-grid,
-html[data-theme="dark"] .cmi-staff-status-form, html[data-theme="dark"] .cmi-access-note,
-html[data-theme="dark"] .cmi-dashboard-empty, html[data-theme="dark"] .cmi-dashboard-no-actions {
-  border-color: var(--cmi-stroke); background: var(--cmi-panel-soft); color: var(--cmi-copy);
-}
-html[data-theme="dark"] .cmi-form-grid input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
-html[data-theme="dark"] .cmi-form-grid select, html[data-theme="dark"] .cmi-form-grid textarea,
-html[data-theme="dark"] .cmi-operations-form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
-html[data-theme="dark"] .cmi-operations-form select, html[data-theme="dark"] .cmi-operations-form textarea,
-html[data-theme="dark"] .cmi-detail-form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
-html[data-theme="dark"] .cmi-detail-form select, html[data-theme="dark"] .cmi-detail-form textarea,
-html[data-theme="dark"] .cmi-detail-form-grid input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
-html[data-theme="dark"] .cmi-detail-form-grid select, html[data-theme="dark"] .cmi-detail-form-grid textarea,
-html[data-theme="dark"] .cmi-staff-status-form textarea,
-html[data-theme="dark"] .cmi-branch-picker select,
-html[data-theme="dark"] .cmi-followup-toolbar select,
-html[data-theme="dark"] .cmi-search,
-html[data-theme="dark"] .cmi-search input {
-  border-color: var(--cmi-stroke); background: #0f172a; color: var(--cmi-ink); color-scheme: dark;
-}
-html[data-theme="dark"] .cmi-table thead th { background: #1c2d4d; color: var(--cmi-copy); }
-html[data-theme="dark"] .cmi-table tbody td { border-top-color: var(--cmi-stroke-soft); color: var(--cmi-copy); }
-html[data-theme="dark"] .cmi-table tbody tr:hover { background: #1c2d4d; }
-html[data-theme="dark"] .cmi-table tbody td strong, html[data-theme="dark"] .cmi-contact-open strong,
-html[data-theme="dark"] .cmi-task-copy strong, html[data-theme="dark"] .cmi-dashboard-task-copy strong { color: var(--cmi-ink); }
-html[data-theme="dark"] .cmi-task-status, html[data-theme="dark"] .cmi-status {
-  border-color: var(--cmi-stroke); background: var(--cmi-panel-soft); color: var(--cmi-copy);
-}
-html[data-theme="dark"] .cmi-task-status.status-open, html[data-theme="dark"] .cmi-status.status-open { border-color: #31518c; background: #1c2d4d; color: #c4d7ff; }
-html[data-theme="dark"] .cmi-task-status.status-in_progress { border-color: #675236; background: #393022; color: #f2d7a4; }
-html[data-theme="dark"] .cmi-task-status.status-completed { border-color: #31518c; background: #1c2d4d; color: #c4d7ff; }
-html[data-theme="dark"] .cmi-alert, html[data-theme="dark"] .cmi-detail-alert { border-color: #70414a; background: #34242a; color: #ffd1d7; }
-html[data-theme="dark"] .cmi-success-note { border-color: #34508a; background: #1d2b46; color: #d3e1ff; }
-html[data-theme="dark"] .staff-login-aside { border-right-color: var(--cmi-stroke); background: #1b2a48; color: var(--cmi-ink); }
-html[data-theme="dark"] .staff-login-brand-mark, html[data-theme="dark"] .staff-login-service-list > div,
-html[data-theme="dark"] .staff-login-form-wrap, html[data-theme="dark"] .staff-login-security-label {
-  border-color: var(--cmi-stroke); background: var(--cmi-panel); color: var(--cmi-ink);
-}
-html[data-theme="dark"] .staff-login-brand-copy strong, html[data-theme="dark"] .staff-login-aside-content h1,
-html[data-theme="dark"] .staff-login-heading h2 { color: var(--cmi-ink); }
-html[data-theme="dark"] .staff-login-aside-description, html[data-theme="dark"] .staff-login-aside-foot,
-html[data-theme="dark"] .staff-login-heading > p:last-child, html[data-theme="dark"] .staff-login-footer,
-html[data-theme="dark"] .staff-login-service-list small { color: var(--cmi-copy); }
-html[data-theme="dark"] .staff-login-auth-field > span { color: var(--cmi-copy); }
-html[data-theme="dark"] .staff-login-auth-field input, html[data-theme="dark"] .staff-login-password-field input {
-  border-color: var(--cmi-stroke); background: #0f172a; color: var(--cmi-ink); color-scheme: dark;
-}
-html[data-theme="dark"] .staff-login-visitor-link { color: #b9d0ff; }
-html[data-theme="dark"] .cmi-mobile-nav { border-color: var(--cmi-stroke); background: var(--cmi-panel); }
-html[data-theme="dark"] .cmi-mobile-nav-items button { color: var(--cmi-copy); }
-html[data-theme="dark"] .cmi-mobile-nav-items button.active { background: var(--cmi-accent-soft); color: #ffd9dd; }
-html[data-theme="dark"] .cmi-mobile-more { border-color: var(--cmi-stroke); background: var(--cmi-panel); }
-html[data-theme="dark"] .cmi-mobile-more button { background: var(--cmi-panel-soft); color: var(--cmi-copy); }
-html[data-theme="dark"] .cmi-mobile-more button.active { border-color: #75414b; background: var(--cmi-accent-soft); color: #ffd9dd; }
+/* Dark-mode presentation is owned by dark-mode-black.css. */
 
-/* Tablet and handset composition */
 @media (max-width: 1050px) {
   .cmi-workspace { grid-template-columns: 224px minmax(0, 1fr); }
   .cmi-sidebar { padding-inline: 11px; }
@@ -528,8 +405,6 @@ html[data-theme="dark"] .cmi-mobile-more button.active { border-color: #75414b; 
     background: var(--cmi-panel-soft); text-align: left; font-size: 10px; font-weight: 700;
   }
   .cmi-mobile-more button.active { border-color: #f0d8dd; color: #962236; background: var(--cmi-accent-soft); }
-  html[data-theme="dark"] .cmi-mobile-nav { background: var(--cmi-panel); }
-  html[data-theme="dark"] .cmi-mobile-nav-items button.active { background: var(--cmi-accent-soft); color: #ffd9dd; }
   .cmi-sms-sandbox-history-item { align-items: stretch; flex-direction: column; }
 }
 @media (max-width: 420px) {
@@ -564,7 +439,6 @@ body, button, input, select, textarea { font-family: var(--cmi-font-ui); }
 .cmi-panel-heading h3, .cmi-operations-heading h2, .cmi-operations-heading h3, .cmi-structure-heading h2 { font-size: 19px; }
 .cmi-form-grid input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .cmi-form-grid select, .cmi-form-grid textarea, .cmi-operations-form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .cmi-operations-form select, .cmi-operations-form textarea, .cmi-detail-form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .cmi-detail-form select, .cmi-detail-form textarea, .cmi-detail-form-grid input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .cmi-detail-form-grid select, .cmi-detail-form-grid textarea { font-size: 14px; }
 .cmi-table tbody td { font-size: 13px; }
-html[data-theme="dark"] .cmi-topbar { background: rgb(23 36 58 / 97%); }
 
 /* Final type scale: labels remain compact, but never collapse into unreadable microcopy. */
 .cmi-workspace { font-size: 14px; }

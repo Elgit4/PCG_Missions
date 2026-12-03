@@ -211,6 +211,7 @@ jobs:
           echo "Captured schema 53 pre-acceptance bookmark."
 
       - name: Run authenticated API and browser acceptance through temporary Pages proxy
+        timeout-minutes: 45
         working-directory: cloudflare
         env:
           DB_ID: ${{ steps.database.outputs.id }}
@@ -219,7 +220,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: "1697f36d4227453d2e25cfb49b347e5f"
           WORKER_URL: "http://127.0.0.1:8787"
           PCG_BROWSER_CREDENTIALS_PATH: ${{ runner.temp }}/pcg-browser-credentials.json
-          PCG_BROWSER_BASE_URL: "http://localhost:8788"
+          PCG_BROWSER_DIAGNOSTICS_PATH: ${{ runner.temp }}/pcg-browser-failure.png
+          PCG_BROWSER_BASE_URL: "http://127.0.0.1:8788"
         shell: bash
         run: |
           set -euo pipefail
@@ -258,14 +260,14 @@ jobs:
 
               echo "PCG_MISSIONS_API_ORIGIN=http://127.0.0.1:8787" > ../web/.dev.vars
               (cd ../web && ../cloudflare/node_modules/.bin/wrangler pages dev dist \
-                --ip 0.0.0.0 --port 8788 --compatibility-date 2026-11-22 \
+                --ip 127.0.0.1 --port 8788 --compatibility-date 2026-11-22 \
                 --binding PCG_MISSIONS_API_ORIGIN=http://127.0.0.1:8787) \
                 </dev/null > "$RUNNER_TEMP/pcg-acceptance-pages.log" 2>&1 &
               PAGES_PID=$!
 
               pages_ready=0
               for pages_attempt in $(seq 1 45); do
-                if curl --noproxy '*' --silent --show-error --fail --connect-timeout 1 --max-time 2 http://localhost:8788/ >/dev/null; then
+                if curl --noproxy '*' --silent --show-error --fail --connect-timeout 1 --max-time 2 http://127.0.0.1:8788/ >/dev/null; then
                   pages_ready=1
                   break
                 fi
@@ -277,7 +279,17 @@ jobs:
                 exit 1
               fi
 
+              set +e
               node scripts/run_browser_acceptance.mjs
+              BROWSER_EXIT=$?
+              set -e
+              if [[ "$BROWSER_EXIT" -ne 0 ]]; then
+                echo "===== Temporary Pages server diagnostics ====="
+                tail -n 250 "$RUNNER_TEMP/pcg-acceptance-pages.log" || true
+                echo "===== Temporary Worker diagnostics ====="
+                tail -n 250 "$RUNNER_TEMP/pcg-acceptance-worker.log" || true
+                exit "$BROWSER_EXIT"
+              fi
               exit 0
             fi
             sleep 1
@@ -286,7 +298,20 @@ jobs:
           echo "Temporary Worker did not become healthy." >&2
           exit 1
 
+      - name: Upload isolated browser diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pcg-browser-acceptance-diagnostics
+          path: |
+            ${{ runner.temp }}/pcg-browser-failure.png
+            ${{ runner.temp }}/pcg-acceptance-pages.log
+            ${{ runner.temp }}/pcg-acceptance-worker.log
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Restore to pre-acceptance bookmark and verify
+        if: always() && steps.database.outputs.id != '' && steps.bookmark.outputs.value != ''
         env:
           DB_ID: ${{ steps.database.outputs.id }}
           DB_NAME: ${{ steps.database.outputs.name }}

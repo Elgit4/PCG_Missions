@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { resolveTheme, type Theme } from "./theme";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { getSystemTheme, resolveTheme, type Theme } from "./theme";
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("theme preference resolution", () => {
   it("uses an explicit saved light or dark preference", () => {
@@ -14,5 +16,23 @@ describe("theme preference resolution", () => {
 
   it("falls back to light for invalid stored values", () => {
     expect(resolveTheme("system" as Theme, "light")).toBe("light");
+  });
+});
+
+
+describe("system theme detection", () => {
+  it("uses the browser's dark preference when available", () => {
+    vi.stubGlobal("window", { matchMedia: () => ({ matches: true }) });
+    expect(getSystemTheme()).toBe("dark");
+  });
+
+  it("falls back to light when matchMedia is unavailable", () => {
+    vi.stubGlobal("window", {});
+    expect(getSystemTheme()).toBe("light");
+  });
+
+  it("falls back to light when matchMedia throws", () => {
+    vi.stubGlobal("window", { matchMedia: () => { throw new Error("Preference unavailable"); } });
+    expect(getSystemTheme()).toBe("light");
   });
 });

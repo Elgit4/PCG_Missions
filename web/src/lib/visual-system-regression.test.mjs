@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const stylesheet = readFileSync(new URL('../../production.css', import.meta.url), 'utf8');
+const darkStylesheet = readFileSync(new URL('../dark-mode-black.css', import.meta.url), 'utf8');
+const productionPolish = readFileSync(new URL('../production-polish.css', import.meta.url), 'utf8');
 
 describe('visual system regression contracts', () => {
   it('uses a valid focus-ring colour token rather than a box-shadow token as an outline colour', () => {
@@ -32,6 +34,17 @@ describe('visual system regression contracts', () => {
     expect(sidebarToggle).toContain("width: 34px !important;");
     expect(sidebarToggle).toContain("min-height: 34px !important;");
   });
+
+  it('uses the primary blue for selected structure tabs and reserves crimson for danger', () => {
+    const selector = 'html[data-theme="dark"] .cmi-workspace .cmi-structure-tabs > button.active {';
+    const start = productionPolish.indexOf(selector);
+    const end = start < 0 ? -1 : productionPolish.indexOf("}", start);
+    const activeTab = start < 0 || end < 0 ? "" : productionPolish.slice(start, end);
+    expect(activeTab).toContain("border-color: var(--cmi-primary)");
+    expect(activeTab).toContain("background-color: var(--cmi-primary-soft)");
+    expect(activeTab).toContain("color: var(--cmi-primary)");
+    expect(activeTab).not.toContain("--cmi-danger");
+  });
 });
 
 function luminance(hex) {
@@ -42,6 +55,15 @@ function luminance(hex) {
 function contrast(foreground, background) {
   const a = luminance(foreground), b = luminance(background);
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+function composite(foreground, background) {
+  if (foreground.startsWith('#')) return foreground;
+  const [, r, g, b, alpha] = foreground.match(/rgba?\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/) ?? [];
+  if (r === undefined) throw new Error('Unsupported colour token: ' + foreground);
+  const bg = [1, 3, 5].map((index) => parseInt(background.slice(index, index + 2), 16));
+  const values = [Number(r), Number(g), Number(b)].map((channel, i) => Math.round(channel * Number(alpha) + bg[i] * (1 - Number(alpha))));
+  return '#' + values.map((value) => value.toString(16).padStart(2, '0')).join('');
 }
 
 describe('semantic text contrast', () => {
@@ -59,14 +81,21 @@ describe('semantic text contrast', () => {
     expect(contrast(accent, '#ffffff')).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('keeps dark-theme secondary text and gold accent readable', () => {
-    const darkBlocks = [...stylesheet.matchAll(/html\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/g)];
-    const dark = darkBlocks.at(-1)?.[1] ?? '';
-    const subtle = dark.match(/--cmi-subtle:\s*(#[0-9a-f]{6})/i)?.[1];
-    const muted = dark.match(/--cmi-muted:\s*(#[0-9a-f]{6})/i)?.[1];
-    const accent = dark.match(/--cmi-brand-accent:\s*(#[0-9a-f]{6})/i)?.[1];
-    expect(contrast(subtle, '#18232e')).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(muted, '#18232e')).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(accent, '#18232e')).toBeGreaterThanOrEqual(4.5);
-  });
+  it('keeps dark-theme secondary text, blue actions and warning status readable', () => {
+    const dark = darkStylesheet.match(/html\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
+    const muted = dark.match(/--cmi-muted:\s*(rgba?\([^;]+\))/i)?.[1];
+    const primary = dark.match(/--cmi-primary:\s*(#[0-9a-f]{6})/i)?.[1];
+    const warning = dark.match(/--cmi-warning:\s*(#[0-9a-f]{6})/i)?.[1];
+    expect(muted).toBeTruthy();
+    expect(primary).toBe('#3B82F6');
+    expect(warning).toBe('#FBBF24');
+    const mutedOnBlack = composite(muted, '#000000');
+    const mutedOnSurface = composite(muted, '#121212');
+    expect(contrast(mutedOnBlack, '#000000')).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(mutedOnSurface, '#121212')).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(primary, '#121212')).toBeGreaterThanOrEqual(4.5);
+    expect(contrast('#000000', primary)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast('#000000', '#EF4444')).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(warning, '#121212')).toBeGreaterThanOrEqual(4.5);
+  });;
 });

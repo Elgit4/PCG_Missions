@@ -1,6 +1,7 @@
 import { chromium } from "playwright";
 import { readFileSync } from "node:fs";
 
+// Browser acceptance covers the staff workspace and public visitor experience.
 const credentialsPath = process.env.PCG_BROWSER_CREDENTIALS_PATH;
 const baseUrl = process.env.PCG_BROWSER_BASE_URL || "http://localhost:8788";
 const databaseId = process.env.DB_ID;
@@ -40,6 +41,63 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+
+async function evaluateWithNavigationRetry(page, pageFunction, argument = undefined) {
+  let lastError;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      await page.waitForLoadState("load", { timeout: 10_000 }).catch(() => undefined);
+      return await page.evaluate(pageFunction, argument);
+    } catch (cause) {
+      lastError = cause;
+      const message = cause instanceof Error ? cause.message : String(cause);
+      const navigationRace = /execution context was destroyed|context.*destroyed|cannot find context/i.test(message);
+      if (!navigationRace || attempt === 4) throw cause;
+      await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
+      await page.waitForTimeout(250).catch(() => undefined);
+    }
+  }
+  throw lastError ?? new Error("Page evaluation did not stabilize after navigation retries.");
+}
+
+async function assertDarkRootPalette(page) {
+  const palette = await evaluateWithNavigationRetry(page, () => {
+    const root = document.documentElement;
+    const style = getComputedStyle(root);
+    return {
+      theme: root.dataset.theme,
+      page: style.getPropertyValue("--cmi-page").trim(),
+      surface: style.getPropertyValue("--cmi-surface").trim(),
+      primary: style.getPropertyValue("--cmi-primary").trim(),
+      danger: style.getPropertyValue("--cmi-danger").trim(),
+      themeColor: document.querySelector('meta[name="theme-color"]')?.content,
+    };
+  });
+  assert(palette.theme === "dark", "The saved dark theme was not applied before the application rendered.");
+  assert(palette.page === "#000000", "Dark page canvas token is not OLED black.");
+  assert(palette.surface === "#121212", "Dark elevated surface token is not charcoal.");
+  assert(palette.primary === "#3B82F6", "Dark primary interaction token is not royal blue.");
+  assert(palette.danger === "#EF4444", "Dark danger token is not crimson.");
+  assert(palette.themeColor === "#000000", "Browser theme-colour metadata does not follow dark mode.");
+}
+async function assertBluePrimaryAction(page, selector) {
+  const result = await evaluateWithNavigationRetry(page, (targetSelector) => {
+    const element = document.querySelector(targetSelector);
+    if (!element) return null;
+    const style = getComputedStyle(element);
+    const icon = element.querySelector("svg");
+    return {
+      background: style.backgroundColor,
+      foreground: style.color,
+      iconForeground: icon ? getComputedStyle(icon).color : null,
+    };
+  }, selector);
+  assert(result !== null, "Primary action button did not render.");
+  assert(result.background === "rgb(59, 130, 246)", "Primary action is not using the approved blue fill.");
+  assert(result.foreground === "rgb(0, 0, 0)", "Primary blue action does not use the accessible black foreground.");
+  assert(result.iconForeground === null || result.iconForeground === "rgb(0, 0, 0)", "Primary blue action icon does not use the accessible black foreground.");
+}
+
 async function assertMobileOverviewWorkspace(page) {
   // Assert the actual workspace heading, not a duplicate desktop navigation label.
   await page.getByRole("heading", { name: "Overview", exact: true })
@@ -65,13 +123,108 @@ try {
     viewport: { width: 414, height: 896 },
     deviceScaleFactor: 2,
   });
+  await context.addInitScript(() => {
+    try { localStorage.setItem("pcg-missions-theme", "dark"); } catch { /* Browser storage may be restricted. */ }
+  });
   const page = await context.newPage();
-  const pageErrors = [];
-  page.on("pageerror", (error) => pageErrors.push(error.message));
+  const diagnostics = {
+    pageErrors: [],
+    consoleErrors: [],
+    failedRequests: [],
+    httpErrors: [],
+    navigations: [],
+  };
+  page.on("pageerror", (error) => diagnostics.pageErrors.push(error.message));
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) diagnostics.navigations.push(frame.url());
+  });
+  page.on("console", (message) => {
+    if (message.type() === "error") diagnostics.consoleErrors.push(message.text().slice(0, 500));
+  });
+  page.on("requestfailed", (request) => {
+    diagnostics.failedRequests.push({
+      path: new URL(request.url()).pathname,
+      error: request.failure()?.errorText ?? "unknown",
+    });
+  });
+  page.on("response", (response) => {
+    if (response.status() >= 400 && new URL(response.url()).origin === new URL(baseUrl).origin) {
+      diagnostics.httpErrors.push({ path: new URL(response.url()).pathname, status: response.status() });
+    }
+  });
 
   const initialResponse = await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
   assert(initialResponse?.ok(), "The Pages application did not load successfully.");
-  await page.getByLabel("Staff email address").waitFor({ state: "visible", timeout: 20_000 });
+  await page.waitForLoadState("load").catch(() => undefined);
+  // The Pages shell may complete a client redirect after the first document load.
+  // Avoid evaluating the old document during that transition; the visible login
+  // locator below is the stable readiness condition for this flow.
+
+  // Diagnose the actual rendered DOM before a generic locator timeout can hide
+  // whether the issue is a React mount failure, a stuck bootstrap loader,
+  // an asset/MIME error, or a misrouted local Pages request.
+  try {
+    await page.locator('.staff-login-page-simple input[name="email"]')
+      .waitFor({ state: "visible", timeout: 20_000 });
+    await page.getByLabel("Staff email address").waitFor({ state: "visible", timeout: 2_000 });
+  } catch (cause) {
+    const dom = await evaluateWithNavigationRetry(page, () => ({
+      url: location.href,
+      title: document.title,
+      readyState: document.readyState,
+      rootText: document.querySelector("#root")?.innerText?.slice(0, 2_000) ?? null,
+      rootHtml: document.querySelector("#root")?.innerHTML?.slice(0, 6_000) ?? null,
+      scripts: Array.from(document.scripts).map((script) => ({ src: script.src, type: script.type })),
+      stylesheets: Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map((link) => link.href),
+      resources: performance.getEntriesByType("resource")
+        .map((entry) => ({ name: entry.name, initiatorType: entry.initiatorType, duration: Math.round(entry.duration) }))
+        .filter((entry) => entry.name.startsWith(location.origin))
+        .slice(-80),
+    })).catch((error) => ({
+      url: page.url(),
+      evaluationError: error instanceof Error ? error.message : String(error),
+    }));
+    const screenshotPath = process.env.PCG_BROWSER_DIAGNOSTICS_PATH;
+    if (screenshotPath) {
+      await page.screenshot({ path: screenshotPath, fullPage: true }).catch(() => undefined);
+    }
+    console.error("BROWSER_LOGIN_RENDER_DIAGNOSTICS " + JSON.stringify({ dom, ...diagnostics }));
+    throw new Error("The staff sign-in form did not render: " + (cause instanceof Error ? cause.message : String(cause)));
+  }
+
+  try {
+    await assertDarkRootPalette(page);
+  } catch (cause) {
+    const dom = await evaluateWithNavigationRetry(page, () => ({
+      url: location.href,
+      title: document.title,
+      readyState: document.readyState,
+      rootText: document.querySelector("#root")?.innerText?.slice(0, 2_000) ?? null,
+    })).catch((error) => ({ evaluationError: error instanceof Error ? error.message : String(error) }));
+    const screenshotPath = process.env.PCG_BROWSER_DIAGNOSTICS_PATH;
+    if (screenshotPath) await page.screenshot({ path: screenshotPath, fullPage: true }).catch(() => undefined);
+    console.error("BROWSER_THEME_DIAGNOSTICS " + JSON.stringify({ url: page.url(), dom, ...diagnostics }));
+    throw cause;
+  }
+  const loginControlDiagnostics = await evaluateWithNavigationRetry(page, () => ({
+    forms: Array.from(document.querySelectorAll("form")).map((form) => ({
+      className: form.className,
+      text: (form.innerText || "").slice(0, 400),
+      submitButtons: Array.from(form.querySelectorAll('button[type="submit"]')).map((button) => ({
+        className: button.className,
+        text: (button.innerText || "").trim(),
+        background: getComputedStyle(button).backgroundColor,
+        foreground: getComputedStyle(button).color,
+      })),
+    })),
+    buttons: Array.from(document.querySelectorAll("button")).map((button) => ({
+      className: button.className,
+      text: (button.innerText || "").trim(),
+      type: button.type,
+    })).slice(0, 20),
+  }));
+  console.log("BROWSER_LOGIN_CONTROL_DIAGNOSTICS " + JSON.stringify(loginControlDiagnostics));
+  await assertBluePrimaryAction(page, ".staff-login-auth-form button[type=\"submit\"]");
 
   const signInResponsePromise = page.waitForResponse(
     (response) => response.url().includes("/api/auth/sign-in/email") && response.request().method() === "POST",
@@ -95,8 +248,12 @@ try {
   // At mobile width, the desktop sidebar sign-out control is intentionally hidden.
   // Verify the rendered Overview heading and active mobile Home navigation item.
   await assertMobileOverviewWorkspace(page);
+  await assertDarkRootPalette(page);
+  const mobileNavigationSurface = await page.getByRole("navigation", { name: "Primary navigation" })
+    .evaluate((element) => getComputedStyle(element).backgroundColor);
+  assert(mobileNavigationSurface === "rgb(18, 18, 18)", "Mobile navigation is not using the shared charcoal surface.");
 
-  const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  const mobileOverflow = await evaluateWithNavigationRetry(page, () => document.documentElement.scrollWidth > window.innerWidth);
   assert(!mobileOverflow, "The authenticated mobile workspace has horizontal overflow.");
 
   const initialCookies = await context.cookies(baseUrl);
@@ -134,8 +291,18 @@ try {
     "The refreshed browser session cookie is missing.",
   );
 
+  const lightModeToggle = page.getByRole("button", { name: "Switch to light mode" });
+  await lightModeToggle.click();
+  const lightTheme = await evaluateWithNavigationRetry(page, () => ({
+    theme: document.documentElement.dataset.theme,
+    themeColor: document.querySelector('meta[name="theme-color"]')?.content,
+  }));
+  assert(lightTheme.theme === "light" && lightTheme.themeColor === "#F8FAFC", "Switching to light mode did not update document and browser metadata.");
+  await page.getByRole("button", { name: "Switch to dark mode" }).click();
+  await assertDarkRootPalette(page);
+
   await page.setViewportSize({ width: 1440, height: 900 });
-  const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  const desktopOverflow = await evaluateWithNavigationRetry(page, () => document.documentElement.scrollWidth > window.innerWidth);
   assert(!desktopOverflow, "The authenticated desktop workspace has horizontal overflow.");
 
   const signOutResponsePromise = page.waitForResponse(
@@ -160,9 +327,39 @@ try {
     !cookiesAfterSignOut.some((cookie) => cookie.name.includes("session_token") && cookie.value),
     "The server did not clear the browser's authenticated session cookie on sign-out.",
   );
-  assert(pageErrors.length === 0, "The authenticated browser session raised page errors: " + pageErrors.join(" | "));
+  await evaluateWithNavigationRetry(page, () => localStorage.setItem("pcg-missions-theme", "light"));
+  await page.goto(new URL("/visit", baseUrl).toString(), { waitUntil: "domcontentloaded" });
+  await page.locator(".visitor-site").waitFor({ state: "visible", timeout: 20_000 });
+  const publicLight = await evaluateWithNavigationRetry(page, () => ({
+    theme: document.documentElement.dataset.theme,
+    themeColor: document.querySelector('meta[name="theme-color"]')?.content,
+    surface: getComputedStyle(document.querySelector(".visitor-site")).backgroundColor,
+  }));
+  assert(publicLight.theme === "light" && publicLight.themeColor === "#F8FAFC", "Public visitor light mode did not retain the light theme.");
+  assert(publicLight.surface === "rgb(248, 250, 252)", "Public visitor light surface changed unexpectedly.");
+  const publicLightCta = await page.locator(".visitor-header-cta").first().evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { background: style.backgroundColor, foreground: style.color };
+  });
+  assert(publicLightCta.background === "rgb(185, 28, 28)" && publicLightCta.foreground === "rgb(255, 255, 255)", "Public visitor light CTA appearance changed unexpectedly.");
 
-  console.log("BROWSER_LOGIN_RESPONSIVE_SESSION_REFRESH_AND_LOGOUT_PASSED");
+  await evaluateWithNavigationRetry(page, () => localStorage.setItem("pcg-missions-theme", "dark"));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator(".visitor-site").waitFor({ state: "visible", timeout: 20_000 });
+  await assertDarkRootPalette(page);
+  await assertBluePrimaryAction(page, ".visitor-header-cta");
+  const publicSurface = await page.locator(".visitor-site").evaluate((element) => getComputedStyle(element).backgroundColor);
+  assert(publicSurface === "rgb(0, 0, 0)", "Public visitor page is not using the shared black canvas.");
+  await page.setViewportSize({ width: 414, height: 896 });
+  const publicMobileOverflow = await evaluateWithNavigationRetry(page, () => document.documentElement.scrollWidth > window.innerWidth);
+  assert(!publicMobileOverflow, "The public visitor page has horizontal overflow on mobile.");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const publicDesktopOverflow = await evaluateWithNavigationRetry(page, () => document.documentElement.scrollWidth > window.innerWidth);
+  assert(!publicDesktopOverflow, "The public visitor page has horizontal overflow on desktop.");
+
+  assert(pageErrors.length === 0, "The authenticated/public browser flow raised page errors: " + pageErrors.join(" | "));
+
+  console.log("BROWSER_UNIFIED_DARK_LIGHT_THEME_PUBLIC_STAFF_RESPONSIVE_SESSION_AND_LOGOUT_PASSED");
   await context.close();
 } finally {
   await browser.close();
