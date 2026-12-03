@@ -18,15 +18,16 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
 
     def test_production_requires_full_restore_and_authenticated_acceptance(self):
         self.assertIn("uses: ./.github/workflows/cloudflare-d1-restore-rehearsal.yml", self.production)
-        self.assertIn("needs: restore-rehearsal", self.production)
+        self.assertIn("needs: [production-roster-preflight, restore-rehearsal]", self.production)
         self.assertIn("needs.restore-rehearsal.result == 'success'", self.production)
         self.assertIn("inputs.confirm_production == 'DEPLOY-PRODUCTION'", self.production)
 
     def test_read_only_staff_preflight_runs_before_expensive_restore_rehearsal(self):
         self.assertIn("production-roster-preflight:", self.production)
         self.assertIn("restore-rehearsal:\n    needs: production-roster-preflight", self.production)
-        self.assertIn("production-data-restore-rehearsal:\n    needs: restore-rehearsal", self.production)
-        self.assertIn("production-worker:\n    needs: [restore-rehearsal, production-data-restore-rehearsal]", self.production)
+        self.assertIn("production-data-restore-rehearsal:\n    needs: [production-roster-preflight, restore-rehearsal]", self.production)
+        self.assertIn("production-worker:\n    needs: [production-roster-preflight, restore-rehearsal, production-data-restore-rehearsal]", self.production)
+        self.assertIn("needs.production-roster-preflight.result == 'success'", self.production)
         self.assertIn("needs.production-data-restore-rehearsal.result == 'success'", self.production)
         self.assertIn("Require active Admin/Pastor owner and verify preserved staff identity state before restore rehearsal", self.production)
 
