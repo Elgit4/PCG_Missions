@@ -340,3 +340,13 @@ html[data-theme="dark"] .staff-login-page-simple .staff-login-submit {
 
 /* Browser chrome follows the OLED canvas while the selected theme is dark. */
 html[data-theme="dark"] { --theme-color: #000000; }
+
+/* A filled blue action must keep the accessible black foreground in dark mode. */
+html[data-theme="dark"] .staff-login-page-simple .staff-login-submit {
+  background: var(--cmi-primary);
+  border-color: var(--cmi-primary);
+  color: #000000;
+}
+html[data-theme="dark"] .staff-login-page-simple .staff-login-submit svg {
+  color: #000000;
+}
