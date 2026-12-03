@@ -206,6 +206,9 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("summary.active_staff_without_credential === 0", self.production)
         self.assertIn("if (!rosterReady)", self.production)
         self.assertIn("Production cutover blocked:", self.production)
+        self.assertIn("needs: [production-roster-preflight, restore-rehearsal]", self.production)
+        self.assertIn("needs: [production-roster-preflight, restore-rehearsal, production-data-restore-rehearsal]", self.production)
+        self.assertIn("needs.production-roster-preflight.result == 'success'", self.production)
         self.assertIn("Additional staff accounts may be added through staff account creation and first-login onboarding", self.production)
         self.assertNotIn("Production will enter Admin/Pastor bootstrap mode.", self.production)
 
