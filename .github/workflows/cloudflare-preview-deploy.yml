@@ -2,6 +2,12 @@ name: PCG Missions Cloudflare Auth Preview Release
 
 on:
   workflow_dispatch:
+  # One-time branch-scoped preview deployment trigger; remove after it is queued.
+  push:
+    branches:
+      - feat/unified-dark-mode-system
+    paths:
+      - ".github/workflows/cloudflare-preview-deploy.yml"
 
 permissions:
   contents: read
@@ -14,6 +20,7 @@ concurrency:
 
 jobs:
   validate-migrate-deploy:
+    if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, 'remove one-time preview deploy trigger') }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     defaults:
