@@ -1,6 +1,7 @@
 import { chromium } from "playwright";
 import { readFileSync } from "node:fs";
 
+// Browser acceptance covers the staff workspace and public visitor experience.
 const credentialsPath = process.env.PCG_BROWSER_CREDENTIALS_PATH;
 const baseUrl = process.env.PCG_BROWSER_BASE_URL || "http://localhost:8788";
 const databaseId = process.env.DB_ID;
