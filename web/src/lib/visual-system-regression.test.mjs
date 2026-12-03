@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 const stylesheet = readFileSync(new URL('../../production.css', import.meta.url), 'utf8');
 const darkStylesheet = readFileSync(new URL('../dark-mode-black.css', import.meta.url), 'utf8');
+const productionPolish = readFileSync(new URL('../production-polish.css', import.meta.url), 'utf8');
 
 describe('visual system regression contracts', () => {
   it('uses a valid focus-ring colour token rather than a box-shadow token as an outline colour', () => {
@@ -32,6 +33,16 @@ describe('visual system regression contracts', () => {
     const sidebarToggle = stylesheet.split(".cmi-sidebar-layout-toggle {")[1]?.split("}")[0] ?? "";
     expect(sidebarToggle).toContain("width: 34px !important;");
     expect(sidebarToggle).toContain("min-height: 34px !important;");
+  });
+
+  it('uses the primary blue for selected structure tabs and reserves crimson for danger', () => {
+    const activeTab = productionPolish.match(
+      /html\\[data-theme="dark"\\]\\s*\\.cmi-workspace\\s*\\.cmi-structure-tabs\\s*>\\s*button\\.active\\s*\\{([^}]+)\\}/,
+    )?.[1] ?? "";
+    expect(activeTab).toContain("border-color: var(--cmi-primary)");
+    expect(activeTab).toContain("background-color: var(--cmi-primary-soft)");
+    expect(activeTab).toContain("color: var(--cmi-primary)");
+    expect(activeTab).not.toContain("--cmi-danger");
   });
 });
 
