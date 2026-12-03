@@ -40,7 +40,7 @@ describe("formatApplicationError", () => {
   it("explains unavailable role and secure provisioning failures", () => {
     expect(formatApplicationError(new CmiApiError(400, "ROLE_NOT_AVAILABLE", "raw", null))).toContain("Refresh the Staff page");
     expect(formatApplicationError(new CmiApiError(503, "STAFF_AUTH_ADMIN_UNAVAILABLE", "raw", null))).toContain("Secure sign-in setup did not complete");
-    expect(formatApplicationError(new CmiApiError(409, "STAFF_ACCOUNT_PROVISIONING_FAILED", "raw", null))).toContain("avoid a duplicate account");
+    expect(formatApplicationError(new CmiApiError(409, "STAFF_ACCOUNT_PROVISIONING_FAILED", "raw", null))).toContain("do not create a duplicate account");
   });
 
   it("uses a generic credential message to avoid account enumeration", () => {
