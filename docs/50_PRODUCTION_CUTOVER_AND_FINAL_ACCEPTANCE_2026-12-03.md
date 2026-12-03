@@ -116,7 +116,7 @@ The successful account-creation contract still explicitly reports `email_sent=fa
 - [ ] Delete the scratch D1 and confirm the database is no longer listed.
 - [ ] Retain the workflow logs and result artifacts as release evidence.
 
-**Current result:** the 3 December isolated run [47171631175](https://github.com/Elgit4/PCG_Missions/actions/runs/47171631175) applied schema 53, verified the D1 write budget and captured its bookmark. Its browser stage failed while reading the computed style of `.staff-login-submit`; the workflow skipped Time Travel restore and successfully deleted the disposable database. This is **not** a passed rehearsal. Correct the button and browser harness, then rerun the complete isolated acceptance workflow before merge.
+**Current result:** the current isolated run [47205456328](https://github.com/Elgit4/PCG_Missions/actions/runs/47205456328) applied schema 53, verified the D1 write budget and captured its bookmark. Its authenticated API/browser step is still running. The scratch D1 confirms successful synthetic staff-account provisioning and an account-creation audit; the browser result, Time Travel restore and scratch-database deletion are still pending. This is **not yet** a passed rehearsal. Do not merge until the complete run succeeds.
 
 ### Phase D — Pair and verify the preview release
 
@@ -129,8 +129,10 @@ The successful account-creation contract still explicitly reports `email_sent=fa
 
 ### Phase E — Production preflight and recovery readiness
 
-- [ ] Run the exact production roster preflight from the guarded release workflow. Require all six role definitions, one credential-ready active Admin/Pastor, credentials for every active staff account, no invalid first-login setup, and the exact safe owner-directed cleanup conditions.
+- [ ] Run the exact read-only production roster preflight from the guarded release workflow. Require all six role definitions, one credential-ready active Admin/Pastor, credentials for every active staff account, no invalid first-login setup, and the already-reconciled state of previously audited inactive identities. Do not delete or anonymize staff identities during this release.
 - [ ] Have the church confirm the real staff roster, names, emails, branch and approved role assignments. Create only genuine staff accounts through the audited Staff flow.
+
+**Production identity-preservation evidence (read-only):** the six-role catalogue and one credential-ready active Admin/Pastor are present. All active staff have credentials; there are no active roleless profiles, assignments on inactive profiles or expired first-login setups. Two previously audited identities are already marked deleted, with two deletion-audit rows, one role-revocation audit, and no remaining credentials or sessions. The guarded release now verifies this state without executing the staff-cleanup SQL against production. Any additional staff deletion or anonymization requires separate explicit owner authorization.
 - [ ] Complete the intended user's first-login temporary-password replacement and server-confirmed sign-out. Do not use production test users or synthetic visitors.
 - [ ] Verify a current production Time Travel bookmark exists. Complete the guarded production-data clone/restore rehearsal against an isolated EU clone and compare the post-restore manifest to the original production manifest.
 - [ ] Confirm there are no event-flyer references to an un-migrated external store and that private event media remains accessible through `EVENT_MEDIA`.
@@ -143,6 +145,7 @@ The guarded entry point is `.github/workflows/cloudflare-production-worker-deplo
 
 - [ ] Merge only a reviewed PR whose required CI, isolated API/browser acceptance, Time Travel restore, scratch-database deletion and paired Pages preview have all passed.
 - [ ] Review the guarded workflow's exact source branch, release-scope and authorization checks.
+- [ ] Keep automatic production Pages deployments disabled during the cutover; preview deployments remain enabled. The guarded release deploys the Worker first and the matching Pages artifact second.
 - [ ] Obtain explicit owner approval through the exact `DEPLOY-PRODUCTION` workflow input or the protected one-file `.github/production/DEPLOY-PRODUCTION` authorization marker. Do not add the marker merely to start a rehearsal.
 - [ ] Ensure the protected `production` GitHub environment approvals and Cloudflare Worker/Pages write credentials are available.
 - [ ] Run the full guarded workflow: production roster check, isolated schema-53 restore rehearsal, production-data clone/restore rehearsal, pre-migration production manifest and Time Travel bookmark, forward-only pending migrations, post-migration marker/ledger check, production Worker deploy, Cloudflare-only binding check, secret inventory check, Cron check, production Pages deploy and endpoint smoke tests.
