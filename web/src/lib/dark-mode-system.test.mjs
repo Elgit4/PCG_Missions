@@ -101,11 +101,14 @@ describe("unified dark-mode colour contract", () => {
   });
 
   it("keeps the dark staff login primary action blue with black text and icons", () => {
-    const loginRule = dark.match(/html\\[data-theme="dark"\\]\\s*\\.staff-login-page-simple \\.staff-login-submit\\s*\\{([^}]*)\\}/)?.[1] ?? "";
-    expect(loginRule).toContain("background: var(--cmi-primary)");
-    expect(loginRule).toContain("border-color: var(--cmi-primary)");
-    expect(loginRule).toContain("color: #000000");
-    expect(dark).toMatch(/html\\[data-theme="dark"\\]\\s*\\.staff-login-page-simple \\.staff-login-submit svg\\s*\\{[^}]*color: #000000/);
+    expect(dark).toContain(`html[data-theme="dark"] .staff-login-page-simple .staff-login-submit {
+  background: var(--cmi-primary);
+  border-color: var(--cmi-primary);
+  color: #000000;
+}`);
+    expect(dark).toContain(`html[data-theme="dark"] .staff-login-page-simple .staff-login-submit svg {
+  color: #000000;
+}`);
   });
 
   it("maps the public visitor dark palette to shared tokens", () => {
