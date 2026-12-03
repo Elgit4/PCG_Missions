@@ -64,7 +64,7 @@ The Cloudflare Pages project currently has Git deployments enabled for productio
 - Source commit: `77795bd8a458b375f1aaf8c22e984599f1c4b6f3`
 - Created: 2 December 2026
 
-The current candidate's dark-mode Pages preview completed successfully at https://03317fd0.pcg-missions.pages.dev from commit `96b3f3fe5a7aaf9680d455d9647c77a2e8d63452`. The final frontend validation changes were included in later branch preview assets. The full paired non-production release then completed successfully in [preview release run 47204904354](https://github.com/Elgit4/PCG_Missions/actions/runs/47204904354): Worker version `0ef66488-4b5c-418c-8f13-9541d9aac328`, schema 53, Pages+Functions alias https://migration-cloudflare-auth-co-ebot.pcg-missions.pages.dev, and verified health, session, anonymous boundaries, CORS and protected provider-check endpoint. This is preview-only evidence, not production deployment.
+The current candidate's Pages preview completed successfully at https://2effde9b.pcg-missions.pages.dev from commit `5f8e7da9818ea2233dd327ef249d3f1087cd4f04`, including the corrected dark selected-tab colour and staff validation UI. The paired preview Worker release completed in [run 47204904354](https://github.com/Elgit4/PCG_Missions/actions/runs/47204904354): Worker version `0ef66488-4b5c-418c-8f13-9541d9aac328`, schema 53, Pages+Functions alias https://migration-cloudflare-auth-co-ebot.pcg-missions.pages.dev, and verified health, session, anonymous boundaries, CORS and protected provider-check endpoint. The Worker runtime source is unchanged since that successful preview build. This is preview-only evidence, not production deployment.
 
 Because `production_deployments_enabled=true`, merging a web-path change to `main` automatically triggers a Pages production deployment. The PR is frontend-only (no Worker route, D1 migration or secret changes), so compatibility with the existing production Worker must be preserved. Do not describe that automatic Pages deployment as a full Worker/data cutover.
 
@@ -179,12 +179,12 @@ The guarded entry point is `.github/workflows/cloudflare-production-worker-deplo
 | Production Cron configuration | Verified attached; live invocation evidence still required |
 | Production Admin/Pastor bootstrap | Verified ready |
 | Six-role catalogue | Verified configured; only one effective role code currently staffed |
-| Staff account create validation | Implemented; unit/CI checks passed on commit `96b3f3fe5a7aaf9680d455d9647c77a2e8d63452`; latest head CI rerun pending after temporary workflow cleanup |
-| Dark login primary action | Blue fill/black foreground implemented for both the action class and semantic form submit; actual browser selector mismatch diagnosed; new selector/DOM diagnostics added; CI and browser rerun pending |
-| Exact isolated schema-53 API/browser acceptance and Time Travel restore | Both full API sequences passed; browser login submit locator failed on runs [47171631175](https://github.com/Elgit4/PCG_Missions/actions/runs/47171631175) and [47179012148](https://github.com/Elgit4/PCG_Missions/actions/runs/47179012148). Restore was skipped; scratch database deletion succeeded. Current candidate has a semantic submit selector and DOM diagnostics; rerun pending |
-| Current-code Pages preview | Successful Pages preview [03317fd0](https://03317fd0.pcg-missions.pages.dev) built from commit `96b3f3fe5a7aaf9680d455d9647c77a2e8d63452`, paired to the preview Worker origin |
+| Staff account create validation | Server and client validators now accept `nanaseiboateng15@gmail.com` with a trailing newline; regression tests added. Latest CI rerun on current head is in progress |
+| Dark login primary action | Blue fill/black foreground implemented; browser harness uses semantic submit selector and DOM diagnostics. Selected structure tabs now use primary blue rather than danger crimson; latest preview build succeeded |
+| Exact isolated schema-53 API/browser acceptance and Time Travel restore | [Run 47205456328](https://github.com/Elgit4/PCG_Missions/actions/runs/47205456328) is in progress. Synthetic staff provisioning, audit creation and authenticated API lifecycle records are present in the isolated D1; browser result, Time Travel restore and scratch-database deletion are pending |
+| Current-code Pages preview | Successful Pages preview [2effde9b](https://2effde9b.pcg-missions.pages.dev) built from commit `5f8e7da9818ea2233dd327ef249d3f1087cd4f04`, paired to the successful preview Worker runtime |
 | PR #259 merge | Blocked pending full required gates |
-| Production Pages/Worker cutover | Not merged or performed yet. A merge will trigger the configured Pages production deployment automatically; Worker deployment remains on its separate guarded workflow |
+| Production Pages/Worker cutover | Not merged or performed yet. Automatic production Pages deployments have been disabled while preview deployments remain enabled; the guarded workflow will deploy Worker first and Pages second |
 | Live SMS/email/push | Must remain disabled |
 
 **Go/no-go rule:** do not mark this release shipped until every required gate above is evidenced by a successful run or an explicit documented owner exception. The current production service remains on its existing release while the new candidate is corrected and verified.
