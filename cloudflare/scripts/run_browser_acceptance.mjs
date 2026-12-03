@@ -42,18 +42,39 @@ function assert(condition, message) {
 
 
 async function assertDarkRootPalette(page) {
-  const palette = await page.evaluate(() => {
-    const root = document.documentElement;
-    const style = getComputedStyle(root);
-    return {
-      theme: root.dataset.theme,
-      page: style.getPropertyValue("--cmi-page").trim(),
-      surface: style.getPropertyValue("--cmi-surface").trim(),
-      primary: style.getPropertyValue("--cmi-primary").trim(),
-      danger: style.getPropertyValue("--cmi-danger").trim(),
-      themeColor: document.querySelector('meta[name="theme-color"]')?.content,
-    };
-  });
+  let palette;
+  let lastError;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      // The Pages shell can complete a client/server redirect after the login
+      // form first appears. Wait for the active document and retry only the
+      // transient Playwright navigation-context error.
+      await page.waitForLoadState("load", { timeout: 10_000 }).catch(() => undefined);
+      await page.locator("html").waitFor({ state: "attached", timeout: 5_000 });
+      palette = await page.evaluate(() => {
+        const root = document.documentElement;
+        const style = getComputedStyle(root);
+        return {
+          theme: root.dataset.theme,
+          page: style.getPropertyValue("--cmi-page").trim(),
+          surface: style.getPropertyValue("--cmi-surface").trim(),
+          primary: style.getPropertyValue("--cmi-primary").trim(),
+          danger: style.getPropertyValue("--cmi-danger").trim(),
+          themeColor: document.querySelector('meta[name="theme-color"]')?.content,
+        };
+      });
+      break;
+    } catch (cause) {
+      lastError = cause;
+      const message = cause instanceof Error ? cause.message : String(cause);
+      const navigationRace = /execution context was destroyed|context.*destroyed|cannot find context/i.test(message);
+      if (!navigationRace || attempt === 3) throw cause;
+      await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
+      await page.locator('.staff-login-page-simple input[name="email"]')
+        .waitFor({ state: "visible", timeout: 10_000 }).catch(() => undefined);
+    }
+  }
+  if (!palette) throw lastError ?? new Error("Could not read the dark-mode root palette after navigation retries.");
   assert(palette.theme === "dark", "The saved dark theme was not applied before the application rendered.");
   assert(palette.page === "#000000", "Dark page canvas token is not OLED black.");
   assert(palette.surface === "#121212", "Dark elevated surface token is not charcoal.");
@@ -111,8 +132,12 @@ try {
     consoleErrors: [],
     failedRequests: [],
     httpErrors: [],
+    navigations: [],
   };
   page.on("pageerror", (error) => diagnostics.pageErrors.push(error.message));
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) diagnostics.navigations.push(frame.url());
+  });
   page.on("console", (message) => {
     if (message.type() === "error") diagnostics.consoleErrors.push(message.text().slice(0, 500));
   });
@@ -158,8 +183,21 @@ try {
     throw new Error("The staff sign-in form did not render: " + (cause instanceof Error ? cause.message : String(cause)));
   }
 
-  await assertDarkRootPalette(page);
-    const loginControlDiagnostics = await page.evaluate(() => ({
+  try {
+    await assertDarkRootPalette(page);
+  } catch (cause) {
+    const dom = await page.evaluate(() => ({
+      url: location.href,
+      title: document.title,
+      readyState: document.readyState,
+      rootText: document.querySelector("#root")?.innerText?.slice(0, 2_000) ?? null,
+    })).catch((error) => ({ evaluationError: error instanceof Error ? error.message : String(error) }));
+    const screenshotPath = process.env.PCG_BROWSER_DIAGNOSTICS_PATH;
+    if (screenshotPath) await page.screenshot({ path: screenshotPath, fullPage: true }).catch(() => undefined);
+    console.error("BROWSER_THEME_DIAGNOSTICS " + JSON.stringify({ url: page.url(), dom, ...diagnostics }));
+    throw cause;
+  }
+  const loginControlDiagnostics = await page.evaluate(() => ({
     forms: Array.from(document.querySelectorAll("form")).map((form) => ({
       className: form.className,
       text: (form.innerText || "").slice(0, 400),
