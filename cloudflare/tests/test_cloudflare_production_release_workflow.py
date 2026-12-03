@@ -133,9 +133,12 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertNotIn("s.deleted_at", preflight)
 
     def test_production_marker_check_uses_repository_root_from_cloudflare_working_directory(self):
+        self.assertIn('      - ".github/production/DEPLOY-PRODUCTION-2026-12-03"', self.production)
         self.assertIn('marker_file="$GITHUB_WORKSPACE/.github/production/DEPLOY-PRODUCTION-2026-12-03"', self.production)
         self.assertIn('test -f "$marker_file"', self.production)
         self.assertIn('test "$(cat "$marker_file")" = "DEPLOY-PRODUCTION"', self.production)
+        self.assertIn('test "$changed_files" = ".github/production/DEPLOY-PRODUCTION-2026-12-03"', self.production)
+        self.assertNotIn('      - ".github/production/DEPLOY-PRODUCTION"', self.production)
         self.assertNotIn("test -f .github/production/DEPLOY-PRODUCTION-2026-12-03", self.production)
 
     def test_current_source_gates_accept_successful_main_migration_or_release_candidate_branch_runs(self):
