@@ -25,9 +25,12 @@ describe("validateStaffAccountCreateInput", () => {
     expect(validateStaffAccountCreateInput(input({ email: "a".repeat(245) + "@gmail.com" }))?.field).toBe("email");
   });
 
-  it("accepts the reported Gmail address and rejects a trailing backslash", () => {
+  it("accepts the reported Gmail address with a trailing newline and rejects a trailing backslash", () => {
     expect(validateStaffAccountCreateInput(input({
       email: "nanaseiboateng15@gmail.com",
+    }))).toBeNull();
+    expect(validateStaffAccountCreateInput(input({
+      email: "nanaseiboateng15@gmail.com\\n",
     }))).toBeNull();
     expect(validateStaffAccountCreateInput(input({
       email: "nanaseiboateng15@gmail.com\\",
