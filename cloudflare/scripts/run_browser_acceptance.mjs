@@ -116,7 +116,25 @@ try {
   await page.waitForLoadState("load");
   await page.evaluate(() => document.fonts?.ready);
   await assertDarkRootPalette(page);
-  await assertBluePrimaryAction(page, ".staff-login-submit");
+    const loginControlDiagnostics = await page.evaluate(() => ({
+    forms: Array.from(document.querySelectorAll("form")).map((form) => ({
+      className: form.className,
+      text: (form.innerText || "").slice(0, 400),
+      submitButtons: Array.from(form.querySelectorAll('button[type="submit"]')).map((button) => ({
+        className: button.className,
+        text: (button.innerText || "").trim(),
+        background: getComputedStyle(button).backgroundColor,
+        foreground: getComputedStyle(button).color,
+      })),
+    })),
+    buttons: Array.from(document.querySelectorAll("button")).map((button) => ({
+      className: button.className,
+      text: (button.innerText || "").trim(),
+      type: button.type,
+    })).slice(0, 20),
+  }));
+  console.log("BROWSER_LOGIN_CONTROL_DIAGNOSTICS " + JSON.stringify(loginControlDiagnostics));
+  await assertBluePrimaryAction(page, ".staff-login-auth-form button[type=\"submit\"]");
 
   const signInResponsePromise = page.waitForResponse(
     (response) => response.url().includes("/api/auth/sign-in/email") && response.request().method() === "POST",
