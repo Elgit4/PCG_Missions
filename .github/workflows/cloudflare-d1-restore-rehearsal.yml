@@ -219,6 +219,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: "1697f36d4227453d2e25cfb49b347e5f"
           WORKER_URL: "http://127.0.0.1:8787"
           PCG_BROWSER_CREDENTIALS_PATH: ${{ runner.temp }}/pcg-browser-credentials.json
+          PCG_BROWSER_DIAGNOSTICS_PATH: ${{ runner.temp }}/pcg-browser-failure.png
           PCG_BROWSER_BASE_URL: "http://localhost:8788"
         shell: bash
         run: |
@@ -286,7 +287,17 @@ jobs:
           echo "Temporary Worker did not become healthy." >&2
           exit 1
 
+      - name: Upload isolated browser diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pcg-browser-acceptance-diagnostics
+          path: ${{ runner.temp }}/pcg-browser-failure.png
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Restore to pre-acceptance bookmark and verify
+        if: always() && steps.database.outputs.id != '' && steps.bookmark.outputs.value != ''
         env:
           DB_ID: ${{ steps.database.outputs.id }}
           DB_NAME: ${{ steps.database.outputs.name }}
