@@ -41,12 +41,12 @@ function assert(condition, message) {
 }
 
 
-async function evaluateWithNavigationRetry(page, pageFunction) {
+async function evaluateWithNavigationRetry(page, pageFunction, argument = undefined) {
   let lastError;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
       await page.waitForLoadState("load", { timeout: 10_000 }).catch(() => undefined);
-      return await page.evaluate(pageFunction);
+      return await page.evaluate(pageFunction, argument);
     } catch (cause) {
       lastError = cause;
       const message = cause instanceof Error ? cause.message : String(cause);
@@ -80,7 +80,9 @@ async function assertDarkRootPalette(page) {
   assert(palette.themeColor === "#000000", "Browser theme-colour metadata does not follow dark mode.");
 }
 async function assertBluePrimaryAction(page, selector) {
-  const result = await page.locator(selector).first().evaluate((element) => {
+  const result = await evaluateWithNavigationRetry(page, (targetSelector) => {
+    const element = document.querySelector(targetSelector);
+    if (!element) return null;
     const style = getComputedStyle(element);
     const icon = element.querySelector("svg");
     return {
@@ -88,7 +90,8 @@ async function assertBluePrimaryAction(page, selector) {
       foreground: style.color,
       iconForeground: icon ? getComputedStyle(icon).color : null,
     };
-  });
+  }, selector);
+  assert(result !== null, "Primary action button did not render.");
   assert(result.background === "rgb(59, 130, 246)", "Primary action is not using the approved blue fill.");
   assert(result.foreground === "rgb(0, 0, 0)", "Primary blue action does not use the accessible black foreground.");
   assert(result.iconForeground === null || result.iconForeground === "rgb(0, 0, 0)", "Primary blue action icon does not use the accessible black foreground.");
