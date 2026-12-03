@@ -138,8 +138,8 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn('test "$(cat "$marker_file")" = "DEPLOY-PRODUCTION"', self.production)
         self.assertNotIn("test -f .github/production/DEPLOY-PRODUCTION", self.production)
 
-    def test_current_source_gates_accept_successful_main_or_migration_branch_runs(self):
-        self.assertIn("for source_branch in main migration/cloudflare-auth-consolidation; do", self.production)
+    def test_current_source_gates_accept_successful_main_migration_or_release_candidate_branch_runs(self):
+        self.assertIn("for source_branch in main migration/cloudflare-auth-consolidation feat/unified-dark-mode-system; do", self.production)
         self.assertIn('branch="$source_branch"', self.production)
         self.assertIn("sort -u", self.production)
 
