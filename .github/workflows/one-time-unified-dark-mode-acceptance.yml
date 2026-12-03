@@ -1,0 +1,21 @@
+name: One-time unified dark-mode acceptance
+
+on:
+  push:
+    branches:
+      - feat/unified-dark-mode-system
+    paths:
+      - cloudflare/scripts/run_browser_acceptance.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pcg-missions-one-time-unified-dark-mode-acceptance
+  cancel-in-progress: false
+
+jobs:
+  isolated-acceptance:
+    name: Full isolated EU D1 and browser acceptance
+    uses: ./.github/workflows/cloudflare-d1-restore-rehearsal.yml
+    secrets: inherit
