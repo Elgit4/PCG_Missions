@@ -60,6 +60,36 @@ async function evaluateWithNavigationRetry(page, pageFunction, argument = undefi
   throw lastError ?? new Error("Page evaluation did not stabilize after navigation retries.");
 }
 
+async function waitForStablePageNavigation(page, diagnostics, timeoutMs = 30_000, quietMs = 1_000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastNavigationCount = diagnostics.navigations.length;
+  let stableSince = Date.now();
+
+  while (Date.now() < deadline) {
+    await page.waitForLoadState("load", { timeout: 2_000 }).catch(() => undefined);
+    const state = await evaluateWithNavigationRetry(page, () => ({
+      readyState: document.readyState,
+      hasLoginForm: Boolean(document.querySelector('.staff-login-page-simple input[name="email"]')),
+    })).catch(() => ({ readyState: "loading", hasLoginForm: false }));
+
+    const navigationCount = diagnostics.navigations.length;
+    if (navigationCount !== lastNavigationCount) {
+      lastNavigationCount = navigationCount;
+      stableSince = Date.now();
+    }
+
+    if (state.readyState === "complete" && Date.now() - stableSince >= quietMs) {
+      return;
+    }
+    await page.waitForTimeout(100);
+  }
+
+  throw new Error(
+    "The Pages document did not settle after its initial/service-worker navigation. "
+    + "Main-frame navigations observed: " + diagnostics.navigations.length,
+  );
+}
+
 async function assertDarkRootPalette(page) {
   const palette = await evaluateWithNavigationRetry(page, () => {
     const root = document.documentElement;
@@ -155,18 +185,20 @@ try {
 
   const initialResponse = await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
   assert(initialResponse?.ok(), "The Pages application did not load successfully.");
-  await page.waitForLoadState("load").catch(() => undefined);
-  // The Pages shell may complete a client redirect after the first document load.
-  // Avoid evaluating the old document during that transition; the visible login
-  // locator below is the stable readiness condition for this flow.
+  // A fresh production-mode context installs the PWA service worker. Its activate
+  // handler claims the page and performs one same-URL navigation so the tab uses
+  // a single HTML/asset release. Wait for that navigation to settle before
+  // asserting the login controls; otherwise the first locator can attach to the
+  // document that the service worker is about to replace.
+  await waitForStablePageNavigation(page, diagnostics);
 
   // Diagnose the actual rendered DOM before a generic locator timeout can hide
   // whether the issue is a React mount failure, a stuck bootstrap loader,
   // an asset/MIME error, or a misrouted local Pages request.
   try {
     await page.locator('.staff-login-page-simple input[name="email"]')
-      .waitFor({ state: "visible", timeout: 20_000 });
-    await page.getByLabel("Staff email address").waitFor({ state: "visible", timeout: 2_000 });
+      .waitFor({ state: "visible", timeout: 30_000 });
+    await page.getByLabel("Staff email address").waitFor({ state: "visible", timeout: 5_000 });
   } catch (cause) {
     const dom = await evaluateWithNavigationRetry(page, () => ({
       url: location.href,
