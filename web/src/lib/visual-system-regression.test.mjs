@@ -36,9 +36,10 @@ describe('visual system regression contracts', () => {
   });
 
   it('uses the primary blue for selected structure tabs and reserves crimson for danger', () => {
-    const activeTab = productionPolish.match(
-      /html\\[data-theme="dark"\\]\\s*\\.cmi-workspace\\s*\\.cmi-structure-tabs\\s*>\\s*button\\.active\\s*\\{([^}]+)\\}/,
-    )?.[1] ?? "";
+    const selector = 'html[data-theme="dark"] .cmi-workspace .cmi-structure-tabs > button.active {';
+    const start = productionPolish.indexOf(selector);
+    const end = start < 0 ? -1 : productionPolish.indexOf("}", start);
+    const activeTab = start < 0 || end < 0 ? "" : productionPolish.slice(start, end);
     expect(activeTab).toContain("border-color: var(--cmi-primary)");
     expect(activeTab).toContain("background-color: var(--cmi-primary-soft)");
     expect(activeTab).toContain("color: var(--cmi-primary)");
