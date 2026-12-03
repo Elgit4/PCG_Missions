@@ -221,7 +221,7 @@ jobs:
           WORKER_URL: "http://127.0.0.1:8787"
           PCG_BROWSER_CREDENTIALS_PATH: ${{ runner.temp }}/pcg-browser-credentials.json
           PCG_BROWSER_DIAGNOSTICS_PATH: ${{ runner.temp }}/pcg-browser-failure.png
-          PCG_BROWSER_BASE_URL: "http://localhost:8788"
+          PCG_BROWSER_BASE_URL: "http://127.0.0.1:8788"
         shell: bash
         run: |
           set -euo pipefail
@@ -260,14 +260,14 @@ jobs:
 
               echo "PCG_MISSIONS_API_ORIGIN=http://127.0.0.1:8787" > ../web/.dev.vars
               (cd ../web && ../cloudflare/node_modules/.bin/wrangler pages dev dist \
-                --ip 0.0.0.0 --port 8788 --compatibility-date 2026-11-22 \
+                --ip 127.0.0.1 --port 8788 --compatibility-date 2026-11-22 \
                 --binding PCG_MISSIONS_API_ORIGIN=http://127.0.0.1:8787) \
                 </dev/null > "$RUNNER_TEMP/pcg-acceptance-pages.log" 2>&1 &
               PAGES_PID=$!
 
               pages_ready=0
               for pages_attempt in $(seq 1 45); do
-                if curl --noproxy '*' --silent --show-error --fail --connect-timeout 1 --max-time 2 http://localhost:8788/ >/dev/null; then
+                if curl --noproxy '*' --silent --show-error --fail --connect-timeout 1 --max-time 2 http://127.0.0.1:8788/ >/dev/null; then
                   pages_ready=1
                   break
                 fi
