@@ -64,25 +64,24 @@ The Cloudflare Pages project currently has Git deployments enabled for productio
 - Source commit: `77795bd8a458b375f1aaf8c22e984599f1c4b6f3`
 - Created: 2 December 2026
 
-The current candidate's Pages preview completed successfully at https://03317fd0.pcg-missions.pages.dev from commit `96b3f3fe5a7aaf9680d455d9647c77a2e8d63452`. Its configured `PCG_MISSIONS_API_ORIGIN` points to the preview Worker. This is build/deployment evidence; the full isolated browser acceptance is still a separate gate.
+The current candidate's dark-mode Pages preview completed successfully at https://03317fd0.pcg-missions.pages.dev from commit `96b3f3fe5a7aaf9680d455d9647c77a2e8d63452`. The final frontend validation changes were included in later branch preview assets. The full paired non-production release then completed successfully in [preview release run 47204904354](https://github.com/Elgit4/PCG_Missions/actions/runs/47204904354): Worker version `0ef66488-4b5c-418c-8f13-9541d9aac328`, schema 53, Pages+Functions alias https://migration-cloudflare-auth-co-ebot.pcg-missions.pages.dev, and verified health, session, anonymous boundaries, CORS and protected provider-check endpoint. This is preview-only evidence, not production deployment.
 
 Because `production_deployments_enabled=true`, merging a web-path change to `main` automatically triggers a Pages production deployment. The PR is frontend-only (no Worker route, D1 migration or secret changes), so compatibility with the existing production Worker must be preserved. Do not describe that automatic Pages deployment as a full Worker/data cutover.
 
 ## 3. Staff account creation: defect and corrective behaviour
 
-Production telemetry recorded repeated `POST /api/v1/staff/accounts` requests ending in HTTP 400 with normal Worker execution outcomes. The telemetry intentionally does not retain the request body or response body, so it cannot prove which field failed for the supplied request reference.
+Production telemetry recorded repeated `POST /api/v1/staff/accounts` HTTP 400 responses, but did not retain request bodies. The source inspection identified a deterministic Worker-side validation bug: the email regex in `cloudflare/src/index.ts` was double-escaped inside a regex literal (`\\\\s` and `\\\\.`). It therefore did not mean “non-whitespace” and “literal dot” as intended, and rejected ordinary valid login emails such as `nanaseiboateng15@gmail.com`. The generic frontend error mapping concealed the actual validation failure. This is the confirmed code defect that explains the report; the exact historical request body is still unavailable, so I cannot prove whether the trailing backslash shown in the message was part of the entered field.
 
-The Worker trims and validates the submitted full name, login email, standard role and reason. In particular, the reason must contain 10–500 characters after trimming. The existing browser form performed native validation on the raw DOM value, then trimmed it before sending. A value made only of whitespace could therefore pass the browser's raw `required/minLength` check and fail the Worker after trimming. The UI then reduced every HTTP 400 to a generic message, concealing the validation reason.
+The corrected release candidate now uses a dedicated server-side email validator and a matching frontend validator. It accepts conventional addresses such as `nanaseiboateng15@gmail.com`, trims and lowercases them consistently, enforces length/local-part/domain-label bounds, and rejects whitespace, malformed dot placement and a trailing backslash before any Better Auth identity is created.
 
-The release candidate now adds these source-level corrections:
+The release candidate also:
+1. Revalidates the normalized full name, login email, standard role and account-creation reason before acquiring the mutation lock or sending the request.
+2. Enforces the Worker’s 10–500 character trimmed reason bound in the browser; invalid input never reaches the API.
+3. Keeps Admin/Pastor excluded from direct role assignment and routes elevated access through the separate two-person approval path.
+4. Maps known Worker error codes to safe, actionable staff-facing messages and preserves the request reference. Raw backend details remain hidden.
+5. Adds Worker and frontend regression tests, plus isolated authenticated acceptance that provisions a synthetic staff account and verifies its Better Auth identity, active profile, assigned role, audit row and private temporary-credential handoff. A second negative test proves a trailing-backslash email is rejected without creating an identity.
 
-1. Revalidate the normalized full name, email, standard role and account-creation reason before acquiring the mutation lock or sending the request.
-2. Reject a reason shorter than 10 characters after trimming locally; no API call is made for invalid input.
-3. Keep Admin/Pastor excluded from direct role assignment and explain the separate two-person approval path.
-4. Map known Worker error codes to safe, actionable staff-facing messages and preserve the request reference. Raw backend details remain hidden.
-5. Add unit and workspace-contract tests for the normalization rules and the pre-request validation order.
-
-The exact cause of the previous HTTP 400 remains unproven because the server-side request body was not logged. The normalization mismatch is a confirmed defect in the old UI and a plausible cause, not a claim that the user's particular request was conclusively rejected for its reason field. The new candidate must pass the tests and preview acceptance before it is considered fixed in the live application.
+The successful account-creation contract still explicitly reports `email_sent=false` and `manual_handoff_required=true`: the Admin/Pastor must hand the one-time temporary password to the staff member through a private channel. Do not promise an invitation email, paste a password into tickets/chats, or repeat a create request if its result is uncertain. Check the Staff directory first.
 
 **Credential safety:** successful account creation returns a one-time temporary password for the administrator to hand to the staff member privately. The product currently states that no invitation email is sent. Do not promise email delivery, paste passwords into tickets/chats, or retry a successful create merely because a later list refresh fails. Check the Staff directory first if any request outcome is uncertain.
 
