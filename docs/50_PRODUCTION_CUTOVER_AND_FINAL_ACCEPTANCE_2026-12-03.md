@@ -146,7 +146,7 @@ The guarded entry point is `.github/workflows/cloudflare-production-worker-deplo
 - [ ] Merge only a reviewed PR whose required CI, isolated API/browser acceptance, Time Travel restore, scratch-database deletion and paired Pages preview have all passed.
 - [ ] Review the guarded workflow's exact source branch, release-scope and authorization checks.
 - [ ] Keep automatic production Pages deployments disabled during the cutover; preview deployments remain enabled. The guarded release deploys the Worker first and the matching Pages artifact second.
-- [ ] Obtain explicit owner approval through the exact `DEPLOY-PRODUCTION` workflow input or the protected one-file `.github/production/DEPLOY-PRODUCTION` authorization marker. Do not add the marker merely to start a rehearsal.
+- [ ] Obtain explicit owner approval through the exact `DEPLOY-PRODUCTION` workflow input or the protected one-file `.github/production/DEPLOY-PRODUCTION-2026-12-03` authorization marker. Do not add the marker merely to start a rehearsal.
 - [ ] Ensure the protected `production` GitHub environment approvals and Cloudflare Worker/Pages write credentials are available.
 - [ ] Run the full guarded workflow: production roster check, isolated schema-53 restore rehearsal, production-data clone/restore rehearsal, pre-migration production manifest and Time Travel bookmark, forward-only pending migrations, post-migration marker/ledger check, production Worker deploy, Cloudflare-only binding check, secret inventory check, Cron check, production Pages deploy and endpoint smoke tests.
 - [ ] Keep the production Pages and Worker release tied to the same approved commit SHA. The release workflow must report the Worker version receiving 100% traffic and the successful Pages deployment URL/ID.
