@@ -227,7 +227,7 @@ jobs:
             console.error("Production cutover blocked: six role definitions and one credential-ready active Admin/Pastor account are required.");
             process.exit(1);
           }
-          const ownerDirectedCleanupIsExact =
+          const ownerDirectedAccessStateIsReconciled =
             summary.owner_directed_orphan_profiles <= 1 &&
             summary.owner_directed_stale_assignments <= 1 &&
             summary.owner_directed_targets === summary.owner_directed_orphan_profiles + summary.owner_directed_stale_assignments + summary.owner_directed_deleted_profiles &&
@@ -240,13 +240,13 @@ jobs:
             summary.owner_directed_sessions === 0;
           const rosterReady =
             summary.active_staff_profiles >= 1 &&
-            ownerDirectedCleanupIsExact &&
+            ownerDirectedAccessStateIsReconciled &&
             summary.active_staff_without_credential === 0;
           if (!rosterReady) {
             console.error("Production cutover blocked: require one credential-ready active Admin/Pastor owner; all active accounts must have credentials. Previously audited inactive staff identities must remain fully reconciled, without sessions or active ministry responsibilities; all other roleless profiles, stale assignments and expired first-login setups block release. This release does not delete or anonymize identities.");
             process.exit(1);
           }
-          console.log("Production staff readiness gate passed: active Admin/Pastor owner is ready; all active accounts have credentials; the exact owner-audited deletion targets have no sessions or active ministry responsibilities, and the single permitted stale team_leader grant is uniquely evidenced for schema-53 deletion reconciliation.");
+          console.log("Read-only production roster gate passed: the active Admin/Pastor owner is ready; all active accounts have credentials; previously audited inactive identities are already reconciled with no sessions or active ministry responsibilities. This release does not delete or anonymize staff identities.");
           console.log("Additional staff accounts may be added through staff account creation and first-login onboarding.");
           NODE
 
