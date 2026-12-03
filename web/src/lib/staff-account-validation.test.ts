@@ -30,7 +30,7 @@ describe("validateStaffAccountCreateInput", () => {
       email: "nanaseiboateng15@gmail.com",
     }))).toBeNull();
     expect(validateStaffAccountCreateInput(input({
-      email: "nanaseiboateng15@gmail.com\\n",
+      email: "nanaseiboateng15@gmail.com\n",
     }))).toBeNull();
     expect(validateStaffAccountCreateInput(input({
       email: "nanaseiboateng15@gmail.com\\",
