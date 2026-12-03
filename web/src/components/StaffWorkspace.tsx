@@ -6,6 +6,7 @@ import type { ContactCreateInput, ContactRecord, FollowUpTask, StaffAccountCreat
 import { CmiApiClient, CmiApiError } from "../lib/cmi-api";
 import { ThemeToggle } from "../lib/theme";
 import { formatApplicationError } from "../lib/error-messages";
+import { validateStaffAccountCreateInput } from "../lib/staff-account-validation";
 
 const OperationsWorkspace = lazy(async () => ({
   default: (await import("./OperationsWorkspace")).OperationsWorkspace,
@@ -551,16 +552,25 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
       staffMutationInFlight.current || !canCreateStaffAccounts ||
       !branchId || saving
     ) return;
-    staffMutationInFlight.current = true;
     const form = new FormData(event.currentTarget);
     const input: StaffAccountCreateInput = {
       branch_id: branchId,
       full_name: String(form.get("full_name") ?? "").trim(),
-      email: String(form.get("email") ?? "").trim(),
+      email: String(form.get("email") ?? "").trim().toLowerCase(),
       role_code: String(form.get("role_code") ?? "field_worker") as StaffAccountCreateInput["role_code"],
       reason: String(form.get("reason") ?? "").trim(),
     };
-    setSaving(true); setActionError(""); setActionNotice("");
+    setActionError("");
+    setActionNotice("");
+    const validationError = validateStaffAccountCreateInput(input);
+    if (validationError) {
+      setActionError(validationError.message);
+      return;
+    }
+
+    // Only lock the form after normalized values pass the same checks as the Worker.
+    staffMutationInFlight.current = true;
+    setSaving(true);
     try {
       const result = await api.createStaffAccount(input);
       setShowStaffForm(false);
