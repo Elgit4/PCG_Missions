@@ -61,6 +61,15 @@ async function evaluateWithNavigationRetry(page, pageFunction, argument = undefi
 }
 
 async function waitForStablePageNavigation(page, diagnostics, timeoutMs = 30_000, quietMs = 1_000) {
+  // On first install the PWA worker calls clients.claim() and then navigates
+  // the current tab. Wait for control to be established before measuring the
+  // quiet navigation window, so the test cannot race that activation reload.
+  await page.waitForFunction(
+    () => !("serviceWorker" in navigator) || Boolean(navigator.serviceWorker.controller),
+    undefined,
+    { timeout: 10_000 },
+  ).catch(() => undefined);
+
   const deadline = Date.now() + timeoutMs;
   let lastNavigationCount = diagnostics.navigations.length;
   let stableSince = Date.now();
