@@ -1265,9 +1265,9 @@ html[data-theme="dark"] .cmi-workspace .cmi-structure-tabs > button {
 }
 
 html[data-theme="dark"] .cmi-workspace .cmi-structure-tabs > button.active {
-  border-color: var(--cmi-danger) !important;
-  background-color: var(--cmi-danger-soft) !important;
-  color: var(--cmi-danger) !important;
+  border-color: var(--cmi-primary) !important;
+  background-color: var(--cmi-primary-soft) !important;
+  color: var(--cmi-primary) !important;
 }
 
 html[data-theme="dark"] .cmi-workspace .cmi-structure-tabs > button span {
