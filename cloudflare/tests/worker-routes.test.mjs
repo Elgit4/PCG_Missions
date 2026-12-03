@@ -1882,8 +1882,9 @@ test("Arkesel credential check validates the preview API key without sending SMS
   assert.equal(providerCalls, 1);
   assert.equal(providerMethod, "GET");
   assert.equal(providerApiKey, "synthetic-preview-sandbox-key");
+  assert.deepEqual(Object.keys(payload.data).sort(), ["checked_at", "connected", "message", "provider"]);
+  assert.equal(Object.keys(payload.data).some((key) => /balance/i.test(key)), false);
   assert.equal(JSON.stringify(payload).includes("1234"), false);
-  assert.equal(JSON.stringify(payload).includes("12.5"), false);
   assert.equal(JSON.stringify(payload).includes("synthetic-preview-sandbox-key"), false);
 });
 
