@@ -19,7 +19,7 @@ on:
     branches:
       - main
     paths:
-      - ".github/production/DEPLOY-PRODUCTION"
+      - ".github/production/DEPLOY-PRODUCTION-2026-12-03"
 
 permissions:
   contents: read
@@ -313,11 +313,11 @@ jobs:
             test "$GITHUB_EVENT_NAME" = "workflow_dispatch"
           elif [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             test "$GITHUB_EVENT_NAME" = "push"
-            marker_file="$GITHUB_WORKSPACE/.github/production/DEPLOY-PRODUCTION"
+            marker_file="$GITHUB_WORKSPACE/.github/production/DEPLOY-PRODUCTION-2026-12-03"
             test -f "$marker_file"
             test "$(cat "$marker_file")" = "DEPLOY-PRODUCTION"
             changed_files="$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" | sed '/^$/d')"
-            test "$changed_files" = ".github/production/DEPLOY-PRODUCTION"
+            test "$changed_files" = ".github/production/DEPLOY-PRODUCTION-2026-12-03"
           else
             echo "::error title=Production release branch rejected::Only the reviewed migration branch or a one-file production authorization commit on main is allowed."
             exit 1
