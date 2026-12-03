@@ -25,6 +25,15 @@ describe("validateStaffAccountCreateInput", () => {
     expect(validateStaffAccountCreateInput(input({ email: "a".repeat(245) + "@gmail.com" }))?.field).toBe("email");
   });
 
+  it("accepts the reported Gmail address and rejects a trailing backslash", () => {
+    expect(validateStaffAccountCreateInput(input({
+      email: "nanaseiboateng15@gmail.com",
+    }))).toBeNull();
+    expect(validateStaffAccountCreateInput(input({
+      email: "nanaseiboateng15@gmail.com\\",
+    }))?.field).toBe("email");
+  });
+
   it("requires a standard role and routes Admin/Pastor through dual control", () => {
     const result = validateStaffAccountCreateInput(
       input({ role_code: "admin_pastor" as StaffAccountCreateInput["role_code"] }),
