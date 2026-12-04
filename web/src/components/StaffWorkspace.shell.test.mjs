@@ -6,6 +6,7 @@ const apiClient = readFileSync(new URL('../lib/cmi-api.ts', import.meta.url), 'u
 const contactDetail = readFileSync(new URL('./ContactDetailDialog.tsx', import.meta.url), 'utf8');
 const theme = readFileSync(new URL('../lib/theme.tsx', import.meta.url), 'utf8');
 const styles = readFileSync(new URL('../../production.css', import.meta.url), 'utf8');
+const sourceStyles = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
 const sidebarRedesignStyles = readFileSync(new URL('../sidebar-redesign.css', import.meta.url), 'utf8');
 const mobileUsabilityStyles = readFileSync(new URL('../mobile-usability-final.css', import.meta.url), 'utf8');
 
@@ -93,8 +94,8 @@ it('uses a one-time private credential handoff and never emails staff invitation
   expect(workspace).toContain('setCredentialHandoff(null)');
   expect(workspace).toContain('Clipboard access is unavailable');
   expect(workspace).toContain('role="status"');
-  expect(styles).toMatch(/\.cmi-credential-dialog\s*\{[^}]*position:\s*fixed/s);
-  expect(styles).toContain('bottom: 10px');
+  expect(sourceStyles).toMatch(/\.cmi-credential-dialog\s*\{[^}]*position:\s*fixed/s);
+  expect(sourceStyles).toContain('bottom: 10px');
 });
 
 it('handles password-reset approval when notification delivery fails', () => {
