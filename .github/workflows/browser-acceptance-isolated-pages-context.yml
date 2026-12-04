@@ -1,0 +1,23 @@
+name: Browser acceptance for isolated Pages context
+
+on:
+  push:
+    branches:
+      - fix/browser-acceptance-isolated-pages-context
+    paths:
+      - cloudflare/scripts/run_browser_acceptance.mjs
+      - .github/workflows/cloudflare-d1-restore-rehearsal.yml
+      - .github/workflows/browser-acceptance-isolated-pages-context.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pcg-missions-browser-acceptance-isolated-pages-context-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  isolated-acceptance:
+    name: Full isolated EU D1 and browser acceptance
+    uses: ./.github/workflows/cloudflare-d1-restore-rehearsal.yml
+    secrets: inherit
