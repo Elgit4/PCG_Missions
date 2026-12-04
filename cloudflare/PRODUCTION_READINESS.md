@@ -25,11 +25,9 @@
 | D1 tables | 90, as reported by Cloudflare |
 | Application environment marker | `production` |
 
-The initial Cloudflare production cutover workflow [45058057798](https://github.com/Elgit4/PCG_Missions/actions/runs/45058057798) completed successfully. All 19 operational steps passed, including tests, schema migration and promotion, staff credential import, Better Auth deployment, private media-secret verification, and Pages smoke checks.
+**Historical release evidence — 22 November 2026:** The initial Cloudflare production cutover workflow [45058057798](https://github.com/Elgit4/PCG_Missions/actions/runs/45058057798) completed successfully. Later frontend releases are tracked in the current checkpoint above.
 
-The latest frontend checks on commit `6359178` passed. Pages deployment `e1d26a7d` completed successfully from the configured production branch.
-
-## Release-control and preview update — 22 November 2026
+## Historical release-control and preview update — 22 November 2026
 
 - The Pages project now uses `main` as its production branch and has automatic production deployments disabled until the cutover is explicitly approved. Five queued production deployments from migration-branch commits were removed. The currently serving Pages deployment and production Worker were not redeployed.
 - The Pages project environment contains only `PCG_MISSIONS_API_ORIGIN`; the browser uses Better Auth through same-origin Cloudflare API routes. Private event-flyer storage uses the EU Cloudflare KV namespace.
@@ -88,15 +86,10 @@ A read-only production query on 4 December 2026 found one contact, zero follow-u
 
 A green deployment, healthy endpoint or populated capability catalogue alone is not sufficient to close these gates.
 
-## Observed production API responses
+## Historical production API observations — 22 November 2026
 
-The production Worker telemetry query during this audit showed no failed Worker executions. It did show:
-- Two HTTP 409 responses for staff account deactivation attempts. The handler intentionally rejects conflicting or unsafe state changes; the precise UI scenario still needs authenticated acceptance.
-- Two HTTP 400 responses from the Follow-up list before the latest Pages release. The latest frontend correction removes the unsupported `branch_id` query parameter and sends branch context only in `X-Branch-Id`; recheck this route after the current release.
-- One HTTP 401 response from an unauthenticated staff-context request. This is the expected security boundary, not a service outage.
-
-Do not silence these responses in monitoring. Confirm the current UI no longer generates the Follow-up query error and that account-status conflicts are clearly explained to administrators.
+The earlier telemetry snapshot recorded two HTTP 409 staff-account deactivation conflicts, two HTTP 400 Follow-up list responses before the branch-context correction, and one expected HTTP 401 unauthenticated staff-context response. These observations are retained for traceability and are not a current telemetry report. Re-run the current API/Worker telemetry review before treating any of those counts as present-day behaviour.
 
 ## Go-live rule
 
-Keep SMS disabled. Pages automatic production deployments are disabled and the production branch is set to `main`; do not re-enable them or create a production Pages deployment until the cutover is explicitly approved. Do not run destructive D1 restores, delete audit records, remove storage secrets or retire Supabase media storage as part of a routine release. Production migrations must be forward-only, tested and applied by the guarded production deployment workflow. The current production D1 is schema 53 with 53 migration-ledger rows (read-only verified 4 December 2026). See [OPERATIONS_RUNBOOK.md](./OPERATIONS_RUNBOOK.md).
+Keep SMS, email and push disabled. Automatic Pages Git integration remains disabled; reviewed frontend-only changes may ship only through the dedicated frontend workflow with its complete checks and post-deploy verification. Worker releases, D1 migrations, production-data clone/restore and any production secret or credential changes must use the guarded production workflow and explicit owner authorization. Do not run destructive D1 restores, delete audit records or remove storage secrets as routine maintenance. Production D1 is schema 53 with 53 migration-ledger rows (read-only verified 4 December 2026). See [OPERATIONS_RUNBOOK.md](./OPERATIONS_RUNBOOK.md).
