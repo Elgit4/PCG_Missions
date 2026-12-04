@@ -160,3 +160,137 @@ html:not([data-theme="dark"]) .cmi-dashboard-hero-meta strong {
     justify-content: center;
   }
 }
+
+
+/* Contact records: use readable field rows instead of cramped two-column stacks. */
+@media (max-width: 680px) {
+  .cmi-telegram-shell .cmi-content .cmi-table tbody tr {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 11px;
+    padding: 15px;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-table td,
+  .cmi-telegram-shell .cmi-content .cmi-table td:first-child {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    align-items: start;
+    gap: 10px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-table td:first-child {
+    grid-template-columns: minmax(0, 1fr);
+    grid-column: 1;
+    padding-bottom: 11px;
+    border-bottom: 1px solid var(--cmi-border-soft);
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-table td::before {
+    min-width: 0;
+    color: var(--cmi-muted);
+    font-size: 10px;
+    line-height: 1.45;
+    letter-spacing: .045em;
+    overflow-wrap: normal;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-table td:first-child::before {
+    font-size: 9px;
+    letter-spacing: .08em;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-contact-open {
+    display: grid;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    gap: 5px;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-contact-open strong {
+    font-size: 15px !important;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-contact-open > span {
+    font-size: 12px !important;
+    line-height: 1.45;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-table td:not(:first-child) {
+    font-size: 13px !important;
+    line-height: 1.5;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-table td .cmi-status {
+    justify-self: start;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-table td:last-child {
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+
+  .cmi-detail-header {
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+
+  .cmi-detail-heading {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+
+  .cmi-detail-header-actions {
+    flex: 0 1 auto;
+    max-width: 100%;
+    margin-left: auto;
+  }
+
+  .cmi-detail-header-actions .cmi-button {
+    max-width: 180px;
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.3;
+    text-align: center;
+  }
+
+  .cmi-detail-title,
+  .cmi-detail-header [data-radix-dialog-description] {
+    overflow-wrap: anywhere;
+  }
+
+  .cmi-detail-facts > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 360px) {
+  .cmi-telegram-shell .cmi-content .cmi-table tbody tr {
+    padding: 13px;
+    gap: 10px;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-table td,
+  .cmi-telegram-shell .cmi-content .cmi-table td:first-child {
+    grid-template-columns: 78px minmax(0, 1fr);
+    column-gap: 8px;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-table td:first-child {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
