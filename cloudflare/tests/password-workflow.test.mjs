@@ -59,6 +59,10 @@ function makeEnv(options = {}) {
     },
     async batch(items) {
       batches.push(items.map((item) => ({ sql: item.sql, values: item.values })));
+      const isPrimaryResetWrite = items.some((item) => item.sql.includes("INSERT INTO staff_password_reset_request"));
+      const isNotificationWrite = items.some((item) => item.sql.includes("INSERT INTO staff_notification"));
+      if (options.primaryFailure && isPrimaryResetWrite) throw new Error("synthetic primary write failure");
+      if (options.notificationFailure && isNotificationWrite) throw new Error("synthetic notification foreign key failure");
       return items.map(() => result());
     },
   };
@@ -103,17 +107,54 @@ test("public reset request is non-enumerating and persists a branch-scoped reque
   assert.equal(knownBody.ok, true);
   assert.match(knownBody.message, /If this address belongs to an active staff account/);
 
-  assert.equal(known.batches.length, 1);
-  const writes = known.batches[0];
-  assert.equal(writes.length, 3);
-  assert.match(writes[0].sql, /INSERT INTO staff_password_reset_request/);
-  assert.equal(writes[0].values[1], STAFF_ID);
-  assert.equal(writes[0].values[2], BRANCH_ID);
-  assert.equal(writes[0].values[3], "staff@example.test");
-  assert.match(writes[1].sql, /INSERT INTO staff_password_reset_audit/);
-  assert.match(writes[2].sql, /INSERT INTO staff_notification/);
-  assert.equal(writes[2].values[2], ADMIN_AUTH_ID);
+  assert.equal(known.batches.length, 2);
+  const primaryWrites = known.batches[0];
+  assert.equal(primaryWrites.length, 2);
+  assert.match(primaryWrites[0].sql, /INSERT INTO staff_password_reset_request/);
+  assert.equal(primaryWrites[0].values[1], STAFF_ID);
+  assert.equal(primaryWrites[0].values[2], BRANCH_ID);
+  assert.equal(primaryWrites[0].values[3], "staff@example.test");
+  assert.match(primaryWrites[1].sql, /INSERT INTO staff_password_reset_audit/);
+  const notificationWrites = known.batches[1];
+  assert.equal(notificationWrites.length, 1);
+  assert.match(notificationWrites[0].sql, /INSERT INTO staff_notification/);
+  assert.equal(notificationWrites[0].values[2], ADMIN_AUTH_ID);
   assert.equal(unknown.batches.length, 0);
+});
+
+test("reset request remains accepted and audited when optional Admin/Pastor notification fails", async () => {
+  const fixture = makeEnv({ notificationFailure: true });
+  const response = await worker.fetch(post(
+    "/api/v1/auth/password-reset-requests",
+    { email: "staff@example.test" },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(payload.ok, true);
+  assert.equal(fixture.batches.length, 2);
+  assert.equal(fixture.batches[0].length, 2);
+  assert.equal(fixture.batches[1].length, 1);
+  const failureAudit = fixture.statements.find((statement) =>
+    statement.kind === "run" && statement.sql.includes("'notification_failed'"));
+  assert.ok(failureAudit, "a notification failure must be recorded in the reset audit trail");
+  assert.equal(failureAudit.values[2], BRANCH_ID);
+  assert.match(failureAudit.values[3], /internal_notification_write_failed/);
+  assert.doesNotMatch(failureAudit.values[3], /staff@example\.test/);
+});
+
+test("primary reset-request persistence failure returns 503 and does not attempt notifications", async () => {
+  const fixture = makeEnv({ primaryFailure: true });
+  const response = await worker.fetch(post(
+    "/api/v1/auth/password-reset-requests",
+    { email: "staff@example.test" },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 503);
+  assert.equal(payload.error.code, "RESET_REQUEST_UNAVAILABLE");
+  assert.equal(fixture.batches.length, 1);
+  assert.equal(fixture.batches[0].length, 2);
 });
 
 test("public reset request validates input and rate-limits without writing", async () => {
