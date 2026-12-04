@@ -1289,7 +1289,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
                   <span>{query.trim() ? "Clear the search or try another first name." : "Add a contact to begin using profiles, notes, interaction history and follow-up tasks."}</span>
                   {canCreateContacts && !query.trim() && <button type="button" className="cmi-button cmi-button-primary" onClick={() => setShowContactForm(true)}><Plus size={14} />Add first contact</button>}
                 </div>}
-              </div>}</div>
+              </div>
               {contactsHasMore && <div className="cmi-load-more"><button className="cmi-button cmi-button-secondary" onClick={() => void loadMoreContacts()} disabled={loadingMore}>{loadingMore ? "Loading…" : "Load more contacts"}</button></div>}
             </>}
           </div>}
