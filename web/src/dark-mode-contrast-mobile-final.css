@@ -139,3 +139,70 @@ html[data-theme="dark"] .cmi-content :is(
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* Contact detail dialog: keep the information panel and every text level
+   readable in dark mode, including the read-only facts and edit form. */
+html[data-theme="dark"] .cmi-detail-dialog,
+html[data-theme="dark"] .cmi-detail-header,
+html[data-theme="dark"] .cmi-detail-scroll,
+html[data-theme="dark"] .cmi-detail-footer {
+  color: #F8FAFC !important;
+  background-color: #121212 !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+html[data-theme="dark"] .cmi-detail-section {
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+html[data-theme="dark"] .cmi-detail-heading .cmi-eyebrow,
+html[data-theme="dark"] .cmi-detail-section-heading .cmi-eyebrow {
+  color: #93C5FD !important;
+}
+html[data-theme="dark"] .cmi-detail-title,
+html[data-theme="dark"] .cmi-detail-section-heading h3,
+html[data-theme="dark"] .cmi-detail-facts dd,
+html[data-theme="dark"] .cmi-detail-form-footer,
+html[data-theme="dark"] .cmi-detail-form-footer small {
+  color: #F8FAFC !important;
+}
+html[data-theme="dark"] .cmi-detail-header [data-radix-dialog-description],
+html[data-theme="dark"] .cmi-detail-facts dt,
+html[data-theme="dark"] .cmi-detail-muted,
+html[data-theme="dark"] .cmi-detail-form label,
+html[data-theme="dark"] .cmi-detail-form-grid label {
+  color: rgba(248, 250, 252, 0.72) !important;
+}
+html[data-theme="dark"] .cmi-detail-facts,
+html[data-theme="dark"] .cmi-detail-facts > div,
+html[data-theme="dark"] .cmi-detail-form,
+html[data-theme="dark"] .cmi-detail-form-grid,
+html[data-theme="dark"] .cmi-detail-privacy,
+html[data-theme="dark"] .cmi-detail-notice,
+html[data-theme="dark"] .cmi-detail-next-action {
+  color: #F8FAFC !important;
+  background-color: #1A1A1A !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+html[data-theme="dark"] .cmi-detail-form input,
+html[data-theme="dark"] .cmi-detail-form select,
+html[data-theme="dark"] .cmi-detail-form textarea,
+html[data-theme="dark"] .cmi-detail-form-grid input,
+html[data-theme="dark"] .cmi-detail-form-grid select,
+html[data-theme="dark"] .cmi-detail-form-grid textarea {
+  color-scheme: dark;
+  color: #F8FAFC !important;
+  background-color: #121212 !important;
+  border-color: rgba(255, 255, 255, 0.2) !important;
+}
+html[data-theme="dark"] .cmi-detail-form input::placeholder,
+html[data-theme="dark"] .cmi-detail-form textarea::placeholder,
+html[data-theme="dark"] .cmi-detail-form-grid input::placeholder,
+html[data-theme="dark"] .cmi-detail-form-grid textarea::placeholder {
+  color: rgba(248, 250, 252, 0.55) !important;
+  opacity: 1;
+}
+html[data-theme="dark"] .cmi-detail-close {
+  color: #F8FAFC !important;
+  background-color: #242424 !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+}
