@@ -57,7 +57,7 @@ export const betterAuthRateLimitOptions = {
     // Match both the internal route path and the external basePath-qualified URL.
     "/get-session": false,
     "/api/auth/get-session": false,
-    "/sign-in/email": { window: 60, max: 5 },
+    "/sign-in/email": { window: 60, max: 10 },
     "/forget-password": { window: 60, max: 3 },
     "/reset-password": { window: 60, max: 5 },
   },
