@@ -205,7 +205,7 @@ try {
   try {
     // Use the accessible control contract rather than a retired layout class.
     // The login page was redesigned; its semantic label remains stable across layouts.
-    await page.getByLabel("Staff email address").waitFor({ state: "visible", timeout: 30_000 });
+    await page.getByLabel("Email address", { exact: true }).waitFor({ state: "visible", timeout: 30_000 });
     await page.getByLabel("Password", { exact: true }).waitFor({ state: "visible", timeout: 5_000 });
   } catch (cause) {
     const dom = await evaluateWithNavigationRetry(page, () => ({
@@ -275,7 +275,7 @@ try {
     { timeout: 30_000 },
   );
 
-  await page.getByLabel("Staff email address").fill(credentials.email);
+  await page.getByLabel("Email address", { exact: true }).fill(credentials.email);
   await page.getByLabel("Password", { exact: true }).fill(credentials.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
@@ -360,7 +360,7 @@ try {
     signOutResponse.status() === 200,
     `The browser sign-out request returned HTTP ${signOutResponse.status()} (${signOutDiagnostic}).`,
   );
-  await page.getByLabel("Staff email address").waitFor({ state: "visible", timeout: 20_000 });
+  await page.getByLabel("Email address", { exact: true }).waitFor({ state: "visible", timeout: 20_000 });
 
   const cookiesAfterSignOut = await context.cookies(baseUrl);
   assert(
