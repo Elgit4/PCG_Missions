@@ -24,7 +24,7 @@ test("Better Auth session polling bypasses D1 rate-limit writes while sensitive 
   assert.equal(config.storage, "database");
   assert.equal(config.customRules["/get-session"], false);
   assert.equal(config.customRules["/api/auth/get-session"], false);
-  assert.deepEqual(config.customRules["/sign-in/email"], { window: 60, max: 5 });
+  assert.deepEqual(config.customRules["/sign-in/email"], { window: 60, max: 10 });
   assert.deepEqual(config.customRules["/forget-password"], { window: 60, max: 3 });
   assert.deepEqual(config.customRules["/reset-password"], { window: 60, max: 5 });
 });
