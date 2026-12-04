@@ -753,7 +753,33 @@ if (adminTeamAssign.status !== 201 || adminTeamAssign.payload?.data?.team_id !==
 await new Promise((resolve) => setTimeout(resolve, 1250));
 const teamLeaderContacts = await api(teamLeaderCookie, "/api/v1/contacts?limit=50&offset=0");
 if (teamLeaderContacts.status !== 200 || !teamLeaderContacts.payload?.data?.some((contact) => contact.id === contactId)) {
-  throw new Error("Team Leader could not read a contact assigned to their active team.");
+  const teamLeaderContactScopeState = await d1(
+    `SELECT c.id AS contact_id, c.contact_status, c.branch_id,
+            ca.team_id AS active_assignment_team_id, ca.assignee_user_id,
+            ca.starts_at AS assignment_starts_at, ca.ends_at AS assignment_ends_at,
+            tm.membership_role, tm.starts_at AS membership_starts_at, tm.ends_at AS membership_ends_at,
+            tm.revoked_at AS membership_revoked_at, t.is_active AS team_is_active,
+            sp.account_status AS leader_account_status, sp.deactivated_at AS leader_deactivated_at
+       FROM contact c
+       LEFT JOIN contact_assignment ca ON ca.contact_id=c.id AND ca.branch_id=c.branch_id
+         AND ca.starts_at<=? AND (ca.ends_at IS NULL OR ca.ends_at>?)
+       LEFT JOIN staff_team_membership tm ON tm.team_id=ca.team_id AND tm.branch_id=ca.branch_id
+         AND tm.staff_profile_id=? AND tm.starts_at<=? AND (tm.ends_at IS NULL OR tm.ends_at>?)
+       LEFT JOIN team t ON t.id=ca.team_id AND t.branch_id=ca.branch_id
+       LEFT JOIN staff_profile sp ON sp.id=?
+      WHERE c.id=? AND c.branch_id=?`,
+    [new Date().toISOString(), new Date().toISOString(), teamLeader.profileId,
+     new Date().toISOString(), new Date().toISOString(), teamLeader.profileId, contactId, branchId],
+  );
+  console.log("TEAM_LEADER_CONTACT_READ_FAILURE", JSON.stringify({
+    status: teamLeaderContacts.status,
+    payload: teamLeaderContacts.payload,
+    expectedContactId: contactId,
+    returnedContactIds: teamLeaderContacts.payload?.data?.map((contact) => contact.id) ?? [],
+    scopeState: teamLeaderContactScopeState,
+  }));
+  throw new Error("Team Leader could not read a contact assigned to their active team: " +
+    teamLeaderContacts.status + " " + JSON.stringify(teamLeaderContacts.payload));
 }
 const crossTeamContactAssign = await api(teamLeaderCookie, `/api/v1/contacts/${contactId}/assign`, "POST", {
   team_id: outsideTeamId,
