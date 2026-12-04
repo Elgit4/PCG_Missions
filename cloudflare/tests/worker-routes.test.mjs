@@ -1515,7 +1515,10 @@ test("public password reset is non-enumerating and records only eligible active 
   };
   known.env.DB.batch = async (statements) => {
     writes.push(...statements.map((statement) => ({ sql: statement.sql, values: statement.values })));
-    return originalBatch(statements);
+    const results = await originalBatch(statements);
+    return results.length > 0
+      ? results
+      : statements.map(() => ({ success: true, meta: { changes: 1 } }));
   };
   const send = (env, email) => worker.fetch(new Request("https://worker.example/api/v1/auth/password-reset-requests", {
     method: "POST",
