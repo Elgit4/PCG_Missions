@@ -322,10 +322,25 @@ const provisionedStaffCookie = await signIn(
   { email: staffAccountEmail, password: staffAccountCreate.payload.temporary_password },
   "Newly provisioned temporary staff credential",
 );
-const provisionedStaffSession = await api(provisionedStaffCookie, "/api/v1/me");
-if (provisionedStaffSession.status !== 200 ||
-    provisionedStaffSession.payload?.data?.must_change_password !== true) {
-  throw new Error("The temporary password returned by staff account creation did not establish a forced-change session.");
+// First-login sessions deliberately have no active branch context until the
+// temporary password is changed. Do not send x-branch-id on this session read.
+const provisionedStaffSessionResponse = await fetchWithTimeout(workerUrl + "/api/v1/me", {
+  headers: { origin, cookie: provisionedStaffCookie },
+});
+const provisionedStaffSessionText = await provisionedStaffSessionResponse.text();
+let provisionedStaffSessionPayload;
+try {
+  provisionedStaffSessionPayload = provisionedStaffSessionText
+    ? JSON.parse(provisionedStaffSessionText)
+    : {};
+} catch {
+  provisionedStaffSessionPayload = { raw: provisionedStaffSessionText };
+}
+if (provisionedStaffSessionResponse.status !== 200 ||
+    provisionedStaffSessionPayload?.data?.must_change_password !== true ||
+    provisionedStaffSessionPayload?.data?.branches?.length !== 0) {
+  throw new Error("The temporary password returned by staff account creation did not establish a branch-neutral forced-change session: " +
+    provisionedStaffSessionResponse.status + " " + JSON.stringify(provisionedStaffSessionPayload?.error?.code ?? null));
 }
 const provisionedReplacementPassword = "PcgQa-Provisioned-" + randomBytes(18).toString("base64url") + "-9!aA";
 const provisionedPasswordChange = await api(provisionedStaffCookie, "/api/v1/auth/password/change", "POST", {
