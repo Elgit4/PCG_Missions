@@ -1,14 +1,13 @@
 # PCG Missions — Production readiness baseline
 
-> **Current checkpoint — 1 December 2026 (UTC):** PR [#222](https://github.com/Elgit4/PCG_Missions/pull/222) merged the retained product core, scope retirement, direct event attendance and preview-only Arkesel sandbox into `main` at 08:40 UTC. Its CMI frontend, CMI web and Cloudflare D1 Foundation checks passed. Read-only Cloudflare verification confirms preview D1 schema 52 with 52 migration records and the preview Worker deployed from the merged source at 08:41 UTC. The Pages preview is still the older 29 November feature-branch build (`b2f748e7`), so the current preview Worker and Pages artifact are not yet a verified matching pair. PR [#223](https://github.com/Elgit4/PCG_Missions/pull/223) fixes the authenticated acceptance harness to use direct attendance; Cloudflare D1 Foundation passed on its updated source. Full isolated schema-52 authenticated API/browser acceptance is running as [workflow 46618512659](https://github.com/Elgit4/PCG_Missions/actions/runs/46618512659), against the repaired direct-attendance harness and schema-compatible synthetic event fixtures. It must complete its Time Travel restore verification and scratch-database cleanup before it can be called passed.
+> **Verified production checkpoint — 4 December 2026 (23:40 UTC):** Read-only Cloudflare D1 queries confirm production schema 53 / 53 migration records in the EU primary region. Production Worker `pcg-missions-api-production` is version 27 and receives traffic. The production Cron trigger `*/15 * * * *` is registered; preview D1 is also schema 53 / 53 and preview has no Cron trigger. The frontend-only Pages release for PR [#282](https://github.com/Elgit4/PCG_Missions/pull/282) completed successfully in [run 47446475808](https://github.com/Elgit4/PCG_Missions/actions/runs/47446475808): 227 tests across 33 files, type-check, lint, build and production HTML/JavaScript/API-proxy/Worker-health checks all passed.
 
-> **Production remains gated and unchanged by this integration:** production D1 is schema 45 with 45 migration records. Production Worker and Pages have not been promoted to PR #222. The Pages production deployment control remains disabled and the guarded `DEPLOY-PRODUCTION` authorization has not been supplied. Cloudflare reports no deployed Cron schedules for either current Worker; scheduled reminders are not live. Live SMS, email and push dispatch remain disabled. Do not treat successful CI or a preview Worker deployment as production approval. Do not interpret CI success as release approval.
+> **Still not fully certified:** guarded backend workflow [run 47416321111](https://github.com/Elgit4/PCG_Missions/actions/runs/47416321111) passed owner/roster preflight, but its isolated schema-53 migration, authenticated six-role API/browser acceptance, Time Travel restore verification and scratch-database cleanup are still in progress. Cron registration is verified, but successful scheduled invocation and reminder delivery are not yet evidenced. SMS, email and push remain disabled. Do not treat a successful frontend deploy or schema count as proof of full production readiness.
 
-> **Historical checkpoint — 25 November 2026 (UTC):** The Cloudflare-only event-media path is merged and deployed to preview. The private EU Workers KV namespace is verified; CI, preview Worker deployment, schema 49, health and anonymous-boundary checks passed. Production D1 remains schema 45 with zero event records and zero flyer references; production has not been migrated or redeployed. Full authenticated acceptance, production-data restore rehearsal and the explicit `DEPLOY-PRODUCTION` authorization are still required before production cutover.\n\n> **Historical snapshot — 22 November 2026.** The infrastructure and workflow statements below describe the earlier initial cutover baseline; they do not establish readiness of the current release candidate. On 24 November, production remains at D1 schema 45 / Worker version 20. The latest schema-49 acceptance rehearsal stopped on Cloudflare D1 error 7500 before production changes. The current main branch has a new scheduled follow-up reminder candidate, but it has not been deployed to production or accepted against real migrated D1. Consult [OPERATIONS_RUNBOOK.md](./OPERATIONS_RUNBOOK.md) and [PRODUCTION_CUTOVER_READINESS_2026-11-24.md](../docs/PRODUCTION_CUTOVER_READINESS_2026-11-24.md) before any release action.
+> **Historical checkpoint — 25 November 2026 (UTC):** The Cloudflare-only event-media path was merged and deployed to preview. Production D1 was then schema 45. The old 22 November snapshots below are retained for audit history only and must not be used as current production state.
 
-
-**Verified:** 22 November 2026 (UTC)  
-**Status:** Live on Cloudflare; operational hardening and end-user acceptance remain in progress.
+**Current evidence date:** 4 December 2026 (UTC)  
+**Status:** Frontend release verified; backend end-to-end acceptance and operational proof remain in progress.
 
 ## Live infrastructure verified
 
@@ -17,50 +16,39 @@
 | Application | https://pcg-missions.pages.dev |
 | Cloudflare Pages project | `pcg-missions` |
 | Pages production branch | `main` (automatic production deployments disabled) |
-| Latest verified Pages deployment | existing canonical deployment `70252198-bd66-4cb0-9f54-a0dcb08abf73`; commit `de8d324902d59cfa00ea0f6296a215a98bc9611c`; successful stage; unchanged during schema 46 work |
+| Latest verified Pages deployment | Frontend-only production workflow [47446475808](https://github.com/Elgit4/PCG_Missions/actions/runs/47446475808) succeeded after PR #282; HTML, JavaScript bundles, same-origin API proxy and Worker health checks passed |
 | Pages API origin | `https://pcg-missions-api-production.pcg-missions-nonprod.workers.dev` |
-| API Worker | `pcg-missions-api-production`; latest deployed version receives 100% of Worker traffic |
+| API Worker | `pcg-missions-api-production`; version 27 is the latest listed version and receives production traffic |
 | Production D1 | `pcg-missions-production`; ID `2bbfb04f-9182-427d-b269-d050b8a9403f` |
 | D1 jurisdiction / primary region | EU / EEUR |
-| D1 schema | 45; 45 migration ledger entries |
+| D1 schema | 53; 53 migration ledger entries (read-only verified 4 Dec 2026) |
 | D1 tables | 90, as reported by Cloudflare |
 | Application environment marker | `production` |
 
-The initial Cloudflare production cutover workflow [45058057798](https://github.com/Elgit4/PCG_Missions/actions/runs/45058057798) completed successfully. All 19 operational steps passed, including tests, schema migration and promotion, staff credential import, Better Auth deployment, private media-secret verification, and Pages smoke checks.
+**Historical release evidence — 22 November 2026:** The initial Cloudflare production cutover workflow [45058057798](https://github.com/Elgit4/PCG_Missions/actions/runs/45058057798) completed successfully. Later frontend releases are tracked in the current checkpoint above.
 
-The latest frontend checks on commit `6359178` passed. Pages deployment `e1d26a7d` completed successfully from the configured production branch.
-
-## Release-control and preview update — 22 November 2026
+## Historical release-control and preview update — 22 November 2026
 
 - The Pages project now uses `main` as its production branch and has automatic production deployments disabled until the cutover is explicitly approved. Five queued production deployments from migration-branch commits were removed. The currently serving Pages deployment and production Worker were not redeployed.
 - The Pages project environment contains only `PCG_MISSIONS_API_ORIGIN`; the browser uses Better Auth through same-origin Cloudflare API routes. Private event-flyer storage uses the EU Cloudflare KV namespace.
 - Preview D1 is at schema 46 in the non-production environment, with six roles, 89 active capabilities and 140 role-capability grants. The preview Worker is deployed and passed the preview health and anonymous-boundary checks.
 - The schema 46 preview release includes the canonical report and event capability repair. The positive D1 lifecycle regression covers report submit/review, event registration/check-in and event closeout submit/review.
 - The isolated EU D1 Time Travel restore rehearsal passed: all 46 migrations were applied, a bookmark was captured, a post-bookmark probe was written, restore removed the probe while preserving schema 46 and the 46-row migration ledger, and the scratch database was deleted.
-- Production remains on D1 schema 45 with 128 role-capability grants. No schema 46 migration, production Worker deployment or production data restore has occurred. A current production Time Travel bookmark is available.
+- Production D1 is schema 53 with 53 migration-ledger rows (read-only verified 4 December 2026). The guarded release workflow remains the only route for further production migration/deployment.
 
 ## Identity and authorization baseline
 
-The production database currently contains:
-- One church and one active branch.
-- Three Better Auth users linked to three staff profiles and three credential accounts.
-- One effective role assignment: Admin/Pastor on the only active, role-assigned staff profile.
-- One Team Leader assignment remains attached to an inactive staff profile; it is not effective while that profile is inactive.
-- A second active staff profile has no active role assignment, still requires its first password change, and its 24-hour setup window has expired.
-- A third staff profile is inactive and also has an expired first-login setup window.
-- Six approved role definitions and 89 active capability catalogue entries.
-- One active Better Auth session at the time of the audit; no expired sessions were found.
-- No orphaned staff-to-auth identity links in the checked rows.
+A read-only production D1 query on 4 December 2026 found six staff profiles: two active and four inactive. Five role-assignment rows remain current by end-date, but only two assignments are attached to active profiles: Admin/Pastor and Field Worker. No active session rows were present at query time. These are aggregate counts only; no staff names, email addresses, password hashes or session tokens were inspected or published.
 
-The production database has the identity and capability foundation for all six roles. Catalogue entries are not the same as granted role capabilities; the live role-capability mappings remain the authority. Role grants are least-privilege and branch-scoped.
+The six-role catalogue is present, but the production roster does not currently demonstrate active operational use of all six roles. Capability catalogue entries are not equivalent to granted permissions. The Worker remains authoritative for role, branch, team, assignment and sensitive-record scope. The guarded acceptance run must prove all six role boundaries with synthetic accounts before the backend release can be certified.
 
 The browser uses same-origin Pages API routes and HttpOnly session cookies. Better Auth, staff identity, authorization and application data are served by the Cloudflare Worker and D1. Anonymous `/api/v1/me` requests are expected to return HTTP 401; the public session endpoint returns HTTP 200 with an empty session when signed out.
 
-These counts do not replace authenticated acceptance by staff members using each role.
+These aggregate counts do not replace authenticated acceptance by staff members using each role.
 
 ## Business data state
 
-The production database currently has one branch and no seeded business records in the following checked tables: contacts, follow-up tasks, events, ministry reports and announcements. This is a clean starting point, not evidence of a failed data import. No artificial visitor or pastoral records were inserted during this audit.
+A read-only production query on 4 December 2026 found one contact, zero follow-up tasks and zero Events. No record contents were read. These counts describe the current operational dataset only; they do not prove the complete contact/follow-up/event workflows have passed authenticated acceptance. No synthetic visitor or pastoral data was inserted into production.
 
 ## Runtime boundaries
 
@@ -98,15 +86,10 @@ The production database currently has one branch and no seeded business records 
 
 A green deployment, healthy endpoint or populated capability catalogue alone is not sufficient to close these gates.
 
-## Observed production API responses
+## Historical production API observations — 22 November 2026
 
-The production Worker telemetry query during this audit showed no failed Worker executions. It did show:
-- Two HTTP 409 responses for staff account deactivation attempts. The handler intentionally rejects conflicting or unsafe state changes; the precise UI scenario still needs authenticated acceptance.
-- Two HTTP 400 responses from the Follow-up list before the latest Pages release. The latest frontend correction removes the unsupported `branch_id` query parameter and sends branch context only in `X-Branch-Id`; recheck this route after the current release.
-- One HTTP 401 response from an unauthenticated staff-context request. This is the expected security boundary, not a service outage.
-
-Do not silence these responses in monitoring. Confirm the current UI no longer generates the Follow-up query error and that account-status conflicts are clearly explained to administrators.
+The earlier telemetry snapshot recorded two HTTP 409 staff-account deactivation conflicts, two HTTP 400 Follow-up list responses before the branch-context correction, and one expected HTTP 401 unauthenticated staff-context response. These observations are retained for traceability and are not a current telemetry report. Re-run the current API/Worker telemetry review before treating any of those counts as present-day behaviour.
 
 ## Go-live rule
 
-Keep SMS disabled. Pages automatic production deployments are disabled and the production branch is set to `main`; do not re-enable them or create a production Pages deployment until the cutover is explicitly approved. Do not run destructive D1 restores, delete audit records, remove storage secrets or retire Supabase media storage as part of a routine release. Production migrations must be forward-only, tested and applied by the guarded production deployment workflow. The current production D1 remains on schema 45. See [OPERATIONS_RUNBOOK.md](./OPERATIONS_RUNBOOK.md).
+Keep SMS, email and push disabled. Automatic Pages Git integration remains disabled; reviewed frontend-only changes may ship only through the dedicated frontend workflow with its complete checks and post-deploy verification. Worker releases, D1 migrations, production-data clone/restore and any production secret or credential changes must use the guarded production workflow and explicit owner authorization. Do not run destructive D1 restores, delete audit records or remove storage secrets as routine maintenance. Production D1 is schema 53 with 53 migration-ledger rows (read-only verified 4 December 2026). See [OPERATIONS_RUNBOOK.md](./OPERATIONS_RUNBOOK.md).

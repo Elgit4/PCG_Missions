@@ -1,11 +1,11 @@
 # PCG Missions — Cloudflare Runtime
 
-**Runtime snapshot:** 1 December 2026 (09:25 UTC)  
+**Runtime snapshot:** 4 December 2026 (23:40 UTC)  
 **Current scope authority:** [Document 49 — Owner-Directed Product Scope](../docs/49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md)
 
-> **Release checkpoint:** PR [#222](https://github.com/Elgit4/PCG_Missions/pull/222) merged the retained core, scope retirement, direct event attendance, and preview-only SMS sandbox into `main` at 08:40 UTC. Its frontend, web, and Cloudflare D1 Foundation checks passed. The preview Worker is deployed from the merged source and preview D1 has schema 52 / 52 migration records. The Pages preview is still an older 29 November build (`b2f748e7`), so the current Worker and Pages preview are **not yet a verified matching release pair**. PR [#223](https://github.com/Elgit4/PCG_Missions/pull/223) replaces the retired registration-based acceptance with direct attendance, removes retired registration fields from test fixtures, and wires the preview workflow to build/test the web app and deploy the Pages Functions gateway from the `web` project root. The full schema-52 authenticated API/browser rehearsal is running under [workflow 46618512659](https://github.com/Elgit4/PCG_Missions/actions/runs/46618512659); do not report it as passed until the pre-acceptance Time Travel restore and scratch-database cleanup both succeed.
+> **Production snapshot — 4 December 2026 (UTC):** Read-only Cloudflare verification confirms production D1 schema 53 with 53 migration-ledger rows, production Worker version 27 receiving traffic, and a registered `*/15 * * * *` Cron trigger. The isolated preview D1 is also schema 53 / 53 migrations and has no Cron trigger. The frontend-only Pages production release for PR [#282](https://github.com/Elgit4/PCG_Missions/pull/282) completed successfully in [run 47446475808](https://github.com/Elgit4/PCG_Missions/actions/runs/47446475808), including 227 tests across 33 files, type-check, lint, build and production HTML/JS/API-proxy/Worker-health checks.
 >
-> **Production remains unchanged:** production D1 is schema 45 / 45 migration records; the production Worker and Pages have not been promoted to PR #222. Automatic Pages production deployment is disabled, and the guarded `DEPLOY-PRODUCTION` workflow has not been authorized. SMS, email and push production dispatch remain disabled. Scheduled reminders are not live: Cloudflare currently reports no Cron schedules on the deployed preview or production Worker, despite a production Cron declaration in the source config.
+> **Remaining verification:** guarded backend release rehearsal [run 47416321111](https://github.com/Elgit4/PCG_Missions/actions/runs/47416321111) has passed owner/roster preflight but its isolated schema-53 migration and authenticated API/browser, Time Travel restore and scratch cleanup steps are still in progress. The registered production Cron trigger is confirmed, but a successful scheduled invocation and resulting reminder delivery have not been independently verified. SMS, email and push remain disabled; automatic Pages Git integration remains disabled and production deployment controls must not be bypassed.
 
 PCG Missions runs on Cloudflare Pages, a Cloudflare Worker, Cloudflare D1 and private Cloudflare Workers KV. Better Auth manages staff authentication. This is the active runtime reference; Supabase and Vercel deployment instructions in older documentation are historical.
 
@@ -13,19 +13,19 @@ PCG Missions runs on Cloudflare Pages, a Cloudflare Worker, Cloudflare D1 and pr
 
 | Component | Production | Isolated preview |
 |---|---|---|
-| Pages | `pcg-missions.pages.dev`; latest production deployment record `026ff1cf` is idle (25 Nov); latest successful canonical deployment `4090c3fb` is also from 25 Nov | `b2f748e7.pcg-missions.pages.dev` (29 Nov feature-branch build; not PR #222) |
+| Pages | `pcg-missions.pages.dev`; frontend-only production workflow [47446475808](https://github.com/Elgit4/PCG_Missions/actions/runs/47446475808) passed after PR #282 | Preview Pages origin and deployed artifact require a separate matching-pair verification |
 | Pages production branch | main; automatic production deployment disabled | Preview build currently older than the merged Worker |
-| API Worker | pcg-missions-api-production; not promoted to PR #222 | pcg-missions-api-preview; merged-source deployment at 08:41 UTC on 1 Dec |
+| API Worker | pcg-missions-api-production; version 27 receives traffic | pcg-missions-api-preview; schema 53 D1, no Cron schedule |
 | Authentication | Better Auth on Worker | Better Auth on Worker |
 | Database | pcg-missions-production | pcg-missions-migration-test |
 | D1 jurisdiction | EU | EU |
-| D1 schema verified read-only (1 Dec) | **45** | **52** |
-| Migration ledger verified read-only (1 Dec) | 45 migrations | 52 migrations |
-| Deployed Cron schedules (1 Dec) | **None reported** | **None reported** |
+| D1 schema verified read-only (4 Dec) | **53** | **53** |
+| Migration ledger verified read-only (4 Dec) | 53 migrations | 53 migrations |
+| Registered Cron schedules (4 Dec) | `*/15 * * * *` | **None** |
 
 Production and preview are separate environments. The production Worker is bound to production D1; the preview Worker uses isolated preview D1. Production Pages points to the production Worker, while preview Pages points to the preview Worker.
 
-The shared EU preview D1 is verified at schema 52 with all 52 migration records. Migration 0052 retires removed module capabilities while preserving catalogue rows and historical role grants. Production D1 remains at schema 45. Preserve the forward-only migration order; never force, reverse or manually skip a migration.
+The shared EU preview D1 and production D1 are both verified at schema 53 with 53 migration records. Migration 0052 retires removed module capabilities while preserving catalogue rows and historical role grants. The production Worker has a registered 15-minute Cron trigger; its execution and notification delivery still require scheduled-run evidence. Preserve the forward-only migration order; never force, reverse or manually skip a migration.
 
 Automatic Pages production deployment is disabled. The guarded production workflow controls the reviewed Worker/Pages release.
 
@@ -63,7 +63,7 @@ Private notifications are not church-wide announcements. Event date/time fields 
 
 ## Release and production safety
 
-Production D1 was checked read-only on 29 November 2026 and remains on schema 45. The production release workflow is forward-only and guarded. It performs environment/roster preflight, validates the current migration chain, requires successful isolated restore and authenticated acceptance checks, applies pending migrations, deploys the Worker/Pages and runs production smoke tests.
+Production D1 was checked read-only on 4 December 2026 and is at schema 53 with 53 migration-ledger rows. The production release workflow is forward-only and guarded. It performs environment/roster preflight, validates the current migration chain, requires successful isolated restore and authenticated acceptance checks, applies pending migrations, deploys the Worker/Pages and runs production smoke tests.
 
 The workflow requires the exact owner confirmation token for manual production release or the one-file production authorization marker on main. Do not dispatch it, create the marker or change production secrets as part of routine PR cleanup. Production promotion requires the exact owner authorization and all release gates.
 
