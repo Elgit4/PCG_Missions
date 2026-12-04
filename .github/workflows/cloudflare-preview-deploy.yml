@@ -2,7 +2,17 @@ name: PCG Missions Cloudflare Auth Preview Release
 
 on:
   workflow_dispatch:
-
+  push:
+    branches:
+      - main
+    paths:
+      - cloudflare/src/**
+      - cloudflare/migrations/**
+      - cloudflare/package.json
+      - cloudflare/package-lock.json
+      - cloudflare/wrangler.toml
+      - web/**
+      - .github/workflows/cloudflare-preview-deploy.yml
 
 permissions:
   contents: read
