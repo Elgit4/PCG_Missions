@@ -139,8 +139,8 @@ test("reset request remains accepted and audited when optional Admin/Pastor noti
     statement.kind === "run" && statement.sql.includes("'notification_failed'"));
   assert.ok(failureAudit, "a notification failure must be recorded in the reset audit trail");
   assert.equal(failureAudit.values[2], BRANCH_ID);
-  assert.match(failureAudit.values[4], /internal_notification_write_failed/);
-  assert.doesNotMatch(failureAudit.values[4], /staff@example\.test/);
+  assert.match(failureAudit.values[3], /internal_notification_write_failed/);
+  assert.doesNotMatch(failureAudit.values[3], /staff@example\.test/);
 });
 
 test("primary reset-request persistence failure returns 503 and does not attempt notifications", async () => {
