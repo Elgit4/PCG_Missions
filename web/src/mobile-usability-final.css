@@ -86,3 +86,77 @@
   .cmi-telegram-shell .cmi-mobile-nav,
   .cmi-telegram-shell .cmi-telegram-sidebar { transition-duration: .01ms !important; }
 }
+
+
+/* Light-theme overview contrast and a content-first empty contacts state. */
+html:not([data-theme="dark"]) .cmi-dashboard-hero {
+  color: #17263a;
+}
+html:not([data-theme="dark"]) .cmi-dashboard-hero h2 {
+  color: #17263a !important;
+}
+html:not([data-theme="dark"]) .cmi-dashboard-hero .cmi-dashboard-eyebrow {
+  color: #344f85 !important;
+}
+html:not([data-theme="dark"]) .cmi-dashboard-hero-copy > p:last-child {
+  color: #526477 !important;
+}
+html:not([data-theme="dark"]) .cmi-dashboard-hero-meta small {
+  color: #53657a !important;
+}
+html:not([data-theme="dark"]) .cmi-dashboard-hero-meta strong {
+  color: #17263a !important;
+}
+
+.cmi-table-wrap.has-contact-empty {
+  width: 100%;
+  min-width: 0;
+  overflow: visible;
+}
+.cmi-contact-empty {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  box-sizing: border-box;
+  margin: 0;
+  padding: clamp(18px, 3vw, 28px);
+  border: 1px dashed var(--cmi-border, #d6e1e8);
+  border-radius: 14px;
+  background: var(--cmi-surface, #fbfcfd);
+}
+.cmi-contact-empty strong {
+  max-width: 100%;
+  color: var(--cmi-text, #24384d);
+  font-size: clamp(13px, 1.5vw, 15px);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.cmi-contact-empty > span {
+  max-width: 62ch;
+  color: var(--cmi-muted, #647487);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.cmi-contact-empty .cmi-button {
+  min-height: 44px;
+  margin-top: 3px;
+}
+@media (max-width: 560px) {
+  .cmi-contact-empty {
+    gap: 10px;
+    padding: 17px 15px;
+    border-radius: 12px;
+  }
+  .cmi-contact-empty > span {
+    font-size: 12px;
+  }
+  .cmi-contact-empty .cmi-button {
+    width: 100%;
+    justify-content: center;
+  }
+}
