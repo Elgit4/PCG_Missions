@@ -943,9 +943,8 @@ async function createStaffAccount(request: Request, env: Env, requestId: string,
   const now = new Date();
   const createdAt = now.toISOString();
   const passwordExpiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
-  let authUserId = "";
   try {
-    authUserId = await createBetterAuthUserWithStatements(
+    await createBetterAuthUserWithStatements(
       env,
       { email, password: temporaryPassword, fullName },
       (userId) => [
