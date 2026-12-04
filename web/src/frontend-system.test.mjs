@@ -133,8 +133,9 @@ describe("PCG frontend system", () => {
   });
 
   it("keeps dark-mode contact and report card text readable and centres the card groups", () => {
-    expect(finalUiCss).toContain('html[data-theme="dark"] .cmi-content .cmi-contact-open');
-    expect(finalUiCss).toContain('html[data-theme="dark"] .cmi-content .ministry-report-card h4');
+    expect(finalUiCss).toContain('html[data-theme="dark"] .cmi-content :is(');
+    expect(finalUiCss).toContain('.cmi-contact-open, .cmi-contact-empty, .ministry-report-card');
+    expect(finalUiCss).toContain('.cmi-contact-open strong, .ministry-report-card h4');
     expect(finalUiCss).toContain('color: #F8FAFC !important');
     expect(finalUiCss).toContain('grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 520px))');
     expect(finalUiCss).toContain('justify-content: center');
