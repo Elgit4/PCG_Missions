@@ -96,9 +96,9 @@ jobs:
 
           [vars]
           APP_ENV = "non-production"
-          APP_ALLOWED_ORIGINS = "http://localhost:8787,http://localhost:8788"
+          APP_ALLOWED_ORIGINS = "http://localhost:8787,http://localhost:8788,http://127.0.0.1:8788"
           BETTER_AUTH_URL = "http://localhost:8787"
-          BETTER_AUTH_TRUSTED_ORIGINS = "http://localhost:8787,http://localhost:8788"
+          BETTER_AUTH_TRUSTED_ORIGINS = "http://localhost:8787,http://localhost:8788,http://127.0.0.1:8788"
           BETTER_AUTH_SECRET = "${AUTH_SECRET}"
 
           [[d1_databases]]
