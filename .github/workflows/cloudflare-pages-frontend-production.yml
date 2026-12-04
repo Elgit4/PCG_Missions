@@ -1,6 +1,7 @@
 # Trigger frontend-only production deployment for merged contact editing.
 # Reviewed frontend-only release workflow; push changes here to run the production validation and Pages deploy.
 # Release trigger: include the merged contact-information dark-mode contrast correction.
+# Release trigger: ship the accessible one-time staff credential handoff from PR #286.
 name: PCG Missions frontend-only production deploy
 
 on:
