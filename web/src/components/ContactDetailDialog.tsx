@@ -361,7 +361,18 @@ export function ContactDetailDialog({
                   </div>
                 </form>
               ) : loading ? <p className="cmi-detail-muted" role="status">Loading the latest authorised contact record…</p> : (
-                <dl className="cmi-detail-facts">              {!identityVisible && <p className="cmi-detail-privacy"><ShieldCheck size={14} />Phone and email are hidden because this account does not have identity-read permission.</p>}
+                <dl className="cmi-detail-facts">
+                  <div><dt>First name</dt><dd>{contact.first_name || "Not recorded"}</dd></div>
+                  <div><dt>Last name</dt><dd>{contact.last_name || "Not recorded"}</dd></div>
+                  <div><dt>Preferred name</dt><dd>{contact.preferred_name || "Not recorded"}</dd></div>
+                  <div><dt>Age range</dt><dd>{contact.age_range?.replaceAll("_", " ") || "Not recorded"}</dd></div>
+                  <div><dt>Preferred language</dt><dd>{contact.preferred_language || "Not recorded"}</dd></div>
+                  {identityVisible ? <>
+                    <div><dt>Phone</dt><dd>{contact.phone_e164 || "Not recorded"}</dd></div>
+                    <div><dt>Email</dt><dd>{contact.email_normalized || "Not recorded"}</dd></div>
+                  </> : <p className="cmi-detail-privacy"><ShieldCheck size={14} />Phone and email are hidden because this account does not have identity-read permission.</p>}
+                </dl>
+              )}
             </section>
 
             <section className="cmi-detail-section cmi-contact-responsibility">
