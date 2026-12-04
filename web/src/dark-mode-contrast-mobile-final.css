@@ -1,0 +1,141 @@
+/* Final dark-mode contrast and mobile alignment corrections.
+   This layer is imported last to override legacy light-surface declarations. */
+
+/* Contact and report surfaces must be charcoal when their typography is white.
+   Keep semantic status chips and coloured action buttons distinct. */
+html[data-theme="dark"] .cmi-content :is(
+  .cmi-contact-open, .cmi-contact-empty, .ministry-report-card,
+  .ministry-report-form, .ministry-report-history,
+  .ministry-report-metrics > div, .ministry-report-review
+) {
+  color: #F8FAFC !important;
+  background-color: #121212 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+html[data-theme="dark"] .cmi-content :is(
+  .cmi-contact-open strong, .ministry-report-card h4,
+  .ministry-report-metrics strong, .ministry-report-history h5,
+  .ministry-report-history-entry strong, .ministry-report-empty h3
+) {
+  color: #F8FAFC !important;
+}
+html[data-theme="dark"] .cmi-content :is(
+  .cmi-contact-open > span, .ministry-report-type,
+  .ministry-report-metrics span, .ministry-report-card p,
+  .ministry-report-history-entry time, .ministry-report-history-entry p,
+  .ministry-report-history > p, .ministry-report-review label small,
+  .ministry-report-empty, .ministry-report-loading
+) {
+  color: rgba(248, 250, 252, 0.72) !important;
+}
+
+/* Contact empty-state copy stays legible and centred. */
+html[data-theme="dark"] .cmi-content .cmi-contact-empty {
+  justify-items: center;
+  text-align: center;
+}
+html[data-theme="dark"] .cmi-content .cmi-contact-empty > span {
+  margin-inline: auto;
+}
+html[data-theme="dark"] .cmi-content .cmi-contact-empty .cmi-button {
+  justify-self: center;
+}
+
+/* Centre the report-card collection as a balanced group, including a lone card. */
+.ministry-report-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 520px));
+  justify-content: center;
+  justify-items: stretch;
+  align-items: stretch;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+}
+.ministry-report-card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 520px;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+/* Ensure report form controls do not retain white browser or legacy surfaces. */
+html[data-theme="dark"] .cmi-content :is(
+  .ministry-report-form-grid input, .ministry-report-form-grid select,
+  .ministry-report-count-grid input, .ministry-report-review textarea
+) {
+  color-scheme: dark;
+  color: #F8FAFC !important;
+  background-color: #121212 !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+}
+html[data-theme="dark"] .cmi-content :is(
+  .ministry-report-form-grid input, .ministry-report-form-grid select,
+  .ministry-report-count-grid input, .ministry-report-review textarea
+)::placeholder {
+  color: rgba(248, 250, 252, 0.55);
+  opacity: 1;
+}
+
+/* Keep report headings and actions from colliding at tablet/phone widths. */
+@media (max-width: 760px) {
+  .ministry-reports-header,
+  .ministry-report-list-heading,
+  .ministry-report-card-top,
+  .ministry-report-form-heading,
+  .ministry-report-form-footer {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+  .ministry-reports-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .ministry-reports-actions > button {
+    flex: 1 1 140px;
+    min-width: 0;
+    min-height: 44px;
+  }
+  .ministry-report-form,
+  .ministry-report-card {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: 16px;
+  }
+  .ministry-report-form-grid,
+  .ministry-report-count-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .ministry-report-wide {
+    grid-column: 1;
+  }
+  .ministry-report-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .ministry-report-form-footer {
+    align-items: stretch;
+  }
+  .ministry-report-form-footer > span {
+    max-width: none;
+  }
+  .ministry-report-form-footer button {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 380px) {
+  .ministry-report-card,
+  .ministry-report-form {
+    padding: 13px;
+  }
+  .ministry-report-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
