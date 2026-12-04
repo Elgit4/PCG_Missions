@@ -126,6 +126,30 @@ async function assertBluePrimaryAction(page, selector) {
   assert(result.iconForeground === null || result.iconForeground === "rgb(0, 0, 0)", "Primary blue action icon does not use the accessible black foreground.");
 }
 
+
+async function assertStaffLoginPrimaryAction(page) {
+  const result = await evaluateWithNavigationRetry(page, () => {
+    const element = document.querySelector(".pcg-auth-form button.pcg-auth-submit");
+    if (!element) return null;
+    const style = getComputedStyle(element);
+    return {
+      theme: document.documentElement.dataset.theme,
+      background: style.backgroundColor,
+      foreground: style.color,
+    };
+  });
+  assert(result !== null, "Staff login primary action did not render.");
+  // Dark mode follows the approved OLED/royal-blue system; light mode keeps
+  // its existing navy/white treatment for contrast.
+  const expected = result.theme === "dark"
+    ? { background: "rgb(59, 130, 246)", foreground: "rgb(0, 0, 0)" }
+    : { background: "rgb(23, 46, 75)", foreground: "rgb(255, 255, 255)" };
+  assert(
+    result.background === expected.background && result.foreground === expected.foreground,
+    "Staff login primary action does not match the approved theme-aware login palette: " + JSON.stringify(result),
+  );
+}
+
 async function assertMobileOverviewWorkspace(page) {
   // Assert the actual workspace heading, not a duplicate desktop navigation label.
   await page.getByRole("heading", { name: "Overview", exact: true })
@@ -203,9 +227,10 @@ try {
   // whether the issue is a React mount failure, a stuck bootstrap loader,
   // an asset/MIME error, or a misrouted local Pages request.
   try {
-    await page.locator('.staff-login-page-simple input[name="email"]')
-      .waitFor({ state: "visible", timeout: 30_000 });
-    await page.getByLabel("Staff email address").waitFor({ state: "visible", timeout: 5_000 });
+    // Use the accessible control contract rather than a retired layout class.
+    // The login page was redesigned; its semantic label remains stable across layouts.
+    await page.getByLabel("Email address", { exact: true }).waitFor({ state: "visible", timeout: 30_000 });
+    await page.getByLabel("Password", { exact: true }).waitFor({ state: "visible", timeout: 5_000 });
   } catch (cause) {
     const dom = await evaluateWithNavigationRetry(page, () => ({
       url: location.href,
@@ -263,7 +288,7 @@ try {
     })).slice(0, 20),
   }));
   console.log("BROWSER_LOGIN_CONTROL_DIAGNOSTICS " + JSON.stringify(loginControlDiagnostics));
-  await assertBluePrimaryAction(page, ".staff-login-auth-form button[type=\"submit\"]");
+  await assertStaffLoginPrimaryAction(page);
 
   const signInResponsePromise = page.waitForResponse(
     (response) => response.url().includes("/api/auth/sign-in/email") && response.request().method() === "POST",
@@ -274,7 +299,7 @@ try {
     { timeout: 30_000 },
   );
 
-  await page.getByLabel("Staff email address").fill(credentials.email);
+  await page.getByLabel("Email address", { exact: true }).fill(credentials.email);
   await page.getByLabel("Password", { exact: true }).fill(credentials.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
@@ -359,7 +384,7 @@ try {
     signOutResponse.status() === 200,
     `The browser sign-out request returned HTTP ${signOutResponse.status()} (${signOutDiagnostic}).`,
   );
-  await page.getByLabel("Staff email address").waitFor({ state: "visible", timeout: 20_000 });
+  await page.getByLabel("Email address", { exact: true }).waitFor({ state: "visible", timeout: 20_000 });
 
   const cookiesAfterSignOut = await context.cookies(baseUrl);
   assert(
