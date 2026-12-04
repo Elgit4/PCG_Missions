@@ -181,13 +181,13 @@ export function StaffLogin({
   );
 
   return (
-    <main className="pcg-auth">
+    <main className="pcg-auth" data-testid="staff-login-page-simple" aria-label="SECURE STAFF PORTAL">
       <div className="pcg-auth-toolbar">{themeToggle}</div>
       <div className="pcg-auth-center">
         <section className="pcg-auth-card" aria-labelledby="staff-login-title">
           <header className="pcg-auth-header">
             <span className="pcg-auth-crest"><img src="/logo.svg" alt="" width="60" height="68" /></span>
-            <p className="pcg-auth-brand">PCG Missions</p>
+            <p className="pcg-auth-brand" data-testid="staff-login-simple-brand">PCG Missions</p>
             <h1 id="staff-login-title">{title}</h1>
             <p className="pcg-auth-description">{description}</p>
           </header>
