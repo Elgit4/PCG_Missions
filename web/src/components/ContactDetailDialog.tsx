@@ -8,7 +8,9 @@ import {
   MessageSquareText,
   Phone,
   Plus,
+  Pencil,
   RefreshCw,
+  Save,
   ShieldCheck,
   X,
 } from "lucide-react";
@@ -19,6 +21,7 @@ import type {
   ContactInteractionCreateInput,
   ContactNote,
   ContactRecord,
+  ContactUpdateInput,
   StaffDirectoryEntry,
   TeamRecord,
   CmiApiClient,
@@ -32,6 +35,8 @@ interface ContactDetailDialogProps {
   contact: ContactRecord;
   api: CmiApiClient;
   canReadIdentity: boolean;
+  canUpdateContact: boolean;
+  canUpdateContactIdentity: boolean;
   canReadNotes: boolean;
   canCreateNotes: boolean;
   canRecordInteraction: boolean;
@@ -40,6 +45,7 @@ interface ContactDetailDialogProps {
   staffMembers: StaffDirectoryEntry[];
   teams: TeamRecord[];
   onCreateFollowUp: (contact: ContactRecord) => void;
+  onContactUpdated: (contact: ContactRecord) => void;
   onSessionExpired: () => void;
 }
 
@@ -80,6 +86,8 @@ export function ContactDetailDialog({
   contact: initialContact,
   api,
   canReadIdentity,
+  canUpdateContact,
+  canUpdateContactIdentity,
   canReadNotes,
   canCreateNotes,
   canRecordInteraction,
@@ -88,6 +96,7 @@ export function ContactDetailDialog({
   staffMembers,
   teams,
   onCreateFollowUp,
+  onContactUpdated,
   onSessionExpired,
 }: ContactDetailDialogProps) {
   const [contact, setContact] = useState(initialContact);
@@ -102,6 +111,8 @@ export function ContactDetailDialog({
   const [savingNote, setSavingNote] = useState(false);
   const [savingInteraction, setSavingInteraction] = useState(false);
   const [savingAssignment, setSavingAssignment] = useState(false);
+  const [editingContact, setEditingContact] = useState(false);
+  const [savingContact, setSavingContact] = useState(false);
   const [assignmentTarget, setAssignmentTarget] = useState("");
   const [assignmentReason, setAssignmentReason] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
@@ -170,6 +181,49 @@ export function ContactDetailDialog({
 
     return () => { current = false; };
   }, [api, branchId, canReadNotes, initialContact.id, onSessionExpired, open, refreshKey]);
+
+  const updateContact = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canUpdateContact || savingContact) return;
+    const form = new FormData(event.currentTarget);
+    const firstName = String(form.get("first_name") ?? "").trim();
+    const phone = canUpdateContactIdentity ? String(form.get("phone") ?? "").trim() : undefined;
+    const email = canUpdateContactIdentity ? String(form.get("email") ?? "").trim() : undefined;
+    if (!firstName) {
+      setActionError("Enter the contact's first name.");
+      return;
+    }
+    if (phone && !/^\+[1-9][0-9]{7,14}$/.test(phone)) {
+      setActionError("Enter the phone number in international E.164 format, for example +233241234567.");
+      return;
+    }
+    const input: ContactUpdateInput = {
+      first_name: firstName,
+      last_name: String(form.get("last_name") ?? "").trim() || null,
+      preferred_name: String(form.get("preferred_name") ?? "").trim() || null,
+      age_range: String(form.get("age_range") ?? "").trim() || null,
+      preferred_language: String(form.get("preferred_language") ?? "").trim() || null,
+      ...(canUpdateContactIdentity ? {
+        phone_e164: phone || null,
+        email_normalized: email || null,
+      } : {}),
+    };
+    setSavingContact(true);
+    setActionError("");
+    setNotice("");
+    try {
+      const result = await api.updateContact(branchId, contact.id, input);
+      setContact(result.data);
+      onContactUpdated(result.data);
+      setEditingContact(false);
+      setNotice("Contact details updated.");
+    } catch (error) {
+      if (error instanceof CmiApiError && error.status === 401) onSessionExpired();
+      setActionError(actionErrorMessage(error));
+    } finally {
+      setSavingContact(false);
+    }
+  };
 
   const createNote = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -266,6 +320,7 @@ export function ContactDetailDialog({
               </Dialog.Description>
             </div>
             <div className="cmi-detail-header-actions">
+              {canUpdateContact && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setEditingContact((value) => !value)} disabled={savingContact}><Pencil size={14} /> {editingContact ? "Cancel edit" : "Edit contact"}</button>}
               {canCreateFollowUp && <button type="button" className="cmi-button cmi-button-primary" onClick={() => onCreateFollowUp(contact)}><Plus size={14} /> Create follow-up</button>}
               <Dialog.Close asChild>
                 <button type="button" className="cmi-detail-close" aria-label="Close contact details"><X size={19} /></button>
@@ -285,18 +340,39 @@ export function ContactDetailDialog({
                   <RefreshCw size={14} /> Refresh
                 </button>
               </div>
-              {loading ? <p className="cmi-detail-muted" role="status">Loading the latest authorised contact record…</p> : (
+              {editingContact && canUpdateContact ? (
+                <form className="cmi-detail-form" onSubmit={updateContact}>
+                  <div className="cmi-detail-form-grid">
+                    <label>First name<input name="first_name" required maxLength={100} defaultValue={contact.first_name} /></label>
+                    <label>Last name<input name="last_name" maxLength={100} defaultValue={contact.last_name ?? ""} /></label>
+                    <label>Preferred name<input name="preferred_name" maxLength={100} defaultValue={contact.preferred_name ?? ""} /></label>
+                    <label>Age range<select name="age_range" defaultValue={contact.age_range ?? ""}><option value="">Not recorded</option><option value="under_18">Under 18</option><option value="18_24">18–24</option><option value="25_34">25–34</option><option value="35_44">35–44</option><option value="45_54">45–54</option><option value="55_64">55–64</option><option value="65_plus">65+</option><option value="prefer_not_to_say">Prefer not to say</option></select></label>
+                    <label>Preferred language<input name="preferred_language" maxLength={80} defaultValue={contact.preferred_language ?? ""} /></label>
+                    {canUpdateContactIdentity && <label>Phone number (E.164)<input name="phone" type="tel" inputMode="tel" placeholder="+233241234567" defaultValue={contact.phone_e164 ?? ""} /></label>}
+                    {canUpdateContactIdentity && <label className="cmi-detail-form-wide">Email address<input name="email" type="email" maxLength={254} defaultValue={contact.email_normalized ?? ""} /></label>}
+                  </div>
+                  {!canUpdateContactIdentity && <p className="cmi-detail-privacy"><ShieldCheck size={14} />Phone and email cannot be changed with this account's permissions.</p>}
+                  <div className="cmi-detail-form-footer">
+                    <small>Only ordinary contact details are editable here. Contact status, branch, assignments and history are protected.</small>
+                    <div className="cmi-detail-form-actions">
+                      <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setEditingContact(false)} disabled={savingContact}>Cancel</button>
+                      <button type="submit" className="cmi-button cmi-button-primary" disabled={savingContact || loading}><Save size={14} />{savingContact ? "Saving…" : "Save changes"}</button>
+                    </div>
+                  </div>
+                </form>
+              ) : loading ? <p className="cmi-detail-muted" role="status">Loading the latest authorised contact record…</p> : (
                 <dl className="cmi-detail-facts">
-                  <div><dt>Preferred name</dt><dd>{contact.preferred_name || "Not recorded"}</dd></div>
+                  <div><dt>First name</dt><dd>{contact.first_name || "Not recorded"}</dd></div>
                   <div><dt>Last name</dt><dd>{contact.last_name || "Not recorded"}</dd></div>
-                  <div><dt>Age range</dt><dd>{contact.age_range || "Not recorded"}</dd></div>
+                  <div><dt>Preferred name</dt><dd>{contact.preferred_name || "Not recorded"}</dd></div>
+                  <div><dt>Age range</dt><dd>{contact.age_range?.replaceAll("_", " ") || "Not recorded"}</dd></div>
                   <div><dt>Preferred language</dt><dd>{contact.preferred_language || "Not recorded"}</dd></div>
-                  <div><dt>Status</dt><dd><span className="cmi-detail-status">{contact.contact_status.replaceAll("_", " ")}</span></dd></div>
-                  <div><dt>Phone</dt><dd>{identityVisible ? (contact.phone_display || contact.phone_e164 || "Not recorded") : "Restricted"}</dd></div>
-                  <div><dt>Email</dt><dd>{identityVisible ? (contact.email_normalized || "Not recorded") : "Restricted"}</dd></div>
+                  {identityVisible ? <>
+                    <div><dt>Phone</dt><dd>{contact.phone_e164 || "Not recorded"}</dd></div>
+                    <div><dt>Email</dt><dd>{contact.email_normalized || "Not recorded"}</dd></div>
+                  </> : <p className="cmi-detail-privacy"><ShieldCheck size={14} />Phone and email are hidden because this account does not have identity-read permission.</p>}
                 </dl>
               )}
-              {!identityVisible && <p className="cmi-detail-privacy"><ShieldCheck size={14} />Phone and email are hidden because this account does not have identity-read permission.</p>}
             </section>
 
             <section className="cmi-detail-section cmi-contact-responsibility">
