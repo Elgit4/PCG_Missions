@@ -1,3 +1,4 @@
+# Reviewed frontend-only release workflow; push changes here to run the production validation and Pages deploy.
 name: PCG Missions frontend-only production deploy
 
 on:
