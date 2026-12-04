@@ -203,9 +203,10 @@ try {
   // whether the issue is a React mount failure, a stuck bootstrap loader,
   // an asset/MIME error, or a misrouted local Pages request.
   try {
-    await page.locator('.staff-login-page-simple input[name="email"]')
-      .waitFor({ state: "visible", timeout: 30_000 });
-    await page.getByLabel("Staff email address").waitFor({ state: "visible", timeout: 5_000 });
+    // Use the accessible control contract rather than a retired layout class.
+    // The login page was redesigned; its semantic label remains stable across layouts.
+    await page.getByLabel("Staff email address").waitFor({ state: "visible", timeout: 30_000 });
+    await page.getByLabel("Password", { exact: true }).waitFor({ state: "visible", timeout: 5_000 });
   } catch (cause) {
     const dom = await evaluateWithNavigationRetry(page, () => ({
       url: location.href,
