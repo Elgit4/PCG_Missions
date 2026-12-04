@@ -597,9 +597,23 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
       }
     } catch (error) {
       handleActionError(error);
-      setActionNotice(
-        "The create request may have reached the server even though its response was not received. Refresh the Staff list before retrying. If the account appears, use Forgot password and the Admin/Pastor Access requests approval flow to issue a fresh temporary password.",
-      );
+      if (error instanceof CmiApiError && error.code === "STAFF_EMAIL_ALREADY_IN_USE") {
+        setActionNotice(
+          "No second account was created. Refresh the Staff list and recover the existing account through the Admin/Pastor-approved password reset process.",
+        );
+        try {
+          const directory = await api.listStaffDirectory(branchId, { limit: 50, offset: 0 });
+          setStaffMembers(directory.data);
+        } catch {
+          // Keep the duplicate-account recovery guidance visible if the refresh fails.
+        }
+      } else if (!(error instanceof CmiApiError) || error.status === 0 || error.status >= 500) {
+        setActionNotice(
+          "The create request may have reached the server even though its response was not received. Refresh the Staff list before retrying. If the account appears, use Forgot password and the Admin/Pastor Access requests approval flow to issue a fresh temporary password.",
+        );
+      } else {
+        setActionNotice("");
+      }
     }
     finally {
       staffMutationInFlight.current = false;
