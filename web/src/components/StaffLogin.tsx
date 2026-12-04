@@ -1,12 +1,6 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import {
-  ArrowLeft,
-  Eye,
-  EyeOff,
-  KeyRound,
-  LockKeyhole,
-  ShieldCheck,
-} from "lucide-react";
+import { useEffect, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { AlertCircle, ArrowLeft, Check, CheckCircle2, Eye, EyeOff, LoaderCircle } from "lucide-react";
+import "./StaffLogin.css";
 
 export type StaffAuthView = "sign-in" | "forgot-password" | "recovery" | "change-password";
 
@@ -24,6 +18,8 @@ interface StaffLoginProps {
   onSetPassword: (password: string) => Promise<void>;
   onTestConnection: () => Promise<void>;
 }
+
+const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 
 export function StaffLogin({
   view,
@@ -45,6 +41,7 @@ export function StaffLogin({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState("");
+  const [capsLock, setCapsLock] = useState(false);
 
   useEffect(() => {
     setPassword("");
@@ -52,6 +49,7 @@ export function StaffLogin({
     setConfirmPassword("");
     setShowPassword(false);
     setLocalError("");
+    setCapsLock(false);
   }, [view]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -62,12 +60,20 @@ export function StaffLogin({
         setLocalError("Enter your staff email and password.");
         return;
       }
+      if (!isEmail(email)) {
+        setLocalError("Enter a valid email address.");
+        return;
+      }
       await onSignIn(email, password);
       return;
     }
     if (view === "forgot-password") {
       if (!email.trim()) {
         setLocalError("Enter the email address on your staff account.");
+        return;
+      }
+      if (!isEmail(email)) {
+        setLocalError("Enter a valid email address.");
         return;
       }
       await onRequestReset(email);
@@ -96,8 +102,7 @@ export function StaffLogin({
   const isPasswordSetup = view === "recovery" || view === "change-password";
   const debugMode = typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("debug") === "1";
-  const showConnectionDiagnostics = debugMode ||
-    Boolean(error || configurationError);
+  const showConnectionDiagnostics = debugMode || Boolean(error || configurationError);
   const passwordChecks = [
     { label: "At least 12 characters", valid: newPassword.length >= 12 },
     { label: "An uppercase letter", valid: /[A-Z]/.test(newPassword) },
@@ -107,226 +112,184 @@ export function StaffLogin({
   ];
   const passwordStrength = passwordChecks.filter((check) => check.valid).length;
   const title = view === "sign-in"
-    ? "Welcome back."
+    ? "Sign in"
     : view === "forgot-password"
-    ? "Get back into your account."
+    ? "Reset your password"
     : view === "recovery"
-    ? "Choose a new password."
-    : "Secure your administrator account.";
+    ? "Choose a new password"
+    : "Set your private password";
   const description = view === "sign-in"
-    ? "Sign in to continue to your ministry workspace."
+    ? "Use your staff account to continue."
     : view === "forgot-password"
-    ? "Submit your staff email. An authorised Admin/Pastor reviews the request before a temporary password is issued."
+    ? "An authorised Admin/Pastor reviews your request before a temporary password is issued."
     : view === "recovery"
-    ? "Your reset request has been approved. Choose a new password only you know."
-    : "Your temporary setup password has served its purpose. Replace it with your private password to unlock the workspace.";
+    ? "Your reset request has been approved. Choose a password only you know."
+    : "Replace your temporary password to unlock the workspace.";
+
+  const alertMessage = configurationError || localError || error;
+  const strengthLabel = newPassword.length === 0 ? "Not entered" : passwordStrength < 3 ? "Weak" : passwordStrength < 5 ? "Good" : "Strong";
+  const trackCapsLock = (event: KeyboardEvent<HTMLInputElement>) => setCapsLock(event.getModifierState("CapsLock"));
+  const goTo = (nextView: StaffAuthView) => {
+    setLocalError("");
+    onViewChange(nextView);
+  };
+
+  const passwordInput = (
+    id: string,
+    label: string,
+    value: string,
+    onChange: (next: string) => void,
+    autoComplete: "current-password" | "new-password",
+    withToggle: boolean,
+    labelAction?: ReactNode,
+  ) => (
+    <div className="pcg-auth-field">
+      <div className="pcg-auth-label-row">
+        <label htmlFor={id}>{label}</label>
+        {labelAction}
+      </div>
+      <div className="pcg-auth-control">
+        <input
+          id={id}
+          className={withToggle ? "pcg-auth-input pcg-auth-input-with-toggle" : "pcg-auth-input"}
+          type={showPassword ? "text" : "password"}
+          name={id}
+          autoComplete={autoComplete}
+          autoCapitalize="none"
+          spellCheck={false}
+          maxLength={128}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={trackCapsLock}
+          onKeyUp={trackCapsLock}
+          required
+          disabled={busy}
+        />
+        {withToggle && (
+          <button
+            type="button"
+            className="pcg-auth-toggle"
+            onClick={() => setShowPassword((shown) => !shown)}
+            aria-label={showPassword ? "Hide password" : "Show password"}
+            aria-controls={id}
+          >
+            {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+          </button>
+        )}
+      </div>
+    </div>
+  );
 
   return (
-    <main className="staff-login-page staff-login-page-simple">
-      <section className="staff-login-main" aria-labelledby="staff-login-title">
-        <div className="staff-login-simple-brand">
-          <span className="staff-login-brand-mark"><img src="/logo.svg" alt="" /></span>
-          <span className="staff-login-brand-copy"><strong>PCG MISSIONS</strong><small>STAFF WORKSPACE</small></span>
-        </div>
-        <div className="staff-login-form-wrap staff-login-auth-wrap">
-          <div className="staff-login-theme-row">{themeToggle}</div>
-          <div className="staff-login-security-label">
-            <LockKeyhole size={15} strokeWidth={2} />
-            <span>SECURE STAFF PORTAL</span>
-            <i>{isPasswordSetup ? "ACCOUNT SECURITY" : "STAFF ACCESS"}</i>
-          </div>
-
-          <header className="staff-login-heading">
-            <p className="staff-login-section-label">
-              {view === "sign-in" ? "SIGN IN" : view === "forgot-password" ? "ACCOUNT RECOVERY" : "PASSWORD SECURITY"}
-            </p>
-            <h2 id="staff-login-title">{title}</h2>
-            <p>{description}</p>
+    <main className="pcg-auth">
+      <div className="pcg-auth-toolbar">{themeToggle}</div>
+      <div className="pcg-auth-center">
+        <section className="pcg-auth-card" aria-labelledby="staff-login-title">
+          <header className="pcg-auth-header">
+            <span className="pcg-auth-crest"><img src="/logo.svg" alt="" width="60" height="68" /></span>
+            <p className="pcg-auth-brand">PCG Missions</p>
+            <h1 id="staff-login-title">{title}</h1>
+            <p className="pcg-auth-description">{description}</p>
           </header>
 
-          {(configurationError || error || localError) && (
-            <div className="staff-login-config-error" role="alert">
-              <ShieldCheck size={18} aria-hidden="true" />
-              <span>{configurationError || localError || error}</span>
+          {alertMessage && (
+            <div className="pcg-auth-message pcg-auth-error" role="alert">
+              <AlertCircle size={18} aria-hidden="true" />
+              <span>{alertMessage}</span>
             </div>
           )}
-          {notice && <div className="staff-login-auth-notice" role="status">{notice}</div>}
+          {notice && (
+            <div className="pcg-auth-message pcg-auth-notice" role="status">
+              <CheckCircle2 size={18} aria-hidden="true" />
+              <span>{notice}</span>
+            </div>
+          )}
 
-          <form className="staff-login-auth-form" onSubmit={(event) => void submit(event)}>
+          <form className="pcg-auth-form" noValidate aria-busy={busy} onSubmit={(event) => void submit(event)}>
             {view !== "change-password" && view !== "recovery" && (
-              <label className="staff-login-auth-field">
-                <span>Staff email address</span>
+              <div className="pcg-auth-field">
+                <div className="pcg-auth-label-row"><label htmlFor="email">Email address</label></div>
                 <input
+                  id="email"
+                  className="pcg-auth-input"
                   type="email"
                   name="email"
                   autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   inputMode="email"
+                  enterKeyHint={view === "sign-in" ? "next" : "send"}
                   maxLength={254}
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  placeholder="you@example.com"
                   required
                   disabled={busy}
                 />
-              </label>
+              </div>
             )}
 
-            {view === "sign-in" && (
-              <label className="staff-login-auth-field">
-                <span>Password</span>
-                <div className="staff-login-password-field">
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    name="password"
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    placeholder="Enter your password"
-                    required
-                    disabled={busy}
-                  />
-                  <button
-                    type="button"
-                    className="staff-login-password-toggle"
-                    onClick={() => setShowPassword((value) => !value)}
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                  >
-                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                  </button>
-                </div>
-              </label>
+            {view === "sign-in" && passwordInput(
+              "password", "Password", password, setPassword, "current-password", true,
+              <button type="button" className="pcg-auth-link" onClick={() => goTo("forgot-password")}>Forgot password?</button>,
             )}
 
             {isPasswordSetup && (
               <>
-                <label className="staff-login-auth-field">
-                  <span>New password</span>
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    name="new-password"
-                    autoComplete="new-password"
-                    minLength={12}
-                    value={newPassword}
-                    onChange={(event) => setNewPassword(event.target.value)}
-                    placeholder="Create a strong password"
-                    required
-                    disabled={busy}
-                  />
-                </label>
-                <label className="staff-login-auth-field">
-                  <span>Confirm new password</span>
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    name="confirm-password"
-                    autoComplete="new-password"
-                    minLength={12}
-                    value={confirmPassword}
-                    onChange={(event) => setConfirmPassword(event.target.value)}
-                    placeholder="Enter the password again"
-                    required
-                    disabled={busy}
-                  />
-                </label>
-                <p className="staff-login-password-hint">
-                  Use 12 or more characters, including uppercase and lowercase letters, a number and a symbol.
-                </p>
-                <div className="staff-login-password-strength" aria-live="polite">
-                  <div className="staff-login-password-strength-heading">
-                    <span>Password strength</span>
-                    <strong>{newPassword.length === 0 ? "Not entered" : passwordStrength < 3 ? "Weak" : passwordStrength < 5 ? "Good" : "Strong"}</strong>
+                {passwordInput("new-password", "New password", newPassword, setNewPassword, "new-password", true)}
+                {passwordInput("confirm-password", "Confirm new password", confirmPassword, setConfirmPassword, "new-password", false)}
+                <div className="pcg-auth-strength">
+                  <div className="pcg-auth-strength-heading">
+                    <span>Password strength</span><strong aria-live="polite">{strengthLabel}</strong>
                   </div>
-                  <div className="staff-login-password-strength-track" role="progressbar"
-                    aria-label="Password strength" aria-valuemin={0} aria-valuemax={5} aria-valuenow={passwordStrength}>
+                  <div className="pcg-auth-strength-track" role="progressbar" aria-label="Password strength" aria-valuemin={0} aria-valuemax={5} aria-valuenow={passwordStrength}>
                     <span style={{ width: String(passwordStrength * 20) + "%" }} />
                   </div>
                   <ul>
-                    {passwordChecks.map((check) => <li key={check.label} className={check.valid ? "valid" : ""}>
-                      <span aria-hidden="true">{check.valid ? "✓" : "○"}</span>{check.label}
-                    </li>)}
+                    {passwordChecks.map((check) => (
+                      <li key={check.label} className={check.valid ? "valid" : ""}>
+                        {check.valid ? <Check size={14} aria-hidden="true" /> : <i aria-hidden="true" />}
+                        {check.label}
+                      </li>
+                    ))}
                   </ul>
                 </div>
-                <button
-                  type="button"
-                  className="staff-login-inline-link staff-login-show-password"
-                  onClick={() => setShowPassword((value) => !value)}
-                >
-                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                  {showPassword ? "Hide passwords" : "Show passwords"}
-                </button>
               </>
             )}
 
-            <button
-              type="submit"
-              className="staff-login-submit"
-              disabled={busy}
-            >
-              {busy
-                ? "Please wait…"
-                : view === "sign-in"
-                ? "Sign in"
-                : view === "forgot-password"
-                ? "Send reset request"
-                : "Save new password"}
+            {capsLock && view !== "forgot-password" && <p className="pcg-auth-caps" role="status">Caps Lock is on.</p>}
+
+            <button type="submit" className="pcg-auth-submit" disabled={busy}>
+              {busy && <LoaderCircle className="pcg-auth-spinner" size={18} aria-hidden="true" />}
+              {busy ? "Please wait…" : view === "sign-in" ? "Sign in" : view === "forgot-password" ? "Send reset request" : "Save new password"}
             </button>
           </form>
 
+          {view !== "sign-in" && view !== "change-password" && (
+            <div className="pcg-auth-actions">
+              <button type="button" className="pcg-auth-link" onClick={() => goTo("sign-in")}><ArrowLeft size={16} aria-hidden="true" /> Back to sign in</button>
+            </div>
+          )}
 
-          <div className="staff-login-auth-bottom">
-            {view === "sign-in" && (
-              <button type="button" className="staff-login-inline-link" onClick={() => {
-                setLocalError("");
-                onViewChange("forgot-password");
-              }}>
-                Forgot password?
-              </button>
-            )}
-            {view === "sign-in" && showConnectionDiagnostics && (
-              <button
-                type="button"
-                className="staff-login-inline-link staff-login-debug-action"
-                disabled={busy}
-                onClick={() => void onTestConnection()}
-              >
-                Run connection diagnostics
-              </button>
-            )}
-            {view === "sign-in" && showConnectionDiagnostics && onRetryWorkspace && (
-              <button
-                type="button"
-                className="staff-login-inline-link"
-                disabled={busy}
-                onClick={() => void onRetryWorkspace()}
-              >
-                Retry workspace connection
-              </button>
-            )}
-            {view !== "sign-in" && view !== "change-password" && (
-              <button type="button" className="staff-login-inline-link" onClick={() => {
-                setLocalError("");
-                onViewChange("sign-in");
-              }}>
-                <ArrowLeft size={15} /> Back to sign in
-              </button>
-            )}
-            {view === "change-password" && (
-              <span className="staff-login-security-reminder">
-                <KeyRound size={14} /> Your administrator cannot see your new password.
-              </span>
-            )}
-          </div>
+          {view === "sign-in" && showConnectionDiagnostics && (
+            <div className="pcg-auth-actions">
+              <button type="button" className="pcg-auth-link" disabled={busy} onClick={() => void onTestConnection()}>Run connection diagnostics</button>
+              {onRetryWorkspace && <button type="button" className="pcg-auth-link" disabled={busy} onClick={() => void onRetryWorkspace()}>Retry workspace connection</button>}
+            </div>
+          )}
 
-          <div className="staff-login-support">
-            <span>{view === "sign-in" ? "First administrator access?" : "Need help accessing the portal?"}</span>
-            <p>{view === "sign-in" ? "If you do not yet have a staff account, contact an authorised church administrator to arrange access." : "Password reset requests are reviewed and recorded by an authorised church administrator before a temporary password is issued."}</p>
-          </div>
-        </div>
-
-        <footer className="staff-login-footer">
-          <a className="staff-login-visitor-link" href="/visit">Visit public site</a>
-          <span>PCG Missions</span><i aria-hidden="true">·</i><span>Powered by ElTech</span>
-        </footer>
-      </section>
+          <p className="pcg-auth-help">
+            {view === "sign-in"
+              ? "No staff account? Contact an authorised church administrator."
+              : view === "change-password"
+              ? "Your administrator cannot see your new password."
+              : "Need help? Contact an authorised church administrator."}
+          </p>
+        </section>
+      </div>
+      <footer className="pcg-auth-footer">
+        <a href="/visit">Visit public site</a>
+        <span>PCG Missions · Powered by ElTech</span>
+      </footer>
     </main>
   );
 }
