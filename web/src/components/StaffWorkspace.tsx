@@ -255,6 +255,8 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
   const canReadContacts = canOpenStaffPage(session, "Contacts", branchId);
   const canReadTasks = canOpenStaffPage(session, "Follow-up", branchId);
   const canCreateContacts = hasCapability(session, "contact.capture.create", branchId);
+  const canUpdateContacts = hasCapability(session, "contact.update.scoped", branchId);
+  const canUpdateContactIdentity = hasCapability(session, "contact.identity.update.scoped", branchId);
   const canReadContactNotes = hasCapability(session, "contact.note.read.scoped", branchId);
   const canCreateContactNotes = hasCapability(session, "contact.note.create", branchId);
   const canRecordContactInteraction = hasCapability(session, "contact.interaction.record", branchId);
@@ -1551,6 +1553,8 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
         contact={selectedContact}
         api={api}
         canReadIdentity={canReadIdentity}
+        canUpdateContact={canUpdateContacts}
+        canUpdateContactIdentity={canUpdateContactIdentity}
         canReadNotes={canReadContactNotes}
         canCreateNotes={canCreateContactNotes}
         canRecordInteraction={canRecordContactInteraction}
@@ -1566,6 +1570,10 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
           setPage("Follow-up");
           setShowTaskForm(true);
           setActionError("");
+        }}
+        onContactUpdated={(updatedContact) => {
+          setContacts((current) => current.map((item) => item.id === updatedContact.id ? updatedContact : item));
+          setSelectedContact(updatedContact);
         }}
         onSessionExpired={expireSession}
       /></Suspense>}
