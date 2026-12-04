@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/pages-production-asset-smoke.yml"
+      - ".github/production/DEPLOY-PRODUCTION-2026-12-03"
       - "web/**"
   workflow_dispatch:
 
