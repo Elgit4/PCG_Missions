@@ -137,22 +137,37 @@ export async function getAuthSession(env: AuthEnvironment, request: Request) {
   return createAuth(env).api.getSession({ headers: request.headers });
 }
 
-export async function createBetterAuthUser(
+export async function createBetterAuthUserWithStatements(
   env: AuthEnvironment,
   input: { email: string; password: string; fullName: string },
+  additionalStatements: (userId: string) => AuthStatement[] = () => [],
 ): Promise<string> {
   const userId = crypto.randomUUID();
   const now = Date.now();
   const email = input.email.trim().toLowerCase();
   const passwordHash = await bcryptHash(input.password, 12);
-  const results = await env.DB.batch([
+  const statements = [
     env.DB.prepare('INSERT INTO "user" (id,name,email,emailVerified,image,createdAt,updatedAt) VALUES (?,?,?,1,NULL,?,?)')
       .bind(userId, input.fullName.trim(), email, now, now),
     env.DB.prepare("INSERT INTO account (id,accountId,providerId,userId,password,createdAt,updatedAt) VALUES (?,?,'credential',?,?,?,?)")
       .bind(crypto.randomUUID(), userId, userId, passwordHash, now, now),
-  ]);
-  if (results.some((result) => !result.success || (result.meta?.changes ?? 0) !== 1)) throw new Error("BETTER_AUTH_USER_CREATE_FAILED");
+    ...additionalStatements(userId),
+  ];
+  // D1 batch executes transactionally. Identity, staff profile, role assignment
+  // and audit either all commit or all roll back; never leave an orphan identity.
+  const results = await env.DB.batch(statements);
+  if (results.length !== statements.length ||
+      results.some((result) => !result.success || (result.meta?.changes ?? 0) !== 1)) {
+    throw new Error("BETTER_AUTH_USER_PROVISIONING_BATCH_FAILED");
+  }
   return userId;
+}
+
+export async function createBetterAuthUser(
+  env: AuthEnvironment,
+  input: { email: string; password: string; fullName: string },
+): Promise<string> {
+  return createBetterAuthUserWithStatements(env, input);
 }
 
 export async function deleteBetterAuthUser(env: AuthEnvironment, userId: string): Promise<void> {
