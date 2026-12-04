@@ -53,7 +53,7 @@ function allowedOrigins(env: Env): Set<string> {
   for (const value of values) {
     try {
       const parsed = new URL(value);
-      if ((parsed.protocol === "https:" || parsed.hostname === "localhost") && parsed.origin === value.replace(/\/$/, "")) origins.add(parsed.origin);
+      if ((parsed.protocol === "https:" || parsed.hostname === "localhost" || (env.APP_ENV !== "production" && parsed.protocol === "http:" && parsed.hostname === "127.0.0.1")) && parsed.origin === value.replace(/\/$/, "")) origins.add(parsed.origin);
     } catch {
       // Ignore malformed configured origins; an empty allowlist fails closed.
     }
