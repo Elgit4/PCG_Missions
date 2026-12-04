@@ -6,6 +6,7 @@ const darkCss = readFileSync(new URL("./dark-mode-black.css", import.meta.url), 
 const layoutCss = readFileSync(new URL("./workspace-layout-polish.css", import.meta.url), "utf8");
 const publicCss = readFileSync(new URL("./components/PublicVisitorSite.css", import.meta.url), "utf8");
 const entry = readFileSync(new URL("./main.tsx", import.meta.url), "utf8");
+const finalUiCss = readFileSync(new URL("./light-mode-contrast-mobile-final.css", import.meta.url), "utf8");
 
 function token(block, name) {
   return block.match(new RegExp("--" + name + ":\\s*(#[0-9a-f]{6}|rgba?\\([^;]+\\))", "i"))?.[1] ?? null;
@@ -129,6 +130,23 @@ describe("PCG frontend system", () => {
     expect(css).not.toMatch(/purple|violet|#7c3aed|#8b5cf6|#6d28d9/i);
     expect(css).toContain('color-scheme: light');
     expect(darkCss).toContain('color-scheme: dark');
+  });
+
+  it("keeps light-mode contact and report card text readable and centres the card groups", () => {
+    expect(finalUiCss).toContain('html:not([data-theme="dark"]) .cmi-content .cmi-contact-open');
+    expect(finalUiCss).toContain('html:not([data-theme="dark"]) .cmi-content .ministry-report-card h4');
+    expect(finalUiCss).toContain('color: var(--cmi-ink, #0F172A) !important');
+    expect(finalUiCss).toContain('grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 520px))');
+    expect(finalUiCss).toContain('justify-content: center');
+    expect(finalUiCss).toContain('.cmi-contact-empty');
+  });
+
+  it("keeps report forms and cards aligned on narrow mobile screens", () => {
+    expect(finalUiCss).toContain('@media (max-width: 760px)');
+    expect(finalUiCss).toContain('grid-template-columns: minmax(0, 1fr)');
+    expect(finalUiCss).toContain('min-height: 44px');
+    expect(entry).toContain('import "./light-mode-contrast-mobile-final.css";');
+    expect(entry.indexOf('import "./light-mode-contrast-mobile-final.css";')).toBeGreaterThan(entry.indexOf('import "./mobile-more-menu-polish.css";'));
   });
 
   it("respects reduced-motion settings and visible keyboard focus", () => {
