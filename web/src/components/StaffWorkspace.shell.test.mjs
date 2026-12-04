@@ -7,6 +7,7 @@ const contactDetail = readFileSync(new URL('./ContactDetailDialog.tsx', import.m
 const theme = readFileSync(new URL('../lib/theme.tsx', import.meta.url), 'utf8');
 const styles = readFileSync(new URL('../../production.css', import.meta.url), 'utf8');
 const sidebarRedesignStyles = readFileSync(new URL('../sidebar-redesign.css', import.meta.url), 'utf8');
+const mobileUsabilityStyles = readFileSync(new URL('../mobile-usability-final.css', import.meta.url), 'utf8');
 
 describe('staff workspace shell layout contract', () => {
   it('keeps the attribution in the desktop sidebar and out of the page footer', () => {
@@ -244,5 +245,23 @@ describe('mobile More menu account actions', () => {
     expect(moreMenu).toContain('onClick={() => void signOut()} disabled={signingOut}');
     expect(moreMenu).toContain('Sign out');
     expect(workspace).toContain('mobilePrimaryPages.length + 1');
+  });
+});
+
+
+describe('contact record responsive layout', () => {
+  it('keeps contact fields in readable horizontal label/value rows on phones', () => {
+    expect(mobileUsabilityStyles).toContain('.cmi-content .cmi-table tbody tr');
+    expect(mobileUsabilityStyles).toContain('grid-template-columns: minmax(0, 1fr)');
+    expect(mobileUsabilityStyles).toContain('grid-template-columns: 92px minmax(0, 1fr)');
+    expect(mobileUsabilityStyles).toContain('overflow-wrap: break-word');
+    expect(mobileUsabilityStyles).toContain('font-size: 15px !important');
+  });
+
+  it('prevents the contact detail title and actions from colliding on narrow screens', () => {
+    expect(mobileUsabilityStyles).toContain('.cmi-detail-header-actions');
+    expect(mobileUsabilityStyles).toContain('flex-wrap: wrap');
+    expect(mobileUsabilityStyles).toContain('max-width: 180px');
+    expect(mobileUsabilityStyles).toContain('@media (max-width: 360px)');
   });
 });
