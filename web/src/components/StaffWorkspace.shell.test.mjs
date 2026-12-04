@@ -93,6 +93,8 @@ it('uses a one-time private credential handoff and never emails staff invitation
   expect(workspace).toContain('setCredentialHandoff(null)');
   expect(workspace).toContain('Clipboard access is unavailable');
   expect(workspace).toContain('role="status"');
+  expect(styles).toMatch(/\.cmi-credential-dialog\s*\{[^}]*position:\s*fixed/s);
+  expect(styles).toContain('bottom: 10px');
 });
 
 it('handles password-reset approval when notification delivery fails', () => {
