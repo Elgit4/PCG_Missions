@@ -132,7 +132,7 @@ describe("PCG frontend system", () => {
     expect(darkCss).toContain('color-scheme: dark');
   });
 
-  it("keeps light-mode contact and report card text readable and centres the card groups", () => {
+  it("keeps dark-mode contact and report card text readable and centres the card groups", () => {
     expect(finalUiCss).toContain('html[data-theme="dark"] .cmi-content .cmi-contact-open');
     expect(finalUiCss).toContain('html[data-theme="dark"] .cmi-content .ministry-report-card h4');
     expect(finalUiCss).toContain('color: #F8FAFC !important');
