@@ -140,7 +140,7 @@ async function assertStaffLoginPrimaryAction(page) {
   });
   assert(result !== null, "Staff login primary action did not render.");
   const expected = result.theme === "dark"
-    ? { background: "rgb(219, 231, 245)", foreground: "rgb(16, 28, 44)" }
+    ? { background: "rgb(59, 130, 246)", foreground: "rgb(0, 0, 0)" }
     : { background: "rgb(23, 46, 75)", foreground: "rgb(255, 255, 255)" };
   assert(
     result.background === expected.background && result.foreground === expected.foreground,
