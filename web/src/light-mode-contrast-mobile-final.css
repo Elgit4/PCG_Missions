@@ -24,6 +24,18 @@ html:not([data-theme="dark"]) .cmi-content .ministry-report-card p {
   color: var(--cmi-copy, #475569);
 }
 
+/* Centre the contact empty/report card content rather than pinning it to the left edge. */
+html:not([data-theme="dark"]) .cmi-content .cmi-contact-empty {
+  justify-items: center;
+  text-align: center;
+}
+html:not([data-theme="dark"]) .cmi-content .cmi-contact-empty > span {
+  margin-inline: auto;
+}
+html:not([data-theme="dark"]) .cmi-content .cmi-contact-empty .cmi-button {
+  justify-self: center;
+}
+
 /* Centre the report-card collection as a balanced group, including a lone card. */
 .ministry-report-cards {
   display: grid;
