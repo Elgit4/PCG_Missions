@@ -60,41 +60,30 @@ async function evaluateWithNavigationRetry(page, pageFunction, argument = undefi
   throw lastError ?? new Error("Page evaluation did not stabilize after navigation retries.");
 }
 
-async function waitForStablePageNavigation(page, diagnostics, timeoutMs = 30_000, quietMs = 1_000) {
-  // On first install the PWA worker calls clients.claim() and then navigates
-  // the current tab. Wait for control to be established before measuring the
-  // quiet navigation window, so the test cannot race that activation reload.
-  await page.waitForFunction(
-    () => !("serviceWorker" in navigator) || Boolean(navigator.serviceWorker.controller),
-    undefined,
-    { timeout: 10_000 },
-  ).catch(() => undefined);
-
+async function waitForStablePageNavigation(page, diagnostics, timeoutMs = 10_000, quietMs = 500) {
+  // Browser acceptance deliberately blocks service workers. The local Pages
+  // harness is an online UI/API test, not an offline-cache test; allowing the
+  // PWA activation handler to navigate the tab makes this test depend on
+  // browser-specific service-worker lifecycle timing rather than app behavior.
+  await page.waitForLoadState("load", { timeout: timeoutMs });
   const deadline = Date.now() + timeoutMs;
   let lastNavigationCount = diagnostics.navigations.length;
   let stableSince = Date.now();
 
   while (Date.now() < deadline) {
-    await page.waitForLoadState("load", { timeout: 2_000 }).catch(() => undefined);
-    const state = await evaluateWithNavigationRetry(page, () => ({
-      readyState: document.readyState,
-      hasLoginForm: Boolean(document.querySelector('.staff-login-page-simple input[name="email"]')),
-    })).catch(() => ({ readyState: "loading", hasLoginForm: false }));
-
+    const state = await evaluateWithNavigationRetry(page, () => document.readyState)
+      .catch(() => "loading");
     const navigationCount = diagnostics.navigations.length;
     if (navigationCount !== lastNavigationCount) {
       lastNavigationCount = navigationCount;
       stableSince = Date.now();
     }
-
-    if (state.readyState === "complete" && Date.now() - stableSince >= quietMs) {
-      return;
-    }
+    if (state === "complete" && Date.now() - stableSince >= quietMs) return;
     await page.waitForTimeout(100);
   }
 
   throw new Error(
-    "The Pages document did not settle after its initial/service-worker navigation. "
+    "The Pages document did not settle after its initial navigation. "
     + "Main-frame navigations observed: " + diagnostics.navigations.length,
   );
 }
@@ -161,6 +150,7 @@ try {
   const context = await browser.newContext({
     viewport: { width: 414, height: 896 },
     deviceScaleFactor: 2,
+    serviceWorkers: "block",
   });
   await context.addInitScript(() => {
     try { localStorage.setItem("pcg-missions-theme", "dark"); } catch { /* Browser storage may be restricted. */ }
@@ -398,7 +388,7 @@ try {
   const publicDesktopOverflow = await evaluateWithNavigationRetry(page, () => document.documentElement.scrollWidth > window.innerWidth);
   assert(!publicDesktopOverflow, "The public visitor page has horizontal overflow on desktop.");
 
-  assert(pageErrors.length === 0, "The authenticated/public browser flow raised page errors: " + pageErrors.join(" | "));
+  assert(diagnostics.pageErrors.length === 0, "The authenticated/public browser flow raised page errors: " + diagnostics.pageErrors.join(" | "));
 
   console.log("BROWSER_UNIFIED_DARK_LIGHT_THEME_PUBLIC_STAFF_RESPONSIVE_SESSION_AND_LOGOUT_PASSED");
   await context.close();
