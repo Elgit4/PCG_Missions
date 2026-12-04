@@ -585,10 +585,21 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
       } else {
         setActionNotice(`The staff account for ${result.data.email} was created, but the one-time credential was not returned. Do not create it again. Contact the system administrator before attempting another account creation.`);
       }
-      const directory = await api.listStaffDirectory(branchId, { limit: 50, offset: 0 });
-      setStaffMembers(directory.data);
+      // Credential delivery is the primary result. Directory refresh is secondary:
+      // a failed refresh must never turn a successful create into an apparent failure.
+      try {
+        const directory = await api.listStaffDirectory(branchId, { limit: 50, offset: 0 });
+        setStaffMembers(directory.data);
+      } catch {
+        setActionNotice((current) =>
+          current + " The account was created, but the staff list could not refresh. Refresh the list manually; do not create the account again.",
+        );
+      }
     } catch (error) {
       handleActionError(error);
+      setActionNotice(
+        "The create request may have reached the server even though its response was not received. Refresh the Staff list before retrying. If the account appears, use Forgot password and the Admin/Pastor Access requests approval flow to issue a fresh temporary password.",
+      );
     }
     finally {
       staffMutationInFlight.current = false;

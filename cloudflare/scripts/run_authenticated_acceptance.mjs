@@ -318,6 +318,44 @@ if (Number(rejectedStaffIdentity[0]?.count) !== 0) {
 }
 console.log("STAFF_ACCOUNT_EMAIL_VALIDATION_AND_PROVISIONING_PASSED");
 
+const provisionedStaffCookie = await signIn(
+  { email: staffAccountEmail, password: staffAccountCreate.payload.temporary_password },
+  "Newly provisioned temporary staff credential",
+);
+const provisionedStaffSession = await api(provisionedStaffCookie, "/api/v1/me");
+if (provisionedStaffSession.status !== 200 ||
+    provisionedStaffSession.payload?.data?.must_change_password !== true) {
+  throw new Error("The temporary password returned by staff account creation did not establish a forced-change session.");
+}
+const provisionedReplacementPassword = "PcgQa-Provisioned-" + randomBytes(18).toString("base64url") + "-9!aA";
+const provisionedPasswordChange = await api(provisionedStaffCookie, "/api/v1/auth/password/change", "POST", {
+  password: provisionedReplacementPassword,
+});
+if (provisionedPasswordChange.status !== 200 ||
+    provisionedPasswordChange.payload?.data?.password_changed !== true ||
+    provisionedPasswordChange.payload?.data?.must_change_password !== false) {
+  throw new Error("The newly provisioned staff account could not complete its forced password change.");
+}
+await waitForSignInRateLimitSlot();
+const provisionedOldPasswordAttempt = await fetchWithTimeout(workerUrl + "/api/auth/sign-in/email", {
+  method: "POST",
+  headers: { origin, "content-type": "application/json" },
+  body: JSON.stringify({ email: staffAccountEmail, password: staffAccountCreate.payload.temporary_password, rememberMe: false }),
+});
+if (provisionedOldPasswordAttempt.status !== 401) {
+  throw new Error("The one-time temporary password remained valid after the forced password change: " + provisionedOldPasswordAttempt.status);
+}
+const provisionedReplacementCookie = await signIn(
+  { email: staffAccountEmail, password: provisionedReplacementPassword },
+  "Provisioned staff replacement password",
+);
+const provisionedReplacementSession = await api(provisionedReplacementCookie, "/api/v1/me");
+if (provisionedReplacementSession.status !== 200 || provisionedReplacementSession.payload?.ok !== true) {
+  throw new Error("The provisioned staff account could not sign in using its replacement password.");
+}
+console.log("STAFF_ACCOUNT_TEMPORARY_PASSWORD_SIGNIN_AND_FORCED_CHANGE_PASSED");
+
+
 
 const flyerStart = new Date(Date.now() + 24 * 60 * 60_000).toISOString();
 const flyerEnd = new Date(Date.now() + 25 * 60 * 60_000).toISOString();
