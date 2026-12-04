@@ -2,7 +2,7 @@
 
 > **Verified production checkpoint — 4 December 2026 (23:40 UTC):** Read-only Cloudflare D1 queries confirm production schema 53 / 53 migration records in the EU primary region. Production Worker `pcg-missions-api-production` is version 27 and receives traffic. The production Cron trigger `*/15 * * * *` is registered; preview D1 is also schema 53 / 53 and preview has no Cron trigger. The frontend-only Pages release for PR [#282](https://github.com/Elgit4/PCG_Missions/pull/282) completed successfully in [run 47446475808](https://github.com/Elgit4/PCG_Missions/actions/runs/47446475808): 227 tests across 33 files, type-check, lint, build and production HTML/JavaScript/API-proxy/Worker-health checks all passed.
 
-> **Still not fully certified:** guarded backend workflow [run 47416321111](https://github.com/Elgit4/PCG_Missions/actions/runs/47416321111) passed owner/roster preflight, but its isolated schema-53 migration, authenticated six-role API/browser acceptance, Time Travel restore verification and scratch-database cleanup are still in progress. Cron registration is verified, but successful scheduled invocation and reminder delivery are not yet evidenced. SMS, email and push remain disabled. Do not treat a successful frontend deploy or schema count as proof of full production readiness.
+> **Still not fully certified:** guarded backend workflow [run 47416321111](https://github.com/Elgit4/PCG_Missions/actions/runs/47416321111) passed owner/roster preflight, but its isolated schema-53 migration, authenticated six-role API/browser acceptance, Time Travel restore verification and scratch-database cleanup are still in progress. Cloudflare telemetry confirms 96 successful production scheduled invocations in the preceding 24 hours, with no recorded handler failures. All reported zero due tasks and zero notifications created because production currently has no follow-up tasks. Handler execution is verified; end-to-end notification creation and inbox visibility still require a synthetic due-task acceptance test in isolated preview. SMS, email and push remain disabled. Do not treat a successful frontend deploy or schema count as proof of full production readiness.
 
 > **Historical checkpoint — 25 November 2026 (UTC):** The Cloudflare-only event-media path was merged and deployed to preview. Production D1 was then schema 45. The old 22 November snapshots below are retained for audit history only and must not be used as current production state.
 
@@ -65,7 +65,7 @@ A read-only production query on 4 December 2026 found one contact, zero follow-u
 ### Verified
 
 - Production Pages deployment and API routing are live.
-- Production Worker is deployed and attached to the production D1 database.
+- Production Worker is deployed and attached to the production D1 database; the 15-minute scheduled handler had 96 successful invocations in the preceding 24 hours with no observed handler failures. No due tasks existed, so notification creation/delivery remains untested.
 - D1 environment marker, migration ledger, EU jurisdiction and primary region are verified.
 - Better Auth production configuration and secret bindings are present on the Worker; the private event-storage key is present as a Worker secret.
 - The initial cutover workflow passed production health, anonymous-auth boundary, session endpoint and CORS checks.
@@ -81,7 +81,7 @@ A read-only production query on 4 December 2026 found one contact, zero follow-u
 5. **Backup/restore:** the isolated EU schema 46 D1 Time Travel restore rehearsal passed and the production database has a current bookmark. A production-data restore has not been rehearsed. Establish an independently retained backup and test the recovery procedure against a safe production clone before relying on the system for irreplaceable ministry records.
 6. **Privacy and governance:** approve the church's privacy notice, data-controller contact, lawful purposes, retention/deletion schedule, pastoral-record access policy and incident-response contact before importing real visitor or sensitive pastoral information.
 7. **Security review:** complete authenticated negative tests across all six roles, branch isolation, team/assignee scope, sensitive prayer/care access, session expiry and rate limiting. Review MFA requirements and require stronger authentication for high-risk administrative access where supported.
-8. **Monitoring:** keep production Pages/Worker health, authentication-boundary checks and release alerts active. Monitor application HTTP errors separately from Worker runtime exceptions.
+8. **Monitoring:** keep production Pages/Worker health, authentication-boundary checks and release alerts active. Monitor application HTTP errors separately from Worker runtime exceptions. The scheduled handler is executing successfully; add an isolated synthetic due-task test to prove notification creation, deduplication and recipient inbox visibility.
 9. **External service retirement:** verify that no production runtime, workflow or Pages configuration depends on Supabase. Historical migration scripts and archived documentation are not runtime dependencies.
 
 A green deployment, healthy endpoint or populated capability catalogue alone is not sufficient to close these gates.
