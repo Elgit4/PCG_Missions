@@ -89,6 +89,27 @@ test("rejects an untrusted browser origin without reflecting it", async () => {
   assert.equal(calls.length, 0);
 });
 
+test("allows the isolated loopback Pages origin only in non-production", async () => {
+  const { env, calls } = fakeEnv();
+  const loopbackOrigin = "http://127.0.0.1:8788";
+  env.APP_ALLOWED_ORIGINS = `https://preview.example,${loopbackOrigin}`;
+  env.BETTER_AUTH_TRUSTED_ORIGINS = `https://preview.example,${loopbackOrigin}`;
+
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/health", {
+    headers: { Origin: loopbackOrigin },
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), loopbackOrigin);
+  assert.equal(calls.length, 1);
+
+  env.APP_ENV = "production";
+  const productionResponse = await worker.fetch(new Request("https://worker.example/api/v1/health", {
+    headers: { Origin: loopbackOrigin },
+  }), env);
+  assert.equal(productionResponse.status, 403);
+  assert.equal((await productionResponse.json()).error.code, "ORIGIN_NOT_ALLOWED");
+});
+
 test("allows the exact dedicated Arkesel Pages preview origin in the configured preview allow-list", async () => {
   const { env, calls } = fakeEnv();
   const previewOrigin = "https://b2f748e7.pcg-missions.pages.dev";
