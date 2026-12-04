@@ -1280,12 +1280,15 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
               <p className="cmi-field-wide cmi-scope-note">Identity fields are available only with the required permission. Add only information needed for ministry follow-up.</p>
             </form>}
             {canReadContacts && <>
-              <div className="cmi-table-wrap"><table className="cmi-table"><caption className="cmi-sr-only">Contacts visible in your assigned ministry and access scope</caption><thead><tr><th scope="col">CONTACT</th><th scope="col">STATUS</th><th scope="col">LANGUAGE</th><th scope="col">IDENTITY</th></tr></thead><tbody>
-                {visibleContacts.map((contact) => <tr key={contact.id}><td data-label="Contact"><button type="button" className="cmi-contact-open" onClick={() => setSelectedContact(contact)} aria-label={`Open contact profile, notes and activity for ${displayName(contact)}`}><strong>{displayName(contact)}</strong><span>Open profile, notes & activity</span></button></td><td data-label="Status"><span className="cmi-status">{statusLabel(contact.contact_status)}</span></td><td data-label="Language">{contact.preferred_language || "Not recorded"}</td><td data-label="Identity">{canReadIdentity && !contact.identity_redacted ? (contact.phone_display || contact.phone_e164 || "Not recorded") : "Restricted"}</td></tr>)}
-              </tbody></table>{!visibleContacts.length && !loading && <div className="cmi-contact-empty">
-                <strong>{query.trim() ? "No contacts match that search." : "No contacts have been added yet."}</strong>
-                <span>{query.trim() ? "Clear the search or try another first name." : "Add a contact to begin using profiles, notes, interaction history and follow-up tasks."}</span>
-                {canCreateContacts && !query.trim() && <button type="button" className="cmi-button cmi-button-primary" onClick={() => setShowContactForm(true)}><Plus size={14} />Add first contact</button>}
+              <div className={"cmi-table-wrap" + (visibleContacts.length === 0 && !loading ? " has-contact-empty" : "")}>
+                {visibleContacts.length > 0 && <table className="cmi-table"><caption className="cmi-sr-only">Contacts visible in your assigned ministry and access scope</caption><thead><tr><th scope="col">CONTACT</th><th scope="col">STATUS</th><th scope="col">LANGUAGE</th><th scope="col">IDENTITY</th></tr></thead><tbody>
+                  {visibleContacts.map((contact) => <tr key={contact.id}><td data-label="Contact"><button type="button" className="cmi-contact-open" onClick={() => setSelectedContact(contact)} aria-label={"Open contact profile, notes and activity for " + displayName(contact)}><strong>{displayName(contact)}</strong><span>Open profile, notes & activity</span></button></td><td data-label="Status"><span className="cmi-status">{statusLabel(contact.contact_status)}</span></td><td data-label="Language">{contact.preferred_language || "Not recorded"}</td><td data-label="Identity">{canReadIdentity && !contact.identity_redacted ? (contact.phone_display || contact.phone_e164 || "Not recorded") : "Restricted"}</td></tr>)}
+                </tbody></table>}
+                {!visibleContacts.length && !loading && <div className="cmi-contact-empty" role="status">
+                  <strong>{query.trim() ? "No contacts match that search." : "No contacts have been added yet."}</strong>
+                  <span>{query.trim() ? "Clear the search or try another first name." : "Add a contact to begin using profiles, notes, interaction history and follow-up tasks."}</span>
+                  {canCreateContacts && !query.trim() && <button type="button" className="cmi-button cmi-button-primary" onClick={() => setShowContactForm(true)}><Plus size={14} />Add first contact</button>}
+                </div>}
               </div>}</div>
               {contactsHasMore && <div className="cmi-load-more"><button className="cmi-button cmi-button-secondary" onClick={() => void loadMoreContacts()} disabled={loadingMore}>{loadingMore ? "Loading…" : "Load more contacts"}</button></div>}
             </>}
