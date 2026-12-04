@@ -1,0 +1,103 @@
+name: PCG Missions frontend-only production deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/cloudflare-pages-frontend-production.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pcg-missions-pages-frontend-production
+  cancel-in-progress: false
+
+jobs:
+  frontend:
+    name: Validate and deploy frontend only
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: production
+    defaults:
+      run:
+        working-directory: web
+    env:
+      CLOUDFLARE_ACCOUNT_ID: "1697f36d4227453d2e25cfb49b347e5f"
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+    steps:
+      - name: Check out reviewed main
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.14.0"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install locked frontend dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Run frontend tests
+        run: npm test
+
+      - name: Build production frontend assets
+        run: npm run build
+
+      - name: Verify Pages upload permission without changing production
+        run: |
+          npx --yes wrangler@4.166.0 pages project list
+
+      - name: Deploy frontend assets to production Pages
+        run: |
+          npx --yes wrangler@4.166.0 pages deploy dist \
+            --project-name pcg-missions \
+            --branch main \
+            --commit-hash "$GITHUB_SHA" \
+            --commit-message "PCG Missions frontend-only production release $GITHUB_SHA"
+
+      - name: Verify production Pages HTML, JavaScript and API proxy
+        env:
+          PAGES_ORIGIN: https://pcg-missions.pages.dev
+          WORKER_ORIGIN: https://pcg-missions-api-production.pcg-missions-nonprod.workers.dev
+        run: |
+          node --input-type=module <<'NODE'
+          const origin = process.env.PAGES_ORIGIN;
+          const htmlResponse = await fetch(origin + "/", { cache: "no-store" });
+          const html = await htmlResponse.text();
+          if (!htmlResponse.ok || !htmlResponse.headers.get("content-type")?.includes("text/html")) {
+            throw new Error("Production Pages did not return HTML.");
+          }
+          const scripts = [...html.matchAll(/(?:src|href)=["']([^"']+[.]js(?:[?][^"']*)?)["']/g)]
+            .map((match) => new URL(match[1], origin))
+            .filter((url) => url.origin === origin && url.pathname.startsWith("/assets/"));
+          if (!scripts.length) throw new Error("No local production JavaScript bundle was found.");
+          for (const url of scripts) {
+            const response = await fetch(url, { cache: "no-store" });
+            const type = response.headers.get("content-type") || "";
+            if (!response.ok || !/^(application|text)\/(javascript|ecmascript)/i.test(type)) {
+              throw new Error(`JavaScript asset failed: ${url.pathname} status=${response.status} type=${type}`);
+            }
+          }
+          const api = await fetch(origin + "/api/v1/health", { cache: "no-store" });
+          if (!api.ok) throw new Error(`Same-origin Pages API proxy failed with HTTP ${api.status}.`);
+          const worker = await fetch(process.env.WORKER_ORIGIN + "/health", { cache: "no-store" });
+          if (!worker.ok) throw new Error(`Production Worker health failed with HTTP ${worker.status}.`);
+          console.log(JSON.stringify({
+            pagesStatus: htmlResponse.status,
+            javascriptBundles: scripts.length,
+            sameOriginApiStatus: api.status,
+            workerHealthStatus: worker.status,
+            deployedCommit: process.env.GITHUB_SHA
+          }, null, 2));
+          NODE
