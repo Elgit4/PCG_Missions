@@ -20,6 +20,36 @@ describe("Cloudflare Worker API client", () => {
     expect(new Headers(init.headers).has("apikey")).toBe(false);
   });
 
+  it("accepts the staff creation envelope and exposes its one-time password to the handoff", async () => {
+    const oneTimePassword = "Temp-Pcg-Account-Password-2026!";
+    const fetcher = vi.fn(async () => response({
+      staff_profile_id: "staff-profile-1",
+      email: "new-staff@example.test",
+      role_code: "field_worker",
+      account_created: true,
+      must_change_password: true,
+      temporary_password: oneTimePassword,
+      email_sent: false,
+      manual_handoff_required: true,
+      password_expires_in_hours: 24,
+    }, 201));
+    const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
+    const result = await api.createStaffAccount({
+      branch_id: "branch-1",
+      full_name: "New Staff",
+      email: "new-staff@example.test",
+      role_code: "field_worker",
+      reason: "Create an approved new staff account.",
+    });
+    expect(result.data.temporary_password).toBe(oneTimePassword);
+    expect(result.data.manual_handoff_required).toBe(true);
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new URL(url).pathname).toBe("/api/v1/staff/accounts");
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("X-Branch-Id")).toBe("branch-1");
+    expect(init.credentials).toBe("include");
+  });
+
   it("scopes contact reads by branch and sends no bearer token", async () => {
     const fetcher = vi.fn(async () => response([{ id: "contact-1" }]));
     const api = new CmiApiClient({}, async () => "ignored-token-provider", fetcher as typeof fetch);
