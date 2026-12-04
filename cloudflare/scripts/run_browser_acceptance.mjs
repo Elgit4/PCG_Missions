@@ -139,6 +139,8 @@ async function assertStaffLoginPrimaryAction(page) {
     };
   });
   assert(result !== null, "Staff login primary action did not render.");
+  // Dark mode follows the approved OLED/royal-blue system; light mode keeps
+  // its existing navy/white treatment for contrast.
   const expected = result.theme === "dark"
     ? { background: "rgb(59, 130, 246)", foreground: "rgb(0, 0, 0)" }
     : { background: "rgb(23, 46, 75)", foreground: "rgb(255, 255, 255)" };
