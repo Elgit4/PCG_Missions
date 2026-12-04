@@ -13,14 +13,14 @@ PCG Missions runs on Cloudflare Pages, a Cloudflare Worker, Cloudflare D1 and pr
 
 | Component | Production | Isolated preview |
 |---|---|---|
-| Pages | `pcg-missions.pages.dev`; latest production deployment record `026ff1cf` is idle (25 Nov); latest successful canonical deployment `4090c3fb` is also from 25 Nov | `b2f748e7.pcg-missions.pages.dev` (29 Nov feature-branch build; not PR #222) |
+| Pages | `pcg-missions.pages.dev`; frontend-only production workflow [47446475808](https://github.com/Elgit4/PCG_Missions/actions/runs/47446475808) passed after PR #282 | Preview Pages origin and deployed artifact require a separate matching-pair verification |
 | Pages production branch | main; automatic production deployment disabled | Preview build currently older than the merged Worker |
-| API Worker | pcg-missions-api-production; not promoted to PR #222 | pcg-missions-api-preview; merged-source deployment at 08:41 UTC on 1 Dec |
+| API Worker | pcg-missions-api-production; version 27 receives traffic | pcg-missions-api-preview; schema 53 D1, no Cron schedule |
 | Authentication | Better Auth on Worker | Better Auth on Worker |
 | Database | pcg-missions-production | pcg-missions-migration-test |
 | D1 jurisdiction | EU | EU |
 | D1 schema verified read-only (4 Dec) | **53** | **53** |
-| Migration ledger verified read-only (1 Dec) | 45 migrations | 52 migrations |
+| Migration ledger verified read-only (4 Dec) | 53 migrations | 53 migrations |
 | Registered Cron schedules (4 Dec) | `*/15 * * * *` | **None** |
 
 Production and preview are separate environments. The production Worker is bound to production D1; the preview Worker uses isolated preview D1. Production Pages points to the production Worker, while preview Pages points to the preview Worker.
