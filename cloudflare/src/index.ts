@@ -1015,7 +1015,7 @@ async function createStaffAccount(request: Request, env: Env, requestId: string,
       request_id: requestId,
       stage: "atomic_identity_profile_role_audit_batch",
     });
-    return json(409, { ok: false, error: { code: "STAFF_ACCOUNT_PROVISIONING_FAILED" } }, requestId, origin);
+    return json(503, { ok: false, error: { code: "STAFF_ACCOUNT_PROVISIONING_FAILED" } }, requestId, origin);
   }
 
   const data = {
