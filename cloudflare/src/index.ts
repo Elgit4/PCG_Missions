@@ -593,7 +593,129 @@ function staffEmailAlreadyInUseResponse(requestId: string, origin?: string): Res
 }
 
 
-async function requestStaffPasswordReset(request: Request, env: Env, requestId: string, origin?: string): Promise<Response> {\n  const body = await readJsonBody(request);\n  if (!body.ok) return json(body.status, { ok: false, error: { code: "INVALID_JSON" } }, requestId, origin);\n  const payload = body.value as { email?: unknown };\n  if (!payload || typeof payload !== "object" || Array.isArray(payload) ||\n      Object.keys(payload).some((key) => key !== "email") ||\n      typeof payload.email !== "string" || payload.email.trim().length > 254 ||\n      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(payload.email.trim())) {\n    return json(400, { ok: false, error: { code: "INVALID_RESET_REQUEST" } }, requestId, origin);\n  }\n  if (!env.BETTER_AUTH_SECRET) {\n    return json(503, { ok: false, error: { code: "AUTH_SERVICE_UNAVAILABLE" } }, requestId, origin);\n  }\n  const email = payload.email.trim().toLowerCase();\n  const clientIp = request.headers.get("CF-Connecting-IP") ??\n    request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ?? "unknown";\n  const ipFingerprint = await sha256Hex(`${env.BETTER_AUTH_SECRET}:${clientIp}`);\n  const emailFingerprint = await sha256Hex(`${env.BETTER_AUTH_SECRET}:${email}`);\n  const now = new Date();\n  const requestedAt = now.toISOString();\n  const expiresAt = new Date(now.getTime() + 48 * 60 * 60 * 1000).toISOString();\n  const recent = await env.DB.prepare(\n    "SELECT COUNT(*) AS count FROM staff_password_reset_request WHERE ip_fingerprint = ? AND requested_at > ?",\n  ).bind(ipFingerprint, new Date(now.getTime() - 15 * 60 * 1000).toISOString())\n    .first<{ count: number }>();\n  if ((recent?.count ?? 0) >= 5) {\n    return json(429, { ok: false, error: { code: "RESET_REQUEST_RATE_LIMITED", message: "Too many requests. Try again later." } }, requestId, origin);\n  }\n\n  const target = await env.DB.prepare(\n    "SELECT sp.id AS profile_id, sra.branch_id FROM staff_profile sp " +\n    "JOIN staff_role_assignment sra ON sra.staff_profile_id = sp.id " +\n    "JOIN branch b ON b.id = sra.branch_id AND b.is_active = 1 " +\n    "WHERE lower(sp.email) = ? AND sp.account_status = 'active' " +\n    "AND sra.revoked_at IS NULL AND sra.starts_at <= ? " +\n    "AND (sra.ends_at IS NULL OR sra.ends_at > ?) " +\n    "ORDER BY sra.starts_at DESC LIMIT 1",\n  ).bind(email, requestedAt, requestedAt)\n    .first<{ profile_id: string; branch_id: string }>();\n\n  // Keep the response identical for unknown, inactive, and valid staff addresses.\n  if (!target) return json(200, { ok: true, message: "If this address belongs to an active staff account, an administrator will review the request." }, requestId, origin);\n\n  const requestIdValue = crypto.randomUUID();\n  const adminRows = await env.DB.prepare(\n    "SELECT DISTINCT sp.auth_user_id FROM staff_role_assignment sra " +\n    "JOIN staff_profile sp ON sp.id = sra.staff_profile_id AND sp.account_status = 'active' " +\n    "JOIN role r ON r.id = sra.role_id AND r.code = 'admin_pastor' AND r.is_active = 1 " +\n    "WHERE sra.branch_id = ? AND sra.revoked_at IS NULL " +\n    "AND sra.starts_at <= ? AND (sra.ends_at IS NULL OR sra.ends_at > ?)",\n  ).bind(target.branch_id, requestedAt, requestedAt).all<{ auth_user_id: string }>();\n\n  const requestStatements = [\n    env.DB.prepare(\n      "INSERT INTO staff_password_reset_request " +\n      "(id, target_profile_id, branch_id, email_normalized, email_fingerprint, ip_fingerprint, status, requested_at, expires_at) " +\n      "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)",\n    ).bind(requestIdValue, target.profile_id, target.branch_id, email, emailFingerprint, ipFingerprint, requestedAt, expiresAt),\n    env.DB.prepare(\n      "INSERT INTO staff_password_reset_audit " +\n      "(id, request_id, branch_id, actor_profile_id, event_type, metadata, created_at) " +\n      "VALUES (?, ?, ?, NULL, 'requested', '{}', ?)",\n    ).bind(crypto.randomUUID(), requestIdValue, target.branch_id, requestedAt),\n  ];\n  try {\n    const results = await env.DB.batch(requestStatements);\n    if (results.length !== requestStatements.length ||\n        results.some((result) => !result.success || (result.meta?.changes ?? 0) < 1)) {\n      throw new Error("RESET_REQUEST_WRITE_FAILED");\n    }\n  } catch (error) {\n    const message = error instanceof Error ? error.message.toLowerCase() : "";\n    const errorType = message.includes("foreign key") ? "foreign_key" :\n      message.includes("unique constraint") ? "unique_constraint" :\n      message.includes("check constraint") ? "check_constraint" :\n      message.includes("not null constraint") ? "not_null_constraint" :\n      message.includes("no such table") ? "missing_table" : "database_error";\n    console.error("staff_password_reset_persistence_failed", { request_id: requestId, stage: "request_and_audit", error_type: errorType });\n    return json(503, { ok: false, error: { code: "RESET_REQUEST_UNAVAILABLE" } }, requestId, origin);\n  }\n\n  // The reset request and its audit record are the critical transaction. Internal\n  // notifications are secondary: a notification constraint or recipient issue must\n  // never roll back an otherwise valid request or tell the staff member it failed.\n  const notificationStatements = (adminRows.results ?? []).map((admin) => env.DB.prepare(\n    "INSERT INTO staff_notification " +\n    "(id, branch_id, recipient_user_id, category, title, body, target_type, target_id, idempotency_key, created_at) " +\n    "VALUES (?, ?, ?, 'system', 'Password reset request', " +\n    "'A staff member has requested a password reset. Review it in Access requests.', NULL, NULL, ?, ?)",\n  ).bind(crypto.randomUUID(), target.branch_id, admin.auth_user_id,\n    `password-reset:${requestIdValue}:${admin.auth_user_id}`, requestedAt));\n  if (notificationStatements.length > 0) {\n    try {\n      const results = await env.DB.batch(notificationStatements);\n      if (results.length !== notificationStatements.length || results.some((result) => !result.success || (result.meta?.changes ?? 0) < 1)) {\n        throw new Error("RESET_NOTIFICATION_WRITE_FAILED");\n      }\n    } catch (error) {\n      const message = error instanceof Error ? error.message.toLowerCase() : "";\n      const errorType = message.includes("foreign key") ? "foreign_key" :\n        message.includes("unique constraint") ? "unique_constraint" :\n        message.includes("check constraint") ? "check_constraint" :\n        message.includes("not null constraint") ? "not_null_constraint" :\n        message.includes("no such table") ? "missing_table" : "database_error";\n      console.warn("staff_password_reset_notification_failed", {\n        request_id: requestId, recipient_count: notificationStatements.length, error_type: errorType,\n      });\n      try {\n        await env.DB.prepare(\n          "INSERT INTO staff_password_reset_audit " +\n          "(id, request_id, branch_id, actor_profile_id, event_type, metadata, created_at) " +\n          "VALUES (?, ?, ?, NULL, 'notification_failed', ?, ?)",\n        ).bind(crypto.randomUUID(), requestIdValue, target.branch_id,\n          JSON.stringify({ reason: "internal_notification_write_failed", recipient_count: notificationStatements.length, error_type: errorType }), requestedAt).run();\n      } catch {\n        console.warn("staff_password_reset_notification_failure_audit_failed", { request_id: requestId });\n      }\n    }\n  }\n  return json(200, { ok: true, message: "If this address belongs to an active staff account, an administrator will review the request." }, requestId, origin);\n}\n\nasync function listStaffPasswordResetRequests(request: Request, env: Env, requestId: string, origin?: string): Promise<Response> {
+async function requestStaffPasswordReset(request: Request, env: Env, requestId: string, origin?: string): Promise<Response> {
+  const body = await readJsonBody(request);
+  if (!body.ok) return json(body.status, { ok: false, error: { code: "INVALID_JSON" } }, requestId, origin);
+  const payload = body.value as { email?: unknown };
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+      Object.keys(payload).some((key) => key !== "email") ||
+      typeof payload.email !== "string" || payload.email.trim().length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(payload.email.trim())) {
+    return json(400, { ok: false, error: { code: "INVALID_RESET_REQUEST" } }, requestId, origin);
+  }
+  if (!env.BETTER_AUTH_SECRET) {
+    return json(503, { ok: false, error: { code: "AUTH_SERVICE_UNAVAILABLE" } }, requestId, origin);
+  }
+  const email = payload.email.trim().toLowerCase();
+  const clientIp = request.headers.get("CF-Connecting-IP") ??
+    request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ?? "unknown";
+  const ipFingerprint = await sha256Hex(`${env.BETTER_AUTH_SECRET}:${clientIp}`);
+  const emailFingerprint = await sha256Hex(`${env.BETTER_AUTH_SECRET}:${email}`);
+  const now = new Date();
+  const requestedAt = now.toISOString();
+  const expiresAt = new Date(now.getTime() + 48 * 60 * 60 * 1000).toISOString();
+  const recent = await env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM staff_password_reset_request WHERE ip_fingerprint = ? AND requested_at > ?",
+  ).bind(ipFingerprint, new Date(now.getTime() - 15 * 60 * 1000).toISOString())
+    .first<{ count: number }>();
+  if ((recent?.count ?? 0) >= 5) {
+    return json(429, { ok: false, error: { code: "RESET_REQUEST_RATE_LIMITED", message: "Too many requests. Try again later." } }, requestId, origin);
+  }
+
+  const target = await env.DB.prepare(
+    "SELECT sp.id AS profile_id, sra.branch_id FROM staff_profile sp " +
+    "JOIN staff_role_assignment sra ON sra.staff_profile_id = sp.id " +
+    "JOIN branch b ON b.id = sra.branch_id AND b.is_active = 1 " +
+    "WHERE lower(sp.email) = ? AND sp.account_status = 'active' " +
+    "AND sra.revoked_at IS NULL AND sra.starts_at <= ? " +
+    "AND (sra.ends_at IS NULL OR sra.ends_at > ?) " +
+    "ORDER BY sra.starts_at DESC LIMIT 1",
+  ).bind(email, requestedAt, requestedAt)
+    .first<{ profile_id: string; branch_id: string }>();
+
+  // Keep the response identical for unknown, inactive, and valid staff addresses.
+  if (!target) return json(200, { ok: true, message: "If this address belongs to an active staff account, an administrator will review the request." }, requestId, origin);
+
+  const requestIdValue = crypto.randomUUID();
+  const adminRows = await env.DB.prepare(
+    "SELECT DISTINCT sp.auth_user_id FROM staff_role_assignment sra " +
+    "JOIN staff_profile sp ON sp.id = sra.staff_profile_id AND sp.account_status = 'active' " +
+    "JOIN role r ON r.id = sra.role_id AND r.code = 'admin_pastor' AND r.is_active = 1 " +
+    "WHERE sra.branch_id = ? AND sra.revoked_at IS NULL " +
+    "AND sra.starts_at <= ? AND (sra.ends_at IS NULL OR sra.ends_at > ?)",
+  ).bind(target.branch_id, requestedAt, requestedAt).all<{ auth_user_id: string }>();
+
+  const requestStatements = [
+    env.DB.prepare(
+      "INSERT INTO staff_password_reset_request " +
+      "(id, target_profile_id, branch_id, email_normalized, email_fingerprint, ip_fingerprint, status, requested_at, expires_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+    ).bind(requestIdValue, target.profile_id, target.branch_id, email, emailFingerprint, ipFingerprint, requestedAt, expiresAt),
+    env.DB.prepare(
+      "INSERT INTO staff_password_reset_audit " +
+      "(id, request_id, branch_id, actor_profile_id, event_type, metadata, created_at) " +
+      "VALUES (?, ?, ?, NULL, 'requested', '{}', ?)",
+    ).bind(crypto.randomUUID(), requestIdValue, target.branch_id, requestedAt),
+  ];
+  try {
+    const results = await env.DB.batch(requestStatements);
+    if (results.length !== requestStatements.length ||
+        results.some((result) => !result.success || (result.meta?.changes ?? 0) < 1)) {
+      throw new Error("RESET_REQUEST_WRITE_FAILED");
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.toLowerCase() : "";
+    const errorType = message.includes("foreign key") ? "foreign_key" :
+      message.includes("unique constraint") ? "unique_constraint" :
+      message.includes("check constraint") ? "check_constraint" :
+      message.includes("not null constraint") ? "not_null_constraint" :
+      message.includes("no such table") ? "missing_table" : "database_error";
+    console.error("staff_password_reset_persistence_failed", { request_id: requestId, stage: "request_and_audit", error_type: errorType });
+    return json(503, { ok: false, error: { code: "RESET_REQUEST_UNAVAILABLE" } }, requestId, origin);
+  }
+
+  // The reset request and its audit record are the critical transaction. Internal
+  // notifications are secondary: a notification constraint or recipient issue must
+  // never roll back an otherwise valid request or tell the staff member it failed.
+  const notificationStatements = (adminRows.results ?? []).map((admin) => env.DB.prepare(
+    "INSERT INTO staff_notification " +
+    "(id, branch_id, recipient_user_id, category, title, body, target_type, target_id, idempotency_key, created_at) " +
+    "VALUES (?, ?, ?, 'system', 'Password reset request', " +
+    "'A staff member has requested a password reset. Review it in Access requests.', NULL, NULL, ?, ?)",
+  ).bind(crypto.randomUUID(), target.branch_id, admin.auth_user_id,
+    `password-reset:${requestIdValue}:${admin.auth_user_id}`, requestedAt));
+  if (notificationStatements.length > 0) {
+    try {
+      const results = await env.DB.batch(notificationStatements);
+      if (results.length !== notificationStatements.length || results.some((result) => !result.success || (result.meta?.changes ?? 0) < 1)) {
+        throw new Error("RESET_NOTIFICATION_WRITE_FAILED");
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message.toLowerCase() : "";
+      const errorType = message.includes("foreign key") ? "foreign_key" :
+        message.includes("unique constraint") ? "unique_constraint" :
+        message.includes("check constraint") ? "check_constraint" :
+        message.includes("not null constraint") ? "not_null_constraint" :
+        message.includes("no such table") ? "missing_table" : "database_error";
+      console.warn("staff_password_reset_notification_failed", {
+        request_id: requestId, recipient_count: notificationStatements.length, error_type: errorType,
+      });
+      try {
+        await env.DB.prepare(
+          "INSERT INTO staff_password_reset_audit " +
+          "(id, request_id, branch_id, actor_profile_id, event_type, metadata, created_at) " +
+          "VALUES (?, ?, ?, NULL, 'notification_failed', ?, ?)",
+        ).bind(crypto.randomUUID(), requestIdValue, target.branch_id,
+          JSON.stringify({ reason: "internal_notification_write_failed", recipient_count: notificationStatements.length, error_type: errorType }), requestedAt).run();
+      } catch {
+        console.warn("staff_password_reset_notification_failure_audit_failed", { request_id: requestId });
+      }
+    }
+  }
+  return json(200, { ok: true, message: "If this address belongs to an active staff account, an administrator will review the request." }, requestId, origin);
+}
+
+async function listStaffPasswordResetRequests(request: Request, env: Env, requestId: string, origin?: string): Promise<Response> {
   const access = await authorizeRequestCapability(request, env, "staff.password_reset.manage");
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
   if (!access.activeBranch.roles.includes("admin_pastor")) {
