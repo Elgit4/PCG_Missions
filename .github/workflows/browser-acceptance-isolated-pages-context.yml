@@ -5,7 +5,7 @@ on:
     branches:
       - fix/browser-acceptance-isolated-pages-context
     paths:
-      - cloudflare/scripts/run_browser_acceptance.mjs
+      - cloudflare/**
       - .github/workflows/cloudflare-d1-restore-rehearsal.yml
       - .github/workflows/browser-acceptance-isolated-pages-context.yml
 
