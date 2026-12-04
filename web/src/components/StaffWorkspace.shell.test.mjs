@@ -75,6 +75,10 @@ it('uses a one-time private credential handoff and never emails staff invitation
   expect(createHandler).toContain('result.data.manual_handoff_required && result.data.temporary_password');
   expect(createHandler).toContain('setCredentialHandoff({');
   expect(createHandler).toContain('no invitation email was sent');
+  expect(createHandler).toContain('a failed refresh must never turn a successful create into an apparent failure');
+  expect(createHandler).toContain('The create request may have reached the server even though its response was not received.');
+  expect(createHandler).toContain('use Forgot password and the Admin/Pastor Access requests approval flow');
+  expect(createHandler).toContain('do not create the account again');
   expect(workspace).toContain('PCG Missions will not send an invitation email');
   expect(workspace).toContain('aria-modal="true"');
   expect(workspace).toContain('Close & clear credential');
