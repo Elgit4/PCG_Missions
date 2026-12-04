@@ -193,7 +193,7 @@ export function ContactDetailDialog({
       setActionError("Enter the contact's first name.");
       return;
     }
-    if (phone && !/^\\+[1-9][0-9]{7,14}$/.test(phone)) {
+    if (phone && !/^\+[1-9][0-9]{7,14}$/.test(phone)) {
       setActionError("Enter the phone number in international E.164 format, for example +233241234567.");
       return;
     }
