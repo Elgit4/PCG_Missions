@@ -13,6 +13,7 @@ import "./login-simplification.css";
 import "./mobile-navigation-restoration.css";
 import "./mobile-usability-final.css";
 import "./dark-mode-black.css";
+import "./mobile-overview-metrics.css";
 import App from "./App";
 import { ThemeProvider } from "./lib/theme";
 
