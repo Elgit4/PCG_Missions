@@ -1,5 +1,6 @@
 # Trigger frontend-only production deployment for merged contact editing.
 # Reviewed frontend-only release workflow; push changes here to run the production validation and Pages deploy.
+# Release trigger: include the merged contact-information dark-mode contrast correction.
 name: PCG Missions frontend-only production deploy
 
 on:
@@ -62,10 +63,10 @@ jobs:
 
       - name: Deploy frontend assets to production Pages
         run: |
-          npx --yes wrangler@4.166.0 pages deploy dist \
-            --project-name pcg-missions \
-            --branch main \
-            --commit-hash "$GITHUB_SHA" \
+          npx --yes wrangler@4.166.0 pages deploy dist \\
+            --project-name pcg-missions \\
+            --branch main \\
+            --commit-hash "$GITHUB_SHA" \\
             --commit-message "PCG Missions frontend-only production release $GITHUB_SHA"
 
       - name: Verify production Pages HTML, JavaScript and API proxy
@@ -87,7 +88,7 @@ jobs:
           for (const url of scripts) {
             const response = await fetch(url, { cache: "no-store" });
             const type = response.headers.get("content-type") || "";
-            if (!response.ok || !/^(application|text)\/(javascript|ecmascript)/i.test(type)) {
+            if (!response.ok || !/^(application|text)\\/(javascript|ecmascript)/i.test(type)) {
               throw new Error(`JavaScript asset failed: ${url.pathname} status=${response.status} type=${type}`);
             }
           }
