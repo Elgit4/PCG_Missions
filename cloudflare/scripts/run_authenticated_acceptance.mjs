@@ -271,18 +271,18 @@ const staffAccountCreate = await api(adminCookie, "/api/v1/staff/accounts", "POS
   reason: staffAccountReason,
 });
 if (staffAccountCreate.status !== 201 ||
-    staffAccountCreate.payload?.account_created !== true ||
-    staffAccountCreate.payload?.email !== staffAccountEmail ||
-    staffAccountCreate.payload?.email_sent !== false ||
-    staffAccountCreate.payload?.manual_handoff_required !== true ||
-    typeof staffAccountCreate.payload?.temporary_password !== "string" ||
-    staffAccountCreate.payload.temporary_password.length < 12) {
+    staffAccountCreate.payload?.data?.account_created !== true ||
+    staffAccountCreate.payload?.data?.email !== staffAccountEmail ||
+    staffAccountCreate.payload?.data?.email_sent !== false ||
+    staffAccountCreate.payload?.data?.manual_handoff_required !== true ||
+    typeof staffAccountCreate.payload?.data?.temporary_password !== "string" ||
+    staffAccountCreate.payload.data.temporary_password.length < 12) {
   throw new Error("Valid staff account provisioning did not return the expected private credential handoff contract: " +
     staffAccountCreate.status + " " + JSON.stringify({
       code: staffAccountCreate.payload?.error?.code,
-      account_created: staffAccountCreate.payload?.account_created,
-      email_sent: staffAccountCreate.payload?.email_sent,
-      manual_handoff_required: staffAccountCreate.payload?.manual_handoff_required,
+      account_created: staffAccountCreate.payload?.data?.account_created,
+      email_sent: staffAccountCreate.payload?.data?.email_sent,
+      manual_handoff_required: staffAccountCreate.payload?.data?.manual_handoff_required,
     }));
 }
 const provisionedStaff = await d1(
@@ -296,6 +296,29 @@ if (Number(provisionedStaff[0]?.active_profile) !== 1 ||
     Number(provisionedStaff[0]?.auth_user) !== 1 ||
     Number(provisionedStaff[0]?.creation_audit) !== 1) {
   throw new Error("Staff account provisioning did not create the staff profile, Better Auth identity and audit row.");
+}
+const duplicateStaffAccountCreate = await api(adminCookie, "/api/v1/staff/accounts", "POST", {
+  branch_id: branchId,
+  full_name: "PCG QA Duplicate Provisioning Attempt",
+  email: staffAccountEmail,
+  role_code: "field_worker",
+  reason: "Acceptance verifies duplicate staff email is safely rejected.",
+});
+if (duplicateStaffAccountCreate.status !== 409 ||
+    duplicateStaffAccountCreate.payload?.error?.code !== "STAFF_EMAIL_ALREADY_IN_USE") {
+  throw new Error("Duplicate staff email must return a clear 409 conflict instead of a generic service failure.");
+}
+const duplicateProvisioningCounts = await d1(
+  "SELECT " +
+    "(SELECT COUNT(*) FROM staff_profile WHERE email=? AND deleted_at IS NULL) AS profile_count, " +
+    "(SELECT COUNT(*) FROM [user] WHERE email=?) AS auth_user_count, " +
+    "(SELECT COUNT(*) FROM staff_access_audit WHERE action='account_created' AND reason=?) AS creation_audit_count",
+  [staffAccountEmail, staffAccountEmail, staffAccountReason],
+);
+if (Number(duplicateProvisioningCounts[0]?.profile_count) !== 1 ||
+    Number(duplicateProvisioningCounts[0]?.auth_user_count) !== 1 ||
+    Number(duplicateProvisioningCounts[0]?.creation_audit_count) !== 1) {
+  throw new Error("Duplicate staff email handling created an extra identity, profile, or audit record.");
 }
 const invalidStaffEmail = "pcg-invalid-email-" + runId + "@example.test" + "\\";
 const invalidStaffAccount = await api(adminCookie, "/api/v1/staff/accounts", "POST", {
@@ -319,7 +342,7 @@ if (Number(rejectedStaffIdentity[0]?.count) !== 0) {
 console.log("STAFF_ACCOUNT_EMAIL_VALIDATION_AND_PROVISIONING_PASSED");
 
 const provisionedStaffCookie = await signIn(
-  { email: staffAccountEmail, password: staffAccountCreate.payload.temporary_password },
+  { email: staffAccountEmail, password: staffAccountCreate.payload.data.temporary_password },
   "Newly provisioned temporary staff credential",
 );
 // First-login sessions deliberately have no active branch context until the
@@ -355,7 +378,7 @@ await waitForSignInRateLimitSlot();
 const provisionedOldPasswordAttempt = await fetchWithTimeout(workerUrl + "/api/auth/sign-in/email", {
   method: "POST",
   headers: { origin, "content-type": "application/json" },
-  body: JSON.stringify({ email: staffAccountEmail, password: staffAccountCreate.payload.temporary_password, rememberMe: false }),
+  body: JSON.stringify({ email: staffAccountEmail, password: staffAccountCreate.payload.data.temporary_password, rememberMe: false }),
 });
 if (provisionedOldPasswordAttempt.status !== 401) {
   throw new Error("The one-time temporary password remained valid after the forced password change: " + provisionedOldPasswordAttempt.status);

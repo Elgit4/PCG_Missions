@@ -37,6 +37,16 @@ describe("formatApplicationError", () => {
     expect(formatApplicationError(error)).toContain("two-person Admin/Pastor access request");
   });
 
+  it("explains duplicate staff login emails and directs administrators to password recovery", () => {
+    const error = new CmiApiError(409, "STAFF_EMAIL_ALREADY_IN_USE", "raw database constraint", "duplicate-staff-ref");
+    const message = formatApplicationError(error);
+    expect(message).toContain("A login account already uses this email");
+    expect(message).toContain("no second account was created");
+    expect(message).toContain("Admin/Pastor-approved password reset");
+    expect(message).toContain("duplicate-staff-ref");
+    expect(message).not.toContain("raw database constraint");
+  });
+
   it("explains unavailable role and secure provisioning failures", () => {
     expect(formatApplicationError(new CmiApiError(400, "ROLE_NOT_AVAILABLE", "raw", null))).toContain("Refresh the Staff page");
     expect(formatApplicationError(new CmiApiError(503, "STAFF_AUTH_ADMIN_UNAVAILABLE", "raw", null))).toContain("Secure sign-in setup did not complete");
