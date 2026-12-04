@@ -570,6 +570,28 @@ function createTemporaryPassword(): string {
   return `Pm!7Aa${btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "")}`;
 }
 
+const STAFF_EMAIL_ALREADY_IN_USE_MESSAGE =
+  "This login email already belongs to an account. Refresh the Staff list; do not create it again. Use the Admin/Pastor-approved password reset process to issue a new temporary password.";
+
+async function staffEmailAlreadyInUse(env: Env, email: string): Promise<boolean> {
+  const authIdentity = await env.DB.prepare(
+    'SELECT id FROM "user" WHERE email = ? COLLATE NOCASE LIMIT 1',
+  ).bind(email).first<{ id: string }>();
+  if (authIdentity) return true;
+
+  const staffProfile = await env.DB.prepare(
+    "SELECT id FROM staff_profile WHERE email = ? COLLATE NOCASE AND deleted_at IS NULL LIMIT 1",
+  ).bind(email).first<{ id: string }>();
+  return staffProfile !== null;
+}
+
+function staffEmailAlreadyInUseResponse(requestId: string, origin?: string): Response {
+  return json(409, {
+    ok: false,
+    error: { code: "STAFF_EMAIL_ALREADY_IN_USE", message: STAFF_EMAIL_ALREADY_IN_USE_MESSAGE },
+  }, requestId, origin);
+}
+
 
 async function requestStaffPasswordReset(request: Request, env: Env, requestId: string, origin?: string): Promise<Response> {
   const body = await readJsonBody(request);
@@ -909,11 +931,29 @@ async function createStaffAccount(request: Request, env: Env, requestId: string,
     .bind(roleCode).first<{ id: string }>();
   if (!role) return json(400, { ok: false, error: { code: "ROLE_NOT_AVAILABLE" } }, requestId, origin);
 
+  // Prevent a duplicate identity from being misreported as a generic service outage.
+  // The unique index on user.email remains the final race-condition guard.
+  if (await staffEmailAlreadyInUse(env, email)) {
+    return staffEmailAlreadyInUseResponse(requestId, origin);
+  }
+
   const temporaryPassword = createTemporaryPassword();
   let authUserId = "";
   try {
     authUserId = await createBetterAuthUser(env, { email, password: temporaryPassword, fullName });
   } catch {
+    // A second administrator may have provisioned the same address after the preflight.
+    try {
+      if (await staffEmailAlreadyInUse(env, email)) {
+        return staffEmailAlreadyInUseResponse(requestId, origin);
+      }
+    } catch {
+      // Preserve the generic failure response if the diagnostic read also fails.
+    }
+    console.error("Staff account identity provisioning failed", {
+      request_id: requestId,
+      stage: "better_auth_identity_create",
+    });
     return json(503, { ok: false, error: { code: "STAFF_AUTH_ADMIN_UNAVAILABLE" } }, requestId, origin);
   }
 
@@ -947,11 +987,18 @@ async function createStaffAccount(request: Request, env: Env, requestId: string,
     return json(409, { ok: false, error: { code: "STAFF_ACCOUNT_PROVISIONING_FAILED" } }, requestId, origin);
   }
 
-  return json(201, {
-    ok: true, account_created: true, staff_profile_id: profileId, email, role_code: roleCode,
-    must_change_password: true, temporary_password: temporaryPassword,
-    email_sent: false, manual_handoff_required: true, password_expires_in_hours: 24,
-  }, requestId, origin);
+  const data = {
+    staff_profile_id: profileId,
+    email,
+    role_code: roleCode,
+    account_created: true,
+    must_change_password: true,
+    temporary_password: temporaryPassword,
+    email_sent: false,
+    manual_handoff_required: true,
+    password_expires_in_hours: 24,
+  };
+  return json(201, { ok: true, data }, requestId, origin);
 }
 
 async function listStaffDirectory(
