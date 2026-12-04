@@ -84,9 +84,15 @@ it('uses a one-time private credential handoff and never emails staff invitation
   expect(createHandler).toContain('use Forgot password and the Admin/Pastor Access requests approval flow');
   expect(createHandler).toContain('do not create the account again');
   expect(workspace).toContain('PCG Missions will not send an invitation email');
-  expect(workspace).toContain('aria-modal="true"');
+  expect(workspace).toContain('<Dialog.Root');
+  expect(workspace).toContain('<Dialog.Overlay className="cmi-credential-backdrop"');
+  expect(workspace).toContain('<Dialog.Content');
+  expect(workspace).toContain('<Dialog.Title asChild>');
+  expect(workspace).toContain('<Dialog.Description asChild>');
   expect(workspace).toContain('Close & clear credential');
   expect(workspace).toContain('setCredentialHandoff(null)');
+  expect(workspace).toContain('Clipboard access is unavailable');
+  expect(workspace).toContain('role="status"');
 });
 
 it('handles password-reset approval when notification delivery fails', () => {
