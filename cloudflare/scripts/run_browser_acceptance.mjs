@@ -264,7 +264,7 @@ try {
     })).slice(0, 20),
   }));
   console.log("BROWSER_LOGIN_CONTROL_DIAGNOSTICS " + JSON.stringify(loginControlDiagnostics));
-  await assertBluePrimaryAction(page, ".staff-login-auth-form button[type=\"submit\"]");
+  await assertBluePrimaryAction(page, ".pcg-auth-form button[type=\"submit\"]");
 
   const signInResponsePromise = page.waitForResponse(
     (response) => response.url().includes("/api/auth/sign-in/email") && response.request().method() === "POST",
