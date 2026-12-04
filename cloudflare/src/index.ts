@@ -1,4 +1,4 @@
-import { createAuth, getAuthSession, createBetterAuthUser, deleteBetterAuthUser, updateBetterAuthUserPassword } from "./auth.ts";
+import { createAuth, getAuthSession, createBetterAuthUserWithStatements, deleteBetterAuthUser, updateBetterAuthUserPassword } from "./auth.ts";
 import { authorizeRequestCapability, resolveStaffContext, type StaffEnvironment } from "./staff-context.ts";
 import { readPublicContent, PublicContentRequestError } from "./public-content.ts";
 import { digestArrayBuffer, digestBytesEqual } from "./event-idempotency.ts";
@@ -938,52 +938,47 @@ async function createStaffAccount(request: Request, env: Env, requestId: string,
   }
 
   const temporaryPassword = createTemporaryPassword();
-  let authUserId = "";
-  try {
-    authUserId = await createBetterAuthUser(env, { email, password: temporaryPassword, fullName });
-  } catch {
-    // A second administrator may have provisioned the same address after the preflight.
-    try {
-      if (await staffEmailAlreadyInUse(env, email)) {
-        return staffEmailAlreadyInUseResponse(requestId, origin);
-      }
-    } catch {
-      // Preserve the generic failure response if the diagnostic read also fails.
-    }
-    console.error("Staff account identity provisioning failed", {
-      request_id: requestId,
-      stage: "better_auth_identity_create",
-    });
-    return json(503, { ok: false, error: { code: "STAFF_AUTH_ADMIN_UNAVAILABLE" } }, requestId, origin);
-  }
-
   const profileId = crypto.randomUUID();
   const assignmentId = crypto.randomUUID();
   const now = new Date();
   const createdAt = now.toISOString();
   const passwordExpiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+  let authUserId = "";
   try {
-    const results = await env.DB.batch([
-      env.DB.prepare(`INSERT INTO staff_profile
-        (id, auth_user_id, full_name, email, account_status, created_at, updated_at,
-         must_change_password, password_setup_expires_at, password_changed_at)
-        VALUES (?, ?, ?, ?, 'active', ?, ?, 1, ?, NULL)`)
-        .bind(profileId, authUserId, fullName, email, createdAt, createdAt, passwordExpiresAt),
-      env.DB.prepare(`INSERT INTO staff_role_assignment
-        (id, staff_profile_id, role_id, branch_id, assigned_by, starts_at, reason, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-        .bind(assignmentId, profileId, role.id, branchId, access.staff.profileId, createdAt, reason, createdAt),
-      env.DB.prepare(`INSERT INTO staff_access_audit
-        (id, branch_id, actor_profile_id, target_profile_id, action, reason, metadata, created_at)
-        VALUES (?, ?, ?, ?, 'account_created', ?, ?, ?)`)
-        .bind(crypto.randomUUID(), branchId, access.staff.profileId, profileId, reason,
-          JSON.stringify({ role_code: roleCode, provisioning_method: "admin_direct" }), createdAt),
-    ]);
-    if (results.some((result) => !result.success) || results.some((result) => (result.meta?.changes ?? 0) !== 1)) {
-      throw new Error("STAFF_ACCOUNT_PROVISIONING_BATCH_FAILED");
-    }
+    authUserId = await createBetterAuthUserWithStatements(
+      env,
+      { email, password: temporaryPassword, fullName },
+      (userId) => [
+        env.DB.prepare(`INSERT INTO staff_profile
+          (id, auth_user_id, full_name, email, account_status, created_at, updated_at,
+           must_change_password, password_setup_expires_at, password_changed_at)
+          VALUES (?, ?, ?, ?, 'active', ?, ?, 1, ?, NULL)`)
+          .bind(profileId, userId, fullName, email, createdAt, createdAt, passwordExpiresAt),
+        env.DB.prepare(`INSERT INTO staff_role_assignment
+          (id, staff_profile_id, role_id, branch_id, assigned_by, starts_at, reason, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+          .bind(assignmentId, profileId, role.id, branchId, access.staff.profileId, createdAt, reason, createdAt),
+        env.DB.prepare(`INSERT INTO staff_access_audit
+          (id, branch_id, actor_profile_id, target_profile_id, action, reason, metadata, created_at)
+          VALUES (?, ?, ?, ?, 'account_created', ?, ?, ?)`)
+          .bind(crypto.randomUUID(), branchId, access.staff.profileId, profileId, reason,
+            JSON.stringify({ role_code: roleCode, provisioning_method: "admin_direct" }), createdAt),
+      ],
+    );
   } catch {
-    try { await deleteBetterAuthUser(env, authUserId); } catch { /* No staff profile means the identity cannot access Worker APIs. */ }
+    // Identity and staff records share one D1 transaction. A failed batch leaves
+    // no user, credential, profile, role assignment or creation audit behind.
+    try {
+      if (await staffEmailAlreadyInUse(env, email)) {
+        return staffEmailAlreadyInUseResponse(requestId, origin);
+      }
+    } catch {
+      // Keep the provisioning error generic if the diagnostic read is unavailable.
+    }
+    console.error("Staff account atomic provisioning failed", {
+      request_id: requestId,
+      stage: "atomic_identity_profile_role_audit_batch",
+    });
     return json(409, { ok: false, error: { code: "STAFF_ACCOUNT_PROVISIONING_FAILED" } }, requestId, origin);
   }
 
