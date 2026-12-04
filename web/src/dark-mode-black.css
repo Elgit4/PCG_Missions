@@ -361,3 +361,31 @@ html[data-theme="dark"] .staff-login-page-simple .staff-login-auth-form button[t
 html[data-theme="dark"] .staff-login-page-simple .staff-login-auth-form button[type="submit"] svg {
   color: #000000;
 }
+
+
+/* Overview hero: replace the light-theme card treatment with dark surfaces
+   and explicit high-contrast text when dark mode is active. */
+html[data-theme="dark"] .cmi-dashboard-hero {
+  background: #121212 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  border-left-color: #3B82F6 !important;
+  color: #F8FAFC !important;
+}
+html[data-theme="dark"] .cmi-dashboard-hero .cmi-dashboard-eyebrow {
+  color: #93C5FD !important;
+  background: rgba(59, 130, 246, 0.14) !important;
+  border-color: rgba(59, 130, 246, 0.30) !important;
+}
+html[data-theme="dark"] .cmi-dashboard-hero-copy > p:last-child {
+  color: rgba(248, 250, 252, 0.72) !important;
+}
+html[data-theme="dark"] .cmi-dashboard-hero-meta {
+  background: #1A1A1A !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+html[data-theme="dark"] .cmi-dashboard-hero-meta small {
+  color: rgba(248, 250, 252, 0.68) !important;
+}
+html[data-theme="dark"] .cmi-dashboard-hero-meta strong {
+  color: #F8FAFC !important;
+}
