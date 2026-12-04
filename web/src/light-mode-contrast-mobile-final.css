@@ -1,0 +1,117 @@
+/* Final light-mode contrast and mobile alignment corrections.
+   Imported last so legacy page styles cannot reintroduce low-contrast white copy. */
+
+html:not([data-theme="dark"]) .cmi-content :is(
+  .cmi-panel, .cmi-overview-card, .cmi-stat-card, .cmi-dashboard-hero,
+  .cmi-dashboard-metric, .cmi-dashboard-queue, .cmi-dashboard-side,
+  .cmi-dashboard-quick-actions, .cmi-dashboard-access, .cmi-table-wrap,
+  .cmi-table-scroll, .cmi-contact-empty, .ministry-report-card
+) {
+  color: var(--cmi-ink, #0F172A);
+}
+
+/* Contact and report content must remain dark on their white/light surfaces. */
+html:not([data-theme="dark"]) .cmi-content .cmi-contact-open,
+html:not([data-theme="dark"]) .cmi-content .cmi-contact-open strong,
+html:not([data-theme="dark"]) .cmi-content .ministry-report-card h4,
+html:not([data-theme="dark"]) .cmi-content .ministry-report-metrics strong {
+  color: var(--cmi-ink, #0F172A) !important;
+}
+html:not([data-theme="dark"]) .cmi-content .cmi-contact-open > span,
+html:not([data-theme="dark"]) .cmi-content .ministry-report-type,
+html:not([data-theme="dark"]) .cmi-content .ministry-report-metrics span,
+html:not([data-theme="dark"]) .cmi-content .ministry-report-card p {
+  color: var(--cmi-copy, #475569);
+}
+
+/* Centre the contact empty/report card content rather than pinning it to the left edge. */
+html:not([data-theme="dark"]) .cmi-content .cmi-contact-empty {
+  justify-items: center;
+  text-align: center;
+}
+html:not([data-theme="dark"]) .cmi-content .cmi-contact-empty > span {
+  margin-inline: auto;
+}
+html:not([data-theme="dark"]) .cmi-content .cmi-contact-empty .cmi-button {
+  justify-self: center;
+}
+
+/* Centre the report-card collection as a balanced group, including a lone card. */
+.ministry-report-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 520px));
+  justify-content: center;
+  justify-items: stretch;
+  align-items: stretch;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+}
+.ministry-report-card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 520px;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+/* Keep report headings and actions from colliding at tablet/phone widths. */
+@media (max-width: 760px) {
+  .ministry-reports-header,
+  .ministry-report-list-heading,
+  .ministry-report-card-top,
+  .ministry-report-form-heading,
+  .ministry-report-form-footer {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+  .ministry-reports-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .ministry-reports-actions > button {
+    flex: 1 1 140px;
+    min-width: 0;
+    min-height: 44px;
+  }
+  .ministry-report-form,
+  .ministry-report-card {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: 16px;
+  }
+  .ministry-report-form-grid,
+  .ministry-report-count-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .ministry-report-wide {
+    grid-column: 1;
+  }
+  .ministry-report-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .ministry-report-form-footer {
+    align-items: stretch;
+  }
+  .ministry-report-form-footer > span {
+    max-width: none;
+  }
+  .ministry-report-form-footer button {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 380px) {
+  .ministry-report-card,
+  .ministry-report-form {
+    padding: 13px;
+  }
+  .ministry-report-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
