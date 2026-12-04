@@ -126,6 +126,28 @@ async function assertBluePrimaryAction(page, selector) {
   assert(result.iconForeground === null || result.iconForeground === "rgb(0, 0, 0)", "Primary blue action icon does not use the accessible black foreground.");
 }
 
+
+async function assertStaffLoginPrimaryAction(page) {
+  const result = await evaluateWithNavigationRetry(page, () => {
+    const element = document.querySelector(".pcg-auth-form button.pcg-auth-submit");
+    if (!element) return null;
+    const style = getComputedStyle(element);
+    return {
+      theme: document.documentElement.dataset.theme,
+      background: style.backgroundColor,
+      foreground: style.color,
+    };
+  });
+  assert(result !== null, "Staff login primary action did not render.");
+  const expected = result.theme === "dark"
+    ? { background: "rgb(219, 231, 245)", foreground: "rgb(16, 28, 44)" }
+    : { background: "rgb(23, 46, 75)", foreground: "rgb(255, 255, 255)" };
+  assert(
+    result.background === expected.background && result.foreground === expected.foreground,
+    "Staff login primary action does not match the approved theme-aware login palette: " + JSON.stringify(result),
+  );
+}
+
 async function assertMobileOverviewWorkspace(page) {
   // Assert the actual workspace heading, not a duplicate desktop navigation label.
   await page.getByRole("heading", { name: "Overview", exact: true })
@@ -264,7 +286,7 @@ try {
     })).slice(0, 20),
   }));
   console.log("BROWSER_LOGIN_CONTROL_DIAGNOSTICS " + JSON.stringify(loginControlDiagnostics));
-  await assertBluePrimaryAction(page, ".pcg-auth-form button[type=\"submit\"]");
+  await assertStaffLoginPrimaryAction(page);
 
   const signInResponsePromise = page.waitForResponse(
     (response) => response.url().includes("/api/auth/sign-in/email") && response.request().method() === "POST",
