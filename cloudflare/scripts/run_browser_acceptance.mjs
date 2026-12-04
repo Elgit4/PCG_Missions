@@ -153,7 +153,15 @@ try {
     serviceWorkers: "block",
   });
   await context.addInitScript(() => {
-    try { localStorage.setItem("pcg-missions-theme", "dark"); } catch { /* Browser storage may be restricted. */ }
+    // Seed dark mode only when no valid preference exists. This script runs
+    // before every document, so unconditional writes would overwrite a later
+    // user-selected light theme when the test navigates to /visit.
+    try {
+      const saved = localStorage.getItem("pcg-missions-theme");
+      if (saved !== "dark" && saved !== "light") {
+        localStorage.setItem("pcg-missions-theme", "dark");
+      }
+    } catch { /* Browser storage may be restricted. */ }
   });
   const page = await context.newPage();
   const diagnostics = {
@@ -366,6 +374,7 @@ try {
     themeColor: document.querySelector('meta[name="theme-color"]')?.content,
     surface: getComputedStyle(document.querySelector(".visitor-site")).backgroundColor,
   }));
+  console.log("BROWSER_PUBLIC_THEME_DIAGNOSTICS " + JSON.stringify(publicLight));
   assert(publicLight.theme === "light" && publicLight.themeColor === "#F8FAFC", "Public visitor light mode did not retain the light theme.");
   assert(publicLight.surface === "rgb(248, 250, 252)", "Public visitor light surface changed unexpectedly.");
   const publicLightCta = await page.locator(".visitor-header-cta").first().evaluate((element) => {
