@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { Activity, AlertTriangle, CalendarClock, CalendarDays, CheckCircle2, ClipboardList, HandHeart, KeyRound, LogOut, MessageSquareText, MoreHorizontal, Network, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, ShieldCheck, Users, X, XCircle } from "lucide-react";
 import { StaffNotificationCenter } from "./StaffNotificationCenter";
 import { canOpenStaffPage, getAvailableStaffPages, hasCapability, hasIdentityCapture, hasIdentityRead } from "../lib/capabilities";
@@ -152,6 +153,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     expiresInHours: number;
   } | null>(null);
   const [credentialCopied, setCredentialCopied] = useState(false);
+  const [credentialCopyError, setCredentialCopyError] = useState("");
   const [showMobileMore, setShowMobileMore] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -578,6 +580,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
       setShowStaffForm(false);
       if (result.data.manual_handoff_required && result.data.temporary_password) {
         setCredentialCopied(false);
+        setCredentialCopyError("");
         setCredentialHandoff({
           email: result.data.email,
           password: result.data.temporary_password,
@@ -760,6 +763,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
           setActionNotice(`The temporary password was emailed to ${result.data.email}. The staff member must change it before accessing PCG Missions.`);
         } else if (result.data.manual_handoff_required && result.data.temporary_password) {
           setCredentialCopied(false);
+          setCredentialCopyError("");
           setCredentialHandoff({
             email: result.data.email,
             password: result.data.temporary_password,
@@ -1494,56 +1498,80 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
         </section>
 
       </main>
-      {credentialHandoff && (
-        <div className="cmi-credential-backdrop" role="presentation">
-          <section
-            className="cmi-credential-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="cmi-credential-title"
-            aria-describedby="cmi-credential-description"
-          >
-            <div className="cmi-credential-icon"><KeyRound size={22} /></div>
-            <p className="cmi-eyebrow">ONE-TIME STAFF CREDENTIAL</p>
-            <h2 id="cmi-credential-title">Temporary sign-in details</h2>
-            <p id="cmi-credential-description">
-              The account exists. Share this temporary password with the intended staff member through a private, verified channel. It expires in {credentialHandoff.expiresInHours} hours and must be changed immediately after first sign-in.
-            </p>
-            <label className="cmi-credential-email">
-              Staff login email
-              <input value={credentialHandoff.email} readOnly />
-            </label>
-            <div className="cmi-credential-password">
-              <span>Temporary password</span>
-              <code>{credentialHandoff.password}</code>
-            </div>
-            <div className="cmi-credential-warning">
-              Do not send this password in a group chat or leave it visible. Closing this panel clears it from the workspace.
-            </div>
-            <div className="cmi-credential-actions">
-              <button
-                className="cmi-button cmi-button-secondary"
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(credentialHandoff.password).then(() => setCredentialCopied(true)).catch(() => setCredentialCopied(false));
-                }}
-              >
-                {credentialCopied ? "Copied" : "Copy temporary password"}
-              </button>
-              <button
-                className="cmi-button cmi-button-primary"
-                type="button"
-                onClick={() => {
-                  setCredentialHandoff(null);
-                  setCredentialCopied(false);
-                }}
-              >
-                Close & clear credential
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
+      <Dialog.Root
+        open={Boolean(credentialHandoff)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setCredentialHandoff(null);
+            setCredentialCopied(false);
+            setCredentialCopyError("");
+          }
+        }}
+      >
+        {credentialHandoff && (
+          <Dialog.Portal>
+            <Dialog.Overlay className="cmi-credential-backdrop" />
+            <Dialog.Content
+              className="cmi-credential-dialog"
+              aria-describedby="cmi-credential-description"
+            >
+              <div className="cmi-credential-icon"><KeyRound size={22} /></div>
+              <p className="cmi-eyebrow">ONE-TIME STAFF CREDENTIAL</p>
+              <Dialog.Title asChild>
+                <h2 id="cmi-credential-title">Temporary sign-in details</h2>
+              </Dialog.Title>
+              <Dialog.Description asChild>
+                <p id="cmi-credential-description">
+                  The account exists. Share this temporary password with the intended staff member through a private, verified channel. It expires in {credentialHandoff.expiresInHours} hours and must be changed immediately after first sign-in.
+                </p>
+              </Dialog.Description>
+              <label className="cmi-credential-email">
+                Staff login email
+                <input value={credentialHandoff.email} readOnly />
+              </label>
+              <div className="cmi-credential-password">
+                <span>Temporary password</span>
+                <code>{credentialHandoff.password}</code>
+              </div>
+              <div className="cmi-credential-warning">
+                Do not send this password in a group chat or leave it visible. Closing this panel clears it from the workspace.
+              </div>
+              {credentialCopyError && <p className="cmi-credential-copy-error" role="alert">{credentialCopyError}</p>}
+              <div className="cmi-credential-actions">
+                <button
+                  className="cmi-button cmi-button-secondary"
+                  type="button"
+                  onClick={async () => {
+                    setCredentialCopyError("");
+                    try {
+                      if (!navigator.clipboard?.writeText) throw new Error("CLIPBOARD_UNAVAILABLE");
+                      await navigator.clipboard.writeText(credentialHandoff.password);
+                      setCredentialCopied(true);
+                    } catch {
+                      setCredentialCopied(false);
+                      setCredentialCopyError("Clipboard access is unavailable. Select the temporary password above and copy it manually.");
+                    }
+                  }}
+                >
+                  {credentialCopied ? "Copied" : "Copy temporary password"}
+                </button>
+                <button
+                  className="cmi-button cmi-button-primary"
+                  type="button"
+                  onClick={() => {
+                    setCredentialHandoff(null);
+                    setCredentialCopied(false);
+                    setCredentialCopyError("");
+                  }}
+                >
+                  Close & clear credential
+                </button>
+              </div>
+              {credentialCopied && <p className="cmi-credential-copy-success" role="status">Temporary password copied. Share it only through a private, verified channel.</p>}
+            </Dialog.Content>
+          </Dialog.Portal>
+        )}
+      </Dialog.Root>
       {selectedContact && <Suspense fallback={null}><ContactDetailDialog
         key={`${branchId}:${selectedContact.id}`}
         open={!!selectedContact}

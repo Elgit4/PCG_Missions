@@ -2014,6 +2014,12 @@ html[data-theme="dark"] .activity-panel { background-image: none !important; }
   backdrop-filter: blur(5px);
 }
 .cmi-credential-dialog {
+  position: fixed;
+  z-index: 1201;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  outline: none;
   width: min(100%, 520px);
   max-height: min(90dvh, 720px);
   overflow-y: auto;
@@ -2072,7 +2078,16 @@ html[data-theme="dark"] .activity-panel { background-image: none !important; }
 .cmi-credential-actions .cmi-button { flex: 1 1 180px; justify-content: center; }
 @media (max-width: 520px) {
   .cmi-credential-backdrop { padding: 10px; align-items: end; }
-  .cmi-credential-dialog { max-height: 88dvh; border-radius: 20px 20px 14px 14px; }
+  .cmi-credential-dialog {
+    top: auto;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    width: auto;
+    transform: none;
+    max-height: 88dvh;
+    border-radius: 20px 20px 14px 14px;
+  }
   .cmi-credential-actions { flex-direction: column-reverse; }
   .cmi-credential-actions .cmi-button { width: 100%; }
 }
