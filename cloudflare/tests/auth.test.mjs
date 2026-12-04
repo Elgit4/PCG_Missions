@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as authModule from "../src/auth.ts";
-const { createAuth, createBetterAuthUser, deleteBetterAuthUser, updateBetterAuthUserPassword, verifyLegacyBcryptPassword } = authModule;
+const { createAuth, createBetterAuthUser, createBetterAuthUserWithStatements, deleteBetterAuthUser, updateBetterAuthUserPassword, verifyLegacyBcryptPassword } = authModule;
 import { rateLimit } from "../src/auth-schema.ts";
 
 function fakeDatabase() {
@@ -65,6 +65,65 @@ test("Better Auth creates a D1 user and credential without an external Auth API"
   assert.equal(statements[0].values[2], "staff@example.test");
   assert.match(statements[1].sql, /INSERT INTO account/);
   assert.match(statements[1].values[3], /^\$2[aby]\$12\$/);
+});
+
+test("staff identity, profile, role assignment and audit are committed in one D1 batch", async () => {
+  const prepared = [];
+  let batchStatements = [];
+  const DB = {
+    prepare(sql) {
+      const statement = { sql, values: [], bind(...values) { this.values = values; return this; } };
+      prepared.push(statement);
+      return statement;
+    },
+    async batch(items) {
+      batchStatements = items;
+      return items.map(() => ({ success: true, meta: { changes: 1 } }));
+    },
+  };
+  const id = await createBetterAuthUserWithStatements(
+    { DB },
+    { email: "atomic@example.test", password: "A-Strong-Temporary-Password-2026!", fullName: "Atomic Staff" },
+    (userId) => [
+      DB.prepare("INSERT INTO staff_profile (auth_user_id) VALUES (?)").bind(userId),
+      DB.prepare("INSERT INTO staff_role_assignment (staff_profile_id) VALUES (?)").bind("profile-1"),
+      DB.prepare("INSERT INTO staff_access_audit (target_profile_id) VALUES (?)").bind("profile-1"),
+    ],
+  );
+  assert.match(id, /^[0-9a-f-]{36}$/i);
+  assert.equal(batchStatements.length, 5);
+  assert.match(batchStatements[0].sql, /INSERT INTO "user"/);
+  assert.match(batchStatements[1].sql, /INSERT INTO account/);
+  assert.match(batchStatements[2].sql, /INSERT INTO staff_profile/);
+  assert.match(batchStatements[3].sql, /INSERT INTO staff_role_assignment/);
+  assert.match(batchStatements[4].sql, /INSERT INTO staff_access_audit/);
+});
+
+test("staff atomic provisioning fails when any dependent insert fails", async () => {
+  let batchCalls = 0;
+  const DB = {
+    prepare(sql) { return { sql, bind() { return this; } }; },
+    async batch(items) {
+      batchCalls += 1;
+      return items.map((_, index) => ({
+        success: index !== 3,
+        meta: { changes: index === 3 ? 0 : 1 },
+      }));
+    },
+  };
+  await assert.rejects(
+    createBetterAuthUserWithStatements(
+      { DB },
+      { email: "rollback@example.test", password: "A-Strong-Temporary-Password-2026!", fullName: "Rollback Staff" },
+      (userId) => [
+        DB.prepare("INSERT INTO staff_profile (auth_user_id) VALUES (?)").bind(userId),
+        DB.prepare("INSERT INTO staff_role_assignment (staff_profile_id) VALUES (?)").bind("profile-1"),
+        DB.prepare("INSERT INTO staff_access_audit (target_profile_id) VALUES (?)").bind("profile-1"),
+      ],
+    ),
+    /BETTER_AUTH_USER_PROVISIONING_BATCH_FAILED/,
+  );
+  assert.equal(batchCalls, 1, "all provisioning writes must be submitted in one transactional D1 batch");
 });
 
 test("Better Auth verifies imported bcrypt password hashes", async () => {
