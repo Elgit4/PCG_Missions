@@ -1229,6 +1229,23 @@ const scheduledReminderDb = {
     return results;
   },
 };
+// Earlier handoff coverage transfers this contact to another worker. Restore the
+// contact-level assignment to the reminder task's assignee before asserting that
+// the scheduler emits a reminder; task assignment alone must not bypass contact
+// responsibility.
+const reminderContactOwner = await api(
+  adminCookie,
+  "/api/v1/contacts/" + contactId + "/assign",
+  "POST",
+  {
+    assignee_profile_id: worker.profileId,
+    reason: "Restore explicit contact responsibility to the scheduled reminder assignee.",
+  },
+);
+if (reminderContactOwner.status !== 201) {
+  throw new Error("Could not restore contact assignment to the scheduled reminder assignee: " + reminderContactOwner.status + " " + JSON.stringify(reminderContactOwner.payload));
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
 const scheduledReminderFirstRun = await processDueFollowupReminders(
   { DB: scheduledReminderDb },
   Date.now(),
