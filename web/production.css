@@ -4520,3 +4520,78 @@ html, body, #root { max-width: 100%; overflow-x: clip; }
 @media (max-width: 420px) {
   .cmi-dashboard-assignment-grid { grid-template-columns: 1fr; }
 }
+
+
+/* Live contact-capture alerts for every active staff workspace session. */
+.cmi-live-notification {
+  position: fixed;
+  z-index: 100;
+  top: calc(env(safe-area-inset-top, 0px) + 78px);
+  right: 18px;
+  width: min(420px, calc(100vw - 36px));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px;
+  align-items: start;
+  gap: 6px;
+  padding: 9px;
+  border: 1px solid var(--cmi-border, #dfe4e8);
+  border-radius: 15px;
+  background: var(--cmi-surface, #fff);
+  color: var(--cmi-text, #172331);
+  box-shadow: 0 16px 42px rgb(15 23 42 / 18%);
+  animation: cmi-live-notification-in 180ms ease-out;
+}
+.cmi-live-notification-open {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  align-items: start;
+  gap: 11px;
+  padding: 6px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cmi-live-notification-open:hover { background: var(--cmi-surface-muted, #f3f6f8); }
+.cmi-live-notification-icon {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  background: var(--cmi-surface-muted, #f3f6f8);
+  color: var(--cmi-brand, #24447f);
+}
+.cmi-live-notification-copy { min-width: 0; display: grid; gap: 4px; }
+.cmi-live-notification-copy strong { font-size: 13px; line-height: 1.35; }
+.cmi-live-notification-copy span { color: var(--cmi-muted, #687787); font-size: 12px; line-height: 1.45; }
+.cmi-live-notification-copy small { color: var(--cmi-muted, #687787); font-size: 10px; }
+.cmi-live-notification-close {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--cmi-muted, #687787);
+  cursor: pointer;
+}
+.cmi-live-notification-close:hover { background: var(--cmi-surface-muted, #f3f6f8); }
+@keyframes cmi-live-notification-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (max-width: 640px) {
+  .cmi-live-notification {
+    top: calc(env(safe-area-inset-top, 0px) + 66px);
+    right: 12px;
+    width: calc(100vw - 24px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cmi-live-notification { animation: none; }
+}

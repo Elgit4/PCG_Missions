@@ -1705,6 +1705,7 @@ async function listContacts(
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.age_range ELSE NULL END AS age_range,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.preferred_language ELSE NULL END AS preferred_language,
            c.contact_status, c.created_at, c.updated_at,
+           COUNT(*) OVER() AS scoped_total,
            current_ca.assignee_user_id AS assignment_assignee_user_id,
            current_ca.team_id AS assignment_team_id,
            current_ca.starts_at AS assignment_starts_at,
@@ -1755,11 +1756,12 @@ async function listContacts(
     id: string; branch_id: string; first_name: string; last_name: string | null; preferred_name: string | null;
     phone_e164: string | null; phone_display: string | null; email_normalized: string | null;
     age_range: string | null; preferred_language: string | null;
-    contact_status: string; created_at: string; updated_at: string;
+    contact_status: string; created_at: string; updated_at: string; scoped_total: number;
     assignment_assignee_user_id: string | null; assignment_team_id: string | null;
     assignment_starts_at: string | null; assignment_assignee_name: string | null;
     assignment_assignee_status: string | null; assignment_team_name: string | null;
   }>();
+  const total = rows.results?.[0]?.scoped_total ?? 0;
   const contacts = (rows.results ?? []).map((row) => {
     const assignedToMe = !!row.assignment_assignee_user_id && row.assignment_assignee_user_id === context.staff.userId;
     const isTeamAssignment = !!row.assignment_team_id;
@@ -1769,15 +1771,119 @@ async function listContacts(
       : canReadStaffAssignments
         ? (row.assignment_assignee_status === "active" ? row.assignment_assignee_name || "Assigned staff member" : "Inactive staff member")
         : "Assigned staff member";
-    const { assignment_assignee_user_id: _assigneeUserId, assignment_team_id: _teamId,
-      assignment_starts_at: assignmentStartsAt, assignment_assignee_name: _assigneeName,
-      assignment_assignee_status: _assigneeStatus, assignment_team_name: _teamName, ...contact } = row;
+    const { scoped_total: scopedTotal, assignment_assignee_user_id, assignment_team_id,
+      assignment_starts_at, assignment_assignee_name, assignment_assignee_status,
+      assignment_team_name, ...contact } = row;
+    void scopedTotal;
+    void assignment_assignee_user_id;
+    void assignment_team_id;
+    void assignment_assignee_name;
+    void assignment_assignee_status;
+    void assignment_team_name;
+    const assignmentStartsAt = assignment_starts_at;
     return { ...contact, current_assignment: assignmentStartsAt ? {
       assignee_type: isTeamAssignment ? "team" as const : "staff" as const,
       label: assignmentLabel, starts_at: assignmentStartsAt, assigned_to_me: assignedToMe,
     } : null };
   });
-  return json(200, { ok: true, data: contacts }, requestId, origin);
+  return json(200, { ok: true, data: contacts, total }, requestId, origin);
+}
+
+async function listContactAssignmentSummary(
+  request: Request,
+  env: Env,
+  requestId: string,
+  origin?: string,
+): Promise<Response> {
+  const context = await resolveStaffContext(request, env);
+  if (context.state !== "authenticated") return mapCapabilityFailure(context.state, requestId, origin);
+  if (!context.activeBranch) return mapCapabilityFailure("branch_required", requestId, origin);
+  if (!context.activeBranch.roles.includes("admin_pastor")) {
+    return json(403, { ok: false, error: { code: "ADMIN_PASTOR_REQUIRED" } }, requestId, origin);
+  }
+  const hasBranchGrant = (code: string) =>
+    context.activeBranch?.capabilities.some((grant) => grant.code === code && grant.scopeMode === "branch") ?? false;
+  if (
+    !hasBranchGrant("contacts.read") ||
+    !hasBranchGrant("followup.read") ||
+    !hasBranchGrant("staff.directory.read")
+  ) {
+    return json(403, { ok: false, error: { code: "ASSIGNMENT_OVERVIEW_NOT_AUTHORIZED" } }, requestId, origin);
+  }
+
+  const branchId = context.activeBranch.branchId;
+  const summaryUrl = new URL(request.url);
+  const requestedBranchId = summaryUrl.searchParams.get("branch_id");
+  if ((requestedBranchId !== null && requestedBranchId !== branchId) ||
+      [...summaryUrl.searchParams.keys()].some((key) => key !== "branch_id")) {
+    return json(400, { ok: false, error: { code: "INVALID_ASSIGNMENT_SUMMARY_QUERY" } }, requestId, origin);
+  }
+  const now = new Date().toISOString();
+  const rows = await env.DB.prepare(`
+    WITH ranked_assignments AS (
+      SELECT contact_id, assignee_user_id, team_id,
+             ROW_NUMBER() OVER (
+               PARTITION BY contact_id
+               ORDER BY starts_at DESC, created_at DESC
+             ) AS assignment_rank
+      FROM contact_assignment
+      WHERE branch_id = ?
+        AND starts_at <= ?
+        AND (ends_at IS NULL OR ends_at > ?)
+    ),
+    contact_owners AS (
+      SELECT c.id AS contact_id,
+             ra.assignee_user_id,
+             ra.team_id
+      FROM contact c
+      LEFT JOIN ranked_assignments ra
+        ON ra.contact_id = c.id AND ra.assignment_rank = 1
+      WHERE c.branch_id = ? AND c.contact_status = 'active'
+    ),
+    progress AS (
+      SELECT owners.assignee_user_id,
+             owners.team_id,
+             COUNT(DISTINCT owners.contact_id) AS contact_count,
+             COALESCE(SUM(CASE WHEN ft.status IN ('open','in_progress') THEN 1 ELSE 0 END), 0) AS open_followup_count,
+             COALESCE(SUM(CASE WHEN ft.status = 'completed' THEN 1 ELSE 0 END), 0) AS completed_followup_count,
+             COALESCE(SUM(CASE WHEN ft.status IN ('open','in_progress')
+                                AND ft.due_at IS NOT NULL AND ft.due_at < ?
+                               THEN 1 ELSE 0 END), 0) AS overdue_followup_count
+      FROM contact_owners owners
+      LEFT JOIN followup_task ft
+        ON ft.contact_id = owners.contact_id AND ft.branch_id = ?
+      GROUP BY owners.assignee_user_id, owners.team_id
+    )
+    SELECT
+      CASE WHEN progress.team_id IS NOT NULL THEN 'team'
+           WHEN progress.assignee_user_id IS NOT NULL THEN 'staff'
+           ELSE 'unassigned' END AS assignee_type,
+      CASE WHEN progress.team_id IS NOT NULL THEN COALESCE(assigned_team.name, 'Assigned team')
+           WHEN progress.assignee_user_id IS NOT NULL THEN
+             CASE WHEN assigned_staff.account_status = 'active'
+                  THEN COALESCE(assigned_staff.full_name, 'Staff member')
+                  ELSE 'Inactive staff member' END
+           ELSE 'Unassigned' END AS assignee_label,
+      progress.contact_count,
+      progress.open_followup_count,
+      progress.completed_followup_count,
+      progress.overdue_followup_count
+    FROM progress
+    LEFT JOIN staff_profile assigned_staff
+      ON assigned_staff.auth_user_id = progress.assignee_user_id
+    LEFT JOIN team assigned_team
+      ON assigned_team.id = progress.team_id AND assigned_team.branch_id = ?
+    ORDER BY progress.contact_count DESC, assignee_label COLLATE NOCASE
+  `).bind(branchId, now, now, branchId, now, branchId, branchId).all<{
+    assignee_type: "staff" | "team" | "unassigned";
+    assignee_label: string;
+    contact_count: number;
+    open_followup_count: number;
+    completed_followup_count: number;
+    overdue_followup_count: number;
+  }>();
+
+  return json(200, { ok: true, data: rows.results ?? [] }, requestId, origin);
 }
 
 async function createContact(
@@ -1941,6 +2047,52 @@ async function createContact(
     }
     return json(409, { ok: false, error: { code: "CONTACT_CAPTURE_CONFLICT" } }, requestId, origin);
   }
+
+  // Notify active branch staff with contact-related privileges. The message is
+  // deliberately generic: recipients may not have record-level access to this
+  // particular contact. The Contacts API remains the source of scoped details.
+  try {
+    const recipients = await env.DB.prepare(`
+      SELECT DISTINCT sp.auth_user_id
+      FROM staff_profile sp
+      JOIN staff_role_assignment sra
+        ON sra.staff_profile_id = sp.id AND sra.branch_id = ?
+      JOIN role r ON r.id = sra.role_id AND r.is_active = 1
+      JOIN role_capability rc ON rc.role_id = r.id
+      JOIN capability c ON c.id = rc.capability_id AND c.is_active = 1
+      WHERE sp.account_status = 'active'
+        AND sra.revoked_at IS NULL
+        AND sra.starts_at <= ?
+        AND (sra.ends_at IS NULL OR sra.ends_at > ?)
+        AND c.code IN ('contacts.read','contacts.create','contact.read.scoped','contact.capture.create')
+    `).bind(access.activeBranch.branchId, now, now).all<{ auth_user_id: string }>();
+    const notificationStatements = (recipients.results ?? []).map((recipient) =>
+      env.DB.prepare(`
+        INSERT OR IGNORE INTO staff_notification
+          (id, branch_id, recipient_user_id, category, title, body,
+           target_type, target_id, idempotency_key, created_at)
+        VALUES (?, ?, ?, 'system', 'New contact added',
+                'A new contact was captured in this branch. Open Contacts to review records available to your role.',
+                NULL, NULL, ?, ?)
+      `).bind(
+        crypto.randomUUID(),
+        access.activeBranch.branchId,
+        recipient.auth_user_id,
+        `contact-capture:${contactId}:${recipient.auth_user_id}`,
+        now,
+      ),
+    );
+    if (notificationStatements.length > 0) {
+      await env.DB.batch(notificationStatements);
+    }
+  } catch {
+    // Notification delivery is secondary to a committed contact capture.
+    console.warn("contact_capture_notification_failed", {
+      request_id: requestId,
+      branch_id: access.activeBranch.branchId,
+    });
+  }
+
   return respondWithContact(contactId, 201, false);
 }
 
@@ -6055,6 +6207,9 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
 
     if (url.pathname === "/api/v1/contacts" && request.method === "GET") {
       return listContacts(request, env, requestId, origin);
+    }
+    if (url.pathname === "/api/v1/contacts/assignment-summary" && request.method === "GET") {
+      return listContactAssignmentSummary(request, env, requestId, origin);
     }
     if (url.pathname === "/api/v1/contacts" && request.method === "POST") {
       return createContact(request, env, requestId, origin);
