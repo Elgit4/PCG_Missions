@@ -36,6 +36,9 @@ test("production delivery callback fails closed until a webhook secret is config
 test("live SMS source enforces consent, branch scope, idempotency, limits and signed callbacks", async () => {
   const source = await readFile(new URL("../src/sms-live.ts", import.meta.url), "utf8");
   assert.match(source, /sms_consent_status !== "opted_in"/);
+  assert.match(source, /SMS_RECIPIENT_SUPPRESSED/);
+  assert.match(source, /consent_contact\.phone_e164 = \?/);
+  assert.match(source, /event\.rowid DESC/);
   assert.match(source, /contact_status = 'active'/);
   assert.match(source, /authorizeRequestCapability\(request, env, "sms\.live\.send"\)/);
   assert.match(source, /Idempotency-Key/);
