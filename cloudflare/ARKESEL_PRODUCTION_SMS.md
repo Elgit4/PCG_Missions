@@ -7,7 +7,7 @@ The live Worker path is separate from the preview-only sandbox. It supports one 
 - Existing contacts default to `sms_consent_status = 'unknown'`. Only an explicit `opted_in` state can pass the send handler.
 - Consent changes require `sms.consent.manage`, are branch-scoped and append immutable evidence events. Opt-out is immediately enforced by the send query.
 - Live sends require `sms.live.send`, an active contact in the selected branch, a Ghanaian E.164 number, a valid message, an idempotency key and the production feature flag.
-- The provider key, callback secret and sender ID are server-side Worker secrets. The sender ID is limited to 11 characters.
+- The provider key, callback secret and sender ID are server-side Worker secrets. The sender ID is limited to 11 characters and its approval status is checked through Arkesel before every live send.
 - Every request is audited before the provider call. Message bodies and full recipient numbers are not stored in the SMS audit.
 - The initial guardrails are 10 attempts per staff member per 15 minutes and 50 attempts per branch per UTC day. There are no automatic retries. A timeout is reported as an unknown outcome; check the Arkesel dashboard before trying again.
 - Delivery callbacks use the same HMAC-SHA256, five-minute timestamp and callback-ID replay checks as the sandbox path. Live callbacks are persisted separately and shown in branch-scoped history.
