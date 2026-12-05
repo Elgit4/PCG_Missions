@@ -1595,7 +1595,12 @@ function contactScopePredicate(
       WHERE ca.contact_id = ${alias}.id
         AND ca.branch_id = ${alias}.branch_id
         AND ca.assignee_user_id = ?
-        AND ca.reason <> 'Auto-assigned to the capturing staff member'
+        AND NOT EXISTS (
+          SELECT 1 FROM contact_assignment_audit caa
+          WHERE caa.assignment_id = ca.id
+            AND caa.action = 'assigned'
+            AND caa.reason = 'Auto-assigned to the capturing staff member'
+        )
         AND ca.starts_at <= ?
         AND (ca.ends_at IS NULL OR ca.ends_at > ?)
     )`,
@@ -2462,7 +2467,7 @@ async function assignContact(
     const results = await env.DB.batch([
       env.DB.prepare(`
         UPDATE contact_assignment
-        SET ends_at = ?, ended_by = ?
+        SET ends_at = ?, ended_by = ?, reason = ?
         WHERE contact_id = ? AND branch_id = ?
           AND starts_at <= ?
           AND (ends_at IS NULL OR ends_at > ?)
@@ -2473,7 +2478,7 @@ async function assignContact(
               AND (${contactPredicate.sql})
           )
       `).bind(
-        transitionAt, access.staff.userId,
+        transitionAt, access.staff.userId, reason,
         contactId, access.activeBranch.branchId, now, transitionAt,
         ...contactPredicate.values,
       ),
@@ -2787,7 +2792,12 @@ function followupScopePredicate(
       WHERE ca.contact_id = ${alias}.contact_id
         AND ca.branch_id = ${alias}.branch_id
         AND ca.assignee_user_id = ?
-        AND ca.reason <> 'Auto-assigned to the capturing staff member'
+        AND NOT EXISTS (
+          SELECT 1 FROM contact_assignment_audit caa
+          WHERE caa.assignment_id = ca.id
+            AND caa.action = 'assigned'
+            AND caa.reason = 'Auto-assigned to the capturing staff member'
+        )
         AND ca.starts_at <= ?
         AND (ca.ends_at IS NULL OR ca.ends_at > ?)
     )`,
