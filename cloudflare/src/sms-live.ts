@@ -161,6 +161,32 @@ export async function sendLiveSms(
     callbackUrl = new URL(CALLBACK_PATH, base).toString();
   } catch { return response(503, { ok: false, error: { code: "SMS_LIVE_CALLBACK_NOT_CONFIGURED" } }, requestId, origin); }
 
+  // Enforce sender approval in the send handler itself; the UI readiness check
+  // is informative only and must never be the security boundary.
+  try {
+    const senderCheck = await fetch(
+      `https://sms.arkesel.com/api/v3/sender-ids/${encodeURIComponent(senderId)}/status`,
+      { method: "GET", headers: { "api-key": apiKey, "Accept": "application/json" }, signal: AbortSignal.timeout(8000) },
+    );
+    const parsed: unknown = await senderCheck.json().catch(() => null);
+    const payload = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown> : null;
+    const rawData = payload?.data;
+    const senderData = Array.isArray(rawData) ? rawData[0]
+      : rawData && typeof rawData === "object" ? rawData : null;
+    const senderStatus = senderData && typeof senderData === "object"
+      ? String((senderData as Record<string, unknown>).status ?? (senderData as Record<string, unknown>).approval_status ?? "").toLowerCase()
+      : "";
+    if (!senderCheck.ok || payload?.status !== "success") {
+      return response(503, { ok: false, error: { code: "ARKESEL_SENDER_STATUS_UNAVAILABLE" } }, requestId, origin);
+    }
+    if (senderStatus !== "approved") {
+      return response(409, { ok: false, error: { code: "ARKESEL_SENDER_ID_NOT_APPROVED" } }, requestId, origin);
+    }
+  } catch {
+    return response(503, { ok: false, error: { code: "ARKESEL_SENDER_STATUS_UNAVAILABLE" } }, requestId, origin);
+  }
+
   const body = await readBody(request);
   const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() ?? "";
   if (!body || Object.keys(body).some((key) => !["contact_id", "message"].includes(key)) ||
