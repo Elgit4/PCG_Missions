@@ -331,6 +331,8 @@ export interface SmsLiveStatusResult {
   live_enabled: boolean;
   sender_id_configured: boolean;
   api_key_configured: boolean;
+  api_key_accepted: boolean;
+  sender_id_approved: boolean;
   callback_secret_configured: boolean;
 }
 export interface SmsLiveHistoryRecord {
