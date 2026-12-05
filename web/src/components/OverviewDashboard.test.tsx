@@ -8,6 +8,8 @@ const baseProps = {
   branchTimeZone: "Africa/Accra",
   contacts: [],
   contactsTotal: 0,
+  recentContacts: [],
+  recentContactsTotal: 0,
   tasks: [],
   assignmentProgress: [],
   canViewAssignmentProgress: false,
@@ -67,7 +69,7 @@ describe("OverviewDashboard", () => {
         last_name: "Person",
       })) as never[],
     }));
-    expect(html).toContain("CONTACTS YOU CAN ACCESS");
+    expect(html).toContain("CONTACTS IN YOUR SCOPE");
     expect(html).toContain("first 50 loaded task records");
     expect(html).not.toContain("Branch total");
   });
@@ -76,8 +78,8 @@ describe("OverviewDashboard", () => {
     const html = renderToStaticMarkup(createElement(OverviewDashboard, {
       ...baseProps,
       contactsTotal: 7,
-      contactsHasMore: true,
-      contacts: [
+      recentContactsTotal: 7,
+      recentContacts: [
         {
           id: "contact-new",
           branch_id: "branch-1",
@@ -96,13 +98,13 @@ describe("OverviewDashboard", () => {
         },
       ],
     }));
-    expect(html).toContain("CONTACTS YOU CAN ACCESS");
+    expect(html).toContain("CONTACTS IN YOUR SCOPE");
     expect(html).toContain("Recently added contacts");
     expect(html).toContain("New Visitor");
     expect(html).toContain("Earlier Visitor");
     expect(html).toContain('dateTime="2026-12-04T10:30:00.000Z"');
-    expect(html).toContain("Exact total · newest 50 loaded");
-    expect(html).toContain("current contact view");
+    expect(html).toContain("Exact total permitted by your current role");
+    expect(html).toContain("current role and assignment scope");
   });
 
   it("distinguishes unavailable access from an accessible but empty task queue", () => {
@@ -142,7 +144,7 @@ describe("OverviewDashboard", () => {
     }));
     expect(html).not.toContain("Private Contact");
     expect(html).not.toContain("Recently added contacts");
-    expect(html).not.toContain("CONTACTS YOU CAN ACCESS");
+    expect(html).not.toContain("CONTACTS IN YOUR SCOPE");
     expect(html).not.toContain("Sensitive note");
     expect(html).toContain("Contact details are restricted");
   });
