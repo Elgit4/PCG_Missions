@@ -1245,7 +1245,7 @@ const reminderContactOwner = await api(
 if (reminderContactOwner.status !== 201) {
   throw new Error("Could not restore contact assignment to the scheduled reminder assignee: " + reminderContactOwner.status + " " + JSON.stringify(reminderContactOwner.payload));
 }
-await new Promise((resolve) => setTimeout(resolve, 1100));
+await new Promise((resolve) => setTimeout(resolve, 2000));
 const scheduledReminderFirstRun = await processDueFollowupReminders(
   { DB: scheduledReminderDb },
   Date.now(),
