@@ -219,6 +219,44 @@ jobs:
           NODE
 
 
+      - name: Compare SMS consent and audit tables when source schema 54 is present
+        env:
+          DB_NAME: ${{ steps.database.outputs.name }}
+          CLONE_CONFIG: ${{ steps.clone-config.outputs.config_path }}
+        working-directory: cloudflare
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler d1 execute "$SOURCE_DB_NAME" --remote --env production --json --command "SELECT schema_version FROM app_meta WHERE id=1" > /tmp/pcg-source-sms-schema.json
+          SOURCE_SCHEMA="$(node -e 'const p=JSON.parse(require("fs").readFileSync("/tmp/pcg-source-sms-schema.json","utf8"));process.stdout.write(String(p?.[0]?.results?.[0]?.schema_version ?? ""))')"
+          if [[ "$SOURCE_SCHEMA" -ge 54 ]]; then
+            SQL="SELECT
+              (SELECT COUNT(*) FROM contact_sms_consent_event) AS consent_events,
+              (SELECT COUNT(*) FROM sms_live_send_rate_limit) AS actor_rate_limits,
+              (SELECT COUNT(*) FROM sms_live_branch_daily_limit) AS branch_daily_limits,
+              (SELECT COUNT(*) FROM sms_live_send_audit) AS send_audits,
+              (SELECT COUNT(*) FROM sms_live_delivery_callback) AS delivery_callbacks"
+            npx wrangler d1 execute "$SOURCE_DB_NAME" --remote --env production --json --command "$SQL" > /tmp/pcg-source-sms-counts.json
+            npx wrangler d1 execute "$DB_NAME" --remote --config "$CLONE_CONFIG" --json --command "$SQL" > /tmp/pcg-clone-sms-counts.json
+            node --input-type=module <<'NODE'
+            import fs from "node:fs";
+            const read = path => {
+              const payload = JSON.parse(fs.readFileSync(path, "utf8"));
+              const row = payload?.[0]?.results?.[0];
+              if (!row) throw new Error("SMS consent/audit count query returned no row.");
+              return row;
+            };
+            const source = read("/tmp/pcg-source-sms-counts.json");
+            const clone = read("/tmp/pcg-clone-sms-counts.json");
+            for (const key of ["consent_events","actor_rate_limits","branch_daily_limits","send_audits","delivery_callbacks"]) {
+              if (Number(source[key]) !== Number(clone[key])) throw new Error("Production-data clone SMS row count differs for " + key + ".");
+            }
+            console.log("Production-data clone preserved all SMS consent, send-audit, rate-limit and delivery-callback row counts.");
+            NODE
+          else
+            echo "Production source is pre-schema-54; SMS tables will be created and validated by the forward migration chain on the clone."
+          fi
+
       - name: Apply the full forward-only migration chain to the production-data clone
         env:
           DB_NAME: ${{ steps.database.outputs.name }}
