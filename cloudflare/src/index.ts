@@ -1789,6 +1789,95 @@ async function listContacts(
   return json(200, { ok: true, data: contacts, total }, requestId, origin);
 }
 
+async function listContactAssignmentSummary(
+  request: Request,
+  env: Env,
+  requestId: string,
+  origin?: string,
+): Promise<Response> {
+  const context = await resolveStaffContext(request, env);
+  if (context.state !== "authenticated") return mapCapabilityFailure(context.state, requestId, origin);
+  if (!context.activeBranch) return mapCapabilityFailure("branch_required", requestId, origin);
+  if (!context.activeBranch.roles.includes("admin_pastor")) {
+    return json(403, { ok: false, error: { code: "ADMIN_PASTOR_REQUIRED" } }, requestId, origin);
+  }
+  if (
+    !hasScopedGrant(context, "contacts.read", "branch") ||
+    !hasScopedGrant(context, "followup.read", "branch") ||
+    !hasScopedGrant(context, "staff.directory.read", "branch")
+  ) {
+    return json(403, { ok: false, error: { code: "ASSIGNMENT_OVERVIEW_NOT_AUTHORIZED" } }, requestId, origin);
+  }
+
+  const branchId = context.activeBranch.branchId;
+  const now = new Date().toISOString();
+  const rows = await env.DB.prepare(`
+    WITH ranked_assignments AS (
+      SELECT contact_id, assignee_user_id, team_id,
+             ROW_NUMBER() OVER (
+               PARTITION BY contact_id
+               ORDER BY starts_at DESC, created_at DESC
+             ) AS assignment_rank
+      FROM contact_assignment
+      WHERE branch_id = ?
+        AND starts_at <= ?
+        AND (ends_at IS NULL OR ends_at > ?)
+    ),
+    contact_owners AS (
+      SELECT c.id AS contact_id,
+             ra.assignee_user_id,
+             ra.team_id
+      FROM contact c
+      LEFT JOIN ranked_assignments ra
+        ON ra.contact_id = c.id AND ra.assignment_rank = 1
+      WHERE c.branch_id = ? AND c.contact_status = 'active'
+    ),
+    progress AS (
+      SELECT owners.assignee_user_id,
+             owners.team_id,
+             COUNT(DISTINCT owners.contact_id) AS contact_count,
+             COALESCE(SUM(CASE WHEN ft.status IN ('open','in_progress') THEN 1 ELSE 0 END), 0) AS open_followup_count,
+             COALESCE(SUM(CASE WHEN ft.status = 'completed' THEN 1 ELSE 0 END), 0) AS completed_followup_count,
+             COALESCE(SUM(CASE WHEN ft.status IN ('open','in_progress')
+                                AND ft.due_at IS NOT NULL AND ft.due_at < ?
+                               THEN 1 ELSE 0 END), 0) AS overdue_followup_count
+      FROM contact_owners owners
+      LEFT JOIN followup_task ft
+        ON ft.contact_id = owners.contact_id AND ft.branch_id = ?
+      GROUP BY owners.assignee_user_id, owners.team_id
+    )
+    SELECT
+      CASE WHEN progress.team_id IS NOT NULL THEN 'team'
+           WHEN progress.assignee_user_id IS NOT NULL THEN 'staff'
+           ELSE 'unassigned' END AS assignee_type,
+      CASE WHEN progress.team_id IS NOT NULL THEN COALESCE(assigned_team.name, 'Assigned team')
+           WHEN progress.assignee_user_id IS NOT NULL THEN
+             CASE WHEN assigned_staff.account_status = 'active'
+                  THEN COALESCE(assigned_staff.full_name, 'Staff member')
+                  ELSE 'Inactive staff member' END
+           ELSE 'Unassigned' END AS assignee_label,
+      progress.contact_count,
+      progress.open_followup_count,
+      progress.completed_followup_count,
+      progress.overdue_followup_count
+    FROM progress
+    LEFT JOIN staff_profile assigned_staff
+      ON assigned_staff.auth_user_id = progress.assignee_user_id
+    LEFT JOIN team assigned_team
+      ON assigned_team.id = progress.team_id AND assigned_team.branch_id = ?
+    ORDER BY progress.contact_count DESC, assignee_label COLLATE NOCASE
+  `).bind(branchId, now, now, branchId, now, branchId, branchId).all<{
+    assignee_type: "staff" | "team" | "unassigned";
+    assignee_label: string;
+    contact_count: number;
+    open_followup_count: number;
+    completed_followup_count: number;
+    overdue_followup_count: number;
+  }>();
+
+  return json(200, { ok: true, data: rows.results ?? [] }, requestId, origin);
+}
+
 async function createContact(
   request: Request,
   env: Env,
