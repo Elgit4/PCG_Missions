@@ -7,13 +7,11 @@ const baseProps = {
   staffName: "Ama Mensah",
   branchTimeZone: "Africa/Accra",
   contacts: [],
-  contactsTotal: 0,
   recentContacts: [],
   recentContactsTotal: 0,
   tasks: [],
   assignmentProgress: [],
   canViewAssignmentProgress: false,
-  contactsHasMore: false,
   tasksHasMore: false,
   canReadContacts: true,
   canCreateContacts: true,
@@ -60,7 +58,6 @@ describe("OverviewDashboard", () => {
   it("identifies contact and task figures as loaded previews when further records may exist", () => {
     const html = renderToStaticMarkup(createElement(OverviewDashboard, {
       ...baseProps,
-      contactsHasMore: true,
       tasksHasMore: true,
       contacts: Array.from({ length: 50 }, (_, index) => ({
         id: `contact-${index}`,
@@ -77,7 +74,6 @@ describe("OverviewDashboard", () => {
   it("shows the exact contact-view count and the newest accessible captures with their dates", () => {
     const html = renderToStaticMarkup(createElement(OverviewDashboard, {
       ...baseProps,
-      contactsTotal: 7,
       recentContactsTotal: 7,
       recentContacts: [
         {
