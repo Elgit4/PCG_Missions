@@ -108,7 +108,11 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
     let active = true;
     const permission = Notification.permission;
     if (permission === "denied") setPushState("denied");
-    navigator.serviceWorker.ready.then(async (registration) => {
+    navigator.serviceWorker.getRegistration().then(async (registration) => {
+      if (!registration) {
+        if (active) setPushState("unsupported");
+        return;
+      }
       const subscription = await registration.pushManager.getSubscription();
       if (!active) return;
       setPushState(subscription ? "enabled" : permission === "denied" ? "denied" : "off");
@@ -142,7 +146,8 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
           : "Allow notifications to enable alerts on this device.");
         return;
       }
-      const registration = await navigator.serviceWorker.ready;
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (!registration) throw new Error("Open the installed PCG Missions app in a supported browser before enabling alerts.");
       let subscription = await registration.pushManager.getSubscription();
       if (!subscription) {
         const publicKey = await api.getStaffPushPublicKey(branchId);
@@ -172,8 +177,8 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
     setPushState("working");
     setPushError("");
     try {
-      const registration = await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.getSubscription();
+      const registration = await navigator.serviceWorker.getRegistration();
+      const subscription = registration ? await registration.pushManager.getSubscription() : null;
       if (subscription) {
         await api.removeStaffPushSubscription(branchId, subscription.endpoint);
         await subscription.unsubscribe();
@@ -274,7 +279,7 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
               </div>
               {pushState === "enabled" ? (
                 <button type="button" onClick={() => void disablePush()} disabled={pushState === "working"}>Turn off</button>
-              ) : pushState === "off" || pushState === "denied" ? (
+              ) : pushState === "off" ? (
                 <button type="button" onClick={() => void enablePush()} disabled={pushState === "working"}>Enable</button>
               ) : pushState === "working" || pushState === "checking" ? (
                 <button type="button" disabled><LoaderCircle size={15} className="is-spinning" /> {pushState === "checking" ? "Checking" : "Saving"}</button>
