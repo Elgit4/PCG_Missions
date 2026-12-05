@@ -660,6 +660,12 @@ await d1(
   "INSERT INTO contact_assignment(id,contact_id,branch_id,assignee_user_id,assigned_by,starts_at,reason,created_at) VALUES(?,?,?,?,?,?,?,?)",
   [randomUUID(), contactId, branchId, worker.userId, worker.userId, nowIso, "Auto-assigned to the capturing staff member", nowIso],
 );
+const registrarAssignmentView = await api(adminCookie, "/api/v1/contacts?status=all&limit=100&offset=0");
+const capturedContactInAdminView = registrarAssignmentView.payload?.data?.find((contact) => contact.id === contactId);
+if (registrarAssignmentView.status !== 200 || !capturedContactInAdminView ||
+    capturedContactInAdminView.current_assignment !== null) {
+  throw new Error("Legacy automatic capture assignment was still reported as an active assignment.");
+}
 const unassignedContactRead = await api(workerCookie, "/api/v1/contacts/" + contactId);
 if (![403, 404].includes(unassignedContactRead.status)) {
   throw new Error("Contact creator received record access before an explicit assignment.");
