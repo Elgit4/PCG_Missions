@@ -467,7 +467,12 @@ jobs:
           import fs from "node:fs";
           const value = JSON.parse(fs.readFileSync("/tmp/pcg-production-secrets.json", "utf8"));
           const names = new Set((Array.isArray(value) ? value : value.result ?? []).map(item => item.name));
-          for (const required of ["BETTER_AUTH_SECRET"]) {
+          const toml = fs.readFileSync("cloudflare/wrangler.toml", "utf8");
+          const productionVars = toml.match(/\\[env\\.production\\.vars\\]([\\s\\S]*?)(?=\\n\\[|$)/)?.[1] ?? "";
+          const liveEnabled = /^\\s*SMS_LIVE_ENABLED\\s*=\\s*"true"\\s*$/m.test(productionVars);
+          const requiredSecrets = ["BETTER_AUTH_SECRET"];
+          if (liveEnabled) requiredSecrets.push("ARKESEL_API_KEY", "ARKESEL_WEBHOOK_SECRET", "ARKESEL_SENDER_ID");
+          for (const required of requiredSecrets) {
             if (!names.has(required)) throw new Error("Required production Worker secret is missing: " + required);
           }
           console.log("Required Cloudflare-only production Worker secret names are present; secret values were not read or printed.");
