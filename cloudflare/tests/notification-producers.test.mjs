@@ -24,6 +24,25 @@ test("event staff and team assignment writes recipient-scoped in-app notificatio
   assert.match(assignment, /results\[0\].*changes/s);
 });
 
+test("contact capture sends generic in-app and Web Push alerts to every subscribed device of eligible branch staff", () => {
+  const start = worker.indexOf("// Notify active branch staff with contact-related privileges.");
+  const end = worker.indexOf("return respondWithContact(contactId, 201, false);", start);
+  assert.ok(start >= 0 && end > start);
+  const producer = worker.slice(start, end);
+
+  assert.match(producer, /SELECT DISTINCT sp\.auth_user_id, sp\.id AS staff_profile_id/);
+  assert.match(producer, /WHERE sp\.account_status = 'active'/);
+  assert.match(producer, /sra\.branch_id = \?/);
+  assert.match(producer, /c\.code IN \('contacts\.read','contacts\.create','contact\.read\.scoped','contact\.capture\.create'\)/);
+  assert.match(producer, /INSERT OR IGNORE INTO staff_notification/);
+  assert.match(producer, /'New contact added'/);
+  assert.match(producer, /contact-capture:\$\{contactId\}:\$\{recipient\.auth_user_id\}/);
+  assert.match(producer, /FROM staff_push_subscription\s+WHERE staff_profile_id IN/);
+  assert.match(producer, /Promise\.allSettled\(devices\.map\(async \(device\) =>/);
+  assert.match(producer, /sendWebPushNotification\(device, pushPayload, vapid\)/);
+  assert.match(producer, /delivery\.value\.status === 404 \|\|\s*delivery\.value\.status === 410/);
+});
+
 test("follow-up creation and reassignment retain their existing notification producers", () => {
   assert.match(worker, /followup-task:\$\{taskId\}:assigned:/);
   assert.match(worker, /followup-task:\$\{taskId\}:assignment:/);
