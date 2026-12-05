@@ -184,14 +184,6 @@ export async function sendLiveSms(
   const now = new Date().toISOString();
   const windowFloor = new Date(Date.now() - WINDOW_MS).toISOString();
   try {
-    const daily = await env.DB.prepare(`
-      SELECT COUNT(*) AS total FROM sms_live_send_audit
-      WHERE branch_id = ? AND event_type = 'send_requested'
-        AND created_at >= strftime('%Y-%m-%dT00:00:00.000Z','now')
-    `).bind(access.activeBranch.branchId).first<{ total: number }>();
-    if ((daily?.total ?? 0) >= BRANCH_DAILY_LIMIT) {
-      return response(429, { ok: false, error: { code: "SMS_BRANCH_DAILY_LIMIT" } }, requestId, origin);
-    }
     const rate = await env.DB.prepare(`
       INSERT INTO sms_live_send_rate_limit
         (branch_id, actor_profile_id, window_started_at, attempt_count, updated_at)
@@ -205,6 +197,17 @@ export async function sendLiveSms(
     `).bind(access.activeBranch.branchId, access.staff.profileId, now, now, windowFloor, windowFloor, windowFloor, ACTOR_WINDOW_LIMIT)
       .first<{ attempt_count: number }>();
     if (!rate) return response(429, { ok: false, error: { code: "SMS_ACTOR_RATE_LIMIT" } }, requestId, origin);
+    const branchBudget = await env.DB.prepare(`
+      INSERT INTO sms_live_branch_daily_limit (branch_id, utc_day, attempt_count, updated_at)
+      VALUES (?, ?, 1, ?)
+      ON CONFLICT(branch_id, utc_day) DO UPDATE SET
+        attempt_count = sms_live_branch_daily_limit.attempt_count + 1,
+        updated_at = excluded.updated_at
+      WHERE sms_live_branch_daily_limit.attempt_count < ?
+      RETURNING attempt_count
+    `).bind(access.activeBranch.branchId, now.slice(0, 10), now, BRANCH_DAILY_LIMIT)
+      .first<{ attempt_count: number }>();
+    if (!branchBudget) return response(429, { ok: false, error: { code: "SMS_BRANCH_DAILY_LIMIT" } }, requestId, origin);
   } catch { return response(503, { ok: false, error: { code: "SMS_RATE_LIMIT_UNAVAILABLE" } }, requestId, origin); }
 
   const baseAudit = {
