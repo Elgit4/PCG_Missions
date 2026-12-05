@@ -57,6 +57,9 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
     def test_production_data_clone_rehearses_all_migrations_and_staff_deletion_before_restore(self):
         workflow = self.production_data_restore
         self.assertIn("d1 migrations apply", workflow)
+        self.assertIn("Compare SMS consent and audit tables when source schema 54 is present", workflow)
+        self.assertIn("contact_sms_consent_event", workflow)
+        self.assertIn("sms_live_delivery_callback", workflow)
         self.assertIn("Number(row.schema_version)!==54", workflow)
         self.assertIn("Number(r.schema_version)!==54", workflow)
         self.assertIn("Number(r.migration_count)!==54", workflow)
