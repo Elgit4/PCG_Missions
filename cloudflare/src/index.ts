@@ -2039,6 +2039,52 @@ async function createContact(
     }
     return json(409, { ok: false, error: { code: "CONTACT_CAPTURE_CONFLICT" } }, requestId, origin);
   }
+
+  // Notify active branch staff with contact-related privileges. The message is
+  // deliberately generic: recipients may not have record-level access to this
+  // particular contact. The Contacts API remains the source of scoped details.
+  try {
+    const recipients = await env.DB.prepare(\`
+      SELECT DISTINCT sp.auth_user_id
+      FROM staff_profile sp
+      JOIN staff_role_assignment sra
+        ON sra.staff_profile_id = sp.id AND sra.branch_id = ?
+      JOIN role r ON r.id = sra.role_id AND r.is_active = 1
+      JOIN role_capability rc ON rc.role_id = r.id
+      JOIN capability c ON c.id = rc.capability_id AND c.is_active = 1
+      WHERE sp.account_status = 'active'
+        AND sra.revoked_at IS NULL
+        AND sra.starts_at <= ?
+        AND (sra.ends_at IS NULL OR sra.ends_at > ?)
+        AND c.code IN ('contacts.read','contacts.create','contact.read.scoped','contact.capture.create')
+    \`).bind(access.activeBranch.branchId, now, now).all<{ auth_user_id: string }>();
+    const notificationStatements = (recipients.results ?? []).map((recipient) =>
+      env.DB.prepare(\`
+        INSERT OR IGNORE INTO staff_notification
+          (id, branch_id, recipient_user_id, category, title, body,
+           target_type, target_id, idempotency_key, created_at)
+        VALUES (?, ?, ?, 'system', 'New contact added',
+                'A new contact was captured in this branch. Open Contacts to review records available to your role.',
+                NULL, NULL, ?, ?)
+      \`).bind(
+        crypto.randomUUID(),
+        access.activeBranch.branchId,
+        recipient.auth_user_id,
+        \`contact-capture:\${contactId}:\${recipient.auth_user_id}\`,
+        now,
+      ),
+    );
+    if (notificationStatements.length > 0) {
+      await env.DB.batch(notificationStatements);
+    }
+  } catch {
+    // Notification delivery is secondary to a committed contact capture.
+    console.warn("contact_capture_notification_failed", {
+      request_id: requestId,
+      branch_id: access.activeBranch.branchId,
+    });
+  }
+
   return respondWithContact(contactId, 201, false);
 }
 
@@ -6153,6 +6199,9 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
 
     if (url.pathname === "/api/v1/contacts" && request.method === "GET") {
       return listContacts(request, env, requestId, origin);
+    }
+    if (url.pathname === "/api/v1/contacts/assignment-summary" && request.method === "GET") {
+      return listContactAssignmentSummary(request, env, requestId, origin);
     }
     if (url.pathname === "/api/v1/contacts" && request.method === "POST") {
       return createContact(request, env, requestId, origin);
