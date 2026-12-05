@@ -38,6 +38,14 @@ CREATE TABLE sms_live_send_rate_limit (
   PRIMARY KEY (branch_id, actor_profile_id)
 );
 
+CREATE TABLE sms_live_branch_daily_limit (
+  branch_id TEXT NOT NULL REFERENCES branch(id) ON DELETE RESTRICT,
+  utc_day TEXT NOT NULL CHECK (length(utc_day) = 10),
+  attempt_count INTEGER NOT NULL CHECK (attempt_count BETWEEN 1 AND 50),
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (branch_id, utc_day)
+);
+
 CREATE TABLE sms_live_send_audit (
   id TEXT PRIMARY KEY,
   branch_id TEXT NOT NULL REFERENCES branch(id) ON DELETE RESTRICT,
