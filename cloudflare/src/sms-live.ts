@@ -196,7 +196,7 @@ export async function sendLiveSms(
         ON consent_contact.id = event.contact_id
        AND consent_contact.branch_id = event.branch_id
       WHERE consent_contact.phone_e164 = ?
-      ORDER BY event.created_at DESC, event.id DESC
+      ORDER BY event.created_at DESC, event.rowid DESC
       LIMIT 1
     `).bind(contact.phone_e164).first<{ action: "opted_in" | "opted_out" }>();
     if (latestConsent?.action !== "opted_in") {
