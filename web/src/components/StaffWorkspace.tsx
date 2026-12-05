@@ -836,8 +836,8 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     const lastName = String(form.get("last_name") ?? "").trim();
     const phone = canCaptureIdentity ? String(form.get("phone") ?? "").trim() : "";
     const email = canCaptureIdentity ? String(form.get("email") ?? "").trim() : "";
-    const ageRange = String(form.get("age_range") ?? "").trim();
-    const language = String(form.get("preferred_language") ?? "").trim();
+    const ageRange = canUpdateContactIdentity ? String(form.get("age_range") ?? "").trim() : "";
+    const language = canUpdateContactIdentity ? String(form.get("preferred_language") ?? "").trim() : "";
     if (!firstName) { setActionError("Enter the visitor's first name."); return; }
     if (phone && !/^\+[1-9][0-9]{7,14}$/.test(phone)) {
       setActionError("Enter the phone number in international E.164 format, for example +233241234567.");
@@ -848,8 +848,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
       first_name: firstName,
       last_name: lastName || null,
       preferred_name: String(form.get("preferred_name") ?? "").trim() || null,
-      preferred_language: language || null,
-      age_range: ageRange || null,
+      ...(canUpdateContactIdentity ? { preferred_language: language || null, age_range: ageRange || null } : {}),
       source_metadata: { device_type: "web" },
       ...(phone ? { phone_e164: phone, phone_display: phone } : {}),
       ...(email ? { email_normalized: email.toLowerCase() } : {}),
@@ -1290,8 +1289,10 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
               <label>First name<input name="first_name" required maxLength={120} autoComplete="given-name" /></label>
               <label>Last name <span>Optional</span><input name="last_name" maxLength={120} autoComplete="family-name" /></label>
               <label>Preferred name <span>Optional</span><input name="preferred_name" maxLength={120} /></label>
-              <label>Age range <span>Optional</span><select name="age_range" defaultValue=""><option value="">Not recorded</option><option value="under_18">Under 18</option><option value="18_24">18–24</option><option value="25_34">25–34</option><option value="35_44">35–44</option><option value="45_54">45–54</option><option value="55_64">55–64</option><option value="65_plus">65+</option><option value="prefer_not_to_say">Prefer not to say</option></select></label>
-              <label>Preferred language <span>Optional</span><select name="preferred_language" defaultValue="en"><option value="en">English</option><option value="tw">Twi</option><option value="ga">Ga</option><option value="ee">Ewe</option><option value="dag">Dagbani</option><option value="other">Other</option></select></label>
+              {canUpdateContactIdentity && <>
+                <label>Age range <span>Optional · restricted profile field</span><select name="age_range" defaultValue=""><option value="">Not recorded</option><option value="under_18">Under 18</option><option value="18_24">18–24</option><option value="25_34">25–34</option><option value="35_44">35–44</option><option value="45_54">45–54</option><option value="55_64">55–64</option><option value="65_plus">65+</option><option value="prefer_not_to_say">Prefer not to say</option></select></label>
+                <label>Preferred language <span>Optional · restricted profile field</span><select name="preferred_language" defaultValue=""><option value="">Not recorded</option><option value="en">English</option><option value="tw">Twi</option><option value="ga">Ga</option><option value="ee">Ewe</option><option value="dag">Dagbani</option><option value="other">Other</option></select></label>
+              </>}
               {canCaptureIdentity && <>
                 <label>Phone number <span>Optional · international E.164 format</span><input name="phone" type="tel" autoComplete="tel" maxLength={16} placeholder="+233241234567" /></label>
                 <label>Email address <span>Optional · restricted identity field</span><input name="email" type="email" autoComplete="email" maxLength={254} /></label>
