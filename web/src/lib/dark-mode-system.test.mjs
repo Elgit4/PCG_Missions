@@ -121,7 +121,7 @@ describe("unified dark-mode colour contract", () => {
   });
 
   it("keeps the actual StaffLogin dark submit action on the approved blue palette", () => {
-    const darkLogin = staffLogin.match(/html\\[data-theme="dark"\\] \\.pcg-auth\\s*\\{([^}]*)\\}/)?.[1] ?? "";
+    const darkLogin = staffLogin.split('html[data-theme="dark"] .pcg-auth{')[1]?.split("}")[0] ?? "";
     expect(token(darkLogin, "auth-primary")).toBe("#3B82F6");
     expect(token(darkLogin, "auth-primary-hover")).toBe("#60A5FA");
     expect(token(darkLogin, "auth-on-primary")).toBe("#000000");
