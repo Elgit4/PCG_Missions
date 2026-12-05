@@ -11,6 +11,11 @@ interface Props {
   canManageConsent: boolean;
 }
 
+function maskedPhone(value?: string | null): string {
+  if (!value) return "number hidden";
+  return value.replace(/^(\\+233\\d{3})\\d{4}(\\d{2})$/, "$1••••$2");
+}
+
 export function SmsLiveWorkspace({ branchId, api, onSessionExpired, canSend, canManageConsent }: Props) {
   const [contacts, setContacts] = useState<ContactRecord[]>([]);
   const [contactId, setContactId] = useState("");
@@ -108,7 +113,7 @@ export function SmsLiveWorkspace({ branchId, api, onSessionExpired, canSend, can
           <option value="">Choose a contact</option>
           {contacts.map((c) => <option key={c.id} value={c.id}>{[c.first_name, c.last_name].filter(Boolean).join(" ")} · {c.sms_consent_status ?? "unknown"}</option>)}
         </select>
-        {selected && <p>Consent: <strong>{selected.sms_consent_status ?? "unknown"}</strong>{selected.phone_e164 ? " · " + selected.phone_e164 : " · Full number stays hidden; the server uses the saved contact number"}</p>}
+        {selected && <p>Consent: <strong>{selected.sms_consent_status ?? "unknown"}</strong>{" · " + maskedPhone(selected.phone_e164) + " · the server uses the saved contact number"}</p>}
       </div>
       {canManageConsent && selected && <section className="cmi-sms-live-consent">
         <h4>Consent record</h4><p>Only record opt-in after the contact has clearly agreed to receive SMS. Opt-out blocks future sends.</p>
