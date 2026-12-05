@@ -1091,9 +1091,9 @@ class AuthorizationQueryTests(unittest.TestCase):
         )
         self.db.execute(
             """INSERT INTO contact_assignment
-               (id, contact_id, branch_id, assignee_user_id, assigned_by, starts_at, created_at)
+               (id, contact_id, branch_id, assignee_user_id, assigned_by, starts_at, reason, created_at)
                VALUES ('authz-contact-assignment', 'authz-contact', 'authz-branch',
-                       'authz-user-field', 'authz-user-admin', ?, ?)""",
+                       'authz-user-field', 'authz-user-admin', ?, 'Supervisor explicitly assigned this visitor', ?)""",
             (self.NOW, self.NOW),
         )
         self.db.execute(
@@ -1125,9 +1125,9 @@ class AuthorizationQueryTests(unittest.TestCase):
         )
         self.db.execute(
             """INSERT INTO contact_assignment
-               (id, contact_id, branch_id, assignee_user_id, assigned_by, starts_at, created_at)
+               (id, contact_id, branch_id, assignee_user_id, assigned_by, starts_at, reason, created_at)
                VALUES ('authz-followup-contact-assignment', 'authz-followup-contact', 'authz-branch',
-                       'authz-user-followup', 'authz-user-admin', ?, ?)""",
+                       'authz-user-followup', 'authz-user-admin', ?, 'Supervisor explicitly assigned follow-up volunteer', ?)""",
             (self.NOW, self.NOW),
         )
         self.db.execute(
