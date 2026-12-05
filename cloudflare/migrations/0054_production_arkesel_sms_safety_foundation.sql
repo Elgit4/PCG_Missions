@@ -13,6 +13,7 @@ CREATE TABLE contact_sms_consent_event (
   id TEXT PRIMARY KEY,
   branch_id TEXT NOT NULL REFERENCES branch(id) ON DELETE RESTRICT,
   contact_id TEXT NOT NULL,
+  phone_e164_snapshot TEXT,
   actor_profile_id TEXT NOT NULL REFERENCES staff_profile(id) ON DELETE RESTRICT,
   action TEXT NOT NULL CHECK (action IN ('opted_in','opted_out')),
   source TEXT NOT NULL CHECK (source IN ('verbal','written','digital','import_verified','contact_request')),
