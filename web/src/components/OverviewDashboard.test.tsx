@@ -144,4 +144,58 @@ describe("OverviewDashboard", () => {
     expect(html).not.toContain("Sensitive note");
     expect(html).toContain("Contact details are restricted");
   });
+
+  it("renders branch-wide contact assignment and follow-up progress when the admin view is granted", () => {
+    const html = renderToStaticMarkup(createElement(OverviewDashboard, {
+      ...baseProps,
+      canViewAssignmentProgress: true,
+      assignmentProgress: [
+        {
+          assignee_type: "staff",
+          assignee_label: "Nana Osei",
+          contact_count: 3,
+          open_followup_count: 2,
+          completed_followup_count: 4,
+          overdue_followup_count: 1,
+        },
+        {
+          assignee_type: "team",
+          assignee_label: "Welcome Team",
+          contact_count: 5,
+          open_followup_count: 3,
+          completed_followup_count: 7,
+          overdue_followup_count: 0,
+        },
+      ],
+    }));
+
+    expect(html).toContain("Contact assignments &amp; follow-up progress");
+    expect(html).toContain("Branch-wide ownership and follow-up totals");
+    expect(html).toContain("Nana Osei");
+    expect(html).toContain("Welcome Team");
+    expect(html).toContain("3 contacts");
+    expect(html).toContain("7");
+    expect(html).toContain("Overdue");
+    expect(html).toContain("Manage contacts");
+  });
+
+  it("does not render branch-wide assignment progress when the view is not granted", () => {
+    const html = renderToStaticMarkup(createElement(OverviewDashboard, {
+      ...baseProps,
+      canViewAssignmentProgress: false,
+      assignmentProgress: [{
+        assignee_type: "staff",
+        assignee_label: "Restricted assignment",
+        contact_count: 9,
+        open_followup_count: 4,
+        completed_followup_count: 3,
+        overdue_followup_count: 2,
+      }],
+    }));
+
+    expect(html).not.toContain("Contact assignments &amp; follow-up progress");
+    expect(html).not.toContain("Restricted assignment");
+    expect(html).not.toContain("Branch-wide ownership");
+  });
+
 });
