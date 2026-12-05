@@ -81,6 +81,8 @@ WHERE sp.id = ?
           AND ca.assignee_user_id = sp.auth_user_id
           AND ca.starts_at <= ?
           AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+          AND ca.reason <> 'Auto-assigned to the capturing staff member'
+
           AND NOT EXISTS (
             SELECT 1 FROM contact_assignment_audit caa
             WHERE caa.assignment_id = ca.id
@@ -105,6 +107,8 @@ WHERE sp.id = ?
               AND ca.assignee_user_id = sp.auth_user_id
               AND ca.starts_at <= ?
               AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+              AND ca.reason <> 'Auto-assigned to the capturing staff member'
+
               AND NOT EXISTS (
                 SELECT 1 FROM contact_assignment_audit caa
                 WHERE caa.assignment_id = ca.id
