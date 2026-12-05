@@ -271,7 +271,7 @@ export function OverviewDashboard({
             </div>
           )}
         </section>
-      )})}
+      )}
     </div>
   );
 }
