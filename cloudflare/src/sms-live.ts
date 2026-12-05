@@ -161,6 +161,30 @@ export async function sendLiveSms(
     callbackUrl = new URL(CALLBACK_PATH, base).toString();
   } catch { return response(503, { ok: false, error: { code: "SMS_LIVE_CALLBACK_NOT_CONFIGURED" } }, requestId, origin); }
 
+  const body = await readBody(request);
+  const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() ?? "";
+  if (!body || Object.keys(body).some((key) => !["contact_id", "message"].includes(key)) ||
+      !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
+    return response(400, { ok: false, error: { code: "INVALID_SMS_LIVE_REQUEST" } }, requestId, origin);
+  }
+  const contactId = typeof body.contact_id === "string" ? body.contact_id.trim() : "";
+  const message = typeof body.message === "string" ? body.message.trim() : "";
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(contactId) || !validMessage(message)) {
+    return response(400, { ok: false, error: { code: "INVALID_SMS_LIVE_FIELDS" } }, requestId, origin);
+  }
+
+  let contact: { id: string; phone_e164: string | null; sms_consent_status: string; contact_status: string } | null;
+  try {
+    contact = await env.DB.prepare(`
+      SELECT id, phone_e164, sms_consent_status, contact_status
+      FROM contact WHERE id = ? AND branch_id = ?
+    `).bind(contactId, access.activeBranch.branchId)
+      .first<{ id: string; phone_e164: string | null; sms_consent_status: string; contact_status: string }>();
+  } catch { return response(503, { ok: false, error: { code: "SMS_CONTACT_LOOKUP_FAILED" } }, requestId, origin); }
+  if (!contact || contact.contact_status !== "active") return response(404, { ok: false, error: { code: "CONTACT_NOT_FOUND" } }, requestId, origin);
+  if (!contact.phone_e164 || !/^\+233\d{9}$/.test(contact.phone_e164)) return response(409, { ok: false, error: { code: "CONTACT_PHONE_INVALID" } }, requestId, origin);
+  if (contact.sms_consent_status !== "opted_in") return response(409, { ok: false, error: { code: "SMS_CONSENT_REQUIRED" } }, requestId, origin);
+
   // Enforce sender approval in the send handler itself; the UI readiness check
   // is informative only and must never be the security boundary.
   try {
@@ -186,30 +210,6 @@ export async function sendLiveSms(
   } catch {
     return response(503, { ok: false, error: { code: "ARKESEL_SENDER_STATUS_UNAVAILABLE" } }, requestId, origin);
   }
-
-  const body = await readBody(request);
-  const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() ?? "";
-  if (!body || Object.keys(body).some((key) => !["contact_id", "message"].includes(key)) ||
-      !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
-    return response(400, { ok: false, error: { code: "INVALID_SMS_LIVE_REQUEST" } }, requestId, origin);
-  }
-  const contactId = typeof body.contact_id === "string" ? body.contact_id.trim() : "";
-  const message = typeof body.message === "string" ? body.message.trim() : "";
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(contactId) || !validMessage(message)) {
-    return response(400, { ok: false, error: { code: "INVALID_SMS_LIVE_FIELDS" } }, requestId, origin);
-  }
-
-  let contact: { id: string; phone_e164: string | null; sms_consent_status: string; contact_status: string } | null;
-  try {
-    contact = await env.DB.prepare(`
-      SELECT id, phone_e164, sms_consent_status, contact_status
-      FROM contact WHERE id = ? AND branch_id = ?
-    `).bind(contactId, access.activeBranch.branchId)
-      .first<{ id: string; phone_e164: string | null; sms_consent_status: string; contact_status: string }>();
-  } catch { return response(503, { ok: false, error: { code: "SMS_CONTACT_LOOKUP_FAILED" } }, requestId, origin); }
-  if (!contact || contact.contact_status !== "active") return response(404, { ok: false, error: { code: "CONTACT_NOT_FOUND" } }, requestId, origin);
-  if (!contact.phone_e164 || !/^\+233\d{9}$/.test(contact.phone_e164)) return response(409, { ok: false, error: { code: "CONTACT_PHONE_INVALID" } }, requestId, origin);
-  if (contact.sms_consent_status !== "opted_in") return response(409, { ok: false, error: { code: "SMS_CONSENT_REQUIRED" } }, requestId, origin);
 
   // A prior request with an ambiguous provider outcome blocks another attempt
   // to the same contact for 30 minutes, even if the browser generates a new key.
