@@ -193,7 +193,7 @@ async function api(cookie, path, method = "GET", body = undefined, idempotencyKe
     try { payload = text ? JSON.parse(text) : {}; } catch { payload = { raw: text }; }
     const transientD1ReadFailure = verb === "GET" &&
       response.status === 500 &&
-      /D1_ERROR[\\s\\S]{0,240}Network connection lost|Network connection lost[\\s\\S]{0,240}D1_ERROR/i.test(text);
+      /D1_ERROR[\s\S]{0,240}Network connection lost|Network connection lost[\s\S]{0,240}D1_ERROR/i.test(text);
     if (transientD1ReadFailure && attempt < 2) {
       const delayMs = 300 * (attempt + 1);
       console.warn("ACCEPTANCE_TRANSIENT_D1_READ_RETRY", safePath, "attempt=" + (attempt + 1), "delay_ms=" + delayMs);
