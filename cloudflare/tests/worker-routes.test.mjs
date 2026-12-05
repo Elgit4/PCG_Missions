@@ -1705,7 +1705,7 @@ test("Coordinator with identity-read capability can search by email", async () =
   assert.equal(response.status, 200);
   const query = calls.find((call) => call.kind === "all" && call.sql.includes("FROM contact c") && call.sql.includes("SELECT c.id"));
   assert.ok(query);
-  assert.equal(query.values[11], 1, "email search must be enabled for contact identity-read");
+  assert.equal(query.values[13], 1, "email search must be enabled for contact identity-read");
   assert.ok(query.values.includes("%ama@example.com%"));
 });
 
@@ -1737,8 +1737,8 @@ test("Field Worker cannot discover contacts by hidden email or phone without ide
     assert.ok(query);
     assert.match(query.sql, /OR \(\? = 1 AND COALESCE\(c\.email_normalized, ''\) LIKE \?\)/);
     assert.match(query.sql, /OR \(\? = 1 AND \(/);
-    assert.equal(query.values[11], 0, "email search must be disabled without contact identity-read");
-    assert.equal(query.values[13], 0, "phone search must be disabled without contact identity-read");
+    assert.equal(query.values[13], 0, "email search must be disabled without contact identity-read");
+    assert.equal(query.values[15], 0, "phone search must be disabled without contact identity-read");
   }
 });
 
