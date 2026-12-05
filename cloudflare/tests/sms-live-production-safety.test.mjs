@@ -40,6 +40,9 @@ test("live SMS source enforces consent, branch scope, idempotency, limits and si
   assert.match(source, /authorizeRequestCapability\(request, env, "sms\.live\.send"\)/);
   assert.match(source, /Idempotency-Key/);
   assert.match(source, /BRANCH_DAILY_LIMIT = 50/);
+  assert.match(source, /sms_live_branch_daily_limit/);
+  assert.match(source, /contacts\.contact_details\.read/);
+  assert.match(source, /senderStatus === "approved"/);
   assert.match(source, /ACTOR_WINDOW_LIMIT = 10/);
   assert.match(source, /sandbox: false/);
   assert.match(source, /X-Arkesel-Webhook-Signature/);
@@ -56,5 +59,7 @@ test("migration defaults every existing contact to no SMS consent and protects i
   assert.match(migration, /sms_live_send_audit_no_update/);
   assert.match(migration, /sms_live_send_audit_no_delete/);
   assert.match(migration, /sms\.live\.send/);
+  assert.match(migration, /sms_live_branch_daily_limit/);
+  assert.match(migration, /attempt_count < \?/);
   assert.match(migration, /app_meta m ON m.id=1 AND m.environment='production'/);
 });
