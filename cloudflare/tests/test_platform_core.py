@@ -1103,6 +1103,26 @@ class AuthorizationQueryTests(unittest.TestCase):
                        'authz-user-admin', ?, ?)""",
             (self.NOW, self.NOW),
         )
+        self.db.execute(
+            """INSERT INTO contact
+               (id, branch_id, first_name, created_by, created_at, updated_at)
+               VALUES ('authz-followup-contact', 'authz-branch', 'Kofi', 'authz-user-admin', ?, ?)""",
+            (self.NOW, self.NOW),
+        )
+        self.db.execute(
+            """INSERT INTO contact_assignment
+               (id, contact_id, branch_id, assignee_user_id, assigned_by, starts_at, created_at)
+               VALUES ('authz-followup-contact-assignment', 'authz-followup-contact', 'authz-branch',
+                       'authz-user-followup', 'authz-user-admin', ?, ?)""",
+            (self.NOW, self.NOW),
+        )
+        self.db.execute(
+            """INSERT INTO followup_task
+               (id, contact_id, branch_id, assignee_user_id, created_by, created_at, updated_at)
+               VALUES ('authz-followup-task', 'authz-followup-contact', 'authz-branch', 'authz-user-followup',
+                       'authz-user-admin', ?, ?)""",
+            (self.NOW, self.NOW),
+        )
 
     def tearDown(self):
         self.db.close()
@@ -1141,7 +1161,7 @@ class AuthorizationQueryTests(unittest.TestCase):
         self.assertIsNone(self.query_and_bind("leader", "contacts.read", "contact", "authz-contact", "authz-team"))
 
     def test_followup_volunteer_gets_minimal_contact_details_only_via_assigned_task(self):
-        self.assertIsNotNone(self.query_and_bind("followup", "contacts.contact_details.read", "followup_task", "authz-task"))
+        self.assertIsNotNone(self.query_and_bind("followup", "contacts.contact_details.read", "followup_task", "authz-followup-task"))
         self.assertIsNone(self.query_and_bind("followup", "contacts.read", "contact", "authz-contact"))
 
     def test_prayer_intercessor_requires_exact_active_explicit_share(self):
