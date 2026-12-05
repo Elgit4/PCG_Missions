@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Bell, CheckCheck, Circle, LoaderCircle } from "lucide-react";
+import { Bell, BellRing, CheckCheck, Circle, LoaderCircle, X } from "lucide-react";
 import { CmiApiError, type CmiApiClient, type StaffNotificationRecord } from "../lib/cmi-api";
 
 type Target = StaffNotificationRecord["target_type"];
@@ -7,6 +7,7 @@ interface Props {
   api: CmiApiClient;
   branchId: string;
   onNavigate: (target: Target) => void;
+  onOpenContacts: () => void;
   onSessionExpired: () => void;
 }
 function relativeTime(value: string) {
@@ -18,13 +19,16 @@ function relativeTime(value: string) {
   if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
 }
-export function StaffNotificationCenter({ api, branchId, onNavigate, onSessionExpired }: Props) {
+export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenContacts, onSessionExpired }: Props) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<StaffNotificationRecord[]>([]);
   const [unread, setUnread] = useState(0);
   const [loading, setLoading] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [liveAlert, setLiveAlert] = useState<StaffNotificationRecord | null>(null);
+  const seenNotificationIds = useRef<Set<string>>(new Set());
+  const notificationsPrimed = useRef(false);
   const requestVersion = useRef(0);
   const activeBranchId = useRef(branchId);
 
@@ -35,7 +39,19 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onSessionEx
     try {
       const result = await api.listStaffNotifications(branchId, 30);
       if (version !== requestVersion.current) return;
-      setItems(result.data.notifications);
+      const notifications = result.data.notifications;
+      if (notificationsPrimed.current && document.visibilityState === "visible") {
+        const freshContactAlert = notifications.find((item) =>
+          item.title === "New contact added" && !seenNotificationIds.current.has(item.id)
+        );
+        if (freshContactAlert) setLiveAlert(freshContactAlert);
+      }
+      for (const item of notifications) seenNotificationIds.current.add(item.id);
+      if (seenNotificationIds.current.size > 100) {
+        seenNotificationIds.current = new Set(notifications.map((item) => item.id));
+      }
+      notificationsPrimed.current = true;
+      setItems(notifications);
       setUnread(result.data.unread_count);
       setError("");
     } catch (cause) {
@@ -57,6 +73,9 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onSessionEx
     requestVersion.current += 1;
     setItems([]);
     setUnread(0);
+    setLiveAlert(null);
+    seenNotificationIds.current.clear();
+    notificationsPrimed.current = false;
     setError("");
     setLoading(false);
     setSavingId(null);
@@ -66,9 +85,15 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onSessionEx
     void load();
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void load(true);
-    }, 60000);
+    }, 15000);
     return () => window.clearInterval(timer);
   }, [load]);
+
+  useEffect(() => {
+    if (!liveAlert) return;
+    const timer = window.setTimeout(() => setLiveAlert(null), 9000);
+    return () => window.clearTimeout(timer);
+  }, [liveAlert]);
 
   const markAll = async () => {
     if (!unread || savingId) return;
@@ -106,6 +131,7 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onSessionEx
     }
     setOpen(false);
     if (item.target_type) onNavigate(item.target_type);
+    else if (item.title === "New contact added") onOpenContacts();
   };
 
   return (
@@ -117,6 +143,24 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onSessionEx
         <Bell size={18} />
         {unread > 0 && <span className="cmi-notification-count">{unread > 99 ? "99+" : unread}</span>}
       </button>
+      {liveAlert && (
+        <div className="cmi-live-notification" role="status" aria-live="polite">
+          <button type="button" className="cmi-live-notification-open" onClick={() => {
+            setLiveAlert(null);
+            setOpen(false);
+            onOpenContacts();
+          }}>
+            <span className="cmi-live-notification-icon"><BellRing size={18} /></span>
+            <span className="cmi-live-notification-copy">
+              <strong>New contact added</strong>
+              <span>{liveAlert.body}</span>
+              <small>{relativeTime(liveAlert.created_at)}</small>
+            </span>
+          </button>
+          <button type="button" className="cmi-live-notification-close" aria-label="Dismiss notification"
+            onClick={() => setLiveAlert(null)}><X size={16} /></button>
+        </div>
+      )}
       {open && (
         <>
           <button className="cmi-notification-dismiss" type="button" aria-label="Close notifications" onClick={() => setOpen(false)} />
