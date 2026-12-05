@@ -1328,6 +1328,28 @@ if (scheduledReminderAfterReassignment.due_tasks_found !== 1 ||
   throw new Error("Reassigning a due task did not create one reminder for the new assignee: " + JSON.stringify(scheduledReminderAfterReassignment));
 }
 
+const reminderControlContactCapture = await api(workerCookie, "/api/v1/contacts", "POST", {
+  first_name: "Reminder",
+  last_name: "Control",
+  preferred_name: null,
+  phone_e164: null,
+  email: null,
+  age_range: null,
+  preferred_language: null,
+  source_metadata: { device_type: "automated-reminder-test" },
+}, "qa-reminder-control-contact-" + runId);
+if (reminderControlContactCapture.status !== 201 || !reminderControlContactCapture.payload?.data?.id) {
+  throw new Error("Could not create the reminder-control contact fixture.");
+}
+const reminderControlContactId = reminderControlContactCapture.payload.data.id;
+const reminderControlAssignment = await api(adminCookie, "/api/v1/contacts/" + reminderControlContactId + "/assign", "POST", {
+  assignee_profile_id: worker.profileId,
+  reason: "Explicit supervisor assignment for reminder acceptance fixtures.",
+});
+if (reminderControlAssignment.status !== 201) {
+  throw new Error("Could not assign the reminder-control contact to the worker.");
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
 const revokedReminderUser = await insertUser(null, "revoked-reminder", admin.profileId);
 const revokedReminderRole = await api(adminCookie, "/api/v1/staff/roles", "POST", {
   target_profile_id: revokedReminderUser.profileId,
@@ -1355,20 +1377,6 @@ const revokedReminderRoleResult = await api(
 if (revokedReminderRoleResult.status !== 200) {
   throw new Error("Could not revoke the reminder fixture role before scheduled processing.");
 }
-const reminderControlContactCapture = await api(workerCookie, "/api/v1/contacts", "POST", {
-  first_name: "Reminder",
-  last_name: "Control",
-  preferred_name: null,
-  phone_e164: null,
-  email: null,
-  age_range: null,
-  preferred_language: null,
-  source_metadata: { device_type: "automated-reminder-test" },
-}, "qa-reminder-control-contact-" + runId);
-if (reminderControlContactCapture.status !== 201 || !reminderControlContactCapture.payload?.data?.id) {
-  throw new Error("Could not create the reminder-control contact fixture.");
-}
-const reminderControlContactId = reminderControlContactCapture.payload.data.id;
 const reminderControlAssignment = await api(adminCookie, "/api/v1/contacts/" + reminderControlContactId + "/assign", "POST", {
   assignee_profile_id: worker.profileId,
   reason: "Explicit supervisor assignment for reminder acceptance fixtures.",
@@ -1377,6 +1385,7 @@ if (reminderControlAssignment.status !== 201) {
   throw new Error("Could not assign the reminder-control contact to the worker.");
 }
 await new Promise((resolve) => setTimeout(resolve, 1100));
+
 const revokedAssigneeTaskCreate = await api(adminCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: reminderControlContactId,
   assignee_user_id: worker.userId,
