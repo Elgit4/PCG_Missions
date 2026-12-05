@@ -3,6 +3,7 @@ import { authorizeRequestCapability, resolveStaffContext, type StaffEnvironment 
 import { readPublicContent, PublicContentRequestError } from "./public-content.ts";
 import { digestArrayBuffer, digestBytesEqual } from "./event-idempotency.ts";
 import { isValidStaffLoginEmail } from "./staff-account-validation.ts";
+import { isValidPushKeyMaterial, isAllowedPushEndpoint, ensureWebPushVapidKeys, sendWebPushNotification } from "./web-push.ts";
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -2053,7 +2054,7 @@ async function createContact(
   // particular contact. The Contacts API remains the source of scoped details.
   try {
     const recipients = await env.DB.prepare(`
-      SELECT DISTINCT sp.auth_user_id
+      SELECT DISTINCT sp.auth_user_id, sp.id AS staff_profile_id
       FROM staff_profile sp
       JOIN staff_role_assignment sra
         ON sra.staff_profile_id = sp.id AND sra.branch_id = ?
@@ -2065,7 +2066,7 @@ async function createContact(
         AND sra.starts_at <= ?
         AND (sra.ends_at IS NULL OR sra.ends_at > ?)
         AND c.code IN ('contacts.read','contacts.create','contact.read.scoped','contact.capture.create')
-    `).bind(access.activeBranch.branchId, now, now).all<{ auth_user_id: string }>();
+    `).bind(access.activeBranch.branchId, now, now).all<{ auth_user_id: string; staff_profile_id: string }>();
     const notificationStatements = (recipients.results ?? []).map((recipient) =>
       env.DB.prepare(`
         INSERT OR IGNORE INTO staff_notification
@@ -2084,6 +2085,46 @@ async function createContact(
     );
     if (notificationStatements.length > 0) {
       await env.DB.batch(notificationStatements);
+    }
+
+    const profileIds = [...new Set((recipients.results ?? []).map((recipient) => recipient.staff_profile_id))];
+    if (profileIds.length > 0) {
+      try {
+        const placeholders = profileIds.map(() => "?").join(",");
+        const subscriptions = await env.DB.prepare(`
+          SELECT id, endpoint, p256dh, auth_secret
+          FROM staff_push_subscription
+          WHERE staff_profile_id IN (${placeholders})
+        `).bind(...profileIds).all<{
+          id: string; endpoint: string; p256dh: string; auth_secret: string;
+        }>();
+        const devices = subscriptions.results ?? [];
+        if (devices.length > 0) {
+          const vapid = await ensureWebPushVapidKeys(env.DB, env.BETTER_AUTH_SECRET);
+          const pushPayload = {
+            title: "New contact added",
+            body: "A new contact was captured in your branch. Open PCG Missions to review records available to your role.",
+            url: "/",
+            tag: "pcg-contact-" + contactId,
+          };
+          const deliveries = await Promise.allSettled(devices.map(async (device) => ({
+            id: device.id,
+            status: await sendWebPushNotification(device, pushPayload, vapid),
+          })));
+          for (const delivery of deliveries) {
+            if (delivery.status === "fulfilled" &&
+                (delivery.value.status === 404 || delivery.value.status === 410)) {
+              await env.DB.prepare("DELETE FROM staff_push_subscription WHERE id = ?")
+                .bind(delivery.value.id).run().catch(() => undefined);
+            }
+          }
+        }
+      } catch {
+        console.warn("contact_capture_web_push_failed", {
+          request_id: requestId,
+          branch_id: access.activeBranch.branchId,
+        });
+      }
     }
   } catch {
     // Notification delivery is secondary to a committed contact capture.
@@ -5407,6 +5448,67 @@ async function markStaffNotificationsRead(
   }, requestId, origin);
 }
 
+async function getStaffPushPublicKey(
+  request: Request, env: Env, requestId: string, origin?: string,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const branchId = url.searchParams.get("branch_id") ?? "";
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchId) ||
+      [...url.searchParams.keys()].some((key) => key !== "branch_id")) {
+    return json(400, { ok: false, error: { code: "INVALID_BRANCH" } }, requestId, origin);
+  }
+  const actor = await resolveNotificationActor(request, env, branchId, requestId, origin);
+  if (actor instanceof Response) return actor;
+  try {
+    const vapid = await ensureWebPushVapidKeys(env.DB, env.BETTER_AUTH_SECRET);
+    return json(200, { ok: true, data: { public_key: vapid.publicKey } }, requestId, origin);
+  } catch {
+    return json(503, { ok: false, error: { code: "WEB_PUSH_NOT_CONFIGURED" } }, requestId, origin);
+  }
+}
+
+async function manageStaffPushSubscription(
+  request: Request, env: Env, requestId: string, origin?: string,
+): Promise<Response> {
+  const body = await readJsonBody(request, 8192);
+  if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
+  if (!isPlainObject(body.value)) return json(400, { ok: false, error: { code: "INVALID_PUSH_SUBSCRIPTION" } }, requestId, origin);
+  const payload = body.value;
+  const allowedKeys = request.method === "POST" ? ["branch_id", "endpoint", "keys"] : ["branch_id", "endpoint"];
+  if (Object.keys(payload).some((key) => !allowedKeys.includes(key)) ||
+      typeof payload.branch_id !== "string" || typeof payload.endpoint !== "string" ||
+      !isAllowedPushEndpoint(payload.endpoint) || payload.endpoint.length > 2048) {
+    return json(400, { ok: false, error: { code: "INVALID_PUSH_SUBSCRIPTION" } }, requestId, origin);
+  }
+  const actor = await resolveNotificationActor(request, env, payload.branch_id, requestId, origin);
+  if (actor instanceof Response) return actor;
+  try {
+    if (request.method === "DELETE") {
+      const result = await env.DB.prepare(`DELETE FROM staff_push_subscription WHERE staff_profile_id = ? AND endpoint = ?`).bind(actor.profileId, payload.endpoint).run();
+      return json(200, { ok: true, data: { removed: (result.meta?.changes ?? 0) > 0 } }, requestId, origin);
+    }
+    if (!isPlainObject(payload.keys) ||
+        Object.keys(payload.keys).some((key) => key !== "p256dh" && key !== "auth") ||
+        typeof payload.keys.p256dh !== "string" || typeof payload.keys.auth !== "string" ||
+        !isValidPushKeyMaterial(payload.keys.p256dh, payload.keys.auth)) {
+      return json(400, { ok: false, error: { code: "INVALID_PUSH_SUBSCRIPTION_KEYS" } }, requestId, origin);
+    }
+    const now = new Date().toISOString();
+    const result = await env.DB.prepare(`
+      INSERT INTO staff_push_subscription
+        (id, staff_profile_id, endpoint, p256dh, auth_secret, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(endpoint) DO UPDATE SET
+        staff_profile_id = excluded.staff_profile_id, p256dh = excluded.p256dh,
+        auth_secret = excluded.auth_secret, updated_at = excluded.updated_at
+    `).bind(crypto.randomUUID(), actor.profileId, payload.endpoint, payload.keys.p256dh, payload.keys.auth, now, now).run();
+    if (!result.success) throw new Error("PUSH_SUBSCRIPTION_WRITE_FAILED");
+    return json(200, { ok: true, data: { subscribed: true } }, requestId, origin);
+  } catch {
+    return json(503, { ok: false, error: { code: "PUSH_SUBSCRIPTION_PERSISTENCE_FAILED" } }, requestId, origin);
+  }
+}
+
 async function listPrayerQueue(
   request: Request,
   env: Env,
@@ -6089,6 +6191,14 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
     }
     if (url.pathname.startsWith("/api/v1/events/") && (request.method === "GET" || request.method === "POST")) {
       return handleEventWorkspaceOperations(request, env, requestId, origin);
+    }
+
+    if (url.pathname === "/api/v1/notifications/push/public-key" && request.method === "GET") {
+      return getStaffPushPublicKey(request, env, requestId, origin);
+    }
+    if (url.pathname === "/api/v1/notifications/push/subscriptions" &&
+        (request.method === "POST" || request.method === "DELETE")) {
+      return manageStaffPushSubscription(request, env, requestId, origin);
     }
 
     if (url.pathname === "/api/v1/notifications" && request.method === "GET") {
