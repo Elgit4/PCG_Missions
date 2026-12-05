@@ -59,6 +59,16 @@ export async function processDueFollowupReminders(
           AND datetime(a.starts_at) <= datetime(?)
           AND (a.ends_at IS NULL OR datetime(a.ends_at) > datetime(?))
       )
+      AND EXISTS (
+        SELECT 1
+        FROM contact_assignment ca
+        WHERE ca.contact_id = ft.contact_id
+          AND ca.branch_id = ft.branch_id
+          AND ca.assignee_user_id = ft.assignee_user_id
+          AND ca.reason <> 'Auto-assigned to the capturing staff member'
+          AND datetime(ca.starts_at) <= datetime(?)
+          AND (ca.ends_at IS NULL OR datetime(ca.ends_at) > datetime(?))
+      )
       AND NOT EXISTS (
         SELECT 1
         FROM staff_notification n
@@ -67,7 +77,7 @@ export async function processDueFollowupReminders(
       )
     ORDER BY datetime(ft.due_at) ASC, ft.id ASC
     LIMIT ${MAX_TASKS_PER_INVOCATION}
-  `).bind(now, now, now).all<DueFollowupTask>();
+  `).bind(now, now, now, now, now).all<DueFollowupTask>();
 
   const tasks = due.results ?? [];
   if (tasks.length === 0) {
@@ -105,6 +115,16 @@ export async function processDueFollowupReminders(
               AND datetime(a.starts_at) <= datetime(?)
               AND (a.ends_at IS NULL OR datetime(a.ends_at) > datetime(?))
           )
+          AND EXISTS (
+            SELECT 1
+            FROM contact_assignment ca
+            WHERE ca.contact_id = ft.contact_id
+              AND ca.branch_id = ft.branch_id
+              AND ca.assignee_user_id = ft.assignee_user_id
+              AND ca.reason <> 'Auto-assigned to the capturing staff member'
+              AND datetime(ca.starts_at) <= datetime(?)
+              AND (ca.ends_at IS NULL OR datetime(ca.ends_at) > datetime(?))
+          )
       )
     `).bind(
       crypto.randomUUID(),
@@ -117,6 +137,8 @@ export async function processDueFollowupReminders(
       task.branch_id,
       task.assignee_user_id,
       task.due_at,
+      now,
+      now,
       now,
       now,
     );
