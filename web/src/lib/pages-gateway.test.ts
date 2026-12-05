@@ -114,3 +114,91 @@ describe("Cloudflare Pages same-origin API gateway", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+
+describe("live Pages API middleware sign-out fallback", () => {
+  function request(cookie = "better-auth.session_token=private-session-token"): Request {
+    return new Request("https://pcg-missions.pages.dev/api/auth/sign-out", {
+      method: "POST",
+      headers: {
+        Origin: "https://pcg-missions.pages.dev",
+        "Content-Type": "application/json",
+        ...(cookie ? { Cookie: cookie } : {}),
+      },
+      body: "{}",
+    });
+  }
+
+  function context(req: Request) {
+    return {
+      request: req,
+      env: { PCG_MISSIONS_API_ORIGIN: "https://pcg-missions-api-production.example.workers.dev" },
+      next: async () => new Response(null, { status: 404 }),
+    };
+  }
+
+  function cookies(response: Response): string[] {
+    const headers = response.headers as Headers & { getSetCookie?: () => string[] };
+    return typeof headers.getSetCookie === "function"
+      ? headers.getSetCookie()
+      : [response.headers.get("set-cookie") ?? ""].filter(Boolean);
+  }
+
+  it("expires both current-browser session cookie names when Better Auth returns 503", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(
+      JSON.stringify({ ok: false, error: { code: "AUTH_SERVICE_UNAVAILABLE" } }),
+      { status: 503, headers: { "Content-Type": "application/json" } },
+    )));
+
+    const response = await onApiMiddlewareRequest(context(request()));
+    const payload = await response.json() as {
+      session_revoked: boolean;
+      device_cookie_cleared: boolean;
+      error: { code: string };
+    };
+
+    expect(response.status).toBe(202);
+    expect(payload).toMatchObject({
+      session_revoked: false,
+      device_cookie_cleared: true,
+      error: { code: "SESSION_REVOCATION_DEFERRED" },
+    });
+    const expired = cookies(response);
+    expect(expired).toHaveLength(2);
+    expect(expired[0]).toContain("__Secure-better-auth.session_token=;");
+    expect(expired[1]).toContain("better-auth.session_token=;");
+    for (const cookie of expired) {
+      expect(cookie).toContain("Max-Age=0");
+      expect(cookie).toContain("Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+      expect(cookie).toContain("HttpOnly");
+      expect(cookie).toContain("Secure");
+      expect(cookie).not.toContain("private-session-token");
+    }
+  });
+
+  it("expires current-browser cookies when the upstream Worker cannot be reached", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new TypeError("Worker unavailable");
+    }));
+
+    const response = await onApiMiddlewareRequest(context(request("")));
+    const payload = await response.json() as { session_revoked: boolean; device_cookie_cleared: boolean };
+    expect(response.status).toBe(202);
+    expect(payload).toMatchObject({ session_revoked: false, device_cookie_cleared: true });
+    expect(cookies(response)).toHaveLength(2);
+  });
+
+  it("does not use the fallback for cross-origin requests", async () => {
+    const req = new Request("https://pcg-missions.pages.dev/api/auth/sign-out", {
+      method: "POST",
+      headers: { Origin: "https://attacker.example" },
+      body: "{}",
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await onApiMiddlewareRequest(context(req));
+    expect(response.status).toBe(403);
+    expect(cookies(response)).toHaveLength(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
