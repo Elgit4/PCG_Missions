@@ -4595,3 +4595,137 @@ html, body, #root { max-width: 100%; overflow-x: clip; }
 @media (prefers-reduced-motion: reduce) {
   .cmi-live-notification { animation: none; }
 }
+
+
+/* Role-scoped recent contact activity and device notification preferences. */
+.cmi-dashboard-recent-contacts {
+  min-width: 0;
+  margin: 18px 0;
+  padding: 20px;
+  border: 1px solid var(--cmi-border, #e4e8ed);
+  border-radius: 16px;
+  background: var(--cmi-surface, #fff);
+  box-shadow: var(--cmi-shadow-sm);
+}
+.cmi-dashboard-recent-contacts .cmi-dashboard-section-heading {
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+.cmi-dashboard-recent-contacts-total {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin-bottom: 8px;
+  color: var(--cmi-muted, #64748b);
+  font-size: 12px;
+}
+.cmi-dashboard-recent-contacts-total strong {
+  color: var(--cmi-text, #172331);
+  font-size: 25px;
+  line-height: 1.1;
+  font-weight: 780;
+  font-variant-numeric: tabular-nums;
+}
+.cmi-dashboard-recent-contact-list {
+  display: grid;
+}
+.cmi-dashboard-recent-contact {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) minmax(150px, auto);
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  padding: 11px 2px;
+  border-top: 1px solid var(--cmi-border-soft, #edf0f2);
+}
+.cmi-dashboard-recent-contact-mark {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--cmi-primary-soft, #edf2f8);
+  color: var(--cmi-primary, #254778);
+}
+.cmi-dashboard-recent-contact-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.cmi-dashboard-recent-contact-copy strong {
+  overflow: hidden;
+  color: var(--cmi-text, #172331);
+  font-size: 13px;
+  font-weight: 720;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmi-dashboard-recent-contact-copy small {
+  overflow: hidden;
+  color: var(--cmi-muted, #64748b);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmi-dashboard-recent-contact time {
+  color: var(--cmi-muted, #64748b);
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.cmi-dashboard-recent-contact-empty {
+  display: grid;
+  gap: 5px;
+  padding: 18px 12px;
+  border: 1px dashed var(--cmi-border, #dfe4e8);
+  border-radius: 11px;
+  background: var(--cmi-surface-muted, #f5f7f8);
+}
+.cmi-dashboard-recent-contact-empty strong {
+  color: var(--cmi-text, #172331);
+  font-size: 12px;
+}
+.cmi-dashboard-recent-contact-empty p {
+  margin: 0;
+  color: var(--cmi-muted, #64748b);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.cmi-notification-device-enable {
+  display: block;
+  width: calc(100% - 28px);
+  min-height: 40px;
+  margin: 10px 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--cmi-border, #dfe4e8);
+  border-radius: 10px;
+  background: var(--cmi-surface-muted, #f5f7f8);
+  color: var(--cmi-text, #172331);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.cmi-notification-device-enable:hover {
+  border-color: var(--cmi-brand-accent, #b99a58);
+}
+.cmi-notification-device-status {
+  margin: 10px 16px;
+  color: var(--cmi-muted, #64748b);
+  font-size: 11px;
+  line-height: 1.45;
+}
+@media (max-width: 640px) {
+  .cmi-dashboard-recent-contacts { padding: 16px; }
+  .cmi-dashboard-recent-contact {
+    grid-template-columns: 34px minmax(0, 1fr);
+    gap: 9px;
+  }
+  .cmi-dashboard-recent-contact time {
+    grid-column: 2;
+    text-align: left;
+    font-size: 10px;
+  }
+  .cmi-dashboard-recent-contact-mark { width: 34px; height: 34px; }
+}
