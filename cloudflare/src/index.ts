@@ -1169,14 +1169,8 @@ async function deleteStaffAccount(
     SELECT
       (SELECT COUNT(*) FROM followup_task
        WHERE assignee_user_id = ? AND status IN ('open','in_progress')) AS open_followup_tasks,
-      (SELECT COUNT(*) FROM contact_assignment ca
-       WHERE ca.assignee_user_id = ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
-         AND ca.reason <> 'Auto-assigned to the capturing staff member'
-         AND NOT EXISTS (
-           SELECT 1 FROM contact_assignment_audit caa
-           WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
-             AND caa.reason = 'Auto-assigned to the capturing staff member'
-         )) AS active_contact_assignments,
+      (SELECT COUNT(*) FROM contact_assignment
+       WHERE assignee_user_id = ? AND (ends_at IS NULL OR ends_at > ?)) AS active_contact_assignments,
       (SELECT COUNT(*) FROM event_staff_assignment
        WHERE staff_auth_user_id = ? AND revoked_at IS NULL
          AND (ends_at IS NULL OR ends_at > ?)) AS active_event_assignments,
