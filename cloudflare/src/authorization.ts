@@ -81,6 +81,12 @@ WHERE sp.id = ?
           AND ca.assignee_user_id = sp.auth_user_id
           AND ca.starts_at <= ?
           AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+          AND NOT EXISTS (
+            SELECT 1 FROM contact_assignment_audit caa
+            WHERE caa.assignment_id = ca.id
+              AND caa.action = 'assigned'
+              AND caa.reason = 'Auto-assigned to the capturing staff member'
+          )
       )
     )
     OR (
@@ -92,6 +98,20 @@ WHERE sp.id = ?
         WHERE ft.id = ?
           AND ft.branch_id = b.id
           AND ft.assignee_user_id = sp.auth_user_id
+          AND EXISTS (
+            SELECT 1 FROM contact_assignment ca
+            WHERE ca.contact_id = ft.contact_id
+              AND ca.branch_id = ft.branch_id
+              AND ca.assignee_user_id = sp.auth_user_id
+              AND ca.starts_at <= ?
+              AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+              AND NOT EXISTS (
+                SELECT 1 FROM contact_assignment_audit caa
+                WHERE caa.assignment_id = ca.id
+                  AND caa.action = 'assigned'
+                  AND caa.reason = 'Auto-assigned to the capturing staff member'
+              )
+          )
       )
     )
     OR (
@@ -117,7 +137,7 @@ WHERE sp.id = ?
       rc.scope_mode = 'assigned'
       AND c.code IN ('prayer.request.read.assigned', 'care.record.read.assigned')
     )
-    -- Contact capture has no existing record ID; the create handler binds the new contact to its actor.
+    -- Contact capture has no record ID yet; this grant permits capture only and creates no assignment.
     OR (
       rc.scope_mode = 'assigned'
       AND c.code = 'contacts.create'
@@ -175,6 +195,8 @@ export async function authorizeCapability(
     resourceType,
     recordId,
     recordId,
+    input.now,
+    input.now,
     resourceType,
     recordId,
     resourceType,
