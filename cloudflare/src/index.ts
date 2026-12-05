@@ -2032,7 +2032,7 @@ async function createContact(
         null, idempotencyKey, digestBytes, now, JSON.stringify(metadata), now,
       ),
     ]);
-    if (results.length !== 2 || results.some((result) => !result.success) || results.some((result) => (result.meta?.changes ?? 0) !== 1)) {
+    if (results.length !== 2 || results.some((result) => !result.success) || results.some((result) => (result.meta?.changes ?? 0) < 1)) {
       throw new Error("CONTACT_CAPTURE_BATCH_FAILED");
     }
   } catch {
