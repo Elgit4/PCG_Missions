@@ -16,6 +16,7 @@ interface StaffLoginProps {
   onRetryWorkspace?: () => Promise<void>;
   onRequestReset: (email: string) => Promise<void>;
   onSetPassword: (password: string) => Promise<void>;
+  onSignOut?: () => Promise<void>;
   onTestConnection: () => Promise<void>;
 }
 
@@ -33,6 +34,7 @@ export function StaffLogin({
   onRetryWorkspace,
   onRequestReset,
   onSetPassword,
+  onSignOut,
   onTestConnection,
 }: StaffLoginProps) {
   const [email, setEmail] = useState("");
@@ -263,6 +265,14 @@ export function StaffLogin({
               {busy ? "Please wait…" : view === "sign-in" ? "Sign in" : view === "forgot-password" ? "Send reset request" : "Save new password"}
             </button>
           </form>
+
+          {view === "change-password" && onSignOut && (
+            <div className="pcg-auth-actions">
+              <button type="button" className="pcg-auth-link" disabled={busy} onClick={() => void onSignOut()}>
+                <ArrowLeft size={16} aria-hidden="true" /> Back to staff sign in
+              </button>
+            </div>
+          )}
 
           {view !== "sign-in" && view !== "change-password" && (
             <div className="pcg-auth-actions">
