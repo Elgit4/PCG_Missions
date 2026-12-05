@@ -138,6 +138,8 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
   });
   const [contacts, setContacts] = useState<ContactRecord[]>([]);
   const [contactsTotal, setContactsTotal] = useState(0);
+  const [recentContacts, setRecentContacts] = useState<ContactRecord[]>([]);
+  const [recentContactsTotal, setRecentContactsTotal] = useState(0);
   const [assignmentProgress, setAssignmentProgress] = useState<ContactAssignmentSummary[]>([]);
   const [selectedContact, setSelectedContact] = useState<ContactRecord | null>(null);
   const [tasks, setTasks] = useState<FollowUpTask[]>([]);
@@ -393,7 +395,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     paginationVersion.current += 1;
     setLoadingMore(false);
     if (!branchId) {
-      setContacts([]); setContactsTotal(0); setAssignmentProgress([]);
+      setContacts([]); setContactsTotal(0); setRecentContacts([]); setRecentContactsTotal(0); setAssignmentProgress([]);
       setTasks([]); setResetRequests([]); setStaffMembers([]); setResetReasons({});
       setContactsHasMore(false); setTasksHasMore(false);
       setLoading(false); setLoadError("");
@@ -418,9 +420,29 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
           if (error instanceof CmiApiError && error.status === 401) expireSession();
           else setLoadError(messageFor(error));
         }));
+      // Keep the dashboard's recent-activity preview independent from the
+      // Contacts page search and pagination state. The Worker applies the
+      // caller's current branch/team/assignment scope to this query.
+      requests.push(api.listContacts(branchId, { limit: 5, offset: 0 })
+        .then((result) => {
+          if (current) {
+            setRecentContacts(result.data);
+            setRecentContactsTotal(result.total ?? result.data.length);
+          }
+        })
+        .catch((error: unknown) => {
+          if (!current) return;
+          if (error instanceof CmiApiError && error.status === 401) expireSession();
+          else {
+            setRecentContacts([]);
+            setRecentContactsTotal(0);
+          }
+        }));
     } else {
       setContacts([]);
       setContactsTotal(0);
+      setRecentContacts([]);
+      setRecentContactsTotal(0);
       setContactsHasMore(false);
     }
     if (canReadTasks) {
@@ -544,8 +566,9 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     setLoadingMore(false);
     setRefreshing(true); setActionError("");
     try {
-      const [contactResult, taskResult, resetResult, staffResult, elevationResult, revocationResult, teamResult, assignmentResult] = await Promise.all([
+      const [contactResult, recentContactResult, taskResult, resetResult, staffResult, elevationResult, revocationResult, teamResult, assignmentResult] = await Promise.all([
         canReadContacts ? api.listContacts(branchId, { limit: 50, offset: 0, search: debouncedQuery || undefined }) : Promise.resolve(null),
+        canReadContacts ? api.listContacts(branchId, { limit: 5, offset: 0 }) : Promise.resolve(null),
         canReadTasks ? api.listFollowUpTasks(branchId, { limit: 50, offset: 0 }) : Promise.resolve(null),
         canManagePasswordResets ? api.listStaffPasswordResetRequests(branchId) : Promise.resolve(null),
         canReadStaffDirectory ? api.listStaffDirectory(branchId, { limit: 50, offset: 0 }) : Promise.resolve(null),
@@ -558,6 +581,10 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
         setContacts(contactResult.data);
         setContactsTotal(contactResult.total ?? contactResult.data.length);
         setContactsHasMore(contactResult.data.length === 50);
+      }
+      if (recentContactResult) {
+        setRecentContacts(recentContactResult.data);
+        setRecentContactsTotal(recentContactResult.total ?? recentContactResult.data.length);
       }
       if (taskResult) {
         setTasks(taskResult.data);
@@ -889,7 +916,11 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     try {
       const result = await api.createContact(input);
       setContacts((current) => [result.data, ...current.filter((item) => item.id !== result.data.id)]);
-      if (canReadContacts) setContactsTotal((count) => count + 1);
+      if (canReadContacts) {
+        setContactsTotal((count) => count + 1);
+        setRecentContacts((current) => [result.data, ...current.filter((item) => item.id !== result.data.id)].slice(0, 5));
+        setRecentContactsTotal((count) => count + 1);
+      }
       contactRequestRef.current = null;
       setShowContactForm(false); setPage("Contacts");
     } catch (error) { handleActionError(error); }
@@ -1207,7 +1238,8 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
               staffName={session.staff.full_name}
               branchTimeZone={branchTimeZone}
               contacts={contacts}
-              contactsTotal={contactsTotal}
+              recentContacts={recentContacts}
+              recentContactsTotal={recentContactsTotal}
               tasks={tasks}
               assignmentProgress={assignmentProgress}
               canViewAssignmentProgress={canViewAssignmentProgress && canReadContacts && canReadTasks && canReadStaffDirectory}
