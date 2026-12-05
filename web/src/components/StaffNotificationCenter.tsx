@@ -25,6 +25,13 @@ function decodeApplicationServerKey(value: string): Uint8Array {
   const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
+
+async function getAppServiceWorkerRegistration(): Promise<ServiceWorkerRegistration | undefined> {
+  const existing = await navigator.serviceWorker.getRegistration();
+  if (existing) return existing;
+  if (import.meta.env.PROD) return navigator.serviceWorker.ready;
+  return undefined;
+}
 export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenContacts, onSessionExpired }: Props) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<StaffNotificationRecord[]>([]);
@@ -108,7 +115,7 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
     let active = true;
     const permission = Notification.permission;
     if (permission === "denied") setPushState("denied");
-    navigator.serviceWorker.getRegistration().then(async (registration) => {
+    getAppServiceWorkerRegistration().then(async (registration) => {
       if (!registration) {
         if (active) setPushState("unsupported");
         return;
@@ -146,7 +153,7 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
           : "Allow notifications to enable alerts on this device.");
         return;
       }
-      const registration = await navigator.serviceWorker.getRegistration();
+      const registration = await getAppServiceWorkerRegistration();
       if (!registration) throw new Error("Open the installed PCG Missions app in a supported browser before enabling alerts.");
       let subscription = await registration.pushManager.getSubscription();
       if (!subscription) {
