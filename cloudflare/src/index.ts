@@ -1169,8 +1169,14 @@ async function deleteStaffAccount(
     SELECT
       (SELECT COUNT(*) FROM followup_task
        WHERE assignee_user_id = ? AND status IN ('open','in_progress')) AS open_followup_tasks,
-      (SELECT COUNT(*) FROM contact_assignment
-       WHERE assignee_user_id = ? AND (ends_at IS NULL OR ends_at > ?)) AS active_contact_assignments,
+      (SELECT COUNT(*) FROM contact_assignment ca
+       WHERE ca.assignee_user_id = ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+         AND ca.reason <> 'Auto-assigned to the capturing staff member'
+         AND NOT EXISTS (
+           SELECT 1 FROM contact_assignment_audit caa
+           WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+             AND caa.reason = 'Auto-assigned to the capturing staff member'
+         )) AS active_contact_assignments,
       (SELECT COUNT(*) FROM event_staff_assignment
        WHERE staff_auth_user_id = ? AND revoked_at IS NULL
          AND (ends_at IS NULL OR ends_at > ?)) AS active_event_assignments,
@@ -1727,6 +1733,12 @@ async function listContacts(
         SELECT ca.id FROM contact_assignment ca
         WHERE ca.contact_id = c.id AND ca.branch_id = c.branch_id
           AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+          AND ca.reason <> 'Auto-assigned to the capturing staff member'
+          AND NOT EXISTS (
+            SELECT 1 FROM contact_assignment_audit caa
+            WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+              AND caa.reason = 'Auto-assigned to the capturing staff member'
+          )
         ORDER BY ca.starts_at DESC, ca.created_at DESC LIMIT 1
       )
     LEFT JOIN staff_profile assigned_staff
@@ -1835,10 +1847,16 @@ async function listContactAssignmentSummary(
                PARTITION BY contact_id
                ORDER BY starts_at DESC, created_at DESC
              ) AS assignment_rank
-      FROM contact_assignment
-      WHERE branch_id = ?
-        AND starts_at <= ?
-        AND (ends_at IS NULL OR ends_at > ?)
+      FROM contact_assignment ca
+      WHERE ca.branch_id = ?
+        AND ca.starts_at <= ?
+        AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+        AND ca.reason <> 'Auto-assigned to the capturing staff member'
+        AND NOT EXISTS (
+          SELECT 1 FROM contact_assignment_audit caa
+          WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+            AND caa.reason = 'Auto-assigned to the capturing staff member'
+        )
     ),
     contact_owners AS (
       SELECT c.id AS contact_id,
@@ -2206,6 +2224,12 @@ async function getContact(
       AND (${assignmentPredicate.sql})
       AND ca.starts_at <= ?
       AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+      AND ca.reason <> 'Auto-assigned to the capturing staff member'
+      AND NOT EXISTS (
+        SELECT 1 FROM contact_assignment_audit caa
+        WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+          AND caa.reason = 'Auto-assigned to the capturing staff member'
+      )
     ORDER BY ca.starts_at DESC, ca.created_at DESC
     LIMIT 1
   `).bind(
@@ -2691,6 +2715,12 @@ async function listContactNotes(
           WHERE ca.contact_id = n.contact_id AND ca.branch_id = n.branch_id
             AND ca.assignee_user_id = ? AND ca.starts_at <= ?
             AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+            AND ca.reason <> 'Auto-assigned to the capturing staff member'
+            AND NOT EXISTS (
+              SELECT 1 FROM contact_assignment_audit caa
+              WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+                AND caa.reason = 'Auto-assigned to the capturing staff member'
+            )
         ))
         OR (n.visibility = 'team_scope' AND EXISTS (
           SELECT 1 FROM staff_team_membership tm
