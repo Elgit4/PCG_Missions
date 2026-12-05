@@ -116,7 +116,7 @@ export async function recordSmsConsent(
       SELECT id, phone_e164 FROM contact WHERE id = ? AND branch_id = ? AND contact_status = 'active'
     `).bind(contactId, access.activeBranch.branchId).first<{ id: string; phone_e164: string | null }>();
     if (!contact) return response(404, { ok: false, error: { code: "CONTACT_NOT_FOUND" } }, requestId, origin);
-    if (status === "opted_in" && (!contact.phone_e164 || !/^\\+233\\d{9}$/.test(contact.phone_e164))) {
+    if (status === "opted_in" && (!contact.phone_e164 || !/^\+233\d{9}$/.test(contact.phone_e164))) {
       return response(409, { ok: false, error: { code: "CONTACT_PHONE_INVALID" } }, requestId, origin);
     }
     const event = env.DB.prepare(`
