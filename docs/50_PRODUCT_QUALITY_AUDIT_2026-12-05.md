@@ -25,7 +25,7 @@ The highest-value quality work is now **incremental frontend simplification and 
 
 ### 1. Frontend styling has accumulated too many cascade layers — high priority
 
-`web/src/main.tsx` imports 15 stylesheet layers, including the original `styles.css`, `production.css`, `ui-refresh.css`, `production-polish.css`, `frontend-system.css`, and several files explicitly named as final mobile/dark-mode patches. This creates an order-dependent cascade and makes future visual regressions harder to isolate.
+`web/src/main.tsx` imports 15 stylesheet layers, including the original `styles.css`, `production.css`, `ui-refresh.css`, `production-polish.css`, `frontend-system.css`, and several files explicitly named as final mobile/dark-mode patches. Together, the imported files contain approximately 615 KB of CSS source. A selector inventory found 25 selectors defined across multiple files; global `:root` tokens are redefined in eight imported stylesheets. This creates an order-dependent cascade and makes future visual regressions harder to isolate.
 
 **Action:** map ownership of selectors and design tokens; add computed-style regression coverage for critical shared components; consolidate one component family at a time into the canonical system; remove an override only after its replacement is covered at desktop, tablet and mobile breakpoints. Do not delete the patch files in bulk.
 
