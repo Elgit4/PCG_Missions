@@ -1,4 +1,4 @@
-const CACHE_NAME = "pcg-missions-shell-v8";
+const CACHE_NAME = "pcg-missions-shell-v9";
 const SHELL_URLS = ["/", "/offline.html", "/logo.svg", "/manifest.webmanifest", "/pwa-icon-192.svg", "/pwa-icon-maskable.svg"];
 const API_PREFIXES = ["/api/", "/functions/v1/", "/auth/v1/", "/rest/v1/", "/storage/v1/"];
 
@@ -41,6 +41,55 @@ self.addEventListener("activate", (event) => {
     // tab once when this worker activates so HTML and chunks come from one build.
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     await Promise.all(windows.map((client) => client.navigate(client.url).catch(() => null)));
+  })());
+});
+
+
+self.addEventListener("push", (event) => {
+  event.waitUntil((async () => {
+    let payload = {};
+    try {
+      payload = event.data ? event.data.json() : {};
+    } catch {
+      payload = {};
+    }
+    const title = typeof payload.title === "string" ? payload.title.slice(0, 80) : "PCG Missions update";
+    const body = typeof payload.body === "string"
+      ? payload.body.slice(0, 180)
+      : "There is a new update in your staff workspace.";
+    const requestedUrl = typeof payload.url === "string" && payload.url.startsWith("/") && !payload.url.startsWith("//")
+      ? payload.url
+      : "/";
+    const tag = typeof payload.tag === "string" ? payload.tag.slice(0, 100) : "pcg-missions-update";
+    await self.registration.showNotification(title, {
+      body,
+      icon: "/pwa-icon-192.svg",
+      badge: "/pwa-icon-192.svg",
+      tag,
+      renotify: false,
+      data: { url: requestedUrl },
+    });
+  })());
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const requestedUrl = event.notification.data && typeof event.notification.data.url === "string"
+    ? event.notification.data.url
+    : "/";
+  const targetUrl = new URL(
+    requestedUrl.startsWith("/") && !requestedUrl.startsWith("//") ? requestedUrl : "/",
+    self.location.origin,
+  );
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of windows) {
+      if (new URL(client.url).origin !== self.location.origin) continue;
+      await client.navigate(targetUrl.href).catch(() => null);
+      await client.focus();
+      return;
+    }
+    await self.clients.openWindow(targetUrl.href);
   })());
 });
 
