@@ -115,7 +115,7 @@ describe("PCG frontend system", () => {
 
   it("keeps the dashboard hero calm, flat and aligned to the shared palette", () => {
     const heroStart = layoutCss.indexOf(".cmi-dashboard-hero {");
-    const heroEnd = layoutCss.indexOf("\\n}", heroStart);
+    const heroEnd = layoutCss.indexOf("}", heroStart);
     const hero = heroStart >= 0 && heroEnd >= 0 ? layoutCss.slice(heroStart, heroEnd) : "";
     expect(hero).toContain("background: var(--cmi-panel)");
     expect(hero).toContain("border-left: 4px solid var(--cmi-brand)");
