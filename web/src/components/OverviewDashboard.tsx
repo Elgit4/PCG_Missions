@@ -107,7 +107,7 @@ export function OverviewDashboard({
         {canReadContacts && (
           <article className="cmi-dashboard-metric">
             <span className="cmi-dashboard-metric-icon"><Users size={18} /></span>
-            <div><small>CONTACTS IN SCOPE</small><strong>{contactsTotal}</strong><span>{contactsHasMore ? "Exact total · list is paginated" : "Visible to your current role"}</span></div>
+            <div><small>CONTACTS LOADED</small><strong>{contactsTotal}</strong><span>{contactsHasMore ? "Exact total · list is paginated" : "Visible to your current role"}</span></div>
             <button type="button" aria-label="Open contacts" onClick={onOpenContacts}><ArrowUpRight size={16} /></button>
           </article>
         )}
