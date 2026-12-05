@@ -8,7 +8,8 @@ interface OverviewDashboardProps {
   staffName: string;
   branchTimeZone: string;
   contacts: ContactRecord[];
-  contactsTotal: number;
+  recentContacts: ContactRecord[];
+  recentContactsTotal: number;
   tasks: FollowUpTask[];
   assignmentProgress: ContactAssignmentSummary[];
   canViewAssignmentProgress: boolean;
@@ -47,6 +48,23 @@ function formatDate(value: string | null, timeZone: string): string {
   }
 }
 
+function formatContactCreatedAt(value: string | undefined, timeZone: string): string {
+  if (!value) return "Date unavailable";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Date unavailable";
+  try {
+    return new Intl.DateTimeFormat("en-GH", {
+      day: "numeric", month: "short", year: "numeric",
+      hour: "numeric", minute: "2-digit", timeZone,
+    }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat("en-GH", {
+      day: "numeric", month: "short", year: "numeric",
+      hour: "numeric", minute: "2-digit",
+    }).format(date);
+  }
+}
+
 function isTaskOverdue(task: FollowUpTask, now: number): boolean {
   return (task.status === "open" || task.status === "in_progress") &&
     !!task.due_at && new Date(task.due_at).getTime() < now;
@@ -65,7 +83,7 @@ function todayInTimeZone(timeZone: string): string {
 }
 
 export function OverviewDashboard({
-  staffName, branchTimeZone, contacts, contactsTotal, tasks, assignmentProgress, canViewAssignmentProgress, contactsHasMore, tasksHasMore,
+  staffName, branchTimeZone, contacts, recentContacts, recentContactsTotal, tasks, assignmentProgress, canViewAssignmentProgress, contactsHasMore, tasksHasMore,
   canReadContacts, canCreateContacts, canReadTasks, canCreateTasks,
   canReadStaffDirectory, canManagePasswordResets, canAccessTeams,
   onOpenContacts, onCreateContact, onOpenFollowUp, onCreateTask,
@@ -107,7 +125,7 @@ export function OverviewDashboard({
         {canReadContacts && (
           <article className="cmi-dashboard-metric">
             <span className="cmi-dashboard-metric-icon"><Users size={18} /></span>
-            <div><small>CONTACTS LOADED</small><strong>{contactsTotal}</strong><span>{contactsHasMore ? "Exact total · list is paginated" : "Visible to your current role"}</span></div>
+            <div><small>CONTACTS IN YOUR SCOPE</small><strong>{recentContactsTotal}</strong><span>Exact total permitted by your current role</span></div>
             <button type="button" aria-label="Open contacts" onClick={onOpenContacts}><ArrowUpRight size={16} /></button>
           </article>
         )}
@@ -131,6 +149,44 @@ export function OverviewDashboard({
           </>
         )}
       </section>
+
+      {canReadContacts && (
+        <section className="cmi-dashboard-recent-contacts" aria-labelledby="cmi-dashboard-recent-contacts-title">
+          <div className="cmi-dashboard-section-heading">
+            <div>
+              <p className="cmi-dashboard-eyebrow">LATEST ACTIVITY</p>
+              <h3 id="cmi-dashboard-recent-contacts-title">Recently added contacts</h3>
+              <p>Names and capture times for records visible to your current role and assignment scope.</p>
+            </div>
+            <button type="button" className="cmi-dashboard-link" onClick={onOpenContacts}>View contacts <ArrowRight size={15} /></button>
+          </div>
+          <div className="cmi-dashboard-recent-contacts-total">
+            <strong>{recentContactsTotal}</strong>
+            <span>active contacts visible in this workspace</span>
+          </div>
+          {recentContacts.length ? (
+            <div className="cmi-dashboard-recent-contact-list">
+              {recentContacts.slice(0, 5).map((contact) => (
+                <article className="cmi-dashboard-recent-contact" key={contact.id}>
+                  <span className="cmi-dashboard-recent-contact-mark"><Users size={16} /></span>
+                  <span className="cmi-dashboard-recent-contact-copy">
+                    <strong>{contactName(contact)}</strong>
+                    <small>{contact.current_assignment?.label ?? "Assignment details unavailable"}</small>
+                  </span>
+                  <time dateTime={contact.created_at ?? undefined}>
+                    {formatContactCreatedAt(contact.created_at, branchTimeZone)}
+                  </time>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="cmi-dashboard-recent-contact-empty">
+              <strong>No contacts are visible yet</strong>
+              <p>New contacts will appear here when they are captured within your authorised scope.</p>
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="cmi-dashboard-columns">
         <section className="cmi-dashboard-queue" aria-labelledby="cmi-dashboard-queue-title">
