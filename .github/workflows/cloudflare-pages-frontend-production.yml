@@ -6,7 +6,7 @@
 # Release trigger: expose secure return to staff sign-in during password setup from PR #289.
 # Release trigger: ship responsive mobile staff login polish from PR #290.
 # Release trigger: ship the installable PWA experience from PR #306.
-# Release trigger: ship the compact responsive staff login page from PR #309.
+# Release trigger: production ship of compact responsive staff login page from PR #309 (2026-12-05).
 name: PCG Missions frontend-only production deploy
 
 on:
