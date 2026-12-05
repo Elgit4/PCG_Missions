@@ -474,6 +474,30 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
               roles_json: "[]",
             }] };
           }
+          if (this.sql.includes("COUNT(*) OVER() AS scoped_total") && this.sql.includes("FROM contact c")) {
+            return { results: [{
+              id: CONTACT_ID,
+              branch_id: BRANCH_ID,
+              first_name: "Ama",
+              last_name: "Mensah",
+              preferred_name: null,
+              phone_e164: null,
+              phone_display: null,
+              email_normalized: null,
+              age_range: null,
+              preferred_language: null,
+              contact_status: "active",
+              created_at: "2026-01-01T00:00:00.000Z",
+              updated_at: "2026-01-01T00:00:00.000Z",
+              scoped_total: 1,
+              assignment_assignee_user_id: AUTH_USER_ID,
+              assignment_team_id: null,
+              assignment_starts_at: "2026-01-01T00:00:00.000Z",
+              assignment_assignee_name: "Test Staff",
+              assignment_assignee_status: "active",
+              assignment_team_name: null,
+            }] };
+          }
           if (this.sql.includes("FROM contact c") && this.sql.includes("team_member.auth_user_id")) {
             return { results: [{
               id: CONTACT_ID,
