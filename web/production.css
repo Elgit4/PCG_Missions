@@ -4779,3 +4779,19 @@ html, body, #root { max-width: 100%; overflow-x: clip; }
     white-space: normal;
   }
 }
+
+
+.cmi-dashboard-contact-activity .cmi-dashboard-contact-activity-total {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin: 0 0 8px;
+  color: var(--cmi-muted, #64748b);
+  font-size: 12px;
+}
+.cmi-dashboard-contact-activity-total strong {
+  color: var(--cmi-text, #172331);
+  font-size: 23px;
+  font-weight: 780;
+  font-variant-numeric: tabular-nums;
+}
