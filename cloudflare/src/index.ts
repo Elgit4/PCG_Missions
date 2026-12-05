@@ -3,7 +3,7 @@ import { authorizeRequestCapability, resolveStaffContext, type StaffEnvironment 
 import { readPublicContent, PublicContentRequestError } from "./public-content.ts";
 import { digestArrayBuffer, digestBytesEqual } from "./event-idempotency.ts";
 import { isValidStaffLoginEmail } from "./staff-account-validation.ts";
-import { recordSmsConsent, receiveLiveSmsCallback, sendLiveSms } from "./sms-live.ts";
+import { getLiveSmsStatus, listLiveSmsHistory, recordSmsConsent, receiveLiveSmsCallback, sendLiveSms } from "./sms-live.ts";
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -5985,6 +5985,12 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
       return env.APP_ENV === "production"
         ? receiveLiveSmsCallback(request, env, requestId)
         : receiveArkeselSmsDeliveryCallback(request, env, requestId);
+    }
+    if (url.pathname === "/api/v1/sms/live-status" && request.method === "GET") {
+      return getLiveSmsStatus(request, env, requestId, origin);
+    }
+    if (url.pathname === "/api/v1/sms/live-history" && request.method === "GET") {
+      return listLiveSmsHistory(request, env, requestId, origin);
     }
     if (url.pathname === "/api/v1/sms/live-send") {
       return sendLiveSms(request, env, requestId, origin);
