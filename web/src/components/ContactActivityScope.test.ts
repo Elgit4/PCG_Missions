@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 const workspace = readFileSync(new URL("./StaffWorkspace.tsx", import.meta.url), "utf8");
 const overview = readFileSync(new URL("./OverviewDashboard.tsx", import.meta.url), "utf8");
 const notifications = readFileSync(new URL("./StaffNotificationCenter.tsx", import.meta.url), "utf8");
-const worker = readFileSync(new URL("../../../../cloudflare/src/index.ts", import.meta.url), "utf8");
+const worker = readFileSync(new URL("../../../cloudflare/src/index.ts", import.meta.url), "utf8");
 const serviceWorker = readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
 
 describe("role-scoped contact activity", () => {
