@@ -13,7 +13,7 @@ interface Props {
 
 function maskedPhone(value?: string | null): string {
   if (!value) return "number hidden";
-  return value.replace(/^(\\+233\\d{3})\\d{4}(\\d{2})$/, "$1••••$2");
+  return value.replace(/^(\+233\d{3})\d{4}(\d{2})$/, "$1••••$2");
 }
 
 export function SmsLiveWorkspace({ branchId, api, onSessionExpired, canSend, canManageConsent }: Props) {
