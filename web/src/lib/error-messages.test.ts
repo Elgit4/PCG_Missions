@@ -55,7 +55,19 @@ describe("formatApplicationError", () => {
 
   it("uses a generic credential message to avoid account enumeration", () => {
     const error = new AuthClientError(400, "invalid_credentials", "raw auth response");
-    expect(formatApplicationError(error)).toBe("The email address or password isn't correct. Check your details and try again.");
+    expect(formatApplicationError(error)).toContain("The email address or password isn't correct");
+    expect(formatApplicationError(error)).toContain("Forgot password?");
+    expect(formatApplicationError(error)).toContain("administrator-approved replacement");
+  });
+
+  it("routes expired temporary passwords to the administrator-approved replacement flow", () => {
+    const error = new CmiApiError(403, "PASSWORD_SETUP_EXPIRED", "raw expiry detail", "expired-temp-ref");
+    const message = formatApplicationError(error);
+    expect(message).toContain("temporary password has expired");
+    expect(message).toContain("Sign-in has been ended");
+    expect(message).toContain("authorised Admin/Pastor");
+    expect(message).toContain("expired-temp-ref");
+    expect(message).not.toContain("raw expiry detail");
   });
 
   it("includes request references for server failures", () => {

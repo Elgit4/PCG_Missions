@@ -300,9 +300,18 @@ function StaffApp() {
       await auth.completePasswordChange(password);
       await loadStaffSession();
     } catch (cause) {
-      setError(messageFor(cause));
-      // A password update can succeed before the completion transaction is
-      // confirmed. Keep this screen open so the user can safely retry.
+      if (cause instanceof CmiApiError && cause.code === "PASSWORD_SETUP_EXPIRED") {
+        // The temporary credential is no longer eligible for first-login
+        // setup. End the authenticated session and send the staff member to
+        // the existing administrator-approved reset request flow.
+        await clearAuthentication();
+        setView("forgot-password");
+        setError(messageFor(cause));
+      } else {
+        setError(messageFor(cause));
+        // A password update can succeed before the completion transaction is
+        // confirmed. Keep this screen open so the user can safely retry.
+      }
     } finally {
       setBusy(false);
     }

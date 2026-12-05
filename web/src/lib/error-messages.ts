@@ -11,7 +11,7 @@ function withReference(message: string, requestId: string | null): string {
 export function formatApplicationError(error: unknown, fallback = "We couldn't complete that action. Please try again."): string {
   if (error instanceof AuthClientError) {
     if (error.status === 0) return "We couldn't connect to the secure sign-in service. Check your internet connection and try again.";
-    if (error.status === 400 || error.status === 401) return "The email address or password isn't correct. Check your details and try again.";
+    if (error.status === 400 || error.status === 401) return "The email address or password isn't correct. Check your details and try again. If this is a temporary password you cannot use, choose Forgot password? to request an administrator-approved replacement.";
     if (error.status === 403) return "Your account can't complete this sign-in action. Contact an authorised church administrator.";
     if (error.status === 429) return "Too many sign-in attempts were made. Wait a few minutes before trying again.";
     if (error.status >= 500) return "The secure sign-in service is temporarily unavailable. Please try again shortly.";
@@ -46,7 +46,7 @@ export function formatApplicationError(error: unknown, fallback = "We couldn't c
     if (error.code === "STAFF_ACCOUNT_PROVISIONING_FAILED") return withReference("The account could not be fully provisioned. Refresh the Staff list before retrying so you do not create a duplicate account.", reference);
     if (error.code === "STAFF_ACCOUNT_NOT_ACTIVE") return withReference("This staff account is inactive. Contact an authorised church administrator.", reference);
     if (error.code === "NO_ACTIVE_BRANCH") return withReference("Your account doesn't have an active branch assignment. Contact an authorised church administrator.", reference);
-    if (error.code === "PASSWORD_SETUP_EXPIRED") return withReference("Your temporary password has expired. Request a new password reset from the church administrator.", reference);
+    if (error.code === "PASSWORD_SETUP_EXPIRED") return withReference("Your temporary password has expired. Sign-in has been ended for your security. Enter your staff email below to request a replacement; an authorised Admin/Pastor must review the request and issue a new temporary password.", reference);
     if (error.status === 0) return withReference("We couldn't reach the PCG Missions service. Check your internet connection and try again.", reference);
     if (error.status === 401) return withReference("Your session has expired. Sign in again to continue.", reference);
     if (error.status === 403) return withReference("You don't have permission to complete this action. If you believe this is incorrect, contact an administrator.", reference);
