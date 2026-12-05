@@ -58,6 +58,16 @@ describe("formatApplicationError", () => {
     expect(formatApplicationError(error)).toBe("The email address or password isn't correct. Check your details and try again.");
   });
 
+  it("routes expired temporary passwords to the administrator-approved replacement flow", () => {
+    const error = new CmiApiError(403, "PASSWORD_SETUP_EXPIRED", "raw expiry detail", "expired-temp-ref");
+    const message = formatApplicationError(error);
+    expect(message).toContain("temporary password has expired");
+    expect(message).toContain("Sign-in has been ended");
+    expect(message).toContain("authorised Admin/Pastor");
+    expect(message).toContain("expired-temp-ref");
+    expect(message).not.toContain("raw expiry detail");
+  });
+
   it("includes request references for server failures", () => {
     const error = new CmiApiError(500, "INTERNAL_ERROR", "stack trace", "trace-456");
     expect(formatApplicationError(error)).toContain("Reference: trace-456");
