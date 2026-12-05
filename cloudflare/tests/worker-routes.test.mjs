@@ -2394,3 +2394,39 @@ test("SMS sandbox enforces five attempts per 15 minutes and audits the rate-limi
   assert.equal(providerCalls, 0);
   assert.deepEqual(auditEvents.map((row) => row[3]), ["rate_limited"]);
 });
+
+
+test("contact activity is protected by staff authentication", async () => {
+  const { env } = fakeEnv();
+  const response = await worker.fetch(
+    new Request("https://worker.example/api/v1/contacts/activity", { method: "GET" }),
+    env,
+  );
+  assert.equal(response.status, 401);
+  const payload = await response.json();
+  assert.equal(payload.error.code, "UNAUTHENTICATED");
+});
+
+test("Web Push public-key and subscription routes require an authenticated branch member", async () => {
+  const { env } = fakeEnv();
+  const branchId = "11111111-1111-4111-8111-111111111111";
+  const publicKeyResponse = await worker.fetch(
+    new Request("https://worker.example/api/v1/notifications/push/public-key?branch_id=" + branchId),
+    env,
+  );
+  assert.equal(publicKeyResponse.status, 401);
+
+  const subscriptionResponse = await worker.fetch(
+    new Request("https://worker.example/api/v1/notifications/push/subscriptions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        branch_id: branchId,
+        endpoint: "https://fcm.googleapis.com/fcm/send/example",
+        keys: { p256dh: "A".repeat(87), auth: "A".repeat(22) },
+      }),
+    }),
+    env,
+  );
+  assert.equal(subscriptionResponse.status, 401);
+});
