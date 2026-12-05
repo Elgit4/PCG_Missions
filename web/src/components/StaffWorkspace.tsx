@@ -393,7 +393,8 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     paginationVersion.current += 1;
     setLoadingMore(false);
     if (!branchId) {
-      setContacts([]); setTasks([]); setResetRequests([]); setStaffMembers([]); setResetReasons({});
+      setContacts([]); setContactsTotal(0); setAssignmentProgress([]);
+      setTasks([]); setResetRequests([]); setStaffMembers([]); setResetReasons({});
       setContactsHasMore(false); setTasksHasMore(false);
       setLoading(false); setLoadError("");
       return () => {
@@ -471,7 +472,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
       setRevocationRequests([]);
     }
 
-    if (canViewAssignmentProgress && canReadContacts && canReadTasks) {
+    if (canViewAssignmentProgress && canReadContacts && canReadTasks && canReadStaffDirectory) {
       requests.push(api.listContactAssignmentSummary(branchId)
         .then((result) => { if (current) setAssignmentProgress(result.data); })
         .catch((error: unknown) => {
@@ -551,7 +552,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
         canApproveStaffRoles ? api.listAdminElevationRequests(branchId) : Promise.resolve(null),
         canApproveStaffRoles ? api.listAdminRevocationRequests(branchId) : Promise.resolve(null),
         canReadTeams ? api.listTeams(branchId) : Promise.resolve(null),
-        canViewAssignmentProgress && canReadContacts && canReadTasks ? api.listContactAssignmentSummary(branchId) : Promise.resolve(null),
+        canViewAssignmentProgress && canReadContacts && canReadTasks && canReadStaffDirectory ? api.listContactAssignmentSummary(branchId) : Promise.resolve(null),
       ]);
       if (contactResult) {
         setContacts(contactResult.data);
@@ -824,7 +825,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
       });
       if (requestId !== paginationVersion.current) return;
       setContacts((current) => [...current, ...result.data]);
-      setContactsTotal(result.total ?? contactsTotal);
+      if (result.data.length > 0 && result.total !== undefined) setContactsTotal(result.total);
       setContactsHasMore(result.data.length === 50);
     } catch (error) {
       if (requestId !== paginationVersion.current) return;
