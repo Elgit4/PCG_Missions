@@ -50,8 +50,8 @@ export function SmsLiveWorkspace({ branchId, api, onSessionExpired, canSend, can
 
   const consent = async (next: "opted_in" | "opted_out") => {
     if (!selected || saving) return;
-    if (next === "opted_in" && source !== "verbal" && evidence.trim().length < 4) {
-      setError("Enter a reference for the written, digital or verified-import consent evidence.");
+    if (next === "opted_in" && evidence.trim().length < 4) {
+      setError("Enter an evidence reference for this opt-in decision.");
       return;
     }
     setSaving(true); setError(""); setNotice("");
@@ -82,8 +82,8 @@ export function SmsLiveWorkspace({ branchId, api, onSessionExpired, canSend, can
     } finally { setSending(false); }
   };
 
-  const ready = !!status?.live_enabled && !!status.sender_id_configured &&
-    !!status.api_key_configured && !!status.callback_secret_configured;
+  const ready = !!status?.live_enabled && !!status.sender_id_configured && !!status.api_key_configured &&
+    !!status.api_key_accepted && !!status.sender_id_approved && !!status.callback_secret_configured;
 
   return (
     <div className="cmi-panel cmi-sms-live">
@@ -94,7 +94,7 @@ export function SmsLiveWorkspace({ branchId, api, onSessionExpired, canSend, can
       </div>
       {canSend && <div className="cmi-sms-sandbox-notice" role="status"><LockKeyhole size={18} /><div>
         <strong>{ready ? "Production configuration present" : "Live dispatch is locked"}</strong>
-        <p>Feature flag: {status?.live_enabled ? "enabled" : "disabled"} · Sender ID: {status?.sender_id_configured ? "configured" : "missing"} · API key: {status?.api_key_configured ? "configured" : "missing"} · Callback secret: {status?.callback_secret_configured ? "configured" : "missing"}</p>
+        <p>Feature flag: {status?.live_enabled ? "enabled" : "disabled"} · Sender ID: {status?.sender_id_configured ? "configured" : "missing"} · API key: {status?.api_key_accepted ? "verified" : status?.api_key_configured ? "not verified" : "missing"} · Sender approval: {status?.sender_id_approved ? "approved" : "not approved"} · Callback secret: {status?.callback_secret_configured ? "configured" : "missing"}</p>
         <p>Configuration presence does not prove sender-ID approval or handset delivery.</p>
       </div></div>}
       {error && <div className="cmi-sms-sandbox-feedback is-error" role="alert">{error}</div>}
@@ -118,7 +118,7 @@ export function SmsLiveWorkspace({ branchId, api, onSessionExpired, canSend, can
           <option value="digital">Digital form or message</option><option value="import_verified">Verified imported consent</option>
           <option value="contact_request">Contact requested opt-out</option>
         </select>
-        <label htmlFor="sms-consent-evidence">Evidence reference (no sensitive message content)</label>
+        <label htmlFor="sms-consent-evidence">Evidence reference (required for opt-in; no sensitive message content)</label>
         <input id="sms-consent-evidence" value={evidence} onChange={(e) => setEvidence(e.target.value)} maxLength={160} placeholder="e.g. consent form reference" />
         <div className="cmi-sms-live-actions">
           <button type="button" className="cmi-button cmi-button-primary" disabled={saving || source === "contact_request"} onClick={() => void consent("opted_in")}>Record opt-in</button>
