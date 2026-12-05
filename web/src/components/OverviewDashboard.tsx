@@ -2,13 +2,16 @@ import {
   ArrowRight, ArrowUpRight, CalendarClock, CheckCircle2, ChevronDown, Clock3,
   ClipboardList, LockKeyhole, Plus, ShieldCheck, Users,
 } from "lucide-react";
-import type { ContactRecord, FollowUpTask } from "../lib/cmi-api";
+import type { ContactAssignmentSummary, ContactRecord, FollowUpTask } from "../lib/cmi-api";
 
 interface OverviewDashboardProps {
   staffName: string;
   branchTimeZone: string;
   contacts: ContactRecord[];
+  contactsTotal: number;
   tasks: FollowUpTask[];
+  assignmentProgress: ContactAssignmentSummary[];
+  canViewAssignmentProgress: boolean;
   contactsHasMore: boolean;
   tasksHasMore: boolean;
   canReadContacts: boolean;
@@ -62,7 +65,7 @@ function todayInTimeZone(timeZone: string): string {
 }
 
 export function OverviewDashboard({
-  staffName, branchTimeZone, contacts, tasks, contactsHasMore, tasksHasMore,
+  staffName, branchTimeZone, contacts, contactsTotal, tasks, assignmentProgress, canViewAssignmentProgress, contactsHasMore, tasksHasMore,
   canReadContacts, canCreateContacts, canReadTasks, canCreateTasks,
   canReadStaffDirectory, canManagePasswordResets, canAccessTeams,
   onOpenContacts, onCreateContact, onOpenFollowUp, onCreateTask,
@@ -104,7 +107,7 @@ export function OverviewDashboard({
         {canReadContacts && (
           <article className="cmi-dashboard-metric">
             <span className="cmi-dashboard-metric-icon"><Users size={18} /></span>
-            <div><small>CONTACTS LOADED</small><strong>{contacts.length}</strong><span>{contactsHasMore ? "First 50-record preview" : "In your current access scope"}</span></div>
+            <div><small>CONTACTS IN SCOPE</small><strong>{contactsTotal}</strong><span>{contactsHasMore ? "Exact total · list is paginated" : "Visible to your current role"}</span></div>
             <button type="button" aria-label="Open contacts" onClick={onOpenContacts}><ArrowUpRight size={16} /></button>
           </article>
         )}
@@ -235,58 +238,40 @@ export function OverviewDashboard({
         </aside>
       </div>
 
-      {canReadStaffDirectory && canReadContacts && canReadTasks && (
+      {canViewAssignmentProgress && (
         <section className="cmi-dashboard-assignment-progress" aria-labelledby="cmi-assignment-progress-title">
           <div className="cmi-dashboard-section-heading">
             <div>
               <p className="cmi-dashboard-eyebrow">TEAM ACCOUNTABILITY</p>
               <h3 id="cmi-assignment-progress-title">Contact assignments & follow-up progress</h3>
-              <p>Review ownership and follow-up status across the contacts currently loaded for this branch.</p>
+              <p>Branch-wide ownership and follow-up totals across all active contacts.</p>
             </div>
             <button type="button" className="cmi-dashboard-link" onClick={onOpenContacts}>Manage contacts <ArrowRight size={15} /></button>
           </div>
-          {(() => {
-            const groups = new Map<string, { contacts: number; open: number; completed: number; overdue: number }>();
-            const ensure = (label: string) => {
-              const current = groups.get(label) ?? { contacts: 0, open: 0, completed: 0, overdue: 0 };
-              groups.set(label, current);
-              return current;
-            };
-            for (const contact of contacts) {
-              const label = contact.current_assignment?.label || "Unassigned";
-              ensure(label).contacts += 1;
-            }
-            for (const task of tasks) {
-              const contact = contactMap.get(task.contact_id);
-              const label = contact ? (contact.current_assignment?.label || "Unassigned") : "Outside loaded contact preview";
-              const group = ensure(label);
-              if (task.status === "completed") group.completed += 1;
-              else if (task.status === "open" || task.status === "in_progress") {
-                group.open += 1;
-                if (isTaskOverdue(task, now)) group.overdue += 1;
-              }
-            }
-            const rows = [...groups.entries()].sort((a, b) => b[1].contacts - a[1].contacts).slice(0, 8);
-            return rows.length ? (
-              <div className="cmi-dashboard-assignment-grid">
-                {rows.map(([label, values]) => (
-                  <article className="cmi-dashboard-assignment-card" key={label}>
-                    <div className="cmi-dashboard-assignment-heading"><strong>{label}</strong><span>{values.contacts} {values.contacts === 1 ? "contact" : "contacts"}</span></div>
-                    <div className="cmi-dashboard-assignment-stats">
-                      <span><strong>{values.open}</strong><small>Open</small></span>
-                      <span><strong>{values.completed}</strong><small>Completed</small></span>
-                      <span className={values.overdue ? "is-alert" : ""}><strong>{values.overdue}</strong><small>Overdue</small></span>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <div className="cmi-dashboard-empty"><strong>No contact assignments to report yet</strong><p>New contacts will appear here once they are captured and assigned.</p></div>
-            );
-          })()}
-          {(contactsHasMore || tasksHasMore) && <p className="cmi-dashboard-preview-note">This view summarises loaded records only. Open Contacts and Follow-up for the complete paginated lists.</p>}
+          {assignmentProgress.length ? (
+            <div className="cmi-dashboard-assignment-grid">
+              {assignmentProgress.map((item) => (
+                <article className="cmi-dashboard-assignment-card" key={item.assignee_type + ":" + item.assignee_label}>
+                  <div className="cmi-dashboard-assignment-heading">
+                    <strong>{item.assignee_label}</strong>
+                    <span>{item.contact_count} {item.contact_count === 1 ? "contact" : "contacts"}</span>
+                  </div>
+                  <div className="cmi-dashboard-assignment-stats">
+                    <span><strong>{item.open_followup_count}</strong><small>Open</small></span>
+                    <span><strong>{item.completed_followup_count}</strong><small>Completed</small></span>
+                    <span className={item.overdue_followup_count ? "is-alert" : ""}><strong>{item.overdue_followup_count}</strong><small>Overdue</small></span>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="cmi-dashboard-empty">
+              <strong>No active contact assignments to report yet</strong>
+              <p>New contacts and their assigned follow-up progress will appear here.</p>
+            </div>
+          )}
         </section>
-      )}
+      )})}
     </div>
   );
 }
