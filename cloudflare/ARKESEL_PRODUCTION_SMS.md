@@ -4,7 +4,7 @@
 
 The live Worker path is separate from the preview-only sandbox. It supports one contact and one message per request; it does not expose a campaign or bulk-send endpoint.
 
-- Existing contacts default to `sms_consent_status = 'unknown'`. Only an explicit `opted_in` state can pass the send handler. A phone-level latest-decision check carries opt-outs across duplicate contact records and branches using the shared sender ID.
+- Existing contacts default to `sms_consent_status = 'unknown'`. Only an explicit `opted_in` state can pass the send handler. A phone-level latest-decision check carries opt-outs across duplicate contact records and branches using the shared sender ID. The immutable consent audit retains the phone number snapshot for each decision so changing a contact's current number cannot silently transfer consent to a new number; snapshots are not returned by the UI or delivery-history API.
 - Consent changes require `sms.consent.manage`, are branch-scoped and append immutable evidence events. Opt-out is immediately enforced by the send query.
 - Live sends require `sms.live.send`, an active contact in the selected branch, a Ghanaian E.164 number, a valid message, an idempotency key and the production feature flag.
 - The provider key, callback secret and sender ID are server-side Worker secrets. The sender ID is limited to 11 characters and its approval status is checked through Arkesel before every live send.
