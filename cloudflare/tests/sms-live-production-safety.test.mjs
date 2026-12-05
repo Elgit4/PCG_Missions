@@ -37,7 +37,7 @@ test("live SMS source enforces consent, branch scope, idempotency, limits and si
   const source = await readFile(new URL("../src/sms-live.ts", import.meta.url), "utf8");
   assert.match(source, /sms_consent_status !== "opted_in"/);
   assert.match(source, /SMS_RECIPIENT_SUPPRESSED/);
-  assert.match(source, /consent_contact\.phone_e164 = \?/);
+  assert.match(source, /event\.phone_e164_snapshot = \?/);
   assert.match(source, /event\.rowid DESC/);
   assert.match(source, /contact_status = 'active'/);
   assert.match(source, /authorizeRequestCapability\(request, env, "sms\.live\.send"\)/);
@@ -62,6 +62,7 @@ test("live SMS source enforces consent, branch scope, idempotency, limits and si
 test("migration defaults every existing contact to no SMS consent and protects immutable audit", async () => {
   const migration = await readFile(new URL("../migrations/0054_production_arkesel_sms_safety_foundation.sql", import.meta.url), "utf8");
   assert.match(migration, /sms_consent_status TEXT NOT NULL DEFAULT 'unknown'/);
+  assert.match(migration, /phone_e164_snapshot TEXT/);
   assert.match(migration, /contact_sms_consent_event_no_update/);
   assert.match(migration, /contact_sms_consent_event_no_delete/);
   assert.match(migration, /sms_live_send_audit_no_update/);
