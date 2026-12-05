@@ -82,3 +82,18 @@ self.addEventListener("fetch", (event) => {
     })());
   }
 });
+
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of clients) {
+      if (new URL(client.url).origin !== self.location.origin) continue;
+      await client.focus();
+      client.postMessage({ type: "PCG_OPEN_CONTACTS" });
+      return;
+    }
+    await self.clients.openWindow(new URL("/?view=contacts", self.location.origin).toString());
+  })());
+});
