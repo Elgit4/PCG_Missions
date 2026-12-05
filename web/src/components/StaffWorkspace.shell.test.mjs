@@ -277,3 +277,30 @@ describe('contact record responsive layout', () => {
     expect(mobileUsabilityStyles).toContain('@media (max-width: 360px)');
   });
 });
+
+
+describe("Contacts and follow-up visual hierarchy", () => {
+  const workspacePolish = readFileSync(new URL("../workspace-layout-polish.css", import.meta.url), "utf8");
+
+  it("presents four follow-up workload metrics in an even desktop grid with compact mobile layouts", () => {
+    expect(workspacePolish).toContain("grid-template-columns: repeat(4, minmax(0, 1fr))");
+    expect(workspacePolish).toContain(".cmi-followup-summary > article");
+    expect(workspacePolish).toContain("@media (max-width: 1050px)");
+    expect(workspacePolish).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
+  });
+
+  it("makes follow-up filters readable, responsive and keyboard-visible", () => {
+    expect(workspacePolish).toContain(".cmi-followup-toolbar .cmi-operations-tabs");
+    expect(workspacePolish).toContain('button[aria-pressed="true"]');
+    expect(workspacePolish).toContain(".cmi-followup-toolbar .cmi-operations-tabs button:focus-visible");
+    expect(workspacePolish).toContain("@media (max-width: 380px)");
+  });
+
+  it("improves contact search and table hierarchy without changing contact data access", () => {
+    expect(workspacePolish).toContain(".cmi-search:focus-within");
+    expect(workspacePolish).toContain(".cmi-table-wrap:has(.cmi-contact-open)");
+    expect(workspacePolish).toContain(".cmi-contact-open:focus-visible");
+    expect(workspace).toContain('aria-label="Search contacts by first name"');
+    expect(workspace).toContain("visibleContacts.map((contact)");
+  });
+});
