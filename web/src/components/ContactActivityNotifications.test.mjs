@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 const workspace = readFileSync(new URL("./StaffWorkspace.tsx", import.meta.url), "utf8");
 const overview = readFileSync(new URL("./OverviewDashboard.tsx", import.meta.url), "utf8");
 const notifications = readFileSync(new URL("./StaffNotificationCenter.tsx", import.meta.url), "utf8");
+const serviceWorker = readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
 
 describe("role-scoped contact activity", () => {
   it("loads a separate recent-contact feed without carrying over the Contacts search", () => {
@@ -51,5 +52,13 @@ describe("new-contact pop-up notifications", () => {
     expect(notifications).toContain("registration.showNotification");
     expect(notifications).toContain('new Notification("PCG Missions · New contact added", notificationOptions)');
     expect(notifications).toContain('role="status" aria-live="polite"');
+  });
+
+  it("routes a notification click back to Contacts in an existing or newly opened PWA", () => {
+    expect(serviceWorker).toContain('self.addEventListener("notificationclick"');
+    expect(serviceWorker).toContain('client.postMessage({ type: "PCG_OPEN_CONTACTS" })');
+    expect(serviceWorker).toContain('"/?view=contacts"');
+    expect(workspace).toContain("PCG_OPEN_CONTACTS");
+    expect(workspace).toContain('requestedView === "contacts"');
   });
 });
