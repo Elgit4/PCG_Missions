@@ -93,9 +93,9 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
     notificationsPrimed.current = false;
     setError("");
     setLoading(false);
-    setSavingId(null);
     setPushError("");
     setPushState("checking");
+    setSavingId(null);
   }, [branchId]);
 
   useEffect(() => {
