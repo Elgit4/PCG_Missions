@@ -240,6 +240,11 @@ export interface StaffNotificationRecord {
   created_at: string;
   read_at: string | null;
 }
+export interface StaffPushSubscriptionInput {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}
+
 export interface StaffNotificationInbox {
   notifications: StaffNotificationRecord[];
   unread_count: number;
@@ -544,6 +549,8 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
   if (functionName === "staff-notifications") {
     if (suffix === "/notifications" && verb === "GET") return "/api/v1/notifications";
     if (suffix === "/notifications/read-all" && verb === "POST") return "/api/v1/notifications/read-all";
+    if (suffix === "/push/public-key" && verb === "GET") return "/api/v1/notifications/push/public-key";
+    if (suffix === "/push/subscriptions" && (verb === "POST" || verb === "DELETE")) return "/api/v1/notifications/push/subscriptions";
     if (/^\/notifications\/[^/]+\/read$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     return null;
   }
@@ -1105,6 +1112,22 @@ export class CmiApiClient {
   markAllStaffNotificationsRead(branchId: string) {
     return this.request<{ updated_count: number }>("staff-notifications", "/notifications/read-all", {
       method: "POST", body: { branch_id: branchId },
+    });
+  }
+  getStaffPushPublicKey(branchId: string) {
+    return this.request<{ public_key: string }>("staff-notifications", "/push/public-key", {
+      query: { branch_id: branchId },
+    });
+  }
+  saveStaffPushSubscription(branchId: string, subscription: StaffPushSubscriptionInput) {
+    return this.request<{ subscribed: boolean }>("staff-notifications", "/push/subscriptions", {
+      method: "POST",
+      body: { branch_id: branchId, endpoint: subscription.endpoint, keys: subscription.keys },
+    });
+  }
+  removeStaffPushSubscription(branchId: string, endpoint: string) {
+    return this.request<{ removed: boolean }>("staff-notifications", "/push/subscriptions", {
+      method: "DELETE", body: { branch_id: branchId, endpoint },
     });
   }
 
