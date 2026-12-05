@@ -321,6 +321,15 @@ export interface ContactCurrentAssignment {
   assigned_to_me: boolean;
 }
 
+export interface ContactAssignmentSummary {
+  assignee_type: "staff" | "team" | "unassigned";
+  assignee_label: string;
+  contact_count: number;
+  open_followup_count: number;
+  completed_followup_count: number;
+  overdue_followup_count: number;
+}
+
 export interface ContactRecord {
   id: string;
   branch_id: string;
@@ -707,6 +716,11 @@ export class CmiApiClient {
   listContacts(branchId: string, options: { limit?: number; offset?: number; search?: string } = {}) {
     return this.request<ContactRecord[]>("staff-operations", "/contacts", {
       query: { branch_id: branchId, limit: options.limit ?? 25, offset: options.offset ?? 0, search: options.search },
+    });
+  }
+  listContactAssignmentSummary(branchId: string) {
+    return this.request<ContactAssignmentSummary[]>("staff-operations", "/contacts/assignment-summary", {
+      query: { branch_id: branchId },
     });
   }
   getContact(branchId: string, contactId: string) {
