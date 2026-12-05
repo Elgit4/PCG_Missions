@@ -113,14 +113,17 @@ export async function recordSmsConsent(
   const contactId = match[1];
   try {
     const contact = await env.DB.prepare(`
-      SELECT id FROM contact WHERE id = ? AND branch_id = ? AND contact_status = 'active'
-    `).bind(contactId, access.activeBranch.branchId).first<{ id: string }>();
+      SELECT id, phone_e164 FROM contact WHERE id = ? AND branch_id = ? AND contact_status = 'active'
+    `).bind(contactId, access.activeBranch.branchId).first<{ id: string; phone_e164: string | null }>();
     if (!contact) return response(404, { ok: false, error: { code: "CONTACT_NOT_FOUND" } }, requestId, origin);
+    if (status === "opted_in" && (!contact.phone_e164 || !/^\\+233\\d{9}$/.test(contact.phone_e164))) {
+      return response(409, { ok: false, error: { code: "CONTACT_PHONE_INVALID" } }, requestId, origin);
+    }
     const event = env.DB.prepare(`
       INSERT INTO contact_sms_consent_event
-        (id, branch_id, contact_id, actor_profile_id, action, source, evidence_reference, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).bind(crypto.randomUUID(), access.activeBranch.branchId, contactId, access.staff.profileId, status, source, evidence, now);
+        (id, branch_id, contact_id, phone_e164_snapshot, actor_profile_id, action, source, evidence_reference, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(crypto.randomUUID(), access.activeBranch.branchId, contactId, contact.phone_e164, access.staff.profileId, status, source, evidence, now);
     const update = env.DB.prepare(`
       UPDATE contact SET sms_consent_status = ?, sms_consent_source = ?, sms_consent_at = ?,
         sms_consent_captured_by = ?, updated_at = ?
@@ -188,10 +191,7 @@ export async function sendLiveSms(
     const latestConsent = await env.DB.prepare(`
       SELECT event.action
       FROM contact_sms_consent_event event
-      JOIN contact consent_contact
-        ON consent_contact.id = event.contact_id
-       AND consent_contact.branch_id = event.branch_id
-      WHERE consent_contact.phone_e164 = ?
+      WHERE event.phone_e164_snapshot = ?
       ORDER BY event.created_at DESC, event.rowid DESC
       LIMIT 1
     `).bind(contact.phone_e164).first<{ action: "opted_in" | "opted_out" }>();
