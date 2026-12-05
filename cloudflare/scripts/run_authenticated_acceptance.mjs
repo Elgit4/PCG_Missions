@@ -1234,6 +1234,19 @@ if (scheduledReminderReplay.due_tasks_found !== 0 ||
     scheduledReminderReplay.notifications_created !== 0) {
   throw new Error("Repeated scheduled invocation created or selected a duplicate reminder: " + JSON.stringify(scheduledReminderReplay));
 }
+const reminderContactReassignmentToWorker = await api(
+  adminCookie,
+  "/api/v1/contacts/" + contactId + "/assign",
+  "POST",
+  {
+    assignee_profile_id: worker.profileId,
+    reason: "Explicitly return contact responsibility to the worker for reminder rescheduling.",
+  },
+);
+if (reminderContactReassignmentToWorker.status !== 201) {
+  throw new Error("Admin/Pastor could not explicitly return the contact to the worker before task rescheduling.");
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
 const rescheduledReminderDueAt = new Date(Date.now() - 30_000).toISOString();
 const reminderReschedule = await api(
   workerCookie,
