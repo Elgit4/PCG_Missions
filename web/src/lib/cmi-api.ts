@@ -327,6 +327,21 @@ export interface SmsConsentMutationResult {
   sms_consent_status: "opted_in" | "opted_out";
   recorded_at: string;
 }
+export interface SmsLiveStatusResult {
+  live_enabled: boolean;
+  sender_id_configured: boolean;
+  api_key_configured: boolean;
+  callback_secret_configured: boolean;
+}
+export interface SmsLiveHistoryRecord {
+  id: string;
+  contact_id: string;
+  recipient_masked: string;
+  submitted_at: string;
+  provider_message_id: string;
+  delivery_status: string | null;
+  delivery_updated_at: string | null;
+}
 
 export interface ContactCurrentAssignment {
   assignee_type: "staff" | "team";
@@ -514,6 +529,8 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
   }
 
   if (functionName === "sms-live") {
+    if (suffix === "/status" && verb === "GET") return "/api/v1/sms/live-status";
+    if (suffix === "/history" && verb === "GET") return "/api/v1/sms/live-history";
     if (suffix === "/send" && verb === "POST") return "/api/v1/sms/live-send";
     const consentMatch = suffix.match(/^\/contacts\/([^/]+)\/consent$/);
     if (consentMatch && verb === "PATCH") return `/api/v1/contacts/${consentMatch[1]}/sms-consent`;
@@ -723,6 +740,16 @@ export class CmiApiClient {
       method: "GET",
       branchId,
       query: { limit },
+    });
+  }
+
+  getSmsLiveStatus(branchId: string) {
+    return this.request<SmsLiveStatusResult>("sms-live", "/status", { method: "GET", branchId });
+  }
+
+  listSmsLiveHistory(branchId: string, limit = 10) {
+    return this.request<SmsLiveHistoryRecord[]>("sms-live", "/history", {
+      method: "GET", branchId, query: { limit },
     });
   }
 
