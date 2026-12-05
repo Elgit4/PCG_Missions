@@ -1181,10 +1181,12 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
             <h1>{page === "Follow-up" ? "Follow-up tasks" : page}</h1>
           </div>
           <div className="cmi-topbar-actions">
-            <StaffNotificationCenter api={api} branchId={branchId} onSessionExpired={expireSession} onNavigate={(target) => {
-              const destination = target === "followup_task" ? "Follow-up" : target === "event" ? "Events" : null;
-              if (destination && availablePages.includes(destination)) setPage(destination);
-            }} />
+            <StaffNotificationCenter api={api} branchId={branchId} onSessionExpired={expireSession}
+              onOpenContacts={() => { if (availablePages.includes("Contacts")) setPage("Contacts"); }}
+              onNavigate={(target) => {
+                const destination = target === "followup_task" ? "Follow-up" : target === "event" ? "Events" : null;
+                if (destination && availablePages.includes(destination)) setPage(destination);
+              }} />
             <ThemeToggle />
             <button type="button" className="cmi-icon-action" onClick={() => void refresh()} disabled={refreshing || loading} aria-label={refreshing ? "Refreshing workspace" : "Refresh workspace"} title={refreshing ? "Refreshing" : "Refresh"}>
               <RefreshCw size={17} className={refreshing ? "is-spinning" : undefined} />
