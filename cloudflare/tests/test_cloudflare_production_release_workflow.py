@@ -81,6 +81,14 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
     def test_production_preflight_accepts_schema_54_as_the_latest_release_candidate(self):
         self.assertIn("[45, 46, 47, 48, 49, 50, 51, 52, 53, 54]", self.production)
 
+    def test_live_sms_stays_disabled_and_production_secrets_are_conditionally_required(self):
+        config = tomllib.loads((ROOT / "cloudflare" / "wrangler.toml").read_text(encoding="utf-8"))
+        self.assertEqual(config["env"]["production"]["vars"]["SMS_LIVE_ENABLED"], "false")
+        self.assertEqual(config["env"]["preview"]["vars"]["SMS_LIVE_ENABLED"], "false")
+        self.assertIn("if (liveEnabled)", self.production)
+        for secret in ("ARKESEL_API_KEY", "ARKESEL_WEBHOOK_SECRET", "ARKESEL_SENDER_ID"):
+            self.assertIn(secret, self.production)
+
     def test_owner_directed_staff_preservation_is_read_only_and_precedes_worker_deploy(self):
         self.assertIn("owner_directed_orphan_profiles", self.production)
         self.assertIn("owner_directed_stale_assignments", self.production)
