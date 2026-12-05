@@ -2782,8 +2782,16 @@ function followupScopePredicate(
 ): { sql: string; values: unknown[] } {
   if (mode === "branch") return { sql: "1 = 1", values: [] };
   if (mode === "assigned") return {
-    sql: `${alias}.assignee_user_id = ?`,
-    values: [staffUserId],
+    sql: `${alias}.assignee_user_id = ? AND EXISTS (
+      SELECT 1 FROM contact_assignment ca
+      WHERE ca.contact_id = ${alias}.contact_id
+        AND ca.branch_id = ${alias}.branch_id
+        AND ca.assignee_user_id = ?
+        AND ca.reason <> 'Auto-assigned to the capturing staff member'
+        AND ca.starts_at <= ?
+        AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+    )`,
+    values: [staffUserId, staffUserId, now, now],
   };
   if (mode === "team") return {
     sql: `EXISTS (
