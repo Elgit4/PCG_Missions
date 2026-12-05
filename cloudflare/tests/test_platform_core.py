@@ -1097,6 +1097,20 @@ class AuthorizationQueryTests(unittest.TestCase):
             (self.NOW, self.NOW),
         )
         self.db.execute(
+            """INSERT INTO contact
+               (id, branch_id, first_name, created_by, created_at, updated_at)
+               VALUES ('authz-legacy-contact', 'authz-branch', 'Legacy', 'authz-user-admin', ?, ?)""",
+            (self.NOW, self.NOW),
+        )
+        self.db.execute(
+            """INSERT INTO contact_assignment
+               (id, contact_id, branch_id, assignee_user_id, assigned_by, starts_at, reason, created_at)
+               VALUES ('authz-legacy-assignment', 'authz-legacy-contact', 'authz-branch',
+                       'authz-user-field', 'authz-user-admin',
+                       ?, 'Auto-assigned to the capturing staff member', ?)""",
+            (self.NOW, self.NOW),
+        )
+        self.db.execute(
             """INSERT INTO followup_task
                (id, contact_id, branch_id, assignee_user_id, created_by, created_at, updated_at)
                VALUES ('authz-task', 'authz-contact', 'authz-branch', 'authz-user-followup',
@@ -1120,6 +1134,27 @@ class AuthorizationQueryTests(unittest.TestCase):
             """INSERT INTO followup_task
                (id, contact_id, branch_id, assignee_user_id, created_by, created_at, updated_at)
                VALUES ('authz-followup-task', 'authz-followup-contact', 'authz-branch', 'authz-user-followup',
+                       'authz-user-admin', ?, ?)""",
+            (self.NOW, self.NOW),
+        )
+        self.db.execute(
+            """INSERT INTO contact
+               (id, branch_id, first_name, created_by, created_at, updated_at)
+               VALUES ('authz-followup-legacy-contact', 'authz-branch', 'Legacy Follow-up', 'authz-user-admin', ?, ?)""",
+            (self.NOW, self.NOW),
+        )
+        self.db.execute(
+            """INSERT INTO contact_assignment
+               (id, contact_id, branch_id, assignee_user_id, assigned_by, starts_at, reason, created_at)
+               VALUES ('authz-followup-legacy-assignment', 'authz-followup-legacy-contact', 'authz-branch',
+                       'authz-user-followup', 'authz-user-admin',
+                       ?, 'Auto-assigned to the capturing staff member', ?)""",
+            (self.NOW, self.NOW),
+        )
+        self.db.execute(
+            """INSERT INTO followup_task
+               (id, contact_id, branch_id, assignee_user_id, created_by, created_at, updated_at)
+               VALUES ('authz-followup-legacy-task', 'authz-followup-legacy-contact', 'authz-branch', 'authz-user-followup',
                        'authz-user-admin', ?, ?)""",
             (self.NOW, self.NOW),
         )
@@ -1154,6 +1189,7 @@ class AuthorizationQueryTests(unittest.TestCase):
     def test_field_worker_reads_only_an_individually_assigned_contact(self):
         self.assertIsNotNone(self.query_and_bind("field", "contacts.read", "contact", "authz-contact"))
         self.assertIsNone(self.query_and_bind("field", "contacts.read", "contact", "another-contact"))
+        self.assertIsNone(self.query_and_bind("field", "contacts.read", "contact", "authz-legacy-contact"))
 
     def test_team_leader_requires_active_leader_membership_for_team_scope(self):
         self.assertIsNotNone(self.query_and_bind("leader", "contacts.read", "contact", "authz-contact", "authz-team"))
@@ -1162,6 +1198,7 @@ class AuthorizationQueryTests(unittest.TestCase):
 
     def test_followup_volunteer_gets_minimal_contact_details_only_via_assigned_task(self):
         self.assertIsNotNone(self.query_and_bind("followup", "contacts.contact_details.read", "followup_task", "authz-followup-task"))
+        self.assertIsNone(self.query_and_bind("followup", "contacts.contact_details.read", "followup_task", "authz-followup-legacy-task"))
         self.assertIsNone(self.query_and_bind("followup", "contacts.read", "contact", "authz-contact"))
 
     def test_prayer_intercessor_requires_exact_active_explicit_share(self):
