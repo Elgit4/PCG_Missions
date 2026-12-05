@@ -654,6 +654,12 @@ if (contactCapture.status !== 201) throw new Error("Field Worker contact capture
 const contactId = contactCapture.payload?.data?.id;
 if (!contactId) throw new Error("Contact capture response did not include a contact id");
 
+// Model a contact captured under the previous behavior. Its legacy automatic
+// assignment must not be treated as an authorised follow-up assignment.
+await d1(
+  "INSERT INTO contact_assignment(id,contact_id,branch_id,assignee_user_id,assigned_by,starts_at,reason,created_at) VALUES(?,?,?,?,?,?,?,?)",
+  [randomUUID(), contactId, branchId, worker.userId, worker.userId, nowIso, "Auto-assigned to the capturing staff member", nowIso],
+);
 const unassignedContactRead = await api(workerCookie, "/api/v1/contacts/" + contactId);
 if (![403, 404].includes(unassignedContactRead.status)) {
   throw new Error("Contact creator received record access before an explicit assignment.");
