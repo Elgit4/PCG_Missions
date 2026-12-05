@@ -7,6 +7,7 @@ const layoutCss = readFileSync(new URL("./workspace-layout-polish.css", import.m
 const publicCss = readFileSync(new URL("./components/PublicVisitorSite.css", import.meta.url), "utf8");
 const entry = readFileSync(new URL("./main.tsx", import.meta.url), "utf8");
 const finalUiCss = readFileSync(new URL("./dark-mode-contrast-mobile-final.css", import.meta.url), "utf8");
+const mobileMetricsCss = readFileSync(new URL("./mobile-overview-metrics.css", import.meta.url), "utf8");
 
 function token(block, name) {
   return block.match(new RegExp("--" + name + ":\\s*(#[0-9a-f]{6}|rgba?\\([^;]+\\))", "i"))?.[1] ?? null;
@@ -148,6 +149,21 @@ describe("PCG frontend system", () => {
     expect(finalUiCss).toContain('min-height: 44px');
     expect(entry).toContain('import "./dark-mode-contrast-mobile-final.css";');
     expect(entry.indexOf('import "./dark-mode-contrast-mobile-final.css";')).toBeGreaterThan(entry.indexOf('import "./mobile-more-menu-polish.css";'));
+  });
+
+
+  it("keeps Overview metric arrows in a separate row from text on mobile", () => {
+    expect(entry).toContain('import "./mobile-overview-metrics.css";');
+    expect(entry.indexOf('import "./mobile-overview-metrics.css";')).toBeGreaterThan(
+      entry.indexOf('import "./mobile-navigation-restoration.css";'),
+    );
+    expect(mobileMetricsCss).toContain("@media (max-width: 820px)");
+    expect(mobileMetricsCss).toContain("grid-template-columns: minmax(0, 1fr) 32px");
+    expect(mobileMetricsCss).toContain("grid-row: 1");
+    expect(mobileMetricsCss).toContain("grid-row: 2");
+    expect(mobileMetricsCss).toContain("position: static !important");
+    expect(mobileMetricsCss).toContain("overflow-wrap: anywhere");
+    expect(mobileMetricsCss).toContain("@media (max-width: 360px)");
   });
 
   it("respects reduced-motion settings and visible keyboard focus", () => {
