@@ -42,24 +42,27 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("uses: ./.github/workflows/cloudflare-d1-restore-rehearsal.yml", self.production)
         self.assertIn("needs: [production-roster-preflight, restore-rehearsal]", self.production)
 
-    def test_preview_and_production_health_gates_require_schema_53(self):
-        self.assertIn("schema_version!==53", self.preview)
-        self.assertIn("schema_version!==53", self.production)
-        self.assertIn("Number(row.schema_version) !== 53", self.production)
-        self.assertIn("Number(row.migration_count) !== 53", self.production)
+    def test_preview_and_production_health_gates_require_schema_54(self):
+        self.assertIn("schema_version!==54", self.preview)
+        self.assertIn("schema_version!==54", self.production)
+        self.assertIn("Number(row.schema_version) !== 54", self.production)
+        self.assertIn("Number(row.migration_count) !== 54", self.production)
 
-    def test_restore_rehearsal_verifies_schema_53_bookmark_and_migration_ledger(self):
-        self.assertIn('if [ "$SCHEMA" = "53" ]', self.restore)
-        self.assertIn('[ "$MIGRATIONS" = "53" ]', self.restore)
-        self.assertIn("schema_version=53", self.restore)
+    def test_restore_rehearsal_verifies_schema_54_bookmark_and_migration_ledger(self):
+        self.assertIn('if [ "$SCHEMA" = "54" ]', self.restore)
+        self.assertIn('[ "$MIGRATIONS" = "54" ]', self.restore)
+        self.assertIn("schema_version=54", self.restore)
 
 
     def test_production_data_clone_rehearses_all_migrations_and_staff_deletion_before_restore(self):
         workflow = self.production_data_restore
         self.assertIn("d1 migrations apply", workflow)
-        self.assertIn("Number(row.schema_version)!==53", workflow)
-        self.assertIn("Number(r.schema_version)!==53", workflow)
-        self.assertIn("Number(r.migration_count)!==53", workflow)
+        self.assertIn("Compare SMS consent and audit tables when source schema 54 is present", workflow)
+        self.assertIn("contact_sms_consent_event", workflow)
+        self.assertIn("sms_live_delivery_callback", workflow)
+        self.assertIn("Number(row.schema_version)!==54", workflow)
+        self.assertIn("Number(r.schema_version)!==54", workflow)
+        self.assertIn("Number(r.migration_count)!==54", workflow)
         self.assertIn("Preflight owner-directed deletion on the migrated production-data clone", workflow)
         self.assertIn("Rehearse the exact owner-directed permanent-deletion SQL on the clone", workflow)
         self.assertIn("--file scripts/reconcile_owner_directed_staff_cleanup.sql", workflow)
@@ -75,8 +78,16 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertLess(workflow.index("d1 migrations apply"), workflow.index("Rehearse the exact owner-directed permanent-deletion SQL on the clone"))
         self.assertLess(workflow.index("Rehearse the exact owner-directed permanent-deletion SQL on the clone"), workflow.index("Capture clone bookmark, write a controlled probe, restore and recheck"))
 
-    def test_production_preflight_accepts_schema_53_as_the_latest_release_candidate(self):
-        self.assertIn("[45, 46, 47, 48, 49, 50, 51, 52, 53]", self.production)
+    def test_production_preflight_accepts_schema_54_as_the_latest_release_candidate(self):
+        self.assertIn("[45, 46, 47, 48, 49, 50, 51, 52, 53, 54]", self.production)
+
+    def test_live_sms_stays_disabled_and_production_secrets_are_conditionally_required(self):
+        config = tomllib.loads((ROOT / "cloudflare" / "wrangler.toml").read_text(encoding="utf-8"))
+        self.assertEqual(config["env"]["production"]["vars"]["SMS_LIVE_ENABLED"], "false")
+        self.assertEqual(config["env"]["preview"]["vars"]["SMS_LIVE_ENABLED"], "false")
+        self.assertIn("if (liveEnabled)", self.production)
+        for secret in ("ARKESEL_API_KEY", "ARKESEL_WEBHOOK_SECRET", "ARKESEL_SENDER_ID"):
+            self.assertIn(secret, self.production)
 
     def test_owner_directed_staff_preservation_is_read_only_and_precedes_worker_deploy(self):
         self.assertIn("owner_directed_orphan_profiles", self.production)

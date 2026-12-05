@@ -53,6 +53,8 @@ The Worker requires only the preview API key to perform the read-only connection
 
 Arkesel may batch callback notifications. Use Refresh status in the sandbox workspace to retrieve the latest persisted state.
 
-## Live messaging remains disabled
+## Live messaging remains disabled by default
 
-No live dispatch, automation, scheduled messaging, visitor-contact messaging, campaigns, bulk sends, opt-out processing or production provider credentials are introduced. Do not enable live messaging until consent evidence, opt-out/suppression, sender-ID approval, approval separation, spend controls, retention and negative authorization tests are separately implemented and approved.
+A separate consent-gated production live-send path is now implemented behind the explicit production Worker flag `SMS_LIVE_ENABLED=false`. The sandbox endpoints above remain unavailable in production; live dispatch uses separate capabilities, consent evidence, rate limits, append-only audit and signed callbacks. No live send can occur while the feature flag is false.
+
+See [ARKESEL_PRODUCTION_SMS.md](./ARKESEL_PRODUCTION_SMS.md) for the production implementation, owner/provider activation gates and remaining limitations. Scheduled visitor messaging, inbound STOP/HELP processing, campaigns, bulk sends and monetary spend caps are not enabled.

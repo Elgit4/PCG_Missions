@@ -3,6 +3,7 @@ import { authorizeRequestCapability, resolveStaffContext, type StaffEnvironment 
 import { readPublicContent, PublicContentRequestError } from "./public-content.ts";
 import { digestArrayBuffer, digestBytesEqual } from "./event-idempotency.ts";
 import { isValidStaffLoginEmail } from "./staff-account-validation.ts";
+import { getLiveSmsStatus, listLiveSmsHistory, recordSmsConsent, receiveLiveSmsCallback, sendLiveSms } from "./sms-live.ts";
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -22,6 +23,8 @@ interface Env extends Omit<StaffEnvironment, "DB"> {
   APP_ALLOWED_ORIGINS?: string;
   ARKESEL_API_KEY?: string;
   ARKESEL_WEBHOOK_SECRET?: string;
+  ARKESEL_SENDER_ID?: string;
+  SMS_LIVE_ENABLED?: string;
   EVENT_MEDIA: {
     put(key: string, value: ArrayBuffer, options?: { metadata?: { contentType?: string } }): Promise<void>;
     getWithMetadata<T = unknown, M = unknown>(key: string, options?: { type?: "arrayBuffer" }): Promise<{ value: T | null; metadata: M | null }>;
@@ -1702,7 +1705,7 @@ async function listContacts(
            CASE WHEN ? = 1 AND (${detailPredicate.sql}) THEN c.email_normalized ELSE NULL END AS email_normalized,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.age_range ELSE NULL END AS age_range,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.preferred_language ELSE NULL END AS preferred_language,
-           c.contact_status, c.created_at, c.updated_at
+           c.contact_status, c.sms_consent_status, c.created_at, c.updated_at
     FROM contact c
     WHERE c.branch_id = ?
       AND ${statusPredicate}
@@ -1735,7 +1738,7 @@ async function listContacts(
     id: string; branch_id: string; first_name: string; last_name: string | null; preferred_name: string | null;
     phone_e164: string | null; phone_display: string | null; email_normalized: string | null;
     age_range: string | null; preferred_language: string | null;
-    contact_status: string; created_at: string; updated_at: string;
+    contact_status: string; sms_consent_status: "unknown" | "opted_in" | "opted_out"; created_at: string; updated_at: string;
   }>();
   return json(200, { ok: true, data: rows.results ?? [] }, requestId, origin);
 }
@@ -5979,7 +5982,21 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
 
 
     if (url.pathname === ARKESEL_SMS_DELIVERY_CALLBACK_PATH) {
-      return receiveArkeselSmsDeliveryCallback(request, env, requestId);
+      return env.APP_ENV === "production"
+        ? receiveLiveSmsCallback(request, env, requestId)
+        : receiveArkeselSmsDeliveryCallback(request, env, requestId);
+    }
+    if (url.pathname === "/api/v1/sms/live-status" && request.method === "GET") {
+      return getLiveSmsStatus(request, env, requestId, origin);
+    }
+    if (url.pathname === "/api/v1/sms/live-history" && request.method === "GET") {
+      return listLiveSmsHistory(request, env, requestId, origin);
+    }
+    if (url.pathname === "/api/v1/sms/live-send") {
+      return sendLiveSms(request, env, requestId, origin);
+    }
+    if (/^\/api\/v1\/contacts\/[A-Za-z0-9_-]{1,128}\/sms-consent$/.test(url.pathname)) {
+      return recordSmsConsent(request, env, requestId, origin);
     }
     if (url.pathname === "/api/v1/sms/provider-check" && request.method === "GET") {
       return checkArkeselSandboxConnection(request, env, requestId, origin);
