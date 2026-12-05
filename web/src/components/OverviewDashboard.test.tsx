@@ -83,6 +83,7 @@ describe("OverviewDashboard", () => {
           branch_id: "branch-1",
           first_name: "New",
           last_name: "Visitor",
+          contact_status: "active",
           created_at: "2026-12-04T10:30:00.000Z",
         },
         {
@@ -90,6 +91,7 @@ describe("OverviewDashboard", () => {
           branch_id: "branch-1",
           first_name: "Earlier",
           last_name: "Visitor",
+          contact_status: "active",
           created_at: "2026-12-03T09:15:00.000Z",
         },
       ],
