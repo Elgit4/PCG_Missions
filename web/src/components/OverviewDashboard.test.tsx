@@ -100,7 +100,7 @@ describe("OverviewDashboard", () => {
     expect(html).toContain("Recently added contacts");
     expect(html).toContain("New Visitor");
     expect(html).toContain("Earlier Visitor");
-    expect(html).toContain('datetime="2026-12-04T10:30:00.000Z"');
+    expect(html).toContain('dateTime="2026-12-04T10:30:00.000Z"');
     expect(html).toContain("Exact total · newest 50 loaded");
     expect(html).toContain("current contact view");
   });
