@@ -672,7 +672,7 @@ const contactAssignment = await api(adminCookie, "/api/v1/contacts/" + contactId
   assignee_profile_id: worker.profileId,
   reason: "Explicit supervisor assignment for visitor follow-up.",
 });
-if (contactAssignment.status !== 200) {
+if (contactAssignment.status !== 201) {
   throw new Error("Authorised supervisor could not assign the captured contact: " + contactAssignment.status + " " + JSON.stringify(contactAssignment.payload));
 }
 await new Promise((resolve) => setTimeout(resolve, 1100));
@@ -733,7 +733,7 @@ const otherBranchContactAssignment = await api(otherBranchAdminCookie, "/api/v1/
   assignee_profile_id: otherBranchWorker.profileId,
   reason: "Explicit supervisor assignment in the second branch.",
 }, undefined, otherBranchId);
-if (otherBranchContactAssignment.status !== 200) {
+if (otherBranchContactAssignment.status !== 201) {
   throw new Error("Other-branch supervisor could not explicitly assign the contact.");
 }
 await new Promise((resolve) => setTimeout(resolve, 1100));
