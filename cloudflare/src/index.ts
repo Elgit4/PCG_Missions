@@ -3,6 +3,7 @@ import { authorizeRequestCapability, resolveStaffContext, type StaffEnvironment 
 import { readPublicContent, PublicContentRequestError } from "./public-content.ts";
 import { digestArrayBuffer, digestBytesEqual } from "./event-idempotency.ts";
 import { isValidStaffLoginEmail } from "./staff-account-validation.ts";
+import { isValidPushKeyMaterial, isAllowedPushEndpoint, ensureWebPushVapidKeys, sendWebPushNotification } from "./web-push.ts";
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -643,7 +644,7 @@ async function requestStaffPasswordReset(request: Request, env: Env, requestId: 
     "JOIN role r ON r.id = sra.role_id AND r.code = 'admin_pastor' AND r.is_active = 1 " +
     "WHERE sra.branch_id = ? AND sra.revoked_at IS NULL " +
     "AND sra.starts_at <= ? AND (sra.ends_at IS NULL OR sra.ends_at > ?)",
-  ).bind(target.branch_id, requestedAt, requestedAt).all<{ auth_user_id: string }>();
+  ).bind(target.branch_id, requestedAt, requestedAt).all<{ auth_user_id: string; staff_profile_id: string }>();
 
   const requestStatements = [
     env.DB.prepare(
@@ -1789,6 +1790,86 @@ async function listContacts(
   return json(200, { ok: true, data: contacts, total }, requestId, origin);
 }
 
+
+async function listContactActivity(
+  request: Request,
+  env: Env,
+  requestId: string,
+  origin?: string,
+): Promise<Response> {
+  const context = await resolveStaffContext(request, env);
+  if (context.state !== "authenticated") return mapCapabilityFailure(context.state, requestId, origin);
+  if (!context.activeBranch) return mapCapabilityFailure("branch_required", requestId, origin);
+  const branchId = context.activeBranch.branchId;
+  const url = new URL(request.url);
+  if ((url.searchParams.get("branch_id") !== null && url.searchParams.get("branch_id") !== branchId) ||
+      [...url.searchParams.keys()].some((key) => key !== "branch_id")) {
+    return json(400, { ok: false, error: { code: "INVALID_CONTACT_ACTIVITY_QUERY" } }, requestId, origin);
+  }
+
+  const now = new Date().toISOString();
+  const readScope = bestScope(context.activeBranch.capabilities
+    .filter((grant) => grant.code === "contacts.read")
+    .map((grant) => grant.scopeMode));
+  if (readScope) {
+    const predicate = contactScopePredicate(readScope, "c", context.staff.userId, branchId, now);
+    const [total, recent] = await Promise.all([
+      env.DB.prepare(`
+        SELECT COUNT(*) AS total_count
+        FROM contact c
+        WHERE c.branch_id = ? AND c.contact_status = 'active' AND (${predicate.sql})
+      `).bind(branchId, ...predicate.values).first<{ total_count: number }>(),
+      env.DB.prepare(`
+        SELECT c.id, c.first_name, c.last_name, c.preferred_name, c.created_at
+        FROM contact c
+        WHERE c.branch_id = ? AND c.contact_status = 'active' AND (${predicate.sql})
+        ORDER BY c.created_at DESC, c.id DESC
+        LIMIT 5
+      `).bind(branchId, ...predicate.values).all<{
+        id: string; first_name: string; last_name: string | null;
+        preferred_name: string | null; created_at: string;
+      }>(),
+    ]);
+    return json(200, {
+      ok: true,
+      data: {
+        total_count: total?.total_count ?? 0,
+        records_visible: true,
+        recent: recent.results ?? [],
+      },
+    }, requestId, origin);
+  }
+
+  const canReadCaptureCount = context.activeBranch.capabilities.some((grant) =>
+    grant.code === "contacts.create" || grant.code === "contact.capture.create"
+  );
+  if (!canReadCaptureCount) {
+    return json(403, { ok: false, error: { code: "CONTACT_ACTIVITY_NOT_AUTHORIZED" } }, requestId, origin);
+  }
+  const [total, recent] = await Promise.all([
+    env.DB.prepare(`
+      SELECT COUNT(DISTINCT contact_id) AS total_count
+      FROM contact_capture
+      WHERE branch_id = ? AND captured_by = ?
+    `).bind(branchId, context.staff.userId).first<{ total_count: number }>(),
+    env.DB.prepare(`
+      SELECT captured_at AS created_at
+      FROM contact_capture
+      WHERE branch_id = ? AND captured_by = ?
+      ORDER BY captured_at DESC, id DESC
+      LIMIT 5
+    `).bind(branchId, context.staff.userId).all<{ created_at: string }>(),
+  ]);
+  return json(200, {
+    ok: true,
+    data: {
+      total_count: total?.total_count ?? 0,
+      records_visible: false,
+      recent: (recent.results ?? []).map((item) => ({ created_at: item.created_at })),
+    },
+  }, requestId, origin);
+}
+
 async function listContactAssignmentSummary(
   request: Request,
   env: Env,
@@ -2053,7 +2134,7 @@ async function createContact(
   // particular contact. The Contacts API remains the source of scoped details.
   try {
     const recipients = await env.DB.prepare(`
-      SELECT DISTINCT sp.auth_user_id
+      SELECT DISTINCT sp.auth_user_id, sp.id AS staff_profile_id
       FROM staff_profile sp
       JOIN staff_role_assignment sra
         ON sra.staff_profile_id = sp.id AND sra.branch_id = ?
@@ -2084,6 +2165,46 @@ async function createContact(
     );
     if (notificationStatements.length > 0) {
       await env.DB.batch(notificationStatements);
+    }
+
+    const profileIds = [...new Set((recipients.results ?? []).map((recipient) => recipient.staff_profile_id))];
+    if (profileIds.length > 0) {
+      try {
+        const placeholders = profileIds.map(() => "?").join(",");
+        const subscriptions = await env.DB.prepare(`
+          SELECT id, endpoint, p256dh, auth_secret
+          FROM staff_push_subscription
+          WHERE staff_profile_id IN (${placeholders})
+        `).bind(...profileIds).all<{
+          id: string; endpoint: string; p256dh: string; auth_secret: string;
+        }>();
+        const devices = subscriptions.results ?? [];
+        if (devices.length > 0) {
+          const vapid = await ensureWebPushVapidKeys(env.DB, env.BETTER_AUTH_SECRET);
+          const pushPayload = {
+            title: "New contact added",
+            body: "A new contact was captured in your branch. Open PCG Missions to review records available to your role.",
+            url: "/",
+            tag: "pcg-contact-" + contactId,
+          };
+          const deliveries = await Promise.allSettled(devices.map(async (device) => ({
+            id: device.id,
+            status: await sendWebPushNotification(device, pushPayload, vapid),
+          })));
+          for (const delivery of deliveries) {
+            if (delivery.status === "fulfilled" &&
+                (delivery.value.status === 404 || delivery.value.status === 410)) {
+              await env.DB.prepare("DELETE FROM staff_push_subscription WHERE id = ?")
+                .bind(delivery.value.id).run().catch(() => undefined);
+            }
+          }
+        }
+      } catch {
+        console.warn("contact_capture_web_push_failed", {
+          request_id: requestId,
+          branch_id: access.activeBranch.branchId,
+        });
+      }
     }
   } catch {
     // Notification delivery is secondary to a committed contact capture.
@@ -5407,6 +5528,89 @@ async function markStaffNotificationsRead(
   }, requestId, origin);
 }
 
+
+async function getStaffPushPublicKey(
+  request: Request,
+  env: Env,
+  requestId: string,
+  origin?: string,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const branchId = url.searchParams.get("branch_id") ?? "";
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchId) ||
+      [...url.searchParams.keys()].some((key) => key !== "branch_id")) {
+    return json(400, { ok: false, error: { code: "INVALID_BRANCH" } }, requestId, origin);
+  }
+  const actor = await resolveNotificationActor(request, env, branchId, requestId, origin);
+  if (actor instanceof Response) return actor;
+  try {
+    const vapid = await ensureWebPushVapidKeys(env.DB, env.BETTER_AUTH_SECRET);
+    return json(200, { ok: true, data: { public_key: vapid.publicKey } }, requestId, origin);
+  } catch {
+    return json(503, { ok: false, error: { code: "WEB_PUSH_NOT_CONFIGURED" } }, requestId, origin);
+  }
+}
+
+async function manageStaffPushSubscription(
+  request: Request,
+  env: Env,
+  requestId: string,
+  origin?: string,
+): Promise<Response> {
+  const body = await readJsonBody(request, 8192);
+  if (!body.ok) {
+    return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
+  }
+  if (!isPlainObject(body.value)) {
+    return json(400, { ok: false, error: { code: "INVALID_PUSH_SUBSCRIPTION" } }, requestId, origin);
+  }
+  const payload = body.value;
+  const allowedKeys = request.method === "POST"
+    ? ["branch_id", "endpoint", "keys"]
+    : ["branch_id", "endpoint"];
+  if (Object.keys(payload).some((key) => !allowedKeys.includes(key)) ||
+      typeof payload.branch_id !== "string" || typeof payload.endpoint !== "string" ||
+      !isAllowedPushEndpoint(payload.endpoint) || payload.endpoint.length > 2048) {
+    return json(400, { ok: false, error: { code: "INVALID_PUSH_SUBSCRIPTION" } }, requestId, origin);
+  }
+  const actor = await resolveNotificationActor(request, env, payload.branch_id, requestId, origin);
+  if (actor instanceof Response) return actor;
+
+  try {
+    if (request.method === "DELETE") {
+      const result = await env.DB.prepare(`
+        DELETE FROM staff_push_subscription
+        WHERE staff_profile_id = ? AND endpoint = ?
+      `).bind(actor.profileId, payload.endpoint).run();
+      return json(200, { ok: true, data: { removed: (result.meta?.changes ?? 0) > 0 } }, requestId, origin);
+    }
+
+    if (!isPlainObject(payload.keys) ||
+        Object.keys(payload.keys).some((key) => key !== "p256dh" && key !== "auth") ||
+        typeof payload.keys.p256dh !== "string" || typeof payload.keys.auth !== "string" ||
+        !isValidPushKeyMaterial(payload.keys.p256dh, payload.keys.auth)) {
+      return json(400, { ok: false, error: { code: "INVALID_PUSH_SUBSCRIPTION_KEYS" } }, requestId, origin);
+    }
+    await env.DB.prepare(`
+      INSERT INTO staff_push_subscription
+        (id, staff_profile_id, endpoint, p256dh, auth_secret, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(endpoint) DO UPDATE SET
+        staff_profile_id = excluded.staff_profile_id,
+        p256dh = excluded.p256dh,
+        auth_secret = excluded.auth_secret,
+        updated_at = excluded.updated_at
+    `).bind(
+      crypto.randomUUID(), actor.profileId, payload.endpoint,
+      payload.keys.p256dh, payload.keys.auth,
+      new Date().toISOString(), new Date().toISOString(),
+    ).run();
+    return json(200, { ok: true, data: { subscribed: true } }, requestId, origin);
+  } catch {
+    return json(503, { ok: false, error: { code: "PUSH_SUBSCRIPTION_PERSISTENCE_FAILED" } }, requestId, origin);
+  }
+}
+
 async function listPrayerQueue(
   request: Request,
   env: Env,
@@ -6091,6 +6295,14 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
       return handleEventWorkspaceOperations(request, env, requestId, origin);
     }
 
+    if (url.pathname === "/api/v1/notifications/push/public-key" && request.method === "GET") {
+      return getStaffPushPublicKey(request, env, requestId, origin);
+    }
+    if (url.pathname === "/api/v1/notifications/push/subscriptions" &&
+        (request.method === "POST" || request.method === "DELETE")) {
+      return manageStaffPushSubscription(request, env, requestId, origin);
+    }
+
     if (url.pathname === "/api/v1/notifications" && request.method === "GET") {
       return listStaffNotifications(request, env, requestId, origin);
     }
@@ -6207,6 +6419,9 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
 
     if (url.pathname === "/api/v1/contacts" && request.method === "GET") {
       return listContacts(request, env, requestId, origin);
+    }
+    if (url.pathname === "/api/v1/contacts/activity" && request.method === "GET") {
+      return listContactActivity(request, env, requestId, origin);
     }
     if (url.pathname === "/api/v1/contacts/assignment-summary" && request.method === "GET") {
       return listContactAssignmentSummary(request, env, requestId, origin);
