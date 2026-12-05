@@ -1342,14 +1342,6 @@ if (reminderControlContactCapture.status !== 201 || !reminderControlContactCaptu
   throw new Error("Could not create the reminder-control contact fixture.");
 }
 const reminderControlContactId = reminderControlContactCapture.payload.data.id;
-const reminderControlAssignment = await api(adminCookie, "/api/v1/contacts/" + reminderControlContactId + "/assign", "POST", {
-  assignee_profile_id: worker.profileId,
-  reason: "Explicit supervisor assignment for reminder acceptance fixtures.",
-});
-if (reminderControlAssignment.status !== 201) {
-  throw new Error("Could not assign the reminder-control contact to the worker.");
-}
-await new Promise((resolve) => setTimeout(resolve, 1100));
 const revokedReminderUser = await insertUser(null, "revoked-reminder", admin.profileId);
 const revokedReminderRole = await api(adminCookie, "/api/v1/staff/roles", "POST", {
   target_profile_id: revokedReminderUser.profileId,
