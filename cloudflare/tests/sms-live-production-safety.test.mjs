@@ -48,6 +48,9 @@ test("live SMS source enforces consent, branch scope, idempotency, limits and si
   assert.match(source, /X-Arkesel-Webhook-Signature/);
   assert.match(source, /constantTimeHexEquals/);
   assert.match(source, /provider_timeout_or_unreachable_outcome_unknown/);
+  assert.match(source, /SMS_PREVIOUS_OUTCOME_UNKNOWN/);
+  assert.match(source, /provider_accepted_without_message_id/);
+  assert.match(source, /datetime\(request.created_at\) >= datetime\('now', '-30 minutes'\)/);
   assert.doesNotMatch(source, /INSERT INTO sms_live_send_audit[\s\S]{0,800}message_body/);
 });
 
