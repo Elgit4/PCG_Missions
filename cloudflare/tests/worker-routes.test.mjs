@@ -439,6 +439,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
               contact_status: "active",
               created_at: "2026-01-01T00:00:00.000Z",
               updated_at: "2026-01-01T00:00:00.000Z",
+              scoped_total: 1,
             };
           }
           if (this.sql.includes("FROM contact_interaction") && this.sql.includes("SELECT id, interaction_type")) {
@@ -484,6 +485,12 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
           }
           if (this.sql.includes("FROM event_staff_assignment a")) return { results: eventStaffAssignment ? [eventStaffAssignment] : [] };
           if (this.sql.includes("FROM event_team_assignment a")) return { results: eventTeamAssignment ? [eventTeamAssignment] : [] };
+          if (this.sql.includes("SELECT DISTINCT sp.auth_user_id") && this.sql.includes("contact.capture.create")) {
+            return { results: [
+              { auth_user_id: AUTH_USER_ID },
+              { auth_user_id: "10000000-0000-4000-8000-000000000003" },
+            ] };
+          }
           if (this.sql.includes("SELECT DISTINCT sp.auth_user_id,sp.full_name")) return { results: [{ auth_user_id: AUTH_USER_ID, full_name: "Test Staff" }] };
           if (this.sql.includes("SELECT id,name FROM team WHERE branch_id")) return { results: [{ id: OWN_TEAM_ID, name: "Welcome Team" }] };
           if (this.sql.includes("SELECT DISTINCT b.id, b.name, b.timezone")) {
@@ -1673,6 +1680,91 @@ test("Admin/Pastor role approval queues return the standard data envelope", asyn
   assert.deepEqual(revocationPayload.data, []);
 });
 
+
+test("Admin/Pastor can read branch-wide contact assignment progress when all required grants are present", async () => {
+  const fixture = authorizedDirectoryEnv("admin_pastor", [
+    ["contacts.read", "branch"],
+    ["followup.read", "branch"],
+    ["staff.directory.read", "branch"],
+  ]);
+  const response = await worker.fetch(
+    authenticatedDirectoryRequest("/api/v1/contacts/assignment-summary?branch_id=" + BRANCH_ID),
+    fixture.env,
+  );
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(payload.data, []);
+  const query = fixture.calls.find((call) => call.kind === "all" && call.sql.includes("WITH ranked_assignments"));
+  assert.ok(query, "the summary must be calculated from branch-wide assignment and follow-up records");
+  assert.match(query.sql, /c\.contact_status = 'active'/);
+  assert.match(query.sql, /overdue_followup_count/);
+  assert.equal(query.values[0], BRANCH_ID);
+  assert.equal(query.values[3], BRANCH_ID);
+});
+
+test("non-admin staff cannot read the branch-wide contact assignment progress endpoint", async () => {
+  const fixture = authorizedDirectoryEnv("coordinator", [
+    ["contacts.read", "branch"],
+    ["followup.read", "branch"],
+    ["staff.directory.read", "branch"],
+  ]);
+  const response = await worker.fetch(
+    authenticatedDirectoryRequest("/api/v1/contacts/assignment-summary?branch_id=" + BRANCH_ID),
+    fixture.env,
+  );
+  const payload = await response.json();
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "ADMIN_PASTOR_REQUIRED");
+  assert.equal(fixture.calls.some((call) => call.sql.includes("WITH ranked_assignments")), false);
+});
+
+test("contact capture notifies active branch staff with contact privileges without exposing visitor details", async () => {
+  const fixture = authorizedDirectoryEnv("field_worker", [
+    ["contacts.create", "assigned"],
+    ["contacts.read", "assigned"],
+  ]);
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/contacts", {
+    method: "POST",
+    headers: {
+      Cookie: "better-auth.session_token=verified-test-token",
+      "X-Branch-Id": BRANCH_ID,
+      "Idempotency-Key": "contact-capture-alert-test-1",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ first_name: "Ama" }),
+  }), fixture.env);
+  const payload = await response.json();
+  assert.equal(response.status, 201);
+  assert.equal(payload.data.first_name, "Ama");
+  const recipientLookup = fixture.calls.find((call) =>
+    call.kind === "all" && call.sql.includes("SELECT DISTINCT sp.auth_user_id") &&
+    call.sql.includes("contact.capture.create")
+  );
+  assert.ok(recipientLookup, "recipients are selected from active branch contact grants");
+  const notificationBatch = fixture.batches.find((batch) =>
+    batch.some((statement) => statement.sql.includes("INSERT OR IGNORE INTO staff_notification") &&
+      statement.sql.includes("'New contact added'"))
+  );
+  assert.ok(notificationBatch);
+  assert.equal(notificationBatch.length, 2);
+  assert.ok(notificationBatch.every((statement) => statement.sql.includes("'system'")));
+  assert.ok(notificationBatch.every((statement) => statement.sql.includes("A new contact was captured in this branch")));
+  assert.ok(notificationBatch.every((statement) => !statement.sql.includes("Ama")));
+});
+
+test("contact list returns exact counts limited to the reader's permission scope", async () => {
+  const fixture = authorizedDirectoryEnv("field_worker", [
+    ["contacts.read", "assigned"],
+  ]);
+  const response = await worker.fetch(
+    authenticatedDirectoryRequest("/api/v1/contacts?limit=50&offset=0"),
+    fixture.env,
+  );
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(payload.total, 1);
+  assert.equal(payload.data.length, 1);
+});
 
 test("Coordinator contact search matches normalized phone numbers as well as names", async () => {
   const { env, calls } = authorizedDirectoryEnv("coordinator", [
