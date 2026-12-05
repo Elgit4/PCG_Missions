@@ -217,7 +217,7 @@ export async function sendLiveSms(
     const unresolved = await env.DB.prepare(`
       SELECT 1 FROM sms_live_send_audit request
       WHERE request.branch_id = ? AND request.contact_id = ?
-        AND request.created_at >= datetime('now', '-30 minutes')
+        AND datetime(request.created_at) >= datetime('now', '-30 minutes')
         AND (
           (request.event_type = 'send_requested' AND NOT EXISTS (
             SELECT 1 FROM sms_live_send_audit outcome
