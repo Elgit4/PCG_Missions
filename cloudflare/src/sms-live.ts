@@ -317,3 +317,53 @@ export async function receiveLiveSmsCallback(request: Request, env: SmsEnvironme
     return response(200, { ok: true, data: { received: true, duplicate: false } }, requestId);
   } catch { return response(503, { ok: false, error: { code: "SMS_CALLBACK_PERSISTENCE_FAILED" } }, requestId); }
 }
+
+
+export async function getLiveSmsStatus(
+  request: Request, env: SmsEnvironment, requestId: string, origin?: string,
+): Promise<Response> {
+  if (env.APP_ENV !== "production") return response(404, { ok: false, error: { code: "SMS_LIVE_DISABLED" } }, requestId, origin);
+  const access = await authorizeRequestCapability(request, env, "sms.live.send");
+  if (access.state !== "authorized") return authFailure(access.state, requestId, origin);
+  return response(200, { ok: true, data: {
+    live_enabled: env.SMS_LIVE_ENABLED === "true",
+    sender_id_configured: /^[A-Za-z0-9 ]{1,11}$/.test(env.ARKESEL_SENDER_ID?.trim() ?? ""),
+    api_key_configured: (env.ARKESEL_API_KEY?.trim().length ?? 0) >= 8,
+    callback_secret_configured: (env.ARKESEL_WEBHOOK_SECRET?.trim().length ?? 0) >= 16,
+  } }, requestId, origin);
+}
+
+export async function listLiveSmsHistory(
+  request: Request, env: SmsEnvironment, requestId: string, origin?: string,
+): Promise<Response> {
+  if (env.APP_ENV !== "production") return response(404, { ok: false, error: { code: "SMS_LIVE_DISABLED" } }, requestId, origin);
+  const access = await authorizeRequestCapability(request, env, "sms.live.send");
+  if (access.state !== "authorized") return authFailure(access.state, requestId, origin);
+  const url = new URL(request.url);
+  const raw = url.searchParams.get("limit");
+  const limit = raw === null ? 10 : Number(raw);
+  if (Array.from(url.searchParams.keys()).some((key) => key !== "limit") ||
+      url.searchParams.getAll("limit").length > 1 || !Number.isInteger(limit) || limit < 1 || limit > 20) {
+    return response(400, { ok: false, error: { code: "INVALID_SMS_HISTORY_QUERY" } }, requestId, origin);
+  }
+  try {
+    const rows = await env.DB.prepare(`
+      SELECT a.id, a.contact_id, a.recipient_masked, a.created_at AS submitted_at,
+        a.provider_message_id,
+        (SELECT c.delivery_status FROM sms_live_delivery_callback c
+         WHERE c.provider_message_id = a.provider_message_id
+         ORDER BY c.received_at DESC, c.callback_id DESC LIMIT 1) AS delivery_status,
+        (SELECT c.received_at FROM sms_live_delivery_callback c
+         WHERE c.provider_message_id = a.provider_message_id
+         ORDER BY c.received_at DESC, c.callback_id DESC LIMIT 1) AS delivery_updated_at
+      FROM sms_live_send_audit a
+      WHERE a.branch_id = ? AND a.event_type = 'send_accepted'
+        AND a.provider_message_id IS NOT NULL
+      ORDER BY a.created_at DESC LIMIT ?
+    `).bind(access.activeBranch.branchId, limit).all<{
+      id: string; contact_id: string; recipient_masked: string; submitted_at: string;
+      provider_message_id: string; delivery_status: string | null; delivery_updated_at: string | null;
+    }>();
+    return response(200, { ok: true, data: rows.results ?? [] }, requestId, origin);
+  } catch { return response(503, { ok: false, error: { code: "SMS_HISTORY_UNAVAILABLE" } }, requestId, origin); }
+}
