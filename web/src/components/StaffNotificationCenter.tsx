@@ -27,6 +27,9 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
   const [savingId, setSavingId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [liveAlert, setLiveAlert] = useState<StaffNotificationRecord | null>(null);
+  const [devicePermission, setDevicePermission] = useState<NotificationPermission | "unsupported">(
+    () => typeof window !== "undefined" && "Notification" in window ? Notification.permission : "unsupported",
+  );
   const seenNotificationIds = useRef<Set<string>>(new Set());
   const notificationsPrimed = useRef(false);
   const requestVersion = useRef(0);
@@ -41,10 +44,33 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
       if (version !== requestVersion.current) return;
       const notifications = result.data.notifications;
       if (notificationsPrimed.current && document.visibilityState === "visible") {
-        const freshContactAlert = notifications.find((item) =>
+        const freshContactAlerts = notifications.filter((item) =>
           item.title === "New contact added" && !seenNotificationIds.current.has(item.id)
         );
-        if (freshContactAlert) setLiveAlert(freshContactAlert);
+        if (freshContactAlerts.length) {
+          const newestAlert = freshContactAlerts[0];
+          setLiveAlert(newestAlert);
+          // Native notifications are optional and only sent after this browser
+          // has granted permission. The in-app popup remains available without it.
+          if ("Notification" in window && Notification.permission === "granted") {
+            try {
+              const popup = new Notification("PCG Missions · New contact added", {
+                body: freshContactAlerts.length === 1
+                  ? newestAlert.body
+                  : `${freshContactAlerts.length} new contacts were added in your branch.`,
+                icon: "/pwa-icon-192.svg",
+                tag: "pcg-contact-created",
+              });
+              popup.onclick = () => {
+                window.focus();
+                onOpenContacts();
+                popup.close();
+              };
+            } catch {
+              // Browser or platform restrictions must not suppress the in-app alert.
+            }
+          }
+        }
       }
       for (const item of notifications) seenNotificationIds.current.add(item.id);
       if (seenNotificationIds.current.size > 100) {
@@ -86,7 +112,14 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void load(true);
     }, 15000);
-    return () => window.clearInterval(timer);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") void load(true);
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
   }, [load]);
 
   useEffect(() => {
@@ -94,6 +127,19 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
     const timer = window.setTimeout(() => setLiveAlert(null), 9000);
     return () => window.clearTimeout(timer);
   }, [liveAlert]);
+
+  const enableDeviceAlerts = async () => {
+    if (!("Notification" in window)) {
+      setDevicePermission("unsupported");
+      return;
+    }
+    try {
+      const permission = await Notification.requestPermission();
+      setDevicePermission(permission);
+    } catch {
+      setDevicePermission(Notification.permission);
+    }
+  };
 
   const markAll = async () => {
     if (!unread || savingId) return;
@@ -171,6 +217,14 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
                 {savingId === "all" ? <LoaderCircle size={16} className="is-spinning" /> : <CheckCheck size={17} />}
               </button>
             </header>
+            {devicePermission === "default" && (
+              <button type="button" className="cmi-notification-device-enable" onClick={() => void enableDeviceAlerts()}>
+                Enable pop-up alerts on this device
+              </button>
+            )}
+            {devicePermission === "granted" && <p className="cmi-notification-device-status">Device pop-up alerts are enabled in this browser.</p>}
+            {devicePermission === "denied" && <p className="cmi-notification-device-status">Browser alerts are blocked. Allow notifications for this site in your browser settings.</p>}
+            {devicePermission === "unsupported" && <p className="cmi-notification-device-status">This browser does not support device pop-up alerts. In-app alerts will still appear while the workspace is open.</p>}
             {error && <p className="cmi-notification-error" role="alert">{error}</p>}
             {loading ? <div className="cmi-notification-empty" role="status">Loading notifications…</div> :
               items.length === 0 ? <div className="cmi-notification-empty">No notifications yet. Updates about your assigned work will appear here.</div> :
