@@ -70,6 +70,9 @@ test("live SMS source enforces consent, branch scope, idempotency, limits and si
   assert.doesNotMatch(source, /contacts\.contact_details\.read/);
   assert.match(source, /recipient_masked/);
   assert.match(source, /senderStatus === "approved"/);
+  const senderApprovalGuard = source.indexOf('if (senderStatus !== "approved")');
+  const liveSendCall = source.indexOf('fetch("https://sms.arkesel.com/api/v2/sms/send"');
+  assert.ok(senderApprovalGuard >= 0 && liveSendCall > senderApprovalGuard, "sender approval must be checked before the live send call");
   assert.match(source, /ACTOR_WINDOW_LIMIT = 10/);
   assert.match(source, /sandbox: false/);
   assert.match(source, /X-Arkesel-Webhook-Signature/);
