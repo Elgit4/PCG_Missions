@@ -7,6 +7,7 @@ export type StaffAuthView = "sign-in" | "forgot-password" | "recovery" | "change
 interface StaffLoginProps {
   view: StaffAuthView;
   themeToggle?: ReactNode;
+  installAction?: ReactNode;
   configurationError?: string;
   error?: string;
   notice?: string;
@@ -184,7 +185,7 @@ export function StaffLogin({
 
   return (
     <main className="pcg-auth" data-testid="staff-login-page-simple" aria-label="SECURE STAFF PORTAL">
-      <div className="pcg-auth-toolbar">{themeToggle}</div>
+      <div className="pcg-auth-toolbar">{installAction}{themeToggle}</div>
       <div className="pcg-auth-center">
         <section className="pcg-auth-card" aria-labelledby="staff-login-title">
           <header className="pcg-auth-header">
