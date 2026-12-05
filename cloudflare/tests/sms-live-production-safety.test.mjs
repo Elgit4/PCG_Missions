@@ -8,7 +8,7 @@ test("live SMS message validation and recipient masking are bounded", () => {
   assert.equal(validMessage("A"), true);
   assert.equal(validMessage("A".repeat(320)), true);
   assert.equal(validMessage("A".repeat(321)), false);
-  assert.equal(validMessage("bad\\u0000text"), false);
+  assert.equal(validMessage("bad\u0000text"), false);
   assert.equal(maskRecipient("+233241234567"), "+233241••••67");
 });
 
