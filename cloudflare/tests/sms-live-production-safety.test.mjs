@@ -45,7 +45,8 @@ test("live SMS source enforces consent, branch scope, idempotency, limits and si
   assert.match(source, /BRANCH_DAILY_LIMIT = 50/);
   assert.match(source, /sms_live_branch_daily_limit/);
   assert.match(source, /WHERE sms_live_branch_daily_limit\.attempt_count < \?/);
-  assert.match(source, /contacts\.contact_details\.read/);
+  assert.doesNotMatch(source, /contacts\.contact_details\.read/);
+  assert.match(source, /recipient_masked/);
   assert.match(source, /senderStatus === "approved"/);
   assert.match(source, /ACTOR_WINDOW_LIMIT = 10/);
   assert.match(source, /sandbox: false/);
