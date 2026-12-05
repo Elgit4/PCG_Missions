@@ -7,11 +7,11 @@ const baseProps = {
   staffName: "Ama Mensah",
   branchTimeZone: "Africa/Accra",
   contacts: [],
-  contactsTotal: 0,
+  recentContacts: [],
+  recentContactsTotal: 0,
   tasks: [],
   assignmentProgress: [],
   canViewAssignmentProgress: false,
-  contactsHasMore: false,
   tasksHasMore: false,
   canReadContacts: true,
   canCreateContacts: true,
@@ -55,21 +55,25 @@ describe("OverviewDashboard", () => {
     expect(html).toContain("Your follow-up queue");
   });
 
-  it("identifies contact and task figures as loaded previews when further records may exist", () => {
+  it("shows an exact role-scoped contact total and the latest capture timestamp", () => {
     const html = renderToStaticMarkup(createElement(OverviewDashboard, {
       ...baseProps,
-      contactsHasMore: true,
-      tasksHasMore: true,
-      contacts: Array.from({ length: 50 }, (_, index) => ({
-        id: `contact-${index}`,
+      recentContactsTotal: 42,
+      recentContacts: [{
+        id: "contact-1",
         branch_id: "branch-1",
-        first_name: `Contact ${index}`,
-        last_name: "Person",
-      })) as never[],
+        first_name: "Ama",
+        last_name: "Mensah",
+        created_at: "2026-12-05T08:15:00.000Z",
+      }] as never[],
+      tasksHasMore: true,
     }));
-    expect(html).toContain("CONTACTS LOADED");
+    expect(html).toContain("CONTACTS IN YOUR SCOPE");
+    expect(html).toContain(">42</strong>");
+    expect(html).toContain("Recently added contacts");
+    expect(html).toContain("Ama Mensah");
+    expect(html).toContain("5 Dec 2026");
     expect(html).toContain("first 50 loaded task records");
-    expect(html).not.toContain("Branch total");
   });
 
   it("distinguishes unavailable access from an accessible but empty task queue", () => {
