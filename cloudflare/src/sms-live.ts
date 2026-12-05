@@ -105,6 +105,7 @@ export async function recordSmsConsent(
   if ((status !== "opted_in" && status !== "opted_out") ||
       (status === "opted_in" && !["verbal", "written", "digital", "import_verified"].includes(String(source))) ||
       (status === "opted_out" && !["verbal", "written", "digital", "import_verified", "contact_request"].includes(String(source))) ||
+      (status === "opted_in" && source !== "verbal" && (!evidence || evidence.length < 4)) ||
       (evidence && evidence.length > 160)) {
     return response(400, { ok: false, error: { code: "INVALID_SMS_CONSENT_FIELDS" } }, requestId, origin);
   }
