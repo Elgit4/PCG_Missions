@@ -1248,6 +1248,19 @@ if (scheduledReminderAfterReschedule.due_tasks_found !== 1 ||
     scheduledReminderAfterReschedule.notifications_created !== 1) {
   throw new Error("Rescheduling a due task did not produce one new idempotent reminder: " + JSON.stringify(scheduledReminderAfterReschedule));
 }
+const reminderContactAssignment = await api(
+  adminCookie,
+  "/api/v1/contacts/" + contactId + "/assign",
+  "POST",
+  {
+    assignee_profile_id: followupVolunteer.profileId,
+    reason: "Explicitly transfer visitor follow-up responsibility to the volunteer.",
+  },
+);
+if (reminderContactAssignment.status !== 201) {
+  throw new Error("Admin/Pastor could not explicitly assign the contact to the follow-up volunteer.");
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
 const reminderReassignment = await api(
   adminCookie,
   "/api/v1/followup/tasks/" + scheduledReminderTaskId + "/assign",
@@ -1288,8 +1301,30 @@ const revokedReminderRoleResult = await api(
 if (revokedReminderRoleResult.status !== 200) {
   throw new Error("Could not revoke the reminder fixture role before scheduled processing.");
 }
+const reminderControlContactCapture = await api(workerCookie, "/api/v1/contacts", "POST", {
+  first_name: "Reminder",
+  last_name: "Control",
+  preferred_name: null,
+  phone_e164: null,
+  email: null,
+  age_range: null,
+  preferred_language: null,
+  source_metadata: { device_type: "automated-reminder-test" },
+}, "qa-reminder-control-contact-" + runId);
+if (reminderControlContactCapture.status !== 201 || !reminderControlContactCapture.payload?.data?.id) {
+  throw new Error("Could not create the reminder-control contact fixture.");
+}
+const reminderControlContactId = reminderControlContactCapture.payload.data.id;
+const reminderControlAssignment = await api(adminCookie, "/api/v1/contacts/" + reminderControlContactId + "/assign", "POST", {
+  assignee_profile_id: worker.profileId,
+  reason: "Explicit supervisor assignment for reminder acceptance fixtures.",
+});
+if (reminderControlAssignment.status !== 201) {
+  throw new Error("Could not assign the reminder-control contact to the worker.");
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
 const revokedAssigneeTaskCreate = await api(adminCookie, "/api/v1/followup/tasks", "POST", {
-  contact_id: contactId,
+  contact_id: reminderControlContactId,
   assignee_user_id: worker.userId,
   priority: 2,
   due_at: new Date(Date.now() - 10_000).toISOString(),
@@ -1327,7 +1362,7 @@ await d1(
   [inactiveReminderAt, admin.profileId, branchId, "Synthetic acceptance deactivates this account to verify reminder suppression.", inactiveReminderAt, inactiveReminderUser.profileId],
 );
 const inactiveAssigneeTaskCreate = await api(adminCookie, "/api/v1/followup/tasks", "POST", {
-  contact_id: contactId,
+  contact_id: reminderControlContactId,
   assignee_user_id: worker.userId,
   priority: 2,
   due_at: new Date(Date.now() - 10_000).toISOString(),
