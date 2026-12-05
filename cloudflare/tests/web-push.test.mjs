@@ -90,10 +90,11 @@ test("aes128gcm payload framing encrypts and decrypts an RFC8291 Web Push record
     { name: "ECDH", public: serverPublic }, receiver.privateKey, 256,
   ));
   const authPrk = await hmac(authSecret, sharedSecret);
-  const keyInfo = new Uint8Array(11 + receiverPublic.length + serverPublicBytes.length);
-  keyInfo.set(encoder.encode("WebPush: info\0"), 0);
-  keyInfo.set(receiverPublic, 11);
-  keyInfo.set(serverPublicBytes, 11 + receiverPublic.length);
+  const keyInfoPrefix = encoder.encode("WebPush: info\0");
+  const keyInfo = new Uint8Array(keyInfoPrefix.length + receiverPublic.length + serverPublicBytes.length);
+  keyInfo.set(keyInfoPrefix, 0);
+  keyInfo.set(receiverPublic, keyInfoPrefix.length);
+  keyInfo.set(serverPublicBytes, keyInfoPrefix.length + receiverPublic.length);
   const inputKeyMaterial = await hkdfExpand(authPrk, keyInfo, 32);
   const contentPrk = await hmac(salt, inputKeyMaterial);
   const contentKey = await hkdfExpand(contentPrk, encoder.encode("Content-Encoding: aes128gcm\0"), 16);
