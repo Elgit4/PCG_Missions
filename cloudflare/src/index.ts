@@ -1801,10 +1801,12 @@ async function listContactAssignmentSummary(
   if (!context.activeBranch.roles.includes("admin_pastor")) {
     return json(403, { ok: false, error: { code: "ADMIN_PASTOR_REQUIRED" } }, requestId, origin);
   }
+  const hasBranchGrant = (code: string) =>
+    context.activeBranch?.capabilities.some((grant) => grant.code === code && grant.scopeMode === "branch") ?? false;
   if (
-    !hasScopedGrant(context, "contacts.read", "branch") ||
-    !hasScopedGrant(context, "followup.read", "branch") ||
-    !hasScopedGrant(context, "staff.directory.read", "branch")
+    !hasBranchGrant("contacts.read") ||
+    !hasBranchGrant("followup.read") ||
+    !hasBranchGrant("staff.directory.read")
   ) {
     return json(403, { ok: false, error: { code: "ASSIGNMENT_OVERVIEW_NOT_AUTHORIZED" } }, requestId, origin);
   }
