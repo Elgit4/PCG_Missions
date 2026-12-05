@@ -67,9 +67,40 @@ describe("OverviewDashboard", () => {
         last_name: "Person",
       })) as never[],
     }));
-    expect(html).toContain("CONTACTS LOADED");
+    expect(html).toContain("CONTACTS YOU CAN ACCESS");
     expect(html).toContain("first 50 loaded task records");
     expect(html).not.toContain("Branch total");
+  });
+
+  it("shows the exact contact-view count and the newest accessible captures with their dates", () => {
+    const html = renderToStaticMarkup(createElement(OverviewDashboard, {
+      ...baseProps,
+      contactsTotal: 7,
+      contactsHasMore: true,
+      contacts: [
+        {
+          id: "contact-new",
+          branch_id: "branch-1",
+          first_name: "New",
+          last_name: "Visitor",
+          created_at: "2026-12-04T10:30:00.000Z",
+        },
+        {
+          id: "contact-older",
+          branch_id: "branch-1",
+          first_name: "Earlier",
+          last_name: "Visitor",
+          created_at: "2026-12-03T09:15:00.000Z",
+        },
+      ],
+    }));
+    expect(html).toContain("CONTACTS YOU CAN ACCESS");
+    expect(html).toContain("Recently added contacts");
+    expect(html).toContain("New Visitor");
+    expect(html).toContain("Earlier Visitor");
+    expect(html).toContain('datetime="2026-12-04T10:30:00.000Z"');
+    expect(html).toContain("Exact total · newest 50 loaded");
+    expect(html).toContain("current contact view");
   });
 
   it("distinguishes unavailable access from an accessible but empty task queue", () => {
@@ -108,6 +139,8 @@ describe("OverviewDashboard", () => {
       }],
     }));
     expect(html).not.toContain("Private Contact");
+    expect(html).not.toContain("Recently added contacts");
+    expect(html).not.toContain("CONTACTS YOU CAN ACCESS");
     expect(html).not.toContain("Sensitive note");
     expect(html).toContain("Contact details are restricted");
   });
