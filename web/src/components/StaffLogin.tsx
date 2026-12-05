@@ -116,14 +116,14 @@ export function StaffLogin({
   ];
   const passwordStrength = passwordChecks.filter((check) => check.valid).length;
   const title = view === "sign-in"
-    ? "Sign in"
+    ? "Welcome back"
     : view === "forgot-password"
     ? "Reset your password"
     : view === "recovery"
     ? "Choose a new password"
     : "Set your private password";
   const description = view === "sign-in"
-    ? "Use your staff account to continue."
+    ? "Sign in securely to your staff workspace."
     : view === "forgot-password"
     ? "An authorised Admin/Pastor reviews your request before a temporary password is issued."
     : view === "recovery"
