@@ -95,8 +95,6 @@ export async function recordSmsConsent(
   if (!match) return response(404, { ok: false, error: { code: "NOT_FOUND" } }, requestId, origin);
   const access = await authorizeRequestCapability(request, env, "sms.consent.manage");
   if (access.state !== "authorized") return authFailure(access.state, requestId, origin);
-  const contactDetailsAccess = await authorizeRequestCapability(request, env, "contacts.contact_details.read");
-  if (contactDetailsAccess.state !== "authorized") return authFailure(contactDetailsAccess.state, requestId, origin);
   const body = await readBody(request, 2048);
   if (!body || Object.keys(body).some((key) => !["status", "source", "evidence_reference"].includes(key))) {
     return response(400, { ok: false, error: { code: "INVALID_SMS_CONSENT_BODY" } }, requestId, origin);
@@ -145,8 +143,6 @@ export async function sendLiveSms(
   if (request.method !== "POST") return response(405, { ok: false, error: { code: "METHOD_NOT_ALLOWED" } }, requestId, origin);
   const access = await authorizeRequestCapability(request, env, "sms.live.send");
   if (access.state !== "authorized") return authFailure(access.state, requestId, origin);
-  const contactDetailsAccess = await authorizeRequestCapability(request, env, "contacts.contact_details.read");
-  if (contactDetailsAccess.state !== "authorized") return authFailure(contactDetailsAccess.state, requestId, origin);
 
   const apiKey = env.ARKESEL_API_KEY?.trim() ?? "";
   const webhookSecret = env.ARKESEL_WEBHOOK_SECRET?.trim() ?? "";
