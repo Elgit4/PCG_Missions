@@ -58,6 +58,15 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             (54, "non-production"),
         )
         self.assertEqual(
+            self.db.execute(
+                """SELECT COUNT(*) FROM role_capability rc
+                   JOIN capability c ON c.id=rc.capability_id
+                   WHERE c.code IN ('sms.live.send','sms.consent.manage')"""
+            ).fetchone()[0],
+            0,
+            "Live SMS grants must not be added in non-production migrations.",
+        )
+        self.assertEqual(
             self.role_codes(),
             {
                 "admin_pastor",
