@@ -7,6 +7,7 @@
 # Release trigger: ship responsive mobile staff login polish from PR #290.
 # Release trigger: ship the installable PWA experience from PR #306.
 # Release trigger: production ship of compact responsive staff login page from PR #309 (2026-12-05).
+# Release trigger: deploy live Pages sign-out middleware fallback from PR #310 (2026-12-06).
 name: PCG Missions frontend-only production deploy
 
 on:
@@ -82,7 +83,7 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           const origin = process.env.PAGES_ORIGIN;
-          const htmlResponse = await fetch(origin + "/", { cache: "no-store" });
+          const htmlResponse = await fetch(origin + "/");
           const html = await htmlResponse.text();
           if (!htmlResponse.ok || !htmlResponse.headers.get("content-type")?.includes("text/html")) {
             throw new Error("Production Pages did not return HTML.");
@@ -92,15 +93,15 @@ jobs:
             .filter((url) => url.origin === origin && url.pathname.startsWith("/assets/"));
           if (!scripts.length) throw new Error("No local production JavaScript bundle was found.");
           for (const url of scripts) {
-            const response = await fetch(url, { cache: "no-store" });
+            const response = await fetch(url);
             const type = response.headers.get("content-type") || "";
             if (!response.ok || !/^(application|text)\/(javascript|ecmascript)/i.test(type)) {
               throw new Error(`JavaScript asset failed: ${url.pathname} status=${response.status} type=${type}`);
             }
           }
-          const api = await fetch(origin + "/api/v1/health", { cache: "no-store" });
+          const api = await fetch(origin + "/api/v1/health");
           if (!api.ok) throw new Error(`Same-origin Pages API proxy failed with HTTP ${api.status}.`);
-          const worker = await fetch(process.env.WORKER_ORIGIN + "/health", { cache: "no-store" });
+          const worker = await fetch(process.env.WORKER_ORIGIN + "/health");
           if (!worker.ok) throw new Error(`Production Worker health failed with HTTP ${worker.status}.`);
           console.log(JSON.stringify({
             pagesStatus: htmlResponse.status,
