@@ -55,7 +55,9 @@ describe("formatApplicationError", () => {
 
   it("uses a generic credential message to avoid account enumeration", () => {
     const error = new AuthClientError(400, "invalid_credentials", "raw auth response");
-    expect(formatApplicationError(error)).toBe("The email address or password isn't correct. Check your details and try again.");
+    expect(formatApplicationError(error)).toContain("The email address or password isn't correct");
+    expect(formatApplicationError(error)).toContain("Forgot password?");
+    expect(formatApplicationError(error)).toContain("administrator-approved replacement");
   });
 
   it("routes expired temporary passwords to the administrator-approved replacement flow", () => {
