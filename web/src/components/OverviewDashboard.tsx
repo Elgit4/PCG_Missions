@@ -258,7 +258,7 @@ export function OverviewDashboard({
             }
             for (const task of tasks) {
               const contact = contactMap.get(task.contact_id);
-              const label = contact?.current_assignment?.label || "Unassigned";
+              const label = contact ? (contact.current_assignment?.label || "Unassigned") : "Outside loaded contact preview";
               const group = ensure(label);
               if (task.status === "completed") group.completed += 1;
               else if (task.status === "open" || task.status === "in_progress") {
