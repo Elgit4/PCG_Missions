@@ -327,3 +327,129 @@
   .staff-login-aside { display: none; }
   .staff-login-mobile-brand { display: flex; }
 }
+
+/* Contacts and follow-up: make the work queues easier to scan without changing
+   the underlying scoped records, filters, or mutation controls. */
+.cmi-search {
+  width: min(100%, 560px);
+  min-height: 48px;
+  margin-bottom: 19px;
+  padding-inline: 14px;
+  border: 1px solid var(--cmi-stroke);
+  border-radius: 12px;
+  background: var(--cmi-panel);
+  box-shadow: 0 1px 2px rgb(16 35 58 / 3%);
+}
+.cmi-search:focus-within {
+  border-color: var(--cmi-brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cmi-brand) 13%, transparent);
+}
+.cmi-search input { min-height: 46px; }
+.cmi-table-wrap:has(.cmi-contact-open) {
+  border-color: var(--cmi-stroke);
+  border-radius: 14px;
+  box-shadow: var(--cmi-shadow-soft);
+}
+.cmi-table:has(.cmi-contact-open) thead th {
+  padding-block: 15px;
+  background: var(--cmi-panel-soft);
+}
+.cmi-table:has(.cmi-contact-open) tbody td {
+  padding-block: 16px;
+}
+.cmi-contact-open {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+  text-align: left;
+}
+.cmi-contact-open strong { font-size: 14px; font-weight: 740; }
+.cmi-contact-open span { font-size: 11px; }
+
+.cmi-followup-summary {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.cmi-followup-summary > article {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-width: 0;
+  min-height: 112px;
+  padding: 16px;
+  border: 1px solid var(--cmi-stroke);
+  border-radius: 13px;
+  background: var(--cmi-panel);
+  box-shadow: var(--cmi-shadow-soft);
+}
+.cmi-followup-summary > article > span {
+  color: var(--cmi-copy);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: .025em;
+}
+.cmi-followup-summary > article > strong {
+  color: var(--cmi-ink);
+  font-size: clamp(25px, 2.2vw, 31px);
+  font-weight: 780;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.cmi-followup-summary > article > small {
+  color: var(--cmi-copy-soft);
+  font-size: 10px;
+  line-height: 1.4;
+}
+.cmi-followup-summary > article.is-attention {
+  border-color: color-mix(in srgb, #b42336 28%, var(--cmi-stroke));
+  background: color-mix(in srgb, #b42336 5%, var(--cmi-panel));
+}
+.cmi-followup-summary > article.is-attention > strong { color: #b42336; }
+.cmi-followup-summary-note {
+  margin: -4px 0 17px;
+  color: var(--cmi-copy-soft);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.cmi-followup-toolbar { align-items: center; }
+.cmi-followup-toolbar .cmi-operations-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cmi-followup-toolbar .cmi-operations-tabs button {
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 1px solid var(--cmi-stroke);
+  border-radius: 9px;
+  background: var(--cmi-panel);
+  color: var(--cmi-copy);
+  font-size: 11px;
+  font-weight: 700;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+.cmi-followup-toolbar .cmi-operations-tabs button.active,
+.cmi-followup-toolbar .cmi-operations-tabs button[aria-pressed="true"] {
+  border-color: var(--cmi-brand);
+  background: var(--cmi-brand);
+  color: #fff;
+}
+.cmi-followup-toolbar .cmi-operations-tabs button:focus-visible,
+.cmi-contact-open:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--cmi-brand) 32%, transparent);
+  outline-offset: 2px;
+}
+@media (max-width: 1050px) {
+  .cmi-followup-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .cmi-followup-summary > article { min-height: 100px; padding: 13px; }
+  .cmi-followup-toolbar { align-items: stretch; }
+  .cmi-followup-toolbar .cmi-operations-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cmi-followup-toolbar .cmi-operations-tabs button { min-width: 0; padding-inline: 7px; }
+  .cmi-followup-toolbar > span { font-size: 11px; }
+}
+@media (max-width: 380px) {
+  .cmi-followup-toolbar .cmi-operations-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
