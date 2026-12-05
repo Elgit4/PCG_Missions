@@ -133,7 +133,11 @@ function WorkspaceSkeleton({ page }: { page: Page }) {
 export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps) {
   const branchId = session.branches[0]?.id ?? "";
   const [page, setPage] = useState<Page>(() => {
-    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "access-requests") return "Access requests";
+    const requestedView = typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("view")
+      : null;
+    if (requestedView === "access-requests") return "Access requests";
+    if (requestedView === "contacts") return "Contacts";
     return "Overview";
   });
   const [contacts, setContacts] = useState<ContactRecord[]>([]);
@@ -342,6 +346,17 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     { label: "MINISTRY", items: availablePages.filter((item) => ["Events", "Prayer", "SMS sandbox"].includes(item)) },
     { label: "ADMINISTRATION", items: availablePages.filter((item) => ["Teams", "Staff", "Access requests"].includes(item)) },
   ].filter((section) => section.items.length > 0);
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const handleNotificationNavigation = (event: MessageEvent<{ type?: string }>) => {
+      if (event.data?.type === "PCG_OPEN_CONTACTS" && availablePages.includes("Contacts")) {
+        setPage("Contacts");
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", handleNotificationNavigation);
+    return () => navigator.serviceWorker.removeEventListener("message", handleNotificationNavigation);
+  }, [availablePages]);
+
   const filteredNavigationSections = navigationSections
     .map((section) => ({
       ...section,
