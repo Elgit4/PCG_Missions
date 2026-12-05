@@ -330,6 +330,23 @@ export interface ContactAssignmentSummary {
   overdue_followup_count: number;
 }
 
+export interface ContactActivitySummary {
+  total_count: number;
+  records_visible: boolean;
+  recent: Array<{
+    id?: string;
+    first_name?: string;
+    last_name?: string | null;
+    preferred_name?: string | null;
+    created_at: string;
+  }>;
+}
+
+export interface StaffPushSubscriptionInput {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}
+
 export interface ContactRecord {
   id: string;
   branch_id: string;
@@ -544,6 +561,8 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
   if (functionName === "staff-notifications") {
     if (suffix === "/notifications" && verb === "GET") return "/api/v1/notifications";
     if (suffix === "/notifications/read-all" && verb === "POST") return "/api/v1/notifications/read-all";
+    if (suffix === "/push/public-key" && verb === "GET") return "/api/v1/notifications/push/public-key";
+    if (suffix === "/push/subscriptions" && (verb === "POST" || verb === "DELETE")) return "/api/v1/notifications/push/subscriptions";
     if (/^\/notifications\/[^/]+\/read$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     return null;
   }
@@ -584,6 +603,7 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
   }
 
   if (functionName === "staff-operations") {
+    if (suffix === "/contacts/activity" && verb === "GET") return "/api/v1/contacts/activity";
     if (suffix === "/contacts" && (verb === "GET" || verb === "POST")) return "/api/v1/contacts";
     if (/^\/contacts\/[^/]+$/.test(suffix) && (verb === "GET" || verb === "PATCH")) return "/api/v1" + suffix;
     if (/^\/contacts\/[^/]+\/interactions$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
@@ -720,6 +740,11 @@ export class CmiApiClient {
   }
   listContactAssignmentSummary(branchId: string) {
     return this.request<ContactAssignmentSummary[]>("staff-operations", "/contacts/assignment-summary", {
+      query: { branch_id: branchId },
+    });
+  }
+  getContactActivity(branchId: string) {
+    return this.request<ContactActivitySummary>("staff-operations", "/contacts/activity", {
       query: { branch_id: branchId },
     });
   }
@@ -1105,6 +1130,22 @@ export class CmiApiClient {
   markAllStaffNotificationsRead(branchId: string) {
     return this.request<{ updated_count: number }>("staff-notifications", "/notifications/read-all", {
       method: "POST", body: { branch_id: branchId },
+    });
+  }
+  getStaffPushPublicKey(branchId: string) {
+    return this.request<{ public_key: string }>("staff-notifications", "/push/public-key", {
+      query: { branch_id: branchId },
+    });
+  }
+  saveStaffPushSubscription(branchId: string, subscription: StaffPushSubscriptionInput) {
+    return this.request<{ subscribed: boolean }>("staff-notifications", "/push/subscriptions", {
+      method: "POST",
+      body: { branch_id: branchId, endpoint: subscription.endpoint, keys: subscription.keys },
+    });
+  }
+  removeStaffPushSubscription(branchId: string, endpoint: string) {
+    return this.request<{ removed: boolean }>("staff-notifications", "/push/subscriptions", {
+      method: "DELETE", body: { branch_id: branchId, endpoint },
     });
   }
 
