@@ -2,13 +2,14 @@ import {
   ArrowRight, ArrowUpRight, CalendarClock, CheckCircle2, ChevronDown, Clock3,
   ClipboardList, LockKeyhole, Plus, ShieldCheck, Users,
 } from "lucide-react";
-import type { ContactAssignmentSummary, ContactRecord, FollowUpTask } from "../lib/cmi-api";
+import type { ContactActivitySummary, ContactAssignmentSummary, ContactRecord, FollowUpTask } from "../lib/cmi-api";
 
 interface OverviewDashboardProps {
   staffName: string;
   branchTimeZone: string;
   contacts: ContactRecord[];
   contactsTotal: number;
+  contactActivity?: ContactActivitySummary | null;
   tasks: FollowUpTask[];
   assignmentProgress: ContactAssignmentSummary[];
   canViewAssignmentProgress: boolean;
@@ -65,7 +66,7 @@ function todayInTimeZone(timeZone: string): string {
 }
 
 export function OverviewDashboard({
-  staffName, branchTimeZone, contacts, contactsTotal, tasks, assignmentProgress, canViewAssignmentProgress, contactsHasMore, tasksHasMore,
+  staffName, branchTimeZone, contacts, contactsTotal, contactActivity = null, tasks, assignmentProgress, canViewAssignmentProgress, contactsHasMore, tasksHasMore,
   canReadContacts, canCreateContacts, canReadTasks, canCreateTasks,
   canReadStaffDirectory, canManagePasswordResets, canAccessTeams,
   onOpenContacts, onCreateContact, onOpenFollowUp, onCreateTask,
@@ -104,10 +105,14 @@ export function OverviewDashboard({
       </section>
 
       <section className="cmi-dashboard-metrics" aria-label="Workspace summary">
-        {canReadContacts && (
+        {(canReadContacts || canCreateContacts) && (
           <article className="cmi-dashboard-metric">
             <span className="cmi-dashboard-metric-icon"><Users size={18} /></span>
-            <div><small>CONTACTS LOADED</small><strong>{contactsTotal}</strong><span>{contactsHasMore ? "Exact total · list is paginated" : "Visible to your current role"}</span></div>
+            <div>
+              <small>{canReadContacts ? "CONTACTS IN YOUR SCOPE" : "CONTACTS YOU ADDED"}</small>
+              <strong>{contactActivity?.total_count ?? contactsTotal}</strong>
+              <span>{canReadContacts ? "Exact count in records your role can access" : "Only your own contact captures are counted"}</span>
+            </div>
             <button type="button" aria-label="Open contacts" onClick={onOpenContacts}><ArrowUpRight size={16} /></button>
           </article>
         )}
@@ -131,6 +136,45 @@ export function OverviewDashboard({
           </>
         )}
       </section>
+
+      {(canReadContacts || canCreateContacts) && contactActivity && (
+        <section className="cmi-dashboard-contact-activity" aria-labelledby="cmi-recent-contact-activity-title">
+          <div className="cmi-dashboard-section-heading">
+            <div>
+              <p className="cmi-dashboard-eyebrow">LATEST CONTACT CAPTURES</p>
+              <h3 id="cmi-recent-contact-activity-title">Recently added contacts</h3>
+              <p>{contactActivity.records_visible
+                ? "Names and dates are limited to contact records visible to your role."
+                : "Your role can see your own capture count and dates, but not browse contact identities."}</p>
+            </div>
+            {canReadContacts && <button type="button" className="cmi-dashboard-link" onClick={onOpenContacts}>Open contacts <ArrowRight size={15} /></button>}
+          </div>
+          {contactActivity.recent.length > 0 ? (
+            <div className="cmi-dashboard-contact-activity-list">
+              {contactActivity.recent.map((entry, index) => {
+                const name = [entry.preferred_name, entry.first_name, entry.last_name]
+                  .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
+                  .join(" ");
+                return (
+                  <article className="cmi-dashboard-contact-activity-item" key={entry.id ?? entry.created_at + ":" + index}>
+                    <span className="cmi-dashboard-contact-activity-icon"><Users size={17} /></span>
+                    <div>
+                      <strong>{contactActivity.records_visible ? name || "Contact added" : "Contact you added"}</strong>
+                      <small>{contactActivity.records_visible ? "Contact record" : "Your capture"}</small>
+                    </div>
+                    <time dateTime={entry.created_at}>{formatDate(entry.created_at, branchTimeZone)}</time>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="cmi-dashboard-empty">
+              <strong>No contacts have been added in this view yet</strong>
+              <p>New captures will appear here with their recorded date and time.</p>
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="cmi-dashboard-columns">
         <section className="cmi-dashboard-queue" aria-labelledby="cmi-dashboard-queue-title">
