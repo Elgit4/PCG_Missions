@@ -47,8 +47,12 @@ test("does not write when there are no due assigned follow-up tasks", async () =
   assert.match(DB.prepared[0].sql, /datetime\(ft\.due_at\) <= datetime\(\?\)/);
   assert.match(DB.prepared[0].sql, /sp\.account_status = 'active'/);
   assert.match(DB.prepared[0].sql, /a\.revoked_at IS NULL/);
+  assert.match(DB.prepared[0].sql, /ca\.assignee_user_id = ft\.assignee_user_id/);
+  assert.match(DB.prepared[0].sql, /contact_assignment_audit/);
   assert.match(DB.prepared[0].sql, /NOT EXISTS/);
   assert.deepEqual(DB.prepared[0].values, [
+    "2026-11-24T12:00:00.000Z",
+    "2026-11-24T12:00:00.000Z",
     "2026-11-24T12:00:00.000Z",
     "2026-11-24T12:00:00.000Z",
     "2026-11-24T12:00:00.000Z",

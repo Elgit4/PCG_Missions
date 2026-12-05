@@ -894,7 +894,8 @@ test("Field Worker creates a visitor contact through the idempotent D1 capture r
   assert.equal(payload.data.identity_redacted, true);
   assert.equal(payload.data.phone_e164, null);
   assert.equal(payload.contact_id, undefined);
-  assert.ok(fixture.calls.some((call) => call.kind === "batch" && call.statements === 3));
+  const captureBatch = fixture.calls.find((call) => call.kind === "batch");
+  assert.equal(captureBatch?.statements, 2, "capture must persist contact and capture provenance only; assignment is a separate authorised action");
 });
 
 test("Coordinator contact detail read uses the branch-scoped Worker projection and redacts restricted identity", async (t) => {
