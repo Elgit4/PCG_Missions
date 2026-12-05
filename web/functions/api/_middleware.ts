@@ -10,6 +10,39 @@ function json(status: number, code: string, message: string, requestId: string):
   });
 }
 
+/**
+ * Better Auth may fail to revoke a D1-backed session while the database is
+ * unavailable or write-limited. In that case, expire only this browser's
+ * HttpOnly session cookies. This does not revoke the server-side session or
+ * copies on other devices; the response makes that limitation explicit.
+ */
+function deviceOnlySignOut(request: Request, requestId: string): Response | null {
+  if (request.method !== "POST" || new URL(request.url).pathname !== "/api/auth/sign-out") return null;
+
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  const headers = new Headers({
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store, max-age=0",
+    "Pragma": "no-cache",
+    "X-Content-Type-Options": "nosniff",
+    "X-Request-ID": requestId,
+  });
+  for (const name of ["__Secure-better-auth.session_token", "better-auth.session_token"]) {
+    headers.append("Set-Cookie", `${name}=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure}`);
+  }
+
+  return new Response(JSON.stringify({
+    ok: true,
+    session_revoked: false,
+    device_cookie_cleared: true,
+    error: {
+      code: "SESSION_REVOCATION_DEFERRED",
+      message: "This browser has been signed out locally, but the server could not revoke the stored session. Other copies of this session may remain valid until they expire.",
+    },
+    request_id: requestId,
+  }), { status: 202, headers });
+}
+
 export const onRequest = async (context: PagesContext): Promise<Response> => {
   const request = context.request;
   const url = new URL(request.url);
@@ -51,6 +84,11 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
       redirect: "manual",
       cache: "no-store",
     });
+    if (!upstream.ok) {
+      const localSignOut = deviceOnlySignOut(request, requestId);
+      if (localSignOut) return localSignOut;
+    }
+
     const responseHeaders = new Headers();
     for (const name of ["content-type", "cache-control", "pragma", "location", "x-request-id", "x-content-type-options", "referrer-policy"]) {
       const value = upstream.headers.get(name);
@@ -67,6 +105,9 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
     responseHeaders.set("X-Request-ID", requestId);
     return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: responseHeaders });
   } catch (error) {
+    const localSignOut = deviceOnlySignOut(request, requestId);
+    if (localSignOut) return localSignOut;
+
     console.error("PCG Missions Cloudflare API gateway failed", {
       requestId, path: url.pathname, method: request.method, upstreamHost: upstreamOrigin.host,
       error: error instanceof Error ? error.message : String(error),
