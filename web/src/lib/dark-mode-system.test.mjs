@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const dark = readFileSync(new URL("../dark-mode-black.css", import.meta.url), "utf8");
+const staffLogin = readFileSync(new URL("../components/StaffLogin.css", import.meta.url), "utf8");
 const frontend = readFileSync(new URL("../frontend-system.css", import.meta.url), "utf8");
 const layout = readFileSync(new URL("../workspace-layout-polish.css", import.meta.url), "utf8");
 const visitor = readFileSync(new URL("../components/PublicVisitorSite.css", import.meta.url), "utf8");
@@ -117,6 +118,15 @@ describe("unified dark-mode colour contract", () => {
     expect(dark).toContain(`html[data-theme="dark"] .staff-login-page-simple .staff-login-auth-form button[type="submit"] svg {
   color: #000000;
 }`);
+  });
+
+  it("keeps the actual StaffLogin dark submit action on the approved blue palette", () => {
+    const darkLogin = staffLogin.split('html[data-theme="dark"] .pcg-auth{')[1]?.split("}")[0] ?? "";
+    expect(token(darkLogin, "auth-primary")).toBe("#3B82F6");
+    expect(token(darkLogin, "auth-primary-hover")).toBe("#60A5FA");
+    expect(token(darkLogin, "auth-on-primary")).toBe("#000000");
+    expect(darkLogin).not.toContain("#d7e7f7");
+    expect(darkLogin).not.toContain("#10243a");
   });
 
   it("maps the public visitor dark palette to shared tokens", () => {
