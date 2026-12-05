@@ -33,7 +33,7 @@ export function encodeBase64Url(bytes: Uint8Array): string {
   for (let offset = 0; offset < bytes.length; offset += 0x8000) {
     binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
   }
-  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 export function decodeBase64Url(value: string): Uint8Array {
@@ -239,15 +239,15 @@ export async function encryptWebPushPayload(
 
   const authPrk = await hkdfExtract(authSecret, sharedSecret);
   const keyInfo = concatBytes(
-    encoder.encode("WebPush: info\\0"),
+    encoder.encode("WebPush: info\0"),
     userPublicBytes,
     serverPublicBytes,
   );
   const inputKeyMaterial = await hkdfExpand(authPrk, keyInfo, 32);
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const contentPrk = await hkdfExtract(salt, inputKeyMaterial);
-  const contentKey = await hkdfExpand(contentPrk, encoder.encode("Content-Encoding: aes128gcm\\0"), 16);
-  const nonce = await hkdfExpand(contentPrk, encoder.encode("Content-Encoding: nonce\\0"), 12);
+  const contentKey = await hkdfExpand(contentPrk, encoder.encode("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = await hkdfExpand(contentPrk, encoder.encode("Content-Encoding: nonce\0"), 12);
   const clear = concatBytes(encoder.encode(JSON.stringify(payload)), new Uint8Array([2]));
   const aesKey = await crypto.subtle.importKey("raw", contentKey, "AES-GCM", false, ["encrypt"]);
   const encrypted = new Uint8Array(await crypto.subtle.encrypt(
