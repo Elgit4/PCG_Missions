@@ -3,7 +3,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { Activity, AlertTriangle, CalendarClock, CalendarDays, CheckCircle2, ClipboardList, HandHeart, KeyRound, LogOut, MessageSquareText, MoreHorizontal, Network, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, ShieldCheck, Users, X, XCircle } from "lucide-react";
 import { StaffNotificationCenter } from "./StaffNotificationCenter";
 import { canOpenStaffPage, getAvailableStaffPages, hasCapability, hasIdentityCapture, hasIdentityRead } from "../lib/capabilities";
-import type { ContactAssignmentSummary, ContactCreateInput, ContactRecord, FollowUpTask, StaffAccountCreateInput, StaffDirectoryEntry, StaffPasswordResetRequest, StaffRoleApprovalRequest, StaffSession, StandardStaffRoleCode, TaskCreateInput, TaskReassignmentInput, TeamRecord } from "../lib/cmi-api";
+import type { ContactActivitySummary, ContactAssignmentSummary, ContactCreateInput, ContactRecord, FollowUpTask, StaffAccountCreateInput, StaffDirectoryEntry, StaffPasswordResetRequest, StaffRoleApprovalRequest, StaffSession, StandardStaffRoleCode, TaskCreateInput, TaskReassignmentInput, TeamRecord } from "../lib/cmi-api";
 import { CmiApiClient, CmiApiError } from "../lib/cmi-api";
 import { ThemeToggle } from "../lib/theme";
 import { formatApplicationError } from "../lib/error-messages";
@@ -138,6 +138,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
   });
   const [contacts, setContacts] = useState<ContactRecord[]>([]);
   const [contactsTotal, setContactsTotal] = useState(0);
+  const [contactActivity, setContactActivity] = useState<ContactActivitySummary | null>(null);
   const [assignmentProgress, setAssignmentProgress] = useState<ContactAssignmentSummary[]>([]);
   const [selectedContact, setSelectedContact] = useState<ContactRecord | null>(null);
   const [tasks, setTasks] = useState<FollowUpTask[]>([]);
@@ -362,6 +363,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
   const expireSession = useCallback(() => {
     setContacts([]);
     setContactsTotal(0);
+    setContactActivity(null);
     setAssignmentProgress([]);
     setSelectedContact(null);
     setTasks([]);
@@ -393,7 +395,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     paginationVersion.current += 1;
     setLoadingMore(false);
     if (!branchId) {
-      setContacts([]); setContactsTotal(0); setAssignmentProgress([]);
+      setContacts([]); setContactsTotal(0); setContactActivity(null); setAssignmentProgress([]);
       setTasks([]); setResetRequests([]); setStaffMembers([]); setResetReasons({});
       setContactsHasMore(false); setTasksHasMore(false);
       setLoading(false); setLoadError("");
@@ -404,6 +406,18 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     }
     setLoading(true); setLoadError("");
     const requests: Promise<void>[] = [];
+    if (canReadContacts || canCreateContacts) {
+      requests.push(api.getContactActivity(branchId)
+        .then((result) => { if (current) setContactActivity(result.data); })
+        .catch((error: unknown) => {
+          if (!current) return;
+          if (error instanceof CmiApiError && error.status === 401) expireSession();
+          else setContactActivity(null);
+        }));
+    } else {
+      setContactActivity(null);
+    }
+
     if (canReadContacts) {
       requests.push(api.listContacts(branchId, { limit: 50, offset: 0, search: debouncedQuery || undefined })
         .then((result) => {
@@ -512,7 +526,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
       current = false;
       paginationVersion.current += 1;
     };
-  }, [api, branchId, canReadContacts, canReadTasks, canManagePasswordResets, canReadStaffDirectory, canReadTeams, canApproveStaffRoles, debouncedQuery, canViewAssignmentProgress, expireSession]);
+  }, [api, branchId, canReadContacts, canCreateContacts, canReadTasks, canManagePasswordResets, canReadStaffDirectory, canReadTeams, canApproveStaffRoles, debouncedQuery, canViewAssignmentProgress, expireSession]);
 
   const visibleContacts = contacts;
   const contactById = useMemo(() => new Map(contacts.map((contact) => [contact.id, contact])), [contacts]);
@@ -544,8 +558,9 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     setLoadingMore(false);
     setRefreshing(true); setActionError("");
     try {
-      const [contactResult, taskResult, resetResult, staffResult, elevationResult, revocationResult, teamResult, assignmentResult] = await Promise.all([
+      const [contactResult, activityResult, taskResult, resetResult, staffResult, elevationResult, revocationResult, teamResult, assignmentResult] = await Promise.all([
         canReadContacts ? api.listContacts(branchId, { limit: 50, offset: 0, search: debouncedQuery || undefined }) : Promise.resolve(null),
+        canReadContacts || canCreateContacts ? api.getContactActivity(branchId) : Promise.resolve(null),
         canReadTasks ? api.listFollowUpTasks(branchId, { limit: 50, offset: 0 }) : Promise.resolve(null),
         canManagePasswordResets ? api.listStaffPasswordResetRequests(branchId) : Promise.resolve(null),
         canReadStaffDirectory ? api.listStaffDirectory(branchId, { limit: 50, offset: 0 }) : Promise.resolve(null),
@@ -559,6 +574,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
         setContactsTotal(contactResult.total ?? contactResult.data.length);
         setContactsHasMore(contactResult.data.length === 50);
       }
+      if (activityResult) setContactActivity(activityResult.data);
       if (taskResult) {
         setTasks(taskResult.data);
         setTasksHasMore(taskResult.data.length === 50);
@@ -1208,6 +1224,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
               branchTimeZone={branchTimeZone}
               contacts={contacts}
               contactsTotal={contactsTotal}
+              contactActivity={contactActivity}
               tasks={tasks}
               assignmentProgress={assignmentProgress}
               canViewAssignmentProgress={canViewAssignmentProgress && canReadContacts && canReadTasks && canReadStaffDirectory}
