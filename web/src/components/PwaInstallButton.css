@@ -1,0 +1,15 @@
+.pcg-pwa-install{position:relative;display:inline-flex;align-items:center}
+.pcg-pwa-install-trigger{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 13px;border:1px solid var(--cmi-border,#d7e0e9);border-radius:11px;background:var(--cmi-surface,#fff);color:var(--cmi-text,#243447);font:600 13px/1 inherit;cursor:pointer;transition:background .16s ease,border-color .16s ease,transform .16s ease}
+.pcg-pwa-install-trigger:hover{background:var(--cmi-surface-muted,#f3f6f9);border-color:var(--cmi-accent,#4778a8)}
+.pcg-pwa-install-trigger:focus-visible,.pcg-pwa-install-close:focus-visible{outline:3px solid color-mix(in srgb,var(--cmi-accent,#4778a8) 40%,transparent);outline-offset:2px}
+.pcg-pwa-install-backdrop{position:fixed;inset:0;z-index:500;display:grid;place-items:center;padding:20px;background:rgba(12,22,34,.48)}
+.pcg-pwa-install-panel{position:relative;width:min(100%,440px);max-height:min(80vh,680px);overflow:auto;padding:28px;border:1px solid var(--cmi-border,#d7e0e9);border-radius:20px;background:var(--cmi-surface,#fff);color:var(--cmi-text,#243447);box-shadow:0 24px 70px rgba(10,25,40,.24)}
+.pcg-pwa-install-close{position:absolute;top:14px;right:14px;display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:10px;background:var(--cmi-surface-muted,#f3f6f9);color:inherit;cursor:pointer}
+.pcg-pwa-install-mark{display:grid;place-items:center;width:44px;height:44px;margin-bottom:16px;border-radius:13px;background:#eaf1f8;color:#254e76}
+.pcg-pwa-install-panel h2{margin:0 42px 10px 0;font-size:21px;line-height:1.25;letter-spacing:-.025em}
+.pcg-pwa-install-panel p{margin:0 0 16px;color:var(--cmi-text-muted,#617184);font-size:14px;line-height:1.6}
+.pcg-pwa-install-panel ol{display:grid;gap:10px;margin:0 0 18px;padding-left:22px;font-size:14px;line-height:1.55}
+.pcg-pwa-install-panel li{padding-left:3px}
+.pcg-pwa-install-panel .pcg-pwa-install-note{margin:0;padding-top:14px;border-top:1px solid var(--cmi-border,#d7e0e9);font-size:12px}
+@media(max-width:560px){.pcg-pwa-install-trigger{min-height:38px;padding:0 10px;font-size:12px}.pcg-pwa-install-panel{padding:24px 20px;border-radius:17px}}
+@media(prefers-reduced-motion:reduce){.pcg-pwa-install-trigger{transition:none}}
