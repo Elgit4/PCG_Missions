@@ -133,7 +133,7 @@ export function SmsLiveWorkspace({ branchId, api, onSessionExpired, canSend, can
       {canSend && <form className="cmi-sms-sandbox-form" onSubmit={(e) => void submit(e)}>
         <label htmlFor="sms-live-message">Message <span>Maximum 320 characters · {Array.from(message).length}/320</span></label>
         <textarea id="sms-live-message" rows={4} maxLength={320} value={message} onChange={(e) => setMessage(e.target.value)} required />
-        <div className="cmi-sms-sandbox-footer"><small>Single recipient · 10 sends per staff member per 15 minutes · 50 per branch per UTC day · No automatic retries.</small>
+        <div className="cmi-sms-sandbox-footer"><small>Single recipient · 10 sends per staff member per 15 minutes · 50 per branch per UTC day · No automatic retries. Inbound STOP/HELP is not configured; record opt-out requests here.</small>
           <button type="submit" className="cmi-button cmi-button-primary" disabled={sending || !ready || selected?.sms_consent_status !== "opted_in" || !message.trim()}><MessageSquareText size={15} /> {sending ? "Submitting…" : "Send SMS"}</button>
         </div>
       </form>}
