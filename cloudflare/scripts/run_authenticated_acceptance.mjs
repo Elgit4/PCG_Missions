@@ -283,6 +283,7 @@ if (unauthenticated.status !== 401) throw new Error(`Unauthenticated /api/v1/me 
 let adminCookie = await signIn(admin, "Admin/Pastor", true);
 const secondAdminCookie = await signIn(secondAdmin, "Second Admin/Pastor");
 const elevationTargetCookie = await signIn(elevationTarget, "Admin/Pastor elevation target");
+const otherBranchAdminCookie = await signIn(otherBranchAdmin, "Other-branch Admin/Pastor");
 const otherBranchWorkerCookie = await signIn(otherBranchWorker, "Other-branch Field Worker");
 const workerCookie = await signIn(worker, "Field Worker");
 const reviewerCookie = await signIn(reviewer, "Coordinator");
@@ -653,6 +654,32 @@ if (contactCapture.status !== 201) throw new Error("Field Worker contact capture
 const contactId = contactCapture.payload?.data?.id;
 if (!contactId) throw new Error("Contact capture response did not include a contact id");
 
+const unassignedContactRead = await api(workerCookie, "/api/v1/contacts/" + contactId);
+if (![403, 404].includes(unassignedContactRead.status)) {
+  throw new Error("Contact creator received record access before an explicit assignment.");
+}
+const unassignedFollowupCreate = await api(workerCookie, "/api/v1/followup/tasks", "POST", {
+  contact_id: contactId,
+  assignee_user_id: worker.userId,
+  priority: 2,
+  due_at: endsAt,
+  task_note: "Must be denied until a supervisor assigns the contact.",
+}, "qa-unassigned-followup-" + runId);
+if (unassignedFollowupCreate.status === 201) {
+  throw new Error("Contact creator self-assigned a follow-up task before receiving an explicit assignment.");
+}
+const contactAssignment = await api(adminCookie, "/api/v1/contacts/" + contactId + "/assign", "POST", {
+  assignee_profile_id: worker.profileId,
+  reason: "Explicit supervisor assignment for visitor follow-up.",
+});
+if (contactAssignment.status !== 200) {
+  throw new Error("Authorised supervisor could not assign the captured contact: " + contactAssignment.status + " " + JSON.stringify(contactAssignment.payload));
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
+const assignedContactRead = await api(workerCookie, "/api/v1/contacts/" + contactId);
+if (assignedContactRead.status !== 200) {
+  throw new Error("Assigned follow-up worker could not read the contact after explicit assignment.");
+}
 const followupCreate = await api(workerCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: contactId,
   assignee_user_id: worker.userId,
@@ -660,7 +687,7 @@ const followupCreate = await api(workerCookie, "/api/v1/followup/tasks", "POST",
   due_at: endsAt,
   task_note: "Synthetic authenticated acceptance follow-up",
 }, "qa-followup-" + runId);
-if (followupCreate.status !== 201) throw new Error("Field Worker self-assigned follow-up creation failed: " + followupCreate.status + " " + JSON.stringify(followupCreate.payload));
+if (followupCreate.status !== 201) throw new Error("Assigned Field Worker follow-up creation failed: " + followupCreate.status + " " + JSON.stringify(followupCreate.payload));
 const followupTaskId = followupCreate.payload?.data?.id;
 if (!followupTaskId) throw new Error("Follow-up creation response did not include a task id");
 
@@ -702,6 +729,14 @@ if (otherBranchContactCapture.status !== 201 || !otherBranchContactCapture.paylo
   throw new Error("Other-branch contact capture failed: " + otherBranchContactCapture.status + " " + JSON.stringify(otherBranchContactCapture.payload));
 }
 const otherBranchContactId = otherBranchContactCapture.payload.data.id;
+const otherBranchContactAssignment = await api(otherBranchAdminCookie, "/api/v1/contacts/" + otherBranchContactId + "/assign", "POST", {
+  assignee_profile_id: otherBranchWorker.profileId,
+  reason: "Explicit supervisor assignment in the second branch.",
+}, undefined, otherBranchId);
+if (otherBranchContactAssignment.status !== 200) {
+  throw new Error("Other-branch supervisor could not explicitly assign the contact.");
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
 const otherBranchTaskCreate = await api(otherBranchWorkerCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: otherBranchContactId,
   assignee_user_id: otherBranchWorker.userId,
