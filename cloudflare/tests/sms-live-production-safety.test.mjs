@@ -1,0 +1,60 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { sendLiveSms, receiveLiveSmsCallback } from "../src/sms-live.ts";
+
+test("live SMS is fail-closed unless the production feature flag is explicitly enabled", async () => {
+  const response = await sendLiveSms(
+    new Request("https://worker.example/api/v1/sms/live-send", { method: "POST" }),
+    { APP_ENV: "production", SMS_LIVE_ENABLED: "false" },
+    "request-test",
+  );
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error.code, "SMS_LIVE_DISABLED");
+});
+
+test("live SMS cannot run in preview even if its feature flag is accidentally enabled", async () => {
+  const response = await sendLiveSms(
+    new Request("https://worker.example/api/v1/sms/live-send", { method: "POST" }),
+    { APP_ENV: "non-production", SMS_LIVE_ENABLED: "true" },
+    "request-test",
+  );
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error.code, "SMS_LIVE_DISABLED");
+});
+
+test("production delivery callback fails closed until a webhook secret is configured", async () => {
+  const response = await receiveLiveSmsCallback(
+    new Request("https://worker.example/api/v1/webhooks/arkesel/sms-delivery?sms_id=msg_1&status=DELIVERED"),
+    { APP_ENV: "production" },
+    "request-test",
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error.code, "SMS_CALLBACK_NOT_CONFIGURED");
+});
+
+test("live SMS source enforces consent, branch scope, idempotency, limits and signed callbacks", async () => {
+  const source = await readFile(new URL("../src/sms-live.ts", import.meta.url), "utf8");
+  assert.match(source, /sms_consent_status !== "opted_in"/);
+  assert.match(source, /contact_status = 'active'/);
+  assert.match(source, /authorizeRequestCapability\(request, env, "sms\.live\.send"\)/);
+  assert.match(source, /Idempotency-Key/);
+  assert.match(source, /BRANCH_DAILY_LIMIT = 50/);
+  assert.match(source, /ACTOR_WINDOW_LIMIT = 10/);
+  assert.match(source, /sandbox: false/);
+  assert.match(source, /X-Arkesel-Webhook-Signature/);
+  assert.match(source, /constantTimeHexEquals/);
+  assert.match(source, /provider_timeout_or_unreachable_outcome_unknown/);
+  assert.doesNotMatch(source, /INSERT INTO sms_live_send_audit[\s\S]{0,800}message_body/);
+});
+
+test("migration defaults every existing contact to no SMS consent and protects immutable audit", async () => {
+  const migration = await readFile(new URL("../migrations/0054_production_arkesel_sms_safety_foundation.sql", import.meta.url), "utf8");
+  assert.match(migration, /sms_consent_status TEXT NOT NULL DEFAULT 'unknown'/);
+  assert.match(migration, /contact_sms_consent_event_no_update/);
+  assert.match(migration, /contact_sms_consent_event_no_delete/);
+  assert.match(migration, /sms_live_send_audit_no_update/);
+  assert.match(migration, /sms_live_send_audit_no_delete/);
+  assert.match(migration, /sms\.live\.send/);
+  assert.match(migration, /app_meta m ON m.id=1 AND m.environment='production'/);
+});
