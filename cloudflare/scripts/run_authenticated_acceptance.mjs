@@ -1292,6 +1292,14 @@ if (revokedReminderRole.status !== 201 || !revokedReminderRole.payload?.data?.id
   throw new Error("Could not create the revoked-role reminder fixture: " + revokedReminderRole.status + " " + JSON.stringify(revokedReminderRole.payload));
 }
 const revokedReminderRoleId = revokedReminderRole.payload.data.id;
+const revokedReminderContactAssignment = await api(adminCookie, "/api/v1/contacts/" + reminderControlContactId + "/assign", "POST", {
+  assignee_profile_id: revokedReminderUser.profileId,
+  reason: "Explicitly assign the reminder fixture before revoking its role.",
+});
+if (revokedReminderContactAssignment.status !== 201) {
+  throw new Error("Could not assign reminder fixture to the soon-to-be-revoked staff member.");
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
 const revokedReminderRoleResult = await api(
   adminCookie,
   "/api/v1/staff/roles/" + revokedReminderRoleId,
@@ -1356,6 +1364,14 @@ if (scheduledReminderForRevokedAssignee.due_tasks_found !== 0 ||
 }
 
 const inactiveReminderUser = await insertUser("field_worker", "inactive-reminder", admin.profileId);
+const inactiveReminderContactAssignment = await api(adminCookie, "/api/v1/contacts/" + reminderControlContactId + "/assign", "POST", {
+  assignee_profile_id: inactiveReminderUser.profileId,
+  reason: "Explicitly assign reminder fixture before account deactivation.",
+});
+if (inactiveReminderContactAssignment.status !== 201) {
+  throw new Error("Could not assign reminder fixture to the soon-to-be-inactive staff member.");
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
 const inactiveReminderAt = new Date().toISOString();
 await d1(
   "UPDATE staff_profile SET account_status='inactive',deactivated_at=?,account_status_changed_by=?,account_status_changed_branch_id=?,account_status_reason=?,updated_at=? WHERE id=?",
