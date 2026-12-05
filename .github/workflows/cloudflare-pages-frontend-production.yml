@@ -3,6 +3,7 @@
 # Release trigger: include the merged contact-information dark-mode contrast correction.
 # Release trigger: ship the accessible one-time staff credential handoff from PR #286.
 # Release trigger: ship temporary-password recovery fallback from PR #288.
+# Release trigger: expose secure return to staff sign-in during password setup from PR #289.
 name: PCG Missions frontend-only production deploy
 
 on:
