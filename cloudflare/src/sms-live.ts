@@ -334,10 +334,39 @@ export async function getLiveSmsStatus(
   if (env.APP_ENV !== "production") return response(404, { ok: false, error: { code: "SMS_LIVE_DISABLED" } }, requestId, origin);
   const access = await authorizeRequestCapability(request, env, "sms.live.send");
   if (access.state !== "authorized") return authFailure(access.state, requestId, origin);
+  const senderId = env.ARKESEL_SENDER_ID?.trim() ?? "";
+  const apiKey = env.ARKESEL_API_KEY?.trim() ?? "";
+  const senderIdConfigured = /^[A-Za-z0-9 ]{1,11}$/.test(senderId);
+  const apiKeyConfigured = apiKey.length >= 8;
+  let apiKeyAccepted = false;
+  let senderIdApproved = false;
+  if (senderIdConfigured && apiKeyConfigured) {
+    try {
+      const providerResponse = await fetch(
+        `https://sms.arkesel.com/api/v3/sender-ids/${encodeURIComponent(senderId)}/status`,
+        { method: "GET", headers: { "api-key": apiKey, "Accept": "application/json" }, signal: AbortSignal.timeout(8000) },
+      );
+      const parsed: unknown = await providerResponse.json().catch(() => null);
+      const payload = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed as Record<string, unknown> : null;
+      const rawData = payload?.data;
+      const senderData = Array.isArray(rawData) ? rawData[0]
+        : rawData && typeof rawData === "object" ? rawData : null;
+      const senderStatus = senderData && typeof senderData === "object"
+        ? String((senderData as Record<string, unknown>).status ?? (senderData as Record<string, unknown>).approval_status ?? "").toLowerCase()
+        : "";
+      apiKeyAccepted = providerResponse.ok && payload?.status === "success";
+      senderIdApproved = apiKeyAccepted && senderStatus === "approved";
+    } catch {
+      // Readiness remains false when Arkesel cannot confirm the sender ID state.
+    }
+  }
   return response(200, { ok: true, data: {
     live_enabled: env.SMS_LIVE_ENABLED === "true",
-    sender_id_configured: /^[A-Za-z0-9 ]{1,11}$/.test(env.ARKESEL_SENDER_ID?.trim() ?? ""),
-    api_key_configured: (env.ARKESEL_API_KEY?.trim().length ?? 0) >= 8,
+    sender_id_configured: senderIdConfigured,
+    api_key_configured: apiKeyConfigured,
+    api_key_accepted: apiKeyAccepted,
+    sender_id_approved: senderIdApproved,
     callback_secret_configured: (env.ARKESEL_WEBHOOK_SECRET?.trim().length ?? 0) >= 16,
   } }, requestId, origin);
 }
