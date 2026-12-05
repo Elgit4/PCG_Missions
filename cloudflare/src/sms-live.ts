@@ -211,6 +211,32 @@ export async function sendLiveSms(
   if (!contact.phone_e164 || !/^\+233\d{9}$/.test(contact.phone_e164)) return response(409, { ok: false, error: { code: "CONTACT_PHONE_INVALID" } }, requestId, origin);
   if (contact.sms_consent_status !== "opted_in") return response(409, { ok: false, error: { code: "SMS_CONSENT_REQUIRED" } }, requestId, origin);
 
+  // A prior request with an ambiguous provider outcome blocks another attempt
+  // to the same contact for 30 minutes, even if the browser generates a new key.
+  try {
+    const unresolved = await env.DB.prepare(`
+      SELECT 1 FROM sms_live_send_audit request
+      WHERE request.branch_id = ? AND request.contact_id = ?
+        AND request.created_at >= datetime('now', '-30 minutes')
+        AND (
+          (request.event_type = 'send_requested' AND NOT EXISTS (
+            SELECT 1 FROM sms_live_send_audit outcome
+            WHERE outcome.branch_id = request.branch_id
+              AND outcome.actor_profile_id = request.actor_profile_id
+              AND outcome.idempotency_key = request.idempotency_key
+              AND outcome.event_type IN ('send_accepted','send_rejected','send_error')
+          ))
+          OR (request.event_type = 'send_error' AND request.detail_code IN (
+            'provider_timeout_or_unreachable_outcome_unknown','provider_accepted_without_message_id'
+          ))
+        )
+      LIMIT 1
+    `).bind(access.activeBranch.branchId, contactId).first<{ 1: number }>();
+    if (unresolved) return response(409, { ok: false, error: { code: "SMS_PREVIOUS_OUTCOME_UNKNOWN", message: "A recent send to this contact has an unknown provider outcome. Check Arkesel history and wait at least 30 minutes before another attempt." } }, requestId, origin);
+  } catch {
+    return response(503, { ok: false, error: { code: "SMS_SEND_HISTORY_UNAVAILABLE" } }, requestId, origin);
+  }
+
   const now = new Date().toISOString();
   const windowFloor = new Date(Date.now() - WINDOW_MS).toISOString();
   try {
@@ -268,13 +294,17 @@ export async function sendLiveSms(
     : providerPayload?.data && typeof providerPayload.data === "object" ? [providerPayload.data] : [];
   const messageId = items.map((item) => item && typeof item === "object" ? (item as Record<string, unknown>).id : null)
     .find((id): id is string => typeof id === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(id)) ?? null;
-  const accepted = providerResponse.ok && providerPayload?.status === "success" && !!messageId;
+  const providerAccepted = providerResponse.ok && providerPayload?.status === "success";
+  const accepted = providerAccepted && !!messageId;
+  const ambiguousAcceptance = providerAccepted && !messageId;
   const audited = await writeSendAudit(env, {
-    ...baseAudit, eventType: accepted ? "send_accepted" : "send_rejected",
+    ...baseAudit,
+    eventType: accepted ? "send_accepted" : ambiguousAcceptance ? "send_error" : "send_rejected",
     providerMessageId: messageId, providerHttpStatus: providerResponse.status,
-    detailCode: accepted ? "provider_accepted_live" : messageId ? "provider_rejected" : "provider_response_missing_message_id",
+    detailCode: accepted ? "provider_accepted_live" : ambiguousAcceptance ? "provider_accepted_without_message_id" : "provider_rejected",
   });
   if (!audited) return response(503, { ok: false, error: { code: "SMS_LIVE_RESULT_AUDIT_FAILED", message: "Arkesel responded, but the result audit failed. Do not repeat this send until the audit is checked." } }, requestId, origin);
+  if (ambiguousAcceptance) return response(502, { ok: false, error: { code: "SMS_LIVE_OUTCOME_UNKNOWN", message: "Arkesel reported success without a message reference. Check provider history; another send to this contact is temporarily blocked." } }, requestId, origin);
   if (!accepted) return response(502, { ok: false, error: { code: "ARKESEL_LIVE_SEND_REJECTED", message: "Arkesel did not confirm acceptance. Check the provider dashboard before retrying." } }, requestId, origin);
   return response(200, { ok: true, data: { accepted: true, provider: "Arkesel", mode: "live", sender: senderId, provider_message_id: messageId, recipient_masked: baseAudit.recipientMasked, message: "Arkesel accepted the SMS request. Delivery is not confirmed until a signed callback is received." } }, requestId, origin);
 }
