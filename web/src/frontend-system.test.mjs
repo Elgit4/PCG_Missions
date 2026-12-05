@@ -113,6 +113,16 @@ describe("PCG frontend system", () => {
     expect(entry).toContain('import "./workspace-layout-polish.css";');
   });
 
+  it("keeps the dashboard hero calm, flat and aligned to the shared palette", () => {
+    const heroStart = layoutCss.indexOf(".cmi-dashboard-hero {");
+    const heroEnd = layoutCss.indexOf("}", heroStart);
+    const hero = heroStart >= 0 && heroEnd >= 0 ? layoutCss.slice(heroStart, heroEnd) : "";
+    expect(hero).toContain("background: var(--cmi-panel)");
+    expect(hero).toContain("border-left: 4px solid var(--cmi-brand)");
+    expect(hero).not.toContain("gradient(");
+    expect(layoutCss).toContain("background: var(--cmi-panel-soft); color: var(--cmi-brand)");
+  });
+
   it("aligns the overview and retained page layouts without restoring removed modules", () => {
     expect(layoutCss).toContain(".cmi-dashboard-hero {");
     expect(layoutCss).toContain(".cmi-dashboard-metrics {");
