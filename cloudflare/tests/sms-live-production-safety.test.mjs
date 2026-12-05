@@ -1,7 +1,29 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { sendLiveSms, receiveLiveSmsCallback } from "../src/sms-live.ts";
+import { maskRecipient, validMessage, verifySignature, sendLiveSms, receiveLiveSmsCallback } from "../src/sms-live.ts";
+
+
+test("live SMS message validation and recipient masking are bounded", () => {
+  assert.equal(validMessage("A"), true);
+  assert.equal(validMessage("A".repeat(320)), true);
+  assert.equal(validMessage("A".repeat(321)), false);
+  assert.equal(validMessage("bad\\u0000text"), false);
+  assert.equal(maskRecipient("+233241234567"), "+233241••••67");
+});
+
+test("Arkesel webhook signature verification rejects tampering and stale timestamps", async () => {
+  const secret = "unit-test-webhook-secret-which-is-long";
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const payload = JSON.stringify({ sms_id: "msg_123", status: "DELIVERED" });
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const bytes = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(timestamp + "." + payload));
+  const signature = Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  assert.equal(await verifySignature(timestamp, "v1=" + signature, payload, secret), true);
+  assert.equal(await verifySignature(timestamp, "v1=" + signature, payload + " ", secret), false);
+  const stale = String(Math.floor(Date.now() / 1000) - 600);
+  assert.equal(await verifySignature(stale, "v1=" + signature, payload, secret), false);
+});
 
 test("live SMS is fail-closed unless the production feature flag is explicitly enabled", async () => {
   const response = await sendLiveSms(
