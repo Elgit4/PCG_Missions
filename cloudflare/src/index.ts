@@ -2003,7 +2003,6 @@ async function createContact(
 
   const contactId = crypto.randomUUID();
   const captureId = crypto.randomUUID();
-  const assignmentId = crypto.randomUUID();
   const now = new Date().toISOString();
   const digestBytes = new Uint8Array(digestHex.match(/.{2}/g)!.map((pair) => parseInt(pair, 16)));
   try {
@@ -2026,16 +2025,8 @@ async function createContact(
         captureId, contactId, access.activeBranch.branchId, access.staff.userId,
         null, idempotencyKey, digestBytes, now, JSON.stringify(metadata), now,
       ),
-      env.DB.prepare(`
-        INSERT INTO contact_assignment
-          (id, contact_id, branch_id, assignee_user_id, assigned_by, starts_at, reason, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, 'Auto-assigned to the capturing staff member', ?)
-      `).bind(
-        assignmentId, contactId, access.activeBranch.branchId, access.staff.userId,
-        access.staff.userId, now, now,
-      ),
     ]);
-    if (results.some((result) => !result.success) || results.some((result) => (result.meta?.changes ?? 0) < 1)) {
+    if (results.length !== 2 || results.some((result) => !result.success) || results.some((result) => (result.meta?.changes ?? 0) !== 1)) {
       throw new Error("CONTACT_CAPTURE_BATCH_FAILED");
     }
   } catch {
