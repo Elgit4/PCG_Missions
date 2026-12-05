@@ -54,18 +54,29 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
           // has granted permission. The in-app popup remains available without it.
           if ("Notification" in window && Notification.permission === "granted") {
             try {
-              const popup = new Notification("PCG Missions · New contact added", {
+              const notificationOptions = {
                 body: freshContactAlerts.length === 1
                   ? newestAlert.body
                   : `${freshContactAlerts.length} new contacts were added in your branch.`,
                 icon: "/pwa-icon-192.svg",
                 tag: "pcg-contact-created",
-              });
-              popup.onclick = () => {
-                window.focus();
-                onOpenContacts();
-                popup.close();
               };
+              // Prefer the registered service worker's notification API for
+              // installed mobile PWAs; fall back to the page Notification API
+              // for desktop browsers or browsers without showNotification.
+              const registration = "serviceWorker" in navigator
+                ? await navigator.serviceWorker.getRegistration()
+                : undefined;
+              if (registration && "showNotification" in registration) {
+                await registration.showNotification("PCG Missions · New contact added", notificationOptions);
+              } else {
+                const popup = new Notification("PCG Missions · New contact added", notificationOptions);
+                popup.onclick = () => {
+                  window.focus();
+                  onOpenContacts();
+                  popup.close();
+                };
+              }
             } catch {
               // Browser or platform restrictions must not suppress the in-app alert.
             }
