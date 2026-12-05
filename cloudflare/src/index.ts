@@ -2462,7 +2462,7 @@ async function assignContact(
     const results = await env.DB.batch([
       env.DB.prepare(`
         UPDATE contact_assignment
-        SET ends_at = ?, ended_by = ?, reason = ?
+        SET ends_at = ?, ended_by = ?
         WHERE contact_id = ? AND branch_id = ?
           AND starts_at <= ?
           AND (ends_at IS NULL OR ends_at > ?)
@@ -2473,7 +2473,7 @@ async function assignContact(
               AND (${contactPredicate.sql})
           )
       `).bind(
-        transitionAt, access.staff.userId, reason,
+        transitionAt, access.staff.userId,
         contactId, access.activeBranch.branchId, now, transitionAt,
         ...contactPredicate.values,
       ),
