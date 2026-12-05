@@ -185,6 +185,27 @@ export async function sendLiveSms(
   if (!contact.phone_e164 || !/^\+233\d{9}$/.test(contact.phone_e164)) return response(409, { ok: false, error: { code: "CONTACT_PHONE_INVALID" } }, requestId, origin);
   if (contact.sms_consent_status !== "opted_in") return response(409, { ok: false, error: { code: "SMS_CONSENT_REQUIRED" } }, requestId, origin);
 
+  // A shared sender ID means an opt-out follows the phone number across
+  // duplicate contact records and branches. Only the latest recorded decision
+  // for this number can clear that global suppression.
+  try {
+    const latestConsent = await env.DB.prepare(`
+      SELECT event.action
+      FROM contact_sms_consent_event event
+      JOIN contact consent_contact
+        ON consent_contact.id = event.contact_id
+       AND consent_contact.branch_id = event.branch_id
+      WHERE consent_contact.phone_e164 = ?
+      ORDER BY event.created_at DESC, event.id DESC
+      LIMIT 1
+    `).bind(contact.phone_e164).first<{ action: "opted_in" | "opted_out" }>();
+    if (latestConsent?.action !== "opted_in") {
+      return response(409, { ok: false, error: { code: latestConsent?.action === "opted_out" ? "SMS_RECIPIENT_SUPPRESSED" : "SMS_CONSENT_EVIDENCE_REQUIRED" } }, requestId, origin);
+    }
+  } catch {
+    return response(503, { ok: false, error: { code: "SMS_CONSENT_LOOKUP_FAILED" } }, requestId, origin);
+  }
+
   // Enforce sender approval in the send handler itself; the UI readiness check
   // is informative only and must never be the security boundary.
   try {
