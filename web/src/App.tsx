@@ -418,6 +418,7 @@ function StaffApp() {
       onRetryWorkspace={workspaceRetryAvailable ? handleRetryWorkspace : undefined}
       onRequestReset={handleResetRequest}
       onSetPassword={handleSetPassword}
+      onSignOut={signOut}
       onTestConnection={handleConnectionTest}
     />
   );
