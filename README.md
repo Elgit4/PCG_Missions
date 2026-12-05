@@ -51,11 +51,15 @@ Supabase Auth, Supabase Edge Functions, Supabase PostgreSQL and Vercel are not p
 
 ## Release and environment status
 
-The latest read-only Cloudflare D1 check on 29 November 2026 found production at schema 45 and the isolated preview at schema 51. Preview's migration ledger contains Arkesel sandbox migrations 0050 and 0051 from PR #217. PR #218 now carries those exact migration files and moves owner-directed capability retirement to migration 0052, preserving one consistent migration sequence. Schema 52 remains a source candidate until preview deployment; production remains untouched.
+**Production release verified 5 December 2026:** guarded workflow [#47527896901](https://github.com/Elgit4/PCG_Missions/actions/runs/47527896901) completed successfully. The run passed the production Admin/Pastor and staff-roster preflight, isolated schema-53 six-role authenticated API/browser acceptance, Time Travel restore verification, temporary rehearsal database cleanup, production-data clone/recovery rehearsal, forward-only production migrations, Worker deployment, Pages deployment and direct production endpoint checks.
 
-PR #218 — [Product-scope simplification](https://github.com/Elgit4/PCG_Missions/pull/218) — is a draft review branch. Its changes are source-only until reviewed, merged under the repository's release controls, migrated and deployed. CI success does not by itself certify authenticated browser acceptance or production readiness.
+- Production D1 is schema 53 with the matching migration ledger in the EU region.
+- Production Worker and Pages endpoints report healthy; anonymous staff API access is rejected and the same-origin Better Auth session endpoint responds as expected.
+- The 15-minute follow-up reminder Cron is registered.
+- Production staff identities were preserved; the production-data clone was isolated and deleted after successful verification.
+- SMS, email and push dispatch remain disabled. The Arkesel consent-gated foundation is under separate review and must not be treated as permission to send live messages.
 
-No production migration, Worker/Pages deployment, destructive data deletion, credential rotation or live SMS is authorised by this scope cleanup.
+The release workflow is the source of truth for deployment evidence. CI success alone is not a production deployment; the complete guarded workflow and its endpoint checks must pass.
 
 ## SMS safety
 
