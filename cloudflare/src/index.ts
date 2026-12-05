@@ -1660,6 +1660,8 @@ async function listContacts(
   if (!readScope) return json(403, { ok: false, error: { code: "CAPABILITY_DENIED" } }, requestId, origin);
   const detailScope = bestScope(grants.filter((g) => g.code === "contacts.contact_details.read").map((g) => g.scopeMode));
   const privateScope = bestScope(grants.filter((g) => g.code === "contacts.private_fields.read").map((g) => g.scopeMode));
+  const canReadStaffAssignments = grants.some((grant) => grant.code === "staff.directory.read");
+  const canReadTeamAssignments = grants.some((grant) => grant.code === "team.read");
   const now = new Date().toISOString();
   const readPredicate = contactScopePredicate(readScope, "c", context.staff.userId, context.activeBranch.branchId, now);
   const detailPredicate = contactScopePredicate(detailScope, "c", context.staff.userId, context.activeBranch.branchId, now);
@@ -1702,8 +1704,25 @@ async function listContacts(
            CASE WHEN ? = 1 AND (${detailPredicate.sql}) THEN c.email_normalized ELSE NULL END AS email_normalized,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.age_range ELSE NULL END AS age_range,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.preferred_language ELSE NULL END AS preferred_language,
-           c.contact_status, c.created_at, c.updated_at
+           c.contact_status, c.created_at, c.updated_at,
+           current_ca.assignee_user_id AS assignment_assignee_user_id,
+           current_ca.team_id AS assignment_team_id,
+           current_ca.starts_at AS assignment_starts_at,
+           assigned_staff.full_name AS assignment_assignee_name,
+           assigned_staff.account_status AS assignment_assignee_status,
+           assigned_team.name AS assignment_team_name
     FROM contact c
+    LEFT JOIN contact_assignment current_ca
+      ON current_ca.id = (
+        SELECT ca.id FROM contact_assignment ca
+        WHERE ca.contact_id = c.id AND ca.branch_id = c.branch_id
+          AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+        ORDER BY ca.starts_at DESC, ca.created_at DESC LIMIT 1
+      )
+    LEFT JOIN staff_profile assigned_staff
+      ON assigned_staff.auth_user_id = current_ca.assignee_user_id
+    LEFT JOIN team assigned_team
+      ON assigned_team.id = current_ca.team_id AND assigned_team.branch_id = c.branch_id
     WHERE c.branch_id = ?
       AND ${statusPredicate}
       AND (
@@ -1723,6 +1742,7 @@ async function listContacts(
     detailScope ? 1 : 0, ...detailPredicate.values,
     privateScope ? 1 : 0, ...privatePredicate.values,
     privateScope ? 1 : 0, ...privatePredicate.values,
+    now, now,
     context.activeBranch.branchId,
     ...(status === "all" ? [] : [status]),
     searchPattern, searchPattern, searchPattern, searchPattern,
@@ -1736,8 +1756,28 @@ async function listContacts(
     phone_e164: string | null; phone_display: string | null; email_normalized: string | null;
     age_range: string | null; preferred_language: string | null;
     contact_status: string; created_at: string; updated_at: string;
+    assignment_assignee_user_id: string | null; assignment_team_id: string | null;
+    assignment_starts_at: string | null; assignment_assignee_name: string | null;
+    assignment_assignee_status: string | null; assignment_team_name: string | null;
   }>();
-  return json(200, { ok: true, data: rows.results ?? [] }, requestId, origin);
+  const contacts = (rows.results ?? []).map((row) => {
+    const assignedToMe = !!row.assignment_assignee_user_id && row.assignment_assignee_user_id === context.staff.userId;
+    const isTeamAssignment = !!row.assignment_team_id;
+    const assignmentLabel = !row.assignment_starts_at ? "Unassigned" : isTeamAssignment
+      ? (canReadTeamAssignments ? row.assignment_team_name || "Assigned team" : "Assigned team")
+      : assignedToMe ? "You"
+      : canReadStaffAssignments
+        ? (row.assignment_assignee_status === "active" ? row.assignment_assignee_name || "Assigned staff member" : "Inactive staff member")
+        : "Assigned staff member";
+    const { assignment_assignee_user_id: _assigneeUserId, assignment_team_id: _teamId,
+      assignment_starts_at: assignmentStartsAt, assignment_assignee_name: _assigneeName,
+      assignment_assignee_status: _assigneeStatus, assignment_team_name: _teamName, ...contact } = row;
+    return { ...contact, current_assignment: assignmentStartsAt ? {
+      assignee_type: isTeamAssignment ? "team" as const : "staff" as const,
+      label: assignmentLabel, starts_at: assignmentStartsAt, assigned_to_me: assignedToMe,
+    } : null };
+  });
+  return json(200, { ok: true, data: contacts }, requestId, origin);
 }
 
 async function createContact(
