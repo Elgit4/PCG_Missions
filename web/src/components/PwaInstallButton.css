@@ -1,5 +1,5 @@
 .pcg-pwa-install{position:relative;display:inline-flex;align-items:center}
-.pcg-pwa-install-trigger{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 13px;border:1px solid var(--cmi-border,#d7e0e9);border-radius:11px;background:var(--cmi-surface,#fff);color:var(--cmi-text,#243447);font:600 13px/1 inherit;cursor:pointer;transition:background .16s ease,border-color .16s ease,transform .16s ease}
+.pcg-pwa-install-trigger{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 13px;border:1px solid var(--cmi-border,#d7e0e9);border-radius:11px;background:var(--cmi-surface,#fff);color:var(--cmi-text,#243447);font-family:inherit;font-size:13px;line-height:1;font-weight:600;cursor:pointer;transition:background .16s ease,border-color .16s ease,transform .16s ease}
 .pcg-pwa-install-trigger:hover{background:var(--cmi-surface-muted,#f3f6f9);border-color:var(--cmi-accent,#4778a8)}
 .pcg-pwa-install-trigger:focus-visible,.pcg-pwa-install-close:focus-visible{outline:3px solid color-mix(in srgb,var(--cmi-accent,#4778a8) 40%,transparent);outline-offset:2px}
 .pcg-pwa-install-backdrop{position:fixed;inset:0;z-index:500;display:grid;place-items:center;padding:20px;background:rgba(12,22,34,.48)}
