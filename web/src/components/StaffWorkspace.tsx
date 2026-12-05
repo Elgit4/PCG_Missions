@@ -1258,7 +1258,6 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
               tasks={tasks}
               assignmentProgress={assignmentProgress}
               canViewAssignmentProgress={canViewAssignmentProgress && canReadContacts && canReadTasks && canReadStaffDirectory}
-              contactsHasMore={contactsHasMore}
               tasksHasMore={tasksHasMore}
               canReadContacts={canReadContacts}
               canCreateContacts={canCreateContacts}
