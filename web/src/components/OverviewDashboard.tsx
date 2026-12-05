@@ -8,13 +8,11 @@ interface OverviewDashboardProps {
   staffName: string;
   branchTimeZone: string;
   contacts: ContactRecord[];
-  contactsTotal: number;
   recentContacts: ContactRecord[];
   recentContactsTotal: number;
   tasks: FollowUpTask[];
   assignmentProgress: ContactAssignmentSummary[];
   canViewAssignmentProgress: boolean;
-  contactsHasMore: boolean;
   tasksHasMore: boolean;
   canReadContacts: boolean;
   canCreateContacts: boolean;
@@ -84,7 +82,7 @@ function todayInTimeZone(timeZone: string): string {
 }
 
 export function OverviewDashboard({
-  staffName, branchTimeZone, contacts, contactsTotal, recentContacts, recentContactsTotal, tasks, assignmentProgress, canViewAssignmentProgress, contactsHasMore, tasksHasMore,
+  staffName, branchTimeZone, contacts, recentContacts, recentContactsTotal, tasks, assignmentProgress, canViewAssignmentProgress, tasksHasMore,
   canReadContacts, canCreateContacts, canReadTasks, canCreateTasks,
   canReadStaffDirectory, canManagePasswordResets, canAccessTeams,
   onOpenContacts, onCreateContact, onOpenFollowUp, onCreateTask,
