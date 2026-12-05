@@ -666,6 +666,11 @@ if (registrarAssignmentView.status !== 200 || !capturedContactInAdminView ||
     capturedContactInAdminView.current_assignment !== null) {
   throw new Error("Legacy automatic capture assignment was still reported as an active assignment.");
 }
+const assignmentSummaryView = await api(adminCookie, "/api/v1/contacts/assignment-summary");
+const unassignedAssignmentSummary = assignmentSummaryView.payload?.data?.find((row) => row.assignee_type === "unassigned");
+if (assignmentSummaryView.status !== 200 || !unassignedAssignmentSummary || unassignedAssignmentSummary.contact_count < 1) {
+  throw new Error("Assignment summary did not include the legacy automatic capture as unassigned.");
+}
 const unassignedContactRead = await api(workerCookie, "/api/v1/contacts/" + contactId);
 if (![403, 404].includes(unassignedContactRead.status)) {
   throw new Error("Contact creator received record access before an explicit assignment.");
