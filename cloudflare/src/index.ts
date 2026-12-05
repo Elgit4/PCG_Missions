@@ -1595,6 +1595,7 @@ function contactScopePredicate(
       WHERE ca.contact_id = ${alias}.id
         AND ca.branch_id = ${alias}.branch_id
         AND ca.assignee_user_id = ?
+        AND ca.reason <> 'Auto-assigned to the capturing staff member'
         AND ca.starts_at <= ?
         AND (ca.ends_at IS NULL OR ca.ends_at > ?)
     )`,
