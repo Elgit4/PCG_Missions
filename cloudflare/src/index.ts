@@ -1705,6 +1705,7 @@ async function listContacts(
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.age_range ELSE NULL END AS age_range,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.preferred_language ELSE NULL END AS preferred_language,
            c.contact_status, c.created_at, c.updated_at,
+           COUNT(*) OVER() AS scoped_total,
            current_ca.assignee_user_id AS assignment_assignee_user_id,
            current_ca.team_id AS assignment_team_id,
            current_ca.starts_at AS assignment_starts_at,
@@ -1755,11 +1756,12 @@ async function listContacts(
     id: string; branch_id: string; first_name: string; last_name: string | null; preferred_name: string | null;
     phone_e164: string | null; phone_display: string | null; email_normalized: string | null;
     age_range: string | null; preferred_language: string | null;
-    contact_status: string; created_at: string; updated_at: string;
+    contact_status: string; created_at: string; updated_at: string; scoped_total: number;
     assignment_assignee_user_id: string | null; assignment_team_id: string | null;
     assignment_starts_at: string | null; assignment_assignee_name: string | null;
     assignment_assignee_status: string | null; assignment_team_name: string | null;
   }>();
+  const total = rows.results?.[0]?.scoped_total ?? 0;
   const contacts = (rows.results ?? []).map((row) => {
     const assignedToMe = !!row.assignment_assignee_user_id && row.assignment_assignee_user_id === context.staff.userId;
     const isTeamAssignment = !!row.assignment_team_id;
@@ -1769,15 +1771,22 @@ async function listContacts(
       : canReadStaffAssignments
         ? (row.assignment_assignee_status === "active" ? row.assignment_assignee_name || "Assigned staff member" : "Inactive staff member")
         : "Assigned staff member";
-    const { assignment_assignee_user_id: _assigneeUserId, assignment_team_id: _teamId,
-      assignment_starts_at: assignmentStartsAt, assignment_assignee_name: _assigneeName,
-      assignment_assignee_status: _assigneeStatus, assignment_team_name: _teamName, ...contact } = row;
+    const { scoped_total: scopedTotal, assignment_assignee_user_id, assignment_team_id,
+      assignment_starts_at, assignment_assignee_name, assignment_assignee_status,
+      assignment_team_name, ...contact } = row;
+    void scopedTotal;
+    void assignment_assignee_user_id;
+    void assignment_team_id;
+    void assignment_assignee_name;
+    void assignment_assignee_status;
+    void assignment_team_name;
+    const assignmentStartsAt = assignment_starts_at;
     return { ...contact, current_assignment: assignmentStartsAt ? {
       assignee_type: isTeamAssignment ? "team" as const : "staff" as const,
       label: assignmentLabel, starts_at: assignmentStartsAt, assigned_to_me: assignedToMe,
     } : null };
   });
-  return json(200, { ok: true, data: contacts }, requestId, origin);
+  return json(200, { ok: true, data: contacts, total }, requestId, origin);
 }
 
 async function createContact(
