@@ -65,6 +65,8 @@ export async function processDueFollowupReminders(
         WHERE ca.contact_id = ft.contact_id
           AND ca.branch_id = ft.branch_id
           AND ca.assignee_user_id = ft.assignee_user_id
+          AND ca.reason <> 'Auto-assigned to the capturing staff member'
+
           AND NOT EXISTS (
             SELECT 1 FROM contact_assignment_audit caa
             WHERE caa.assignment_id = ca.id
@@ -126,6 +128,8 @@ export async function processDueFollowupReminders(
             WHERE ca.contact_id = ft.contact_id
               AND ca.branch_id = ft.branch_id
               AND ca.assignee_user_id = ft.assignee_user_id
+              AND ca.reason <> 'Auto-assigned to the capturing staff member'
+
               AND NOT EXISTS (
             SELECT 1 FROM contact_assignment_audit caa
             WHERE caa.assignment_id = ca.id
