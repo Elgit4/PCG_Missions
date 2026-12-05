@@ -116,14 +116,14 @@ export function StaffLogin({
   ];
   const passwordStrength = passwordChecks.filter((check) => check.valid).length;
   const title = view === "sign-in"
-    ? "Sign in"
+    ? "Welcome back"
     : view === "forgot-password"
     ? "Reset your password"
     : view === "recovery"
     ? "Choose a new password"
     : "Set your private password";
   const description = view === "sign-in"
-    ? "Use your staff account to continue."
+    ? "Sign in securely to your staff workspace."
     : view === "forgot-password"
     ? "An authorised Admin/Pastor reviews your request before a temporary password is issued."
     : view === "recovery"
@@ -185,7 +185,7 @@ export function StaffLogin({
   );
 
   return (
-    <main className="pcg-auth" data-testid="staff-login-page-simple" aria-label="SECURE STAFF PORTAL">
+    <main className="pcg-auth" data-testid="staff-login-page-simple" aria-label="Secure staff portal">
       <div className="pcg-auth-toolbar">{installAction}{themeToggle}</div>
       <div className="pcg-auth-center">
         <section className="pcg-auth-card" aria-labelledby="staff-login-title">
