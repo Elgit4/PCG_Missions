@@ -4435,3 +4435,88 @@ html, body, #root { max-width: 100%; overflow-x: clip; }
 }
 
 /* Production Pages release trigger: balanced staff login restored in PR #236. */
+
+
+/* Admin/Pastor contact ownership and follow-up progress summary. */
+.cmi-dashboard-assignment-progress {
+  margin-top: 18px;
+  padding: 22px;
+  border: 1px solid var(--cmi-border, #e4e8ed);
+  border-radius: 16px;
+  background: var(--cmi-surface, #fff);
+}
+.cmi-dashboard-assignment-progress > .cmi-dashboard-section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.cmi-dashboard-assignment-progress .cmi-dashboard-section-heading h3 {
+  margin: 3px 0 5px;
+}
+.cmi-dashboard-assignment-progress .cmi-dashboard-section-heading p:last-child {
+  margin: 0;
+  color: var(--cmi-muted, #64748b);
+  font-size: 13px;
+}
+.cmi-dashboard-assignment-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.cmi-dashboard-assignment-card {
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid var(--cmi-border, #e4e8ed);
+  border-radius: 12px;
+  background: var(--cmi-card, #fafbfc);
+}
+.cmi-dashboard-assignment-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 15px;
+}
+.cmi-dashboard-assignment-heading strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.cmi-dashboard-assignment-heading span {
+  flex: 0 0 auto;
+  color: var(--cmi-muted, #64748b);
+  font-size: 11px;
+}
+.cmi-dashboard-assignment-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.cmi-dashboard-assignment-stats > span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cmi-dashboard-assignment-stats strong {
+  font-size: 20px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.cmi-dashboard-assignment-stats small {
+  color: var(--cmi-muted, #64748b);
+  font-size: 10px;
+}
+.cmi-dashboard-assignment-stats .is-alert strong,
+.cmi-dashboard-assignment-stats .is-alert small {
+  color: #b54747;
+}
+@media (max-width: 760px) {
+  .cmi-dashboard-assignment-progress { padding: 16px; }
+  .cmi-dashboard-assignment-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 420px) {
+  .cmi-dashboard-assignment-grid { grid-template-columns: 1fr; }
+}
