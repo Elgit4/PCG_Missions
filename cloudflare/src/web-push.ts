@@ -1,6 +1,12 @@
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+
 export interface PushSubscriptionRow {
   id: string;
   endpoint: string;
@@ -91,18 +97,18 @@ async function encryptPrivateJwk(privateJwk: JsonWebKey, secret: string): Promis
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const clear = encoder.encode(JSON.stringify(privateJwk));
   const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv, tagLength: 128 },
+    { name: "AES-GCM", iv: toArrayBuffer(iv), tagLength: 128 },
     await encryptionKey(secret),
-    clear,
+    toArrayBuffer(clear),
   );
   return { ciphertext: encodeBase64Url(new Uint8Array(ciphertext)), iv: encodeBase64Url(iv) };
 }
 
 async function decryptPrivateJwk(row: VapidKeyRow, secret: string): Promise<JsonWebKey> {
   const clear = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: decodeBase64Url(row.iv), tagLength: 128 },
+    { name: "AES-GCM", iv: toArrayBuffer(decodeBase64Url(row.iv)), tagLength: 128 },
     await encryptionKey(secret),
-    decodeBase64Url(row.private_key_ciphertext),
+    toArrayBuffer(decodeBase64Url(row.private_key_ciphertext)),
   );
   const parsed: unknown = JSON.parse(decoder.decode(clear));
   if (!parsed || typeof parsed !== "object" || !("d" in parsed) || typeof parsed.d !== "string") {
@@ -156,12 +162,12 @@ export async function ensureWebPushVapidKeys(
 async function hmac(keyBytes: Uint8Array, value: Uint8Array): Promise<Uint8Array> {
   const key = await crypto.subtle.importKey(
     "raw",
-    keyBytes,
+    toArrayBuffer(keyBytes),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"],
   );
-  return new Uint8Array(await crypto.subtle.sign("HMAC", key, value));
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, toArrayBuffer(value)));
 }
 
 async function hkdfExtract(salt: Uint8Array, inputKeyMaterial: Uint8Array): Promise<Uint8Array> {
@@ -182,7 +188,7 @@ async function hkdfExpand(
     input.set(previous, 0);
     input.set(info, previous.length);
     input[input.length - 1] = counter;
-    previous = await hmac(pseudoRandomKey, input);
+    previous = new Uint8Array(await hmac(pseudoRandomKey, input));
     blocks.push(previous);
     generated += previous.length;
     counter += 1;
@@ -220,7 +226,7 @@ export async function encryptWebPushPayload(
 
   const userPublicKey = await crypto.subtle.importKey(
     "raw",
-    userPublicBytes,
+    toArrayBuffer(userPublicBytes),
     { name: "ECDH", namedCurve: "P-256" },
     false,
     [],
@@ -249,11 +255,11 @@ export async function encryptWebPushPayload(
   const contentKey = await hkdfExpand(contentPrk, encoder.encode("Content-Encoding: aes128gcm\0"), 16);
   const nonce = await hkdfExpand(contentPrk, encoder.encode("Content-Encoding: nonce\0"), 12);
   const clear = concatBytes(encoder.encode(JSON.stringify(payload)), new Uint8Array([2]));
-  const aesKey = await crypto.subtle.importKey("raw", contentKey, "AES-GCM", false, ["encrypt"]);
+  const aesKey = await crypto.subtle.importKey("raw", toArrayBuffer(contentKey), "AES-GCM", false, ["encrypt"]);
   const encrypted = new Uint8Array(await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv: nonce, tagLength: 128 },
+    { name: "AES-GCM", iv: toArrayBuffer(nonce), tagLength: 128 },
     aesKey,
-    clear,
+    toArrayBuffer(clear),
   ));
 
   const header = new Uint8Array(21 + serverPublicBytes.length);
