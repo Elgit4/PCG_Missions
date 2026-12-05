@@ -26,6 +26,7 @@ const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim(
 export function StaffLogin({
   view,
   themeToggle,
+  installAction,
   configurationError = "",
   error = "",
   notice = "",
