@@ -3,6 +3,7 @@ import { Bell, BellRing, CheckCheck, Circle, LoaderCircle, X } from "lucide-reac
 import { CmiApiError, type CmiApiClient, type StaffNotificationRecord } from "../lib/cmi-api";
 
 type Target = StaffNotificationRecord["target_type"];
+type PushState = "checking" | "off" | "enabled" | "denied" | "unsupported" | "working";
 interface Props {
   api: CmiApiClient;
   branchId: string;
@@ -19,6 +20,11 @@ function relativeTime(value: string) {
   if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
 }
+function decodeApplicationServerKey(value: string): Uint8Array {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
 export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenContacts, onSessionExpired }: Props) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<StaffNotificationRecord[]>([]);
@@ -27,6 +33,8 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
   const [savingId, setSavingId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [liveAlert, setLiveAlert] = useState<StaffNotificationRecord | null>(null);
+  const [pushState, setPushState] = useState<PushState>("checking");
+  const [pushError, setPushError] = useState("");
   const seenNotificationIds = useRef<Set<string>>(new Set());
   const notificationsPrimed = useRef(false);
   const requestVersion = useRef(0);
@@ -79,6 +87,8 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
     setError("");
     setLoading(false);
     setSavingId(null);
+    setPushError("");
+    setPushState("checking");
   }, [branchId]);
 
   useEffect(() => {
@@ -90,10 +100,96 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
   }, [load]);
 
   useEffect(() => {
+    if (!branchId) return;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+      setPushState("unsupported");
+      return;
+    }
+    let active = true;
+    const permission = Notification.permission;
+    if (permission === "denied") setPushState("denied");
+    navigator.serviceWorker.getRegistration().then(async (registration) => {
+      if (!registration) {
+        if (active) setPushState("unsupported");
+        return;
+      }
+      const subscription = await registration.pushManager.getSubscription();
+      if (!active) return;
+      setPushState(subscription ? "enabled" : permission === "denied" ? "denied" : "off");
+    }).catch(() => {
+      if (active) setPushState("unsupported");
+    });
+    return () => { active = false; };
+  }, [branchId]);
+
+  useEffect(() => {
     if (!liveAlert) return;
     const timer = window.setTimeout(() => setLiveAlert(null), 9000);
     return () => window.clearTimeout(timer);
   }, [liveAlert]);
+
+  const enablePush = async () => {
+    if (!branchId || pushState === "working") return;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+      setPushState("unsupported");
+      return;
+    }
+    setPushState("working");
+    setPushError("");
+    try {
+      let permission = Notification.permission;
+      if (permission === "default") permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        setPushState(permission === "denied" ? "denied" : "off");
+        setPushError(permission === "denied"
+          ? "Notifications are blocked for this site. Allow them in your browser's site settings."
+          : "Allow notifications to enable alerts on this device.");
+        return;
+      }
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (!registration) throw new Error("Open the installed PCG Missions app in a supported browser before enabling alerts.");
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        const publicKey = await api.getStaffPushPublicKey(branchId);
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: decodeApplicationServerKey(publicKey.data.public_key) as BufferSource,
+        });
+      }
+      const json = subscription.toJSON();
+      if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) {
+        throw new Error("The browser returned an incomplete push subscription.");
+      }
+      await api.saveStaffPushSubscription(branchId, {
+        endpoint: json.endpoint,
+        keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+      });
+      setPushState("enabled");
+    } catch (cause) {
+      if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired();
+      else setPushError(cause instanceof Error ? cause.message : "Could not enable alerts on this device.");
+      setPushState("off");
+    }
+  };
+
+  const disablePush = async () => {
+    if (!branchId || pushState === "working") return;
+    setPushState("working");
+    setPushError("");
+    try {
+      const registration = await navigator.serviceWorker.getRegistration();
+      const subscription = registration ? await registration.pushManager.getSubscription() : null;
+      if (subscription) {
+        await api.removeStaffPushSubscription(branchId, subscription.endpoint);
+        await subscription.unsubscribe();
+      }
+      setPushState("off");
+    } catch (cause) {
+      if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired();
+      else setPushError("Could not turn off alerts on this device. Please try again.");
+      setPushState("enabled");
+    }
+  };
 
   const markAll = async () => {
     if (!unread || savingId) return;
@@ -147,12 +243,11 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
         <div className="cmi-live-notification" role="status" aria-live="polite">
           <button type="button" className="cmi-live-notification-open" onClick={() => {
             setLiveAlert(null);
-            setOpen(false);
-            onOpenContacts();
+            void activate(liveAlert);
           }}>
             <span className="cmi-live-notification-icon"><BellRing size={18} /></span>
             <span className="cmi-live-notification-copy">
-              <strong>New contact added</strong>
+              <strong>{liveAlert.title}</strong>
               <span>{liveAlert.body}</span>
               <small>{relativeTime(liveAlert.created_at)}</small>
             </span>
@@ -171,6 +266,25 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
                 {savingId === "all" ? <LoaderCircle size={16} className="is-spinning" /> : <CheckCheck size={17} />}
               </button>
             </header>
+            <div className="cmi-push-preferences">
+              <div>
+                <strong>Desktop and mobile alerts</strong>
+                <small>
+                  {pushState === "enabled" ? "Alerts are enabled on this device."
+                    : pushState === "denied" ? "Notifications are blocked in browser settings."
+                      : pushState === "unsupported" ? "This browser cannot receive web push alerts."
+                        : "Enable alerts on each phone or computer you use. iPhone and iPad require PCG Missions on the Home Screen."}
+                </small>
+                {pushError && <small className="cmi-push-error" role="alert">{pushError}</small>}
+              </div>
+              {pushState === "enabled" ? (
+                <button type="button" onClick={() => void disablePush()} disabled={pushState === "working"}>Turn off</button>
+              ) : pushState === "off" ? (
+                <button type="button" onClick={() => void enablePush()} disabled={pushState === "working"}>Enable</button>
+              ) : pushState === "working" || pushState === "checking" ? (
+                <button type="button" disabled><LoaderCircle size={15} className="is-spinning" /> {pushState === "checking" ? "Checking" : "Saving"}</button>
+              ) : null}
+            </div>
             {error && <p className="cmi-notification-error" role="alert">{error}</p>}
             {loading ? <div className="cmi-notification-empty" role="status">Loading notifications…</div> :
               items.length === 0 ? <div className="cmi-notification-empty">No notifications yet. Updates about your assigned work will appear here.</div> :
