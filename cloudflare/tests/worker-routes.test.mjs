@@ -2156,12 +2156,12 @@ test("Arkesel callback acknowledges and ignores valid unknown message IDs", asyn
   assert.equal(callbackWrites, 0);
 });
 
-test("Arkesel callback endpoint is disabled in production", async () => {
+test("Arkesel production callback fails closed without a webhook secret", async () => {
   const fixture = authorizedDirectoryEnv("admin_pastor", [["sms.sandbox.test", "branch"]]);
   fixture.env.APP_ENV = "production";
   const response = await worker.fetch(await signedArkeselCallbackRequest(), fixture.env);
-  assert.equal(response.status, 404);
-  assert.equal((await response.json()).error.code, "SMS_CALLBACK_DISABLED");
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error.code, "SMS_CALLBACK_NOT_CONFIGURED");
 });
 
 test("SMS sandbox denies roles without the sandbox capability before calling Arkesel", async (t) => {
