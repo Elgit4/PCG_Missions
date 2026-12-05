@@ -50,12 +50,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
 
-    def test_full_migration_chain_reaches_schema_53(self):
+    def test_full_migration_chain_reaches_schema_54(self):
         self.assertEqual(
             self.db.execute(
                 "SELECT schema_version, environment FROM app_meta WHERE id = 1"
             ).fetchone(),
-            (53, "non-production"),
+            (54, "non-production"),
         )
         self.assertEqual(
             self.role_codes(),
@@ -863,7 +863,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertTrue(all(count > 0 for count in actual_counts.values()))
         self.assertEqual(
             self.db.execute("SELECT COUNT(*) FROM capability WHERE is_active = 1").fetchone()[0],
-            71,
+            73,
         )
 
         admin = self.grants("admin_pastor")
@@ -1295,7 +1295,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            53,
+            54,
         )
 
     def test_worker_authorization_query_enforces_team_leader_membership_for_directory_read(self):
