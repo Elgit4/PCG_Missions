@@ -11,10 +11,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: pcg-missions-d1-restore-rehearsal-v3
-  # A newer PR revision may supersede an obsolete PR rehearsal. Production and
-  # migration-branch rehearsals are never cancelled; the scratch D1 cleanup runs
-  # with always() so a superseded rehearsal still removes its temporary database.
+  # Isolate rehearsals by PR/ref: a new feature PR must not cancel another
+  # PR's in-flight restore and authenticated acceptance. A newer commit on the
+  # same PR may still supersede its own obsolete rehearsal.
+  group: pcg-missions-d1-restore-rehearsal-v3-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

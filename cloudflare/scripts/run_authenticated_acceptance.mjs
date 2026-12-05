@@ -157,21 +157,52 @@ async function signIn(identity, label, rememberMe = false) {
 }
 
 async function api(cookie, path, method = "GET", body = undefined, idempotencyKey = undefined, selectedBranchId = branchId) {
-  const response = await fetchWithTimeout(`${workerUrl}${path}`, {
-    method,
-    headers: {
-      origin,
-      cookie,
-      "x-branch-id": selectedBranchId,
-      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  const text = await response.text();
-  let payload;
-  try { payload = text ? JSON.parse(text) : {}; } catch { payload = { raw: text }; }
-  return { status: response.status, payload };
+  const verb = String(method).toUpperCase();
+  const safePath = path.replace(
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+    ":id",
+  );
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    let response;
+    try {
+      response = await fetchWithTimeout(`${workerUrl}${path}`, {
+        method: verb,
+        headers: {
+          origin,
+          cookie,
+          "x-branch-id": selectedBranchId,
+          ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    } catch (error) {
+      // Only retry read-only requests. Never replay a mutation whose outcome may
+      // be unknown after a transport failure.
+      const retryableTransportFailure = verb === "GET" &&
+        error instanceof Error &&
+        ["TypeError", "TimeoutError", "AbortError"].includes(error.name);
+      if (!retryableTransportFailure || attempt === 2) throw error;
+      const delayMs = 300 * (attempt + 1);
+      console.warn("ACCEPTANCE_TRANSIENT_GET_RETRY", safePath, "attempt=" + (attempt + 1), "delay_ms=" + delayMs);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      continue;
+    }
+    const text = await response.text();
+    let payload;
+    try { payload = text ? JSON.parse(text) : {}; } catch { payload = { raw: text }; }
+    const transientD1ReadFailure = verb === "GET" &&
+      response.status === 500 &&
+      /D1_ERROR[\s\S]{0,240}Network connection lost|Network connection lost[\s\S]{0,240}D1_ERROR/i.test(text);
+    if (transientD1ReadFailure && attempt < 2) {
+      const delayMs = 300 * (attempt + 1);
+      console.warn("ACCEPTANCE_TRANSIENT_D1_READ_RETRY", safePath, "attempt=" + (attempt + 1), "delay_ms=" + delayMs);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      continue;
+    }
+    return { status: response.status, payload };
+  }
+  throw new Error("Read-only acceptance request exceeded its retry limit.");
 }
 
 const now = new Date();
