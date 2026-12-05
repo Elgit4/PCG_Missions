@@ -11,7 +11,7 @@ function withReference(message: string, requestId: string | null): string {
 export function formatApplicationError(error: unknown, fallback = "We couldn't complete that action. Please try again."): string {
   if (error instanceof AuthClientError) {
     if (error.status === 0) return "We couldn't connect to the secure sign-in service. Check your internet connection and try again.";
-    if (error.status === 400 || error.status === 401) return "The email address or password isn't correct. Check your details and try again.";
+    if (error.status === 400 || error.status === 401) return "The email address or password isn't correct. Check your details and try again. If this is a temporary password you cannot use, choose Forgot password? to request an administrator-approved replacement.";
     if (error.status === 403) return "Your account can't complete this sign-in action. Contact an authorised church administrator.";
     if (error.status === 429) return "Too many sign-in attempts were made. Wait a few minutes before trying again.";
     if (error.status >= 500) return "The secure sign-in service is temporarily unavailable. Please try again shortly.";
