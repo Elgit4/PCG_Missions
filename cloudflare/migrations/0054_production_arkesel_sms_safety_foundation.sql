@@ -5,7 +5,7 @@
 ALTER TABLE contact ADD COLUMN sms_consent_status TEXT NOT NULL DEFAULT 'unknown'
   CHECK (sms_consent_status IN ('unknown','opted_in','opted_out'));
 ALTER TABLE contact ADD COLUMN sms_consent_source TEXT
-  CHECK (sms_consent_source IS NULL OR sms_consent_source IN ('verbal','written','digital','import_verified'));
+  CHECK (sms_consent_source IS NULL OR sms_consent_source IN ('verbal','written','digital','import_verified','contact_request'));
 ALTER TABLE contact ADD COLUMN sms_consent_at TEXT;
 ALTER TABLE contact ADD COLUMN sms_consent_captured_by TEXT REFERENCES staff_profile(id) ON DELETE RESTRICT;
 
