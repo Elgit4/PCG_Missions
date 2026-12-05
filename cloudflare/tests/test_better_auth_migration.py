@@ -64,6 +64,15 @@ class BetterAuthMigrationTests(unittest.TestCase):
             0,
             "The migration must not grant the sandbox test capability in production.",
         )
+        for capability in ("sms.live.send", "sms.consent.manage"):
+            grants = db.execute(
+                """SELECT r.code FROM role_capability rc
+                   JOIN role r ON r.id=rc.role_id
+                   JOIN capability c ON c.id=rc.capability_id
+                   WHERE c.code=? AND rc.scope_mode='branch' ORDER BY r.code""",
+                (capability,),
+            ).fetchall()
+            self.assertEqual(grants, [("admin_pastor",), ("coordinator",)])
         self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
         db.close()
 
