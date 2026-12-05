@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync(new URL("./frontend-system.css", import.meta.url), "utf8");
+const polishCss = readFileSync(new URL("./production-polish.css", import.meta.url), "utf8");
 const darkCss = readFileSync(new URL("./dark-mode-black.css", import.meta.url), "utf8");
 const layoutCss = readFileSync(new URL("./workspace-layout-polish.css", import.meta.url), "utf8");
 const publicCss = readFileSync(new URL("./components/PublicVisitorSite.css", import.meta.url), "utf8");
@@ -47,6 +48,11 @@ describe("PCG frontend system", () => {
     expect(css).toContain("grid-template-columns: 264px minmax(0, 1fr)");
     expect(css).toContain("@media (max-width: 760px)");
     expect(css).toMatch(/min-height:\s*44px/);
+  });
+
+  it("defines the shared copy token only in the canonical frontend system", () => {
+    expect(token(light, "cmi-copy")).toBe("#42536a");
+    expect(polishCss).not.toMatch(/--cmi-copy\\s*:/);
   });
 
   it("keeps light-mode normal and secondary copy at WCAG AA contrast", () => {
