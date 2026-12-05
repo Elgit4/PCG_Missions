@@ -2146,7 +2146,7 @@ async function createContact(
         AND sra.starts_at <= ?
         AND (sra.ends_at IS NULL OR sra.ends_at > ?)
         AND c.code IN ('contacts.read','contacts.create','contact.read.scoped','contact.capture.create')
-    `).bind(access.activeBranch.branchId, now, now).all<{ auth_user_id: string }>();
+    `).bind(access.activeBranch.branchId, now, now).all<{ auth_user_id: string; staff_profile_id: string }>();
     const notificationStatements = (recipients.results ?? []).map((recipient) =>
       env.DB.prepare(`
         INSERT OR IGNORE INTO staff_notification
