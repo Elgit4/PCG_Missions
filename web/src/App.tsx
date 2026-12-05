@@ -1,6 +1,7 @@
 import { CrestOutlineLoader } from "./components/CrestOutlineLoader";
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { StaffLogin, type StaffAuthView } from "./components/StaffLogin";
+import { PwaInstallButton } from "./components/PwaInstallButton";
 
 const CHUNK_RECOVERY_PREFIX = "pcg-missions:chunk-recovery:";
 
@@ -85,6 +86,7 @@ import { formatApplicationError } from "./lib/error-messages";
 import { hasSingleWorkspaceBranch } from "./lib/workspace-context";
 
 function StaffApp() {
+  const installAction = <PwaInstallButton />;
   const configurationError = "";
   const auth = useMemo(() => new PcgAuthClient(), []);
   const api = useMemo(() => new CmiApiClient(), []);
@@ -394,7 +396,7 @@ function StaffApp() {
     return (
       <LazyChunkRecoveryBoundary>
         <Suspense fallback={<CrestOutlineLoader />}>
-          <StaffWorkspace api={api} session={staffSession} onSignOut={async () => await signOut()} />
+          <StaffWorkspace api={api} session={staffSession} onSignOut={async () => await signOut()} installAction={installAction} />
         </Suspense>
       </LazyChunkRecoveryBoundary>
     );
@@ -404,6 +406,7 @@ function StaffApp() {
     <StaffLogin
       view={view}
       themeToggle={<ThemeToggle />}
+      installAction={installAction}
       configurationError={configurationError}
       error={error}
       notice={notice}
