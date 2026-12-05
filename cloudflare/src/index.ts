@@ -1810,6 +1810,12 @@ async function listContactAssignmentSummary(
   }
 
   const branchId = context.activeBranch.branchId;
+  const summaryUrl = new URL(request.url);
+  const requestedBranchId = summaryUrl.searchParams.get("branch_id");
+  if ((requestedBranchId !== null && requestedBranchId !== branchId) ||
+      [...summaryUrl.searchParams.keys()].some((key) => key !== "branch_id")) {
+    return json(400, { ok: false, error: { code: "INVALID_ASSIGNMENT_SUMMARY_QUERY" } }, requestId, origin);
+  }
   const now = new Date().toISOString();
   const rows = await env.DB.prepare(`
     WITH ranked_assignments AS (
