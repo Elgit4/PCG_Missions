@@ -137,6 +137,8 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     return "Overview";
   });
   const [contacts, setContacts] = useState<ContactRecord[]>([]);
+  const [contactsTotal, setContactsTotal] = useState(0);
+  const [assignmentProgress, setAssignmentProgress] = useState<ContactAssignmentSummary[]>([]);
   const [selectedContact, setSelectedContact] = useState<ContactRecord | null>(null);
   const [tasks, setTasks] = useState<FollowUpTask[]>([]);
   const [taskStatusFilter, setTaskStatusFilter] = useState<TaskStatusFilter>("all");
@@ -256,6 +258,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
 
   const canReadContacts = canOpenStaffPage(session, "Contacts", branchId);
   const canReadTasks = canOpenStaffPage(session, "Follow-up", branchId);
+  const canViewAssignmentProgress = session.roles.some((role) => role.code === "admin_pastor" && role.branch_id === branchId);
   const canCreateContacts = hasCapability(session, "contact.capture.create", branchId);
   const canUpdateContacts = hasCapability(session, "contact.update.scoped", branchId);
   const canUpdateContactIdentity = hasCapability(session, "contact.identity.update.scoped", branchId);
@@ -358,6 +361,8 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
 
   const expireSession = useCallback(() => {
     setContacts([]);
+    setContactsTotal(0);
+    setAssignmentProgress([]);
     setSelectedContact(null);
     setTasks([]);
     setContactsHasMore(false);
@@ -403,6 +408,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
         .then((result) => {
           if (current) {
             setContacts(result.data);
+            setContactsTotal(result.total ?? result.data.length);
             setContactsHasMore(result.data.length === 50);
           }
         })
@@ -413,6 +419,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
         }));
     } else {
       setContacts([]);
+      setContactsTotal(0);
       setContactsHasMore(false);
     }
     if (canReadTasks) {
@@ -464,6 +471,18 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
       setRevocationRequests([]);
     }
 
+    if (canViewAssignmentProgress && canReadContacts && canReadTasks) {
+      requests.push(api.listContactAssignmentSummary(branchId)
+        .then((result) => { if (current) setAssignmentProgress(result.data); })
+        .catch((error: unknown) => {
+          if (!current) return;
+          if (error instanceof CmiApiError && error.status === 401) expireSession();
+          else setLoadError(messageFor(error));
+        }));
+    } else {
+      setAssignmentProgress([]);
+    }
+
     if (canReadStaffDirectory) {
       requests.push(api.listStaffDirectory(branchId, { limit: 50, offset: 0 })
         .then((result) => { if (current) setStaffMembers(result.data); })
@@ -492,7 +511,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
       current = false;
       paginationVersion.current += 1;
     };
-  }, [api, branchId, canReadContacts, canReadTasks, canManagePasswordResets, canReadStaffDirectory, canReadTeams, canApproveStaffRoles, debouncedQuery, expireSession]);
+  }, [api, branchId, canReadContacts, canReadTasks, canManagePasswordResets, canReadStaffDirectory, canReadTeams, canApproveStaffRoles, canViewAssignmentProgress, debouncedQuery, expireSession]);
 
   const visibleContacts = contacts;
   const contactById = useMemo(() => new Map(contacts.map((contact) => [contact.id, contact])), [contacts]);
@@ -524,7 +543,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     setLoadingMore(false);
     setRefreshing(true); setActionError("");
     try {
-      const [contactResult, taskResult, resetResult, staffResult, elevationResult, revocationResult, teamResult] = await Promise.all([
+      const [contactResult, taskResult, resetResult, staffResult, elevationResult, revocationResult, teamResult, assignmentResult] = await Promise.all([
         canReadContacts ? api.listContacts(branchId, { limit: 50, offset: 0, search: debouncedQuery || undefined }) : Promise.resolve(null),
         canReadTasks ? api.listFollowUpTasks(branchId, { limit: 50, offset: 0 }) : Promise.resolve(null),
         canManagePasswordResets ? api.listStaffPasswordResetRequests(branchId) : Promise.resolve(null),
@@ -532,9 +551,11 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
         canApproveStaffRoles ? api.listAdminElevationRequests(branchId) : Promise.resolve(null),
         canApproveStaffRoles ? api.listAdminRevocationRequests(branchId) : Promise.resolve(null),
         canReadTeams ? api.listTeams(branchId) : Promise.resolve(null),
+        canViewAssignmentProgress && canReadContacts && canReadTasks ? api.listContactAssignmentSummary(branchId) : Promise.resolve(null),
       ]);
       if (contactResult) {
         setContacts(contactResult.data);
+        setContactsTotal(contactResult.total ?? contactResult.data.length);
         setContactsHasMore(contactResult.data.length === 50);
       }
       if (taskResult) {
@@ -544,6 +565,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
       if (resetResult) setResetRequests(resetResult.data);
       if (staffResult) setStaffMembers(staffResult.data);
       if (teamResult) setTeams(teamResult.data.teams);
+      if (assignmentResult) setAssignmentProgress(assignmentResult.data);
       if (elevationResult) setElevationRequests(elevationResult.data);
       if (revocationResult) setRevocationRequests(revocationResult.data);
     } catch (error) { handleActionError(error); }
@@ -802,6 +824,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
       });
       if (requestId !== paginationVersion.current) return;
       setContacts((current) => [...current, ...result.data]);
+      setContactsTotal(result.total ?? contactsTotal);
       setContactsHasMore(result.data.length === 50);
     } catch (error) {
       if (requestId !== paginationVersion.current) return;
@@ -865,6 +888,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
     try {
       const result = await api.createContact(input);
       setContacts((current) => [result.data, ...current.filter((item) => item.id !== result.data.id)]);
+      if (canReadContacts) setContactsTotal((count) => count + 1);
       contactRequestRef.current = null;
       setShowContactForm(false); setPage("Contacts");
     } catch (error) { handleActionError(error); }
@@ -1180,7 +1204,10 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
               staffName={session.staff.full_name}
               branchTimeZone={branchTimeZone}
               contacts={contacts}
+              contactsTotal={contactsTotal}
               tasks={tasks}
+              assignmentProgress={assignmentProgress}
+              canViewAssignmentProgress={canViewAssignmentProgress && canReadContacts && canReadTasks && canReadStaffDirectory}
               contactsHasMore={contactsHasMore}
               tasksHasMore={tasksHasMore}
               canReadContacts={canReadContacts}
@@ -1280,7 +1307,7 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
           </div>}
 
           {page === "Contacts" && (canReadContacts || canCreateContacts) && <div className="cmi-panel">
-            <div className="cmi-panel-heading"><div><p className="cmi-eyebrow">PEOPLE & CONNECTION</p><h3>Contacts</h3><p>Only contacts within your server-authorised scope are shown.</p></div>
+            <div className="cmi-panel-heading"><div><p className="cmi-eyebrow">PEOPLE & CONNECTION</p><h3>Contacts</h3><p>{canReadContacts ? `${contactsTotal.toLocaleString()} ${contactsTotal === 1 ? "contact" : "contacts"} in your current access scope` : "You can capture a new contact within your branch permissions."}</p></div>
               {canCreateContacts && <button className="cmi-button cmi-button-primary" onClick={() => setShowContactForm((value) => !value)}><Plus size={16} />Add contact</button>}
             </div>
             {canReadContacts && <label className="cmi-search"><Search size={16} /><input aria-label="Search contacts by first name" maxLength={80} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search contacts by first name" /></label>}
@@ -1302,8 +1329,8 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
             </form>}
             {canReadContacts && <>
               <div className={"cmi-table-wrap" + (visibleContacts.length === 0 && !loading ? " has-contact-empty" : "")}>
-                {visibleContacts.length > 0 && <table className="cmi-table"><caption className="cmi-sr-only">Contacts visible in your assigned ministry and access scope</caption><thead><tr><th scope="col">CONTACT</th><th scope="col">STATUS</th><th scope="col">LANGUAGE</th><th scope="col">IDENTITY</th></tr></thead><tbody>
-                  {visibleContacts.map((contact) => <tr key={contact.id}><td data-label="Contact"><button type="button" className="cmi-contact-open" onClick={() => setSelectedContact(contact)} aria-label={"Open contact profile, notes and activity for " + displayName(contact)}><strong>{displayName(contact)}</strong><span>Open profile, notes & activity</span></button></td><td data-label="Status"><span className="cmi-status">{statusLabel(contact.contact_status)}</span></td><td data-label="Language">{contact.preferred_language || "Not recorded"}</td><td data-label="Identity">{canReadIdentity && !contact.identity_redacted ? (contact.phone_display || contact.phone_e164 || "Not recorded") : "Restricted"}</td></tr>)}
+                {visibleContacts.length > 0 && <table className="cmi-table"><caption className="cmi-sr-only">Contacts visible in your assigned ministry and access scope</caption><thead><tr><th scope="col">CONTACT</th><th scope="col">ADDED</th><th scope="col">STATUS</th><th scope="col">LANGUAGE</th><th scope="col">IDENTITY</th></tr></thead><tbody>
+                  {visibleContacts.map((contact) => <tr key={contact.id}><td data-label="Contact"><button type="button" className="cmi-contact-open" onClick={() => setSelectedContact(contact)} aria-label={"Open contact profile, notes and activity for " + displayName(contact)}><strong>{displayName(contact)}</strong><span>Open profile, notes & activity</span></button></td><td data-label="Added">{formatDate(contact.created_at ?? null, branchTimeZone)}</td><td data-label="Status"><span className="cmi-status">{statusLabel(contact.contact_status)}</span></td><td data-label="Language">{contact.preferred_language || "Not recorded"}</td><td data-label="Identity">{canReadIdentity && !contact.identity_redacted ? (contact.phone_display || contact.phone_e164 || "Not recorded") : "Restricted"}</td></tr>)}
                 </tbody></table>}
                 {!visibleContacts.length && !loading && <div className="cmi-contact-empty" role="status">
                   <strong>{query.trim() ? "No contacts match that search." : "No contacts have been added yet."}</strong>
