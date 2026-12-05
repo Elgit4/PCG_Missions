@@ -4691,3 +4691,91 @@ html, body, #root { max-width: 100%; overflow-x: clip; }
   .cmi-push-preferences button { justify-self: start; min-width: 104px; }
   .cmi-live-notification { top: calc(env(safe-area-inset-top, 0px) + 70px); right: 12px; width: calc(100vw - 24px); }
 }
+
+
+/* Role-scoped recent contact activity on the staff overview. */
+.cmi-dashboard-contact-activity {
+  min-width: 0;
+  margin: 18px 0 22px;
+  padding: 20px;
+  border: 1px solid var(--cmi-border, #e4e8ed);
+  border-radius: 16px;
+  background: var(--cmi-surface, #fff);
+}
+.cmi-dashboard-contact-activity > .cmi-dashboard-section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.cmi-dashboard-contact-activity .cmi-dashboard-section-heading h3 {
+  margin: 3px 0 5px;
+}
+.cmi-dashboard-contact-activity .cmi-dashboard-section-heading p:last-child {
+  margin: 0;
+  color: var(--cmi-muted, #64748b);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.cmi-dashboard-contact-activity-list { display: grid; }
+.cmi-dashboard-contact-activity-item {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--cmi-border, #e4e8ed);
+}
+.cmi-dashboard-contact-activity-item:last-child { border-bottom: 0; }
+.cmi-dashboard-contact-activity-icon {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  background: var(--cmi-surface-muted, #f3f6f8);
+  color: var(--cmi-accent, #b99a58);
+}
+.cmi-dashboard-contact-activity-copy {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.cmi-dashboard-contact-activity-copy strong {
+  overflow-wrap: anywhere;
+  color: var(--cmi-text, #172331);
+  font-size: 13px;
+  font-weight: 720;
+}
+.cmi-dashboard-contact-activity-copy small,
+.cmi-dashboard-contact-activity-item time {
+  color: var(--cmi-muted, #64748b);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.cmi-dashboard-contact-activity-item time {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cmi-dashboard-contact-activity-note {
+  margin: 8px 0 0;
+  color: var(--cmi-muted, #64748b);
+  font-size: 11px;
+  line-height: 1.45;
+}
+@media (max-width: 640px) {
+  .cmi-dashboard-contact-activity { padding: 14px; }
+  .cmi-dashboard-contact-activity-item {
+    grid-template-columns: 34px minmax(0, 1fr);
+    gap: 9px;
+  }
+  .cmi-dashboard-contact-activity-icon { width: 32px; height: 32px; }
+  .cmi-dashboard-contact-activity-item time {
+    grid-column: 2;
+    text-align: left;
+    white-space: normal;
+  }
+}

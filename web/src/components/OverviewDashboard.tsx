@@ -107,7 +107,7 @@ export function OverviewDashboard({
         {canReadContacts && (
           <article className="cmi-dashboard-metric">
             <span className="cmi-dashboard-metric-icon"><Users size={18} /></span>
-            <div><small>CONTACTS LOADED</small><strong>{contactsTotal}</strong><span>{contactsHasMore ? "Exact total · list is paginated" : "Visible to your current role"}</span></div>
+            <div><small>CONTACTS YOU CAN ACCESS</small><strong>{contactsTotal}</strong><span>{contactsHasMore ? "Exact total · newest 50 loaded" : "Exact total for this view"}</span></div>
             <button type="button" aria-label="Open contacts" onClick={onOpenContacts}><ArrowUpRight size={16} /></button>
           </article>
         )}
@@ -131,6 +131,52 @@ export function OverviewDashboard({
           </>
         )}
       </section>
+
+      {canReadContacts && (
+        <section className="cmi-dashboard-contact-activity" aria-labelledby="cmi-dashboard-contact-activity-title">
+          <div className="cmi-dashboard-section-heading">
+            <div>
+              <p className="cmi-dashboard-eyebrow">CONTACT ACTIVITY</p>
+              <h3 id="cmi-dashboard-contact-activity-title">Recently added contacts</h3>
+              <p>The newest contact records available in your current access scope.</p>
+            </div>
+            <button type="button" className="cmi-dashboard-link" onClick={onOpenContacts}>
+              View all contacts <ArrowRight size={15} />
+            </button>
+          </div>
+          {contacts.length > 0 ? (
+            <>
+              <div className="cmi-dashboard-contact-activity-list">
+                {contacts.slice(0, 5).map((contact) => (
+                  <article className="cmi-dashboard-contact-activity-item" key={contact.id}>
+                    <span className="cmi-dashboard-contact-activity-icon"><Users size={16} /></span>
+                    <div className="cmi-dashboard-contact-activity-copy">
+                      <strong>{contactName(contact)}</strong>
+                      <small>Contact added</small>
+                    </div>
+                    <time dateTime={contact.created_at ?? undefined}>
+                      {contact.created_at ? formatDate(contact.created_at, branchTimeZone) : "Date unavailable"}
+                    </time>
+                  </article>
+                ))}
+              </div>
+              <p className="cmi-dashboard-contact-activity-note">
+                Showing up to five newest records from the current contact view.
+              </p>
+            </>
+          ) : (
+            <div className="cmi-dashboard-empty">
+              <strong>No contacts are available in this view yet</strong>
+              <p>New records that your role can access will appear here.</p>
+              {canCreateContacts && (
+                <button type="button" className="cmi-dashboard-secondary-action" onClick={onCreateContact}>
+                  <Plus size={15} /> Add contact
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="cmi-dashboard-columns">
         <section className="cmi-dashboard-queue" aria-labelledby="cmi-dashboard-queue-title">
