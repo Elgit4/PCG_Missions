@@ -2,6 +2,7 @@
 # Reviewed frontend-only release workflow; push changes here to run the production validation and Pages deploy.
 # Release trigger: include the merged contact-information dark-mode contrast correction.
 # Release trigger: ship the accessible one-time staff credential handoff from PR #286.
+# Release trigger: ship temporary-password recovery fallback from PR #288.
 name: PCG Missions frontend-only production deploy
 
 on:
