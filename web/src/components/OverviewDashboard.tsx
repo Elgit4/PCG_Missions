@@ -9,6 +9,8 @@ interface OverviewDashboardProps {
   branchTimeZone: string;
   contacts: ContactRecord[];
   contactsTotal: number;
+  recentContacts: ContactRecord[];
+  recentContactsTotal: number;
   tasks: FollowUpTask[];
   assignmentProgress: ContactAssignmentSummary[];
   canViewAssignmentProgress: boolean;
@@ -47,6 +49,23 @@ function formatDate(value: string | null, timeZone: string): string {
   }
 }
 
+function formatContactCreatedAt(value: string | undefined, timeZone: string): string {
+  if (!value) return "Date unavailable";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Date unavailable";
+  try {
+    return new Intl.DateTimeFormat("en-GH", {
+      day: "numeric", month: "short", year: "numeric",
+      hour: "numeric", minute: "2-digit", timeZone,
+    }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat("en-GH", {
+      day: "numeric", month: "short", year: "numeric",
+      hour: "numeric", minute: "2-digit",
+    }).format(date);
+  }
+}
+
 function isTaskOverdue(task: FollowUpTask, now: number): boolean {
   return (task.status === "open" || task.status === "in_progress") &&
     !!task.due_at && new Date(task.due_at).getTime() < now;
@@ -65,7 +84,7 @@ function todayInTimeZone(timeZone: string): string {
 }
 
 export function OverviewDashboard({
-  staffName, branchTimeZone, contacts, contactsTotal, tasks, assignmentProgress, canViewAssignmentProgress, contactsHasMore, tasksHasMore,
+  staffName, branchTimeZone, contacts, contactsTotal, recentContacts, recentContactsTotal, tasks, assignmentProgress, canViewAssignmentProgress, contactsHasMore, tasksHasMore,
   canReadContacts, canCreateContacts, canReadTasks, canCreateTasks,
   canReadStaffDirectory, canManagePasswordResets, canAccessTeams,
   onOpenContacts, onCreateContact, onOpenFollowUp, onCreateTask,
@@ -107,7 +126,7 @@ export function OverviewDashboard({
         {canReadContacts && (
           <article className="cmi-dashboard-metric">
             <span className="cmi-dashboard-metric-icon"><Users size={18} /></span>
-            <div><small>CONTACTS YOU CAN ACCESS</small><strong>{contactsTotal}</strong><span>{contactsHasMore ? "Exact total · newest 50 loaded" : "Exact total for this view"}</span></div>
+            <div><small>CONTACTS IN YOUR SCOPE</small><strong>{recentContactsTotal}</strong><span>Exact total permitted by your current role</span></div>
             <button type="button" aria-label="Open contacts" onClick={onOpenContacts}><ArrowUpRight size={16} /></button>
           </article>
         )}
@@ -144,30 +163,30 @@ export function OverviewDashboard({
               View all contacts <ArrowRight size={15} />
             </button>
           </div>
-          {contacts.length > 0 ? (
+          {recentContacts.length > 0 ? (
             <>
               <div className="cmi-dashboard-contact-activity-list">
-                {contacts.slice(0, 5).map((contact) => (
+                {recentContacts.slice(0, 5).map((contact) => (
                   <article className="cmi-dashboard-contact-activity-item" key={contact.id}>
                     <span className="cmi-dashboard-contact-activity-icon"><Users size={16} /></span>
                     <div className="cmi-dashboard-contact-activity-copy">
                       <strong>{contactName(contact)}</strong>
-                      <small>Contact added</small>
+                      <small>{contact.current_assignment?.label ?? "Assignment details unavailable"}</small>
                     </div>
                     <time dateTime={contact.created_at ?? undefined}>
-                      {contact.created_at ? formatDate(contact.created_at, branchTimeZone) : "Date unavailable"}
+                      {formatContactCreatedAt(contact.created_at, branchTimeZone)}
                     </time>
                   </article>
                 ))}
               </div>
               <p className="cmi-dashboard-contact-activity-note">
-                Showing up to five newest records from the current contact view.
+                Showing the five newest records visible within your current role and assignment scope.
               </p>
             </>
           ) : (
             <div className="cmi-dashboard-empty">
-              <strong>No contacts are available in this view yet</strong>
-              <p>New records that your role can access will appear here.</p>
+              <strong>No contacts are visible yet</strong>
+              <p>New contacts will appear here when they are captured within your authorised scope.</p>
               {canCreateContacts && (
                 <button type="button" className="cmi-dashboard-secondary-action" onClick={onCreateContact}>
                   <Plus size={15} /> Add contact
