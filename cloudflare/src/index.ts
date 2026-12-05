@@ -2044,7 +2044,7 @@ async function createContact(
   // deliberately generic: recipients may not have record-level access to this
   // particular contact. The Contacts API remains the source of scoped details.
   try {
-    const recipients = await env.DB.prepare(\`
+    const recipients = await env.DB.prepare(`
       SELECT DISTINCT sp.auth_user_id
       FROM staff_profile sp
       JOIN staff_role_assignment sra
@@ -2057,20 +2057,20 @@ async function createContact(
         AND sra.starts_at <= ?
         AND (sra.ends_at IS NULL OR sra.ends_at > ?)
         AND c.code IN ('contacts.read','contacts.create','contact.read.scoped','contact.capture.create')
-    \`).bind(access.activeBranch.branchId, now, now).all<{ auth_user_id: string }>();
+    `).bind(access.activeBranch.branchId, now, now).all<{ auth_user_id: string }>();
     const notificationStatements = (recipients.results ?? []).map((recipient) =>
-      env.DB.prepare(\`
+      env.DB.prepare(`
         INSERT OR IGNORE INTO staff_notification
           (id, branch_id, recipient_user_id, category, title, body,
            target_type, target_id, idempotency_key, created_at)
         VALUES (?, ?, ?, 'system', 'New contact added',
                 'A new contact was captured in this branch. Open Contacts to review records available to your role.',
                 NULL, NULL, ?, ?)
-      \`).bind(
+      `).bind(
         crypto.randomUUID(),
         access.activeBranch.branchId,
         recipient.auth_user_id,
-        \`contact-capture:\${contactId}:\${recipient.auth_user_id}\`,
+        `contact-capture:${contactId}:${recipient.auth_user_id}`,
         now,
       ),
     );
