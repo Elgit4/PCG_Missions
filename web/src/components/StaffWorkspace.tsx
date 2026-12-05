@@ -1236,13 +1236,11 @@ export function StaffWorkspace({ api, session, onSignOut }: StaffWorkspaceProps)
               staffName={session.staff.full_name}
               branchTimeZone={branchTimeZone}
               contacts={contacts}
-              contactsTotal={contactsTotal}
               recentContacts={recentContacts}
               recentContactsTotal={recentContactsTotal}
               tasks={tasks}
               assignmentProgress={assignmentProgress}
               canViewAssignmentProgress={canViewAssignmentProgress && canReadContacts && canReadTasks && canReadStaffDirectory}
-              contactsHasMore={contactsHasMore}
               tasksHasMore={tasksHasMore}
               canReadContacts={canReadContacts}
               canCreateContacts={canCreateContacts}
