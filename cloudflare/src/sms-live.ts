@@ -37,10 +37,10 @@ function response(status: number, body: Record<string, unknown>, requestId: stri
   if (origin) { headers.set("Access-Control-Allow-Origin", origin); headers.set("Vary", "Origin"); }
   return new Response(JSON.stringify({ ...body, request_id: requestId }), { status, headers });
 }
-function maskRecipient(value: string): string {
+export function maskRecipient(value: string): string {
   return value.replace(/^(\+233\d{3})\d{4}(\d{2})$/, "$1••••$2");
 }
-function validMessage(value: string): boolean {
+export function validMessage(value: string): boolean {
   const length = Array.from(value).length;
   return length >= 1 && length <= 320 && !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(value);
 }
@@ -333,7 +333,7 @@ function constantTimeHexEquals(expected: string, candidate: string): boolean {
   for (let i = 0; i < 64; i += 1) diff |= expected.charCodeAt(i) ^ normalized.charCodeAt(i);
   return diff === 0;
 }
-async function verifySignature(timestamp: string, header: string, payload: string, secret: string): Promise<boolean> {
+export async function verifySignature(timestamp: string, header: string, payload: string, secret: string): Promise<boolean> {
   if (!/^\d{10}$/.test(timestamp) || Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp)) > 300) return false;
   const candidates = header.split(",").map((x) => x.trim()).filter((x) => x.startsWith("v1=")).map((x) => x.slice(3)).filter((x) => /^[a-f0-9]{64}$/i.test(x));
   if (!candidates.length) return false;
