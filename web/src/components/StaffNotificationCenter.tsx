@@ -285,9 +285,9 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
                 {pushError && <small className="cmi-push-error" role="alert">{pushError}</small>}
               </div>
               {pushState === "enabled" ? (
-                <button type="button" onClick={() => void disablePush()} disabled={pushState === "working"}>Turn off</button>
+                <button type="button" onClick={() => void disablePush()}>Turn off</button>
               ) : pushState === "off" ? (
-                <button type="button" onClick={() => void enablePush()} disabled={pushState === "working"}>Enable</button>
+                <button type="button" onClick={() => void enablePush()}>Enable</button>
               ) : pushState === "working" || pushState === "checking" ? (
                 <button type="button" disabled><LoaderCircle size={15} className="is-spinning" /> {pushState === "checking" ? "Checking" : "Saving"}</button>
               ) : null}
