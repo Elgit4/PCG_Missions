@@ -1595,6 +1595,14 @@ function contactScopePredicate(
       WHERE ca.contact_id = ${alias}.id
         AND ca.branch_id = ${alias}.branch_id
         AND ca.assignee_user_id = ?
+        AND ca.reason <> 'Auto-assigned to the capturing staff member'
+
+        AND NOT EXISTS (
+          SELECT 1 FROM contact_assignment_audit caa
+          WHERE caa.assignment_id = ca.id
+            AND caa.action = 'assigned'
+            AND caa.reason = 'Auto-assigned to the capturing staff member'
+        )
         AND ca.starts_at <= ?
         AND (ca.ends_at IS NULL OR ca.ends_at > ?)
     )`,
@@ -1719,6 +1727,12 @@ async function listContacts(
         SELECT ca.id FROM contact_assignment ca
         WHERE ca.contact_id = c.id AND ca.branch_id = c.branch_id
           AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+          AND ca.reason <> 'Auto-assigned to the capturing staff member'
+          AND NOT EXISTS (
+            SELECT 1 FROM contact_assignment_audit caa
+            WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+              AND caa.reason = 'Auto-assigned to the capturing staff member'
+          )
         ORDER BY ca.starts_at DESC, ca.created_at DESC LIMIT 1
       )
     LEFT JOIN staff_profile assigned_staff
@@ -1827,10 +1841,16 @@ async function listContactAssignmentSummary(
                PARTITION BY contact_id
                ORDER BY starts_at DESC, created_at DESC
              ) AS assignment_rank
-      FROM contact_assignment
-      WHERE branch_id = ?
-        AND starts_at <= ?
-        AND (ends_at IS NULL OR ends_at > ?)
+      FROM contact_assignment ca
+      WHERE ca.branch_id = ?
+        AND ca.starts_at <= ?
+        AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+        AND ca.reason <> 'Auto-assigned to the capturing staff member'
+        AND NOT EXISTS (
+          SELECT 1 FROM contact_assignment_audit caa
+          WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+            AND caa.reason = 'Auto-assigned to the capturing staff member'
+        )
     ),
     contact_owners AS (
       SELECT c.id AS contact_id,
@@ -2003,7 +2023,6 @@ async function createContact(
 
   const contactId = crypto.randomUUID();
   const captureId = crypto.randomUUID();
-  const assignmentId = crypto.randomUUID();
   const now = new Date().toISOString();
   const digestBytes = new Uint8Array(digestHex.match(/.{2}/g)!.map((pair) => parseInt(pair, 16)));
   try {
@@ -2026,16 +2045,8 @@ async function createContact(
         captureId, contactId, access.activeBranch.branchId, access.staff.userId,
         null, idempotencyKey, digestBytes, now, JSON.stringify(metadata), now,
       ),
-      env.DB.prepare(`
-        INSERT INTO contact_assignment
-          (id, contact_id, branch_id, assignee_user_id, assigned_by, starts_at, reason, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, 'Auto-assigned to the capturing staff member', ?)
-      `).bind(
-        assignmentId, contactId, access.activeBranch.branchId, access.staff.userId,
-        access.staff.userId, now, now,
-      ),
     ]);
-    if (results.some((result) => !result.success) || results.some((result) => (result.meta?.changes ?? 0) < 1)) {
+    if (results.length !== 2 || results.some((result) => !result.success) || results.some((result) => (result.meta?.changes ?? 0) < 1)) {
       throw new Error("CONTACT_CAPTURE_BATCH_FAILED");
     }
   } catch {
@@ -2207,6 +2218,12 @@ async function getContact(
       AND (${assignmentPredicate.sql})
       AND ca.starts_at <= ?
       AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+      AND ca.reason <> 'Auto-assigned to the capturing staff member'
+      AND NOT EXISTS (
+        SELECT 1 FROM contact_assignment_audit caa
+        WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+          AND caa.reason = 'Auto-assigned to the capturing staff member'
+      )
     ORDER BY ca.starts_at DESC, ca.created_at DESC
     LIMIT 1
   `).bind(
@@ -2692,6 +2709,12 @@ async function listContactNotes(
           WHERE ca.contact_id = n.contact_id AND ca.branch_id = n.branch_id
             AND ca.assignee_user_id = ? AND ca.starts_at <= ?
             AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+            AND ca.reason <> 'Auto-assigned to the capturing staff member'
+            AND NOT EXISTS (
+              SELECT 1 FROM contact_assignment_audit caa
+              WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+                AND caa.reason = 'Auto-assigned to the capturing staff member'
+            )
         ))
         OR (n.visibility = 'team_scope' AND EXISTS (
           SELECT 1 FROM staff_team_membership tm
@@ -2790,8 +2813,23 @@ function followupScopePredicate(
 ): { sql: string; values: unknown[] } {
   if (mode === "branch") return { sql: "1 = 1", values: [] };
   if (mode === "assigned") return {
-    sql: `${alias}.assignee_user_id = ?`,
-    values: [staffUserId],
+    sql: `${alias}.assignee_user_id = ? AND EXISTS (
+      SELECT 1 FROM contact_assignment ca
+      WHERE ca.contact_id = ${alias}.contact_id
+        AND ca.branch_id = ${alias}.branch_id
+        AND ca.assignee_user_id = ?
+        AND ca.reason <> 'Auto-assigned to the capturing staff member'
+
+        AND NOT EXISTS (
+          SELECT 1 FROM contact_assignment_audit caa
+          WHERE caa.assignment_id = ca.id
+            AND caa.action = 'assigned'
+            AND caa.reason = 'Auto-assigned to the capturing staff member'
+        )
+        AND ca.starts_at <= ?
+        AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+    )`,
+    values: [staffUserId, staffUserId, now, now],
   };
   if (mode === "team") return {
     sql: `EXISTS (

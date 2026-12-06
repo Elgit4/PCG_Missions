@@ -283,6 +283,7 @@ if (unauthenticated.status !== 401) throw new Error(`Unauthenticated /api/v1/me 
 let adminCookie = await signIn(admin, "Admin/Pastor", true);
 const secondAdminCookie = await signIn(secondAdmin, "Second Admin/Pastor");
 const elevationTargetCookie = await signIn(elevationTarget, "Admin/Pastor elevation target");
+const otherBranchAdminCookie = await signIn(otherBranchAdmin, "Other-branch Admin/Pastor");
 const otherBranchWorkerCookie = await signIn(otherBranchWorker, "Other-branch Field Worker");
 const workerCookie = await signIn(worker, "Field Worker");
 const reviewerCookie = await signIn(reviewer, "Coordinator");
@@ -653,6 +654,49 @@ if (contactCapture.status !== 201) throw new Error("Field Worker contact capture
 const contactId = contactCapture.payload?.data?.id;
 if (!contactId) throw new Error("Contact capture response did not include a contact id");
 
+// Model a contact captured under the previous behavior. Its legacy automatic
+// assignment must not be treated as an authorised follow-up assignment.
+await d1(
+  "INSERT INTO contact_assignment(id,contact_id,branch_id,assignee_user_id,assigned_by,starts_at,reason,created_at) VALUES(?,?,?,?,?,?,?,?)",
+  [randomUUID(), contactId, branchId, worker.userId, worker.userId, nowIso, "Auto-assigned to the capturing staff member", nowIso],
+);
+const registrarAssignmentView = await api(adminCookie, "/api/v1/contacts?status=all&limit=100&offset=0");
+const capturedContactInAdminView = registrarAssignmentView.payload?.data?.find((contact) => contact.id === contactId);
+if (registrarAssignmentView.status !== 200 || !capturedContactInAdminView ||
+    capturedContactInAdminView.current_assignment !== null) {
+  throw new Error("Legacy automatic capture assignment was still reported as an active assignment.");
+}
+const assignmentSummaryView = await api(adminCookie, "/api/v1/contacts/assignment-summary");
+const unassignedAssignmentSummary = assignmentSummaryView.payload?.data?.find((row) => row.assignee_type === "unassigned");
+if (assignmentSummaryView.status !== 200 || !unassignedAssignmentSummary || unassignedAssignmentSummary.contact_count < 1) {
+  throw new Error("Assignment summary did not include the legacy automatic capture as unassigned.");
+}
+const unassignedContactRead = await api(workerCookie, "/api/v1/contacts/" + contactId);
+if (![403, 404].includes(unassignedContactRead.status)) {
+  throw new Error("Contact creator received record access before an explicit assignment.");
+}
+const unassignedFollowupCreate = await api(workerCookie, "/api/v1/followup/tasks", "POST", {
+  contact_id: contactId,
+  assignee_user_id: worker.userId,
+  priority: 2,
+  due_at: endsAt,
+  task_note: "Must be denied until a supervisor assigns the contact.",
+}, "qa-unassigned-followup-" + runId);
+if (unassignedFollowupCreate.status === 201) {
+  throw new Error("Contact creator self-assigned a follow-up task before receiving an explicit assignment.");
+}
+const contactAssignment = await api(adminCookie, "/api/v1/contacts/" + contactId + "/assign", "POST", {
+  assignee_profile_id: worker.profileId,
+  reason: "Explicit supervisor assignment for visitor follow-up.",
+});
+if (contactAssignment.status !== 201) {
+  throw new Error("Authorised supervisor could not assign the captured contact: " + contactAssignment.status + " " + JSON.stringify(contactAssignment.payload));
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
+const assignedContactRead = await api(workerCookie, "/api/v1/contacts/" + contactId);
+if (assignedContactRead.status !== 200) {
+  throw new Error("Assigned follow-up worker could not read the contact after explicit assignment.");
+}
 const followupCreate = await api(workerCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: contactId,
   assignee_user_id: worker.userId,
@@ -660,7 +704,7 @@ const followupCreate = await api(workerCookie, "/api/v1/followup/tasks", "POST",
   due_at: endsAt,
   task_note: "Synthetic authenticated acceptance follow-up",
 }, "qa-followup-" + runId);
-if (followupCreate.status !== 201) throw new Error("Field Worker self-assigned follow-up creation failed: " + followupCreate.status + " " + JSON.stringify(followupCreate.payload));
+if (followupCreate.status !== 201) throw new Error("Assigned Field Worker follow-up creation failed: " + followupCreate.status + " " + JSON.stringify(followupCreate.payload));
 const followupTaskId = followupCreate.payload?.data?.id;
 if (!followupTaskId) throw new Error("Follow-up creation response did not include a task id");
 
@@ -702,6 +746,14 @@ if (otherBranchContactCapture.status !== 201 || !otherBranchContactCapture.paylo
   throw new Error("Other-branch contact capture failed: " + otherBranchContactCapture.status + " " + JSON.stringify(otherBranchContactCapture.payload));
 }
 const otherBranchContactId = otherBranchContactCapture.payload.data.id;
+const otherBranchContactAssignment = await api(otherBranchAdminCookie, "/api/v1/contacts/" + otherBranchContactId + "/assign", "POST", {
+  assignee_profile_id: otherBranchWorker.profileId,
+  reason: "Explicit supervisor assignment in the second branch.",
+}, undefined, otherBranchId);
+if (otherBranchContactAssignment.status !== 201) {
+  throw new Error("Other-branch supervisor could not explicitly assign the contact.");
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
 const otherBranchTaskCreate = await api(otherBranchWorkerCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: otherBranchContactId,
   assignee_user_id: otherBranchWorker.userId,
@@ -857,6 +909,11 @@ if (volunteerContacts.status !== 200 || !volunteerContacts.payload?.data?.some((
 const fieldWorkerAfterHandoff = await api(workerCookie, "/api/v1/contacts?limit=50&offset=0");
 if (fieldWorkerAfterHandoff.status !== 200 || fieldWorkerAfterHandoff.payload?.data?.some((contact) => contact.id === contactId)) {
   throw new Error("Previous Field Worker retained contact access after responsibility was transferred.");
+}
+const fieldWorkerTasksAfterHandoff = await api(workerCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=all");
+if (fieldWorkerTasksAfterHandoff.status !== 200 ||
+    fieldWorkerTasksAfterHandoff.payload?.data?.some((task) => task.id === followupTaskId)) {
+  throw new Error("Previous Field Worker retained follow-up task access after contact responsibility was transferred.");
 }
 const prayerContactBoundary = await api(prayerIntercessorCookie, "/api/v1/contacts?limit=50&offset=0");
 if (prayerContactBoundary.status !== 403) {
@@ -1172,6 +1229,23 @@ const scheduledReminderDb = {
     return results;
   },
 };
+// Earlier handoff coverage transfers this contact to another worker. Restore the
+// contact-level assignment to the reminder task's assignee before asserting that
+// the scheduler emits a reminder; task assignment alone must not bypass contact
+// responsibility.
+const reminderContactOwner = await api(
+  adminCookie,
+  "/api/v1/contacts/" + contactId + "/assign",
+  "POST",
+  {
+    assignee_profile_id: worker.profileId,
+    reason: "Restore explicit contact responsibility to the scheduled reminder assignee.",
+  },
+);
+if (reminderContactOwner.status !== 201) {
+  throw new Error("Could not restore contact assignment to the scheduled reminder assignee: " + reminderContactOwner.status + " " + JSON.stringify(reminderContactOwner.payload));
+}
+await new Promise((resolve) => setTimeout(resolve, 2000));
 const scheduledReminderFirstRun = await processDueFollowupReminders(
   { DB: scheduledReminderDb },
   Date.now(),
@@ -1188,6 +1262,19 @@ if (scheduledReminderReplay.due_tasks_found !== 0 ||
     scheduledReminderReplay.notifications_created !== 0) {
   throw new Error("Repeated scheduled invocation created or selected a duplicate reminder: " + JSON.stringify(scheduledReminderReplay));
 }
+const reminderContactReassignmentToWorker = await api(
+  adminCookie,
+  "/api/v1/contacts/" + contactId + "/assign",
+  "POST",
+  {
+    assignee_profile_id: worker.profileId,
+    reason: "Explicitly return contact responsibility to the worker for reminder rescheduling.",
+  },
+);
+if (reminderContactReassignmentToWorker.status !== 201) {
+  throw new Error("Admin/Pastor could not explicitly return the contact to the worker before task rescheduling.");
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
 const rescheduledReminderDueAt = new Date(Date.now() - 30_000).toISOString();
 const reminderReschedule = await api(
   workerCookie,
@@ -1207,6 +1294,19 @@ if (scheduledReminderAfterReschedule.due_tasks_found !== 1 ||
     scheduledReminderAfterReschedule.notifications_created !== 1) {
   throw new Error("Rescheduling a due task did not produce one new idempotent reminder: " + JSON.stringify(scheduledReminderAfterReschedule));
 }
+const reminderContactAssignment = await api(
+  adminCookie,
+  "/api/v1/contacts/" + contactId + "/assign",
+  "POST",
+  {
+    assignee_profile_id: followupVolunteer.profileId,
+    reason: "Explicitly transfer visitor follow-up responsibility to the volunteer.",
+  },
+);
+if (reminderContactAssignment.status !== 201) {
+  throw new Error("Admin/Pastor could not explicitly assign the contact to the follow-up volunteer.");
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
 const reminderReassignment = await api(
   adminCookie,
   "/api/v1/followup/tasks/" + scheduledReminderTaskId + "/assign",
@@ -1228,6 +1328,20 @@ if (scheduledReminderAfterReassignment.due_tasks_found !== 1 ||
   throw new Error("Reassigning a due task did not create one reminder for the new assignee: " + JSON.stringify(scheduledReminderAfterReassignment));
 }
 
+const reminderControlContactCapture = await api(workerCookie, "/api/v1/contacts", "POST", {
+  first_name: "Reminder",
+  last_name: "Control",
+  preferred_name: null,
+  phone_e164: null,
+  email: null,
+  age_range: null,
+  preferred_language: null,
+  source_metadata: { device_type: "automated-reminder-test" },
+}, "qa-reminder-control-contact-" + runId);
+if (reminderControlContactCapture.status !== 201 || !reminderControlContactCapture.payload?.data?.id) {
+  throw new Error("Could not create the reminder-control contact fixture.");
+}
+const reminderControlContactId = reminderControlContactCapture.payload.data.id;
 const revokedReminderUser = await insertUser(null, "revoked-reminder", admin.profileId);
 const revokedReminderRole = await api(adminCookie, "/api/v1/staff/roles", "POST", {
   target_profile_id: revokedReminderUser.profileId,
@@ -1238,6 +1352,14 @@ if (revokedReminderRole.status !== 201 || !revokedReminderRole.payload?.data?.id
   throw new Error("Could not create the revoked-role reminder fixture: " + revokedReminderRole.status + " " + JSON.stringify(revokedReminderRole.payload));
 }
 const revokedReminderRoleId = revokedReminderRole.payload.data.id;
+const revokedReminderContactAssignment = await api(adminCookie, "/api/v1/contacts/" + reminderControlContactId + "/assign", "POST", {
+  assignee_profile_id: revokedReminderUser.profileId,
+  reason: "Explicitly assign the reminder fixture before revoking its role.",
+});
+if (revokedReminderContactAssignment.status !== 201) {
+  throw new Error("Could not assign reminder fixture to the soon-to-be-revoked staff member.");
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
 const revokedReminderRoleResult = await api(
   adminCookie,
   "/api/v1/staff/roles/" + revokedReminderRoleId,
@@ -1247,8 +1369,17 @@ const revokedReminderRoleResult = await api(
 if (revokedReminderRoleResult.status !== 200) {
   throw new Error("Could not revoke the reminder fixture role before scheduled processing.");
 }
+const reminderControlAssignment = await api(adminCookie, "/api/v1/contacts/" + reminderControlContactId + "/assign", "POST", {
+  assignee_profile_id: worker.profileId,
+  reason: "Explicit supervisor assignment for reminder acceptance fixtures.",
+});
+if (reminderControlAssignment.status !== 201) {
+  throw new Error("Could not assign the reminder-control contact to the worker.");
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
+
 const revokedAssigneeTaskCreate = await api(adminCookie, "/api/v1/followup/tasks", "POST", {
-  contact_id: contactId,
+  contact_id: reminderControlContactId,
   assignee_user_id: worker.userId,
   priority: 2,
   due_at: new Date(Date.now() - 10_000).toISOString(),
@@ -1280,13 +1411,21 @@ if (scheduledReminderForRevokedAssignee.due_tasks_found !== 0 ||
 }
 
 const inactiveReminderUser = await insertUser("field_worker", "inactive-reminder", admin.profileId);
+const inactiveReminderContactAssignment = await api(adminCookie, "/api/v1/contacts/" + reminderControlContactId + "/assign", "POST", {
+  assignee_profile_id: inactiveReminderUser.profileId,
+  reason: "Explicitly assign reminder fixture before account deactivation.",
+});
+if (inactiveReminderContactAssignment.status !== 201) {
+  throw new Error("Could not assign reminder fixture to the soon-to-be-inactive staff member.");
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
 const inactiveReminderAt = new Date().toISOString();
 await d1(
   "UPDATE staff_profile SET account_status='inactive',deactivated_at=?,account_status_changed_by=?,account_status_changed_branch_id=?,account_status_reason=?,updated_at=? WHERE id=?",
   [inactiveReminderAt, admin.profileId, branchId, "Synthetic acceptance deactivates this account to verify reminder suppression.", inactiveReminderAt, inactiveReminderUser.profileId],
 );
 const inactiveAssigneeTaskCreate = await api(adminCookie, "/api/v1/followup/tasks", "POST", {
-  contact_id: contactId,
+  contact_id: reminderControlContactId,
   assignee_user_id: worker.userId,
   priority: 2,
   due_at: new Date(Date.now() - 10_000).toISOString(),
