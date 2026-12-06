@@ -1241,7 +1241,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 selected_branch, profile_id, capability, now, now,
                 "", "", now, now,
                 "", "", "", now, now,
-                "", "", "",
+                "", "", "", now, now,
                 "", "", "", "", now, now,
                 "", "", profile_id,
             )
@@ -1363,7 +1363,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 branch_id, profile_id, capability, now, now,
                 resource_team_id, resource_team_id, now, now,
                 "", "", "", now, now,
-                "", "", "",
+                "", "", "", now, now,
                 "", "", "", "", now, now,
                 "", "", profile_id,
             )

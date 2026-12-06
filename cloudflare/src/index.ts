@@ -2889,9 +2889,25 @@ function followupScopePredicate(
 ): { sql: string; values: unknown[] } {
   if (mode === "branch") return { sql: "1 = 1", values: [] };
   if (mode === "assigned") return {
-    // Task assignment is independent of ownership of its parent contact.
-    sql: `${alias}.assignee_user_id = ?`,
-    values: [staffUserId],
+    // A task can be assigned without a contact owner. Preserve the legacy safeguard
+    // that hides records whose only same-user responsibility is auto-capture.
+    sql: `${alias}.assignee_user_id = ? AND NOT EXISTS (
+      SELECT 1 FROM contact_assignment ca
+      WHERE ca.contact_id = ${alias}.contact_id
+        AND ca.branch_id = ${alias}.branch_id
+        AND ca.assignee_user_id = ?
+        AND ca.starts_at <= ?
+        AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+        AND (
+          ca.reason = 'Auto-assigned to the capturing staff member'
+          OR EXISTS (
+            SELECT 1 FROM contact_assignment_audit caa
+            WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+              AND caa.reason = 'Auto-assigned to the capturing staff member'
+          )
+        )
+    )`,
+    values: [staffUserId, staffUserId, now, now],
   };
   if (mode === "team") return {
     sql: `EXISTS (

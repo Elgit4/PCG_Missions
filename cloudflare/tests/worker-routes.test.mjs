@@ -2438,8 +2438,9 @@ test("Follow-up Volunteer reads tasks assigned directly to them without a separa
   assert.equal(response.status, 200);
   const taskQuery = fixture.calls.find((call) => call.kind === "all" && call.sql.includes("FROM followup_task ft") && call.sql.includes("JOIN contact c"));
   assert.ok(taskQuery);
-  assert.match(taskQuery.sql, /ft\.assignee_user_id = \?/);
-  assert.doesNotMatch(taskQuery.sql, /FROM contact_assignment ca/);
+  assert.match(taskQuery.sql, /ft\.assignee_user_id = \? AND NOT EXISTS \(/);
+  assert.match(taskQuery.sql, /ca\.reason = 'Auto-assigned to the capturing staff member'/);
+  assert.doesNotMatch(taskQuery.sql, /AND EXISTS \(\s*SELECT 1 FROM contact_assignment ca/);
   assert.ok(taskQuery.values.includes(AUTH_USER_ID));
 });
 
@@ -2458,7 +2459,8 @@ test("assigned follow-up task authorization does not require contact ownership",
   const end = source.indexOf("OR (", start + 20);
   const taskScope = source.slice(start, end);
   assert.match(taskScope, /ft\.assignee_user_id = sp\.auth_user_id/);
-  assert.doesNotMatch(taskScope, /contact_assignment/);
+  assert.match(taskScope, /AND NOT EXISTS \([\s\S]*?FROM contact_assignment ca/);
+  assert.doesNotMatch(taskScope, /AND EXISTS \([\s\S]*?FROM contact_assignment ca/);
 });
 
 test("follow-up idempotency race returns the complete task response envelope", () => {
