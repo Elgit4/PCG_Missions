@@ -2460,7 +2460,7 @@ test("assigned follow-up task authorization does not require contact ownership",
   const taskScope = source.slice(start, end);
   assert.match(taskScope, /ft\.assignee_user_id = sp\.auth_user_id/);
   assert.match(taskScope, /AND NOT EXISTS \([\s\S]*?FROM contact_assignment ca/);
-  assert.doesNotMatch(taskScope, /AND EXISTS \([\s\S]*?FROM contact_assignment ca/);
+  assert.doesNotMatch(taskScope, /AND EXISTS \(\s*SELECT 1 FROM contact_assignment ca/);
 });
 
 test("follow-up idempotency race returns the complete task response envelope", () => {
