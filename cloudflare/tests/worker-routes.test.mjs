@@ -2470,3 +2470,14 @@ test("follow-up idempotency race returns the complete task response envelope", (
   const handler = source.slice(start, end);
   assert.match(handler, /if \(raced && raced\.digest_hex\.toLowerCase\(\) === digestHex\)\s*\{\s*return respondWithTask\(raced\.id, 200, true\);/);
 });
+
+test("overview assignment summary attributes follow-up counts to the actual task assignee", () => {
+  const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  const start = source.indexOf("async function listContactAssignmentSummary(");
+  const end = source.indexOf("\nasync function ", start + 30);
+  const handler = source.slice(start, end);
+  assert.match(handler, /owner_counts AS \(/);
+  assert.match(handler, /task_progress AS \(\s*SELECT ft\.assignee_user_id, ft\.team_id/);
+  assert.match(handler, /LEFT JOIN task_progress tasks/);
+  assert.doesNotMatch(handler, /FROM contact_owners owners\s+LEFT JOIN followup_task ft/);
+});

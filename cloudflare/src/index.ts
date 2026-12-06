@@ -1917,8 +1917,7 @@ async function listContactAssignmentSummary(
                ORDER BY starts_at DESC, created_at DESC
              ) AS assignment_rank
       FROM contact_assignment ca
-      WHERE ca.branch_id = ?
-        AND ca.starts_at <= ?
+      WHERE ca.branch_id = ? AND ca.starts_at <= ?
         AND (ca.ends_at IS NULL OR ca.ends_at > ?)
         AND ca.reason <> 'Auto-assigned to the capturing staff member'
         AND NOT EXISTS (
@@ -1928,27 +1927,44 @@ async function listContactAssignmentSummary(
         )
     ),
     contact_owners AS (
-      SELECT c.id AS contact_id,
-             ra.assignee_user_id,
-             ra.team_id
+      SELECT c.id AS contact_id, ra.assignee_user_id, ra.team_id
       FROM contact c
-      LEFT JOIN ranked_assignments ra
-        ON ra.contact_id = c.id AND ra.assignment_rank = 1
+      LEFT JOIN ranked_assignments ra ON ra.contact_id = c.id AND ra.assignment_rank = 1
       WHERE c.branch_id = ? AND c.contact_status = 'active'
     ),
+    owner_counts AS (
+      SELECT assignee_user_id, team_id, COUNT(DISTINCT contact_id) AS contact_count
+      FROM contact_owners
+      GROUP BY assignee_user_id, team_id
+    ),
+    task_progress AS (
+      SELECT ft.assignee_user_id, ft.team_id,
+             SUM(CASE WHEN ft.status IN ('open','in_progress') THEN 1 ELSE 0 END) AS open_followup_count,
+             SUM(CASE WHEN ft.status = 'completed' THEN 1 ELSE 0 END) AS completed_followup_count,
+             SUM(CASE WHEN ft.status IN ('open','in_progress')
+                       AND ft.due_at IS NOT NULL AND ft.due_at < ? THEN 1 ELSE 0 END) AS overdue_followup_count
+      FROM followup_task ft
+      JOIN contact c ON c.id = ft.contact_id AND c.branch_id = ft.branch_id
+      WHERE ft.branch_id = ? AND c.contact_status = 'active'
+        AND ft.status IN ('open', 'in_progress', 'completed')
+      GROUP BY ft.assignee_user_id, ft.team_id
+    ),
+    progress_keys AS (
+      SELECT assignee_user_id, team_id FROM owner_counts
+      UNION
+      SELECT assignee_user_id, team_id FROM task_progress
+    ),
     progress AS (
-      SELECT owners.assignee_user_id,
-             owners.team_id,
-             COUNT(DISTINCT owners.contact_id) AS contact_count,
-             COALESCE(SUM(CASE WHEN ft.status IN ('open','in_progress') THEN 1 ELSE 0 END), 0) AS open_followup_count,
-             COALESCE(SUM(CASE WHEN ft.status = 'completed' THEN 1 ELSE 0 END), 0) AS completed_followup_count,
-             COALESCE(SUM(CASE WHEN ft.status IN ('open','in_progress')
-                                AND ft.due_at IS NOT NULL AND ft.due_at < ?
-                               THEN 1 ELSE 0 END), 0) AS overdue_followup_count
-      FROM contact_owners owners
-      LEFT JOIN followup_task ft
-        ON ft.contact_id = owners.contact_id AND ft.branch_id = ?
-      GROUP BY owners.assignee_user_id, owners.team_id
+      SELECT keys.assignee_user_id, keys.team_id,
+             COALESCE(owners.contact_count, 0) AS contact_count,
+             COALESCE(tasks.open_followup_count, 0) AS open_followup_count,
+             COALESCE(tasks.completed_followup_count, 0) AS completed_followup_count,
+             COALESCE(tasks.overdue_followup_count, 0) AS overdue_followup_count
+      FROM progress_keys keys
+      LEFT JOIN owner_counts owners
+        ON owners.assignee_user_id IS keys.assignee_user_id AND owners.team_id IS keys.team_id
+      LEFT JOIN task_progress tasks
+        ON tasks.assignee_user_id IS keys.assignee_user_id AND tasks.team_id IS keys.team_id
     )
     SELECT
       CASE WHEN progress.team_id IS NOT NULL THEN 'team'
@@ -1960,15 +1976,11 @@ async function listContactAssignmentSummary(
                   THEN COALESCE(assigned_staff.full_name, 'Staff member')
                   ELSE 'Inactive staff member' END
            ELSE 'Unassigned' END AS assignee_label,
-      progress.contact_count,
-      progress.open_followup_count,
-      progress.completed_followup_count,
-      progress.overdue_followup_count
+      progress.contact_count, progress.open_followup_count,
+      progress.completed_followup_count, progress.overdue_followup_count
     FROM progress
-    LEFT JOIN staff_profile assigned_staff
-      ON assigned_staff.auth_user_id = progress.assignee_user_id
-    LEFT JOIN team assigned_team
-      ON assigned_team.id = progress.team_id AND assigned_team.branch_id = ?
+    LEFT JOIN staff_profile assigned_staff ON assigned_staff.auth_user_id = progress.assignee_user_id
+    LEFT JOIN team assigned_team ON assigned_team.id = progress.team_id AND assigned_team.branch_id = ?
     ORDER BY progress.contact_count DESC, assignee_label COLLATE NOCASE
   `).bind(branchId, now, now, branchId, now, branchId, branchId).all<{
     assignee_type: "staff" | "team" | "unassigned";
