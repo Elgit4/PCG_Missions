@@ -19,3 +19,40 @@ html[data-theme="dark"] .pcg-auth{--auth-bg:#080d13;--auth-surface:#111a24;--aut
 @media(max-height:680px){.pcg-auth-center{align-items:flex-start;padding:4px 0}.pcg-auth-card{padding-top:16px;padding-bottom:15px}.pcg-auth-header{margin-bottom:12px}.pcg-auth-crest{width:44px;height:44px}.pcg-auth-crest img{width:34px;height:35px}.pcg-auth-brand{margin:4px 0 6px}.pcg-auth-header h1{font-size:22px}.pcg-auth-description{margin-top:4px}.pcg-auth-form{gap:10px}.pcg-auth-help{margin-top:9px;padding-top:8px}.pcg-auth .pcg-auth-footer a{min-height:30px}}
 @media(prefers-reduced-motion:reduce){.pcg-auth-spinner{animation:none}.pcg-auth-strength-track span,.pcg-auth input.pcg-auth-input,.pcg-auth button.pcg-auth-submit{transition:none}}
 @media(forced-colors:active){.pcg-auth button.pcg-auth-submit{border:1px solid ButtonText}}
+
+
+/* Quiet Ghanaian textile influence: a Kente-inspired geometric repeat stays behind the login UI. */
+.pcg-auth {
+  position: relative;
+  isolation: isolate;
+}
+
+.pcg-auth::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content: "";
+  pointer-events: none;
+  background-image: url("/patterns/pcg-ghana-kente.svg");
+  background-repeat: repeat;
+  background-position: center;
+  background-size: 240px 240px;
+  opacity: .72;
+}
+
+html[data-theme="dark"] .pcg-auth::before {
+  background-image: url("/patterns/pcg-ghana-kente-dark.svg");
+  opacity: .62;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .pcg-auth::before {
+    opacity: .24;
+  }
+}
+
+@media (forced-colors: active) {
+  .pcg-auth::before {
+    background-image: none;
+  }
+}
