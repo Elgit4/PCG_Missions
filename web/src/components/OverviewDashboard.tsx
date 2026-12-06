@@ -307,7 +307,7 @@ export function OverviewDashboard({
             <div>
               <p className="cmi-dashboard-eyebrow">TEAM ACCOUNTABILITY</p>
               <h3 id="cmi-assignment-progress-title">Contact assignments & follow-up progress</h3>
-              <p>Branch-wide ownership and follow-up totals across all active contacts.</p>
+              <p>Contact ownership and follow-up workload are attributed separately to the responsible staff member or team.</p>
             </div>
             <button type="button" className="cmi-dashboard-link" onClick={onOpenContacts}>Manage contacts <ArrowRight size={15} /></button>
           </div>
@@ -317,7 +317,7 @@ export function OverviewDashboard({
                 <article className="cmi-dashboard-assignment-card" key={item.assignee_type + ":" + item.assignee_label}>
                   <div className="cmi-dashboard-assignment-heading">
                     <strong>{item.assignee_label}</strong>
-                    <span>{item.contact_count} {item.contact_count === 1 ? "contact" : "contacts"}</span>
+                    <span>{item.contact_count} {item.contact_count === 1 ? "owned contact" : "owned contacts"}</span>
                   </div>
                   <div className="cmi-dashboard-assignment-stats">
                     <span><strong>{item.open_followup_count}</strong><small>Open</small></span>
@@ -329,7 +329,7 @@ export function OverviewDashboard({
             </div>
           ) : (
             <div className="cmi-dashboard-empty">
-              <strong>No active contact assignments to report yet</strong>
+              <strong>No contact ownership or follow-up tasks to report yet</strong>
               <p>New contacts and their assigned follow-up progress will appear here.</p>
             </div>
           )}

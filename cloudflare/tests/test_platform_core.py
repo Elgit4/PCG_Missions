@@ -1200,6 +1200,46 @@ class AuthorizationQueryTests(unittest.TestCase):
         self.assertIsNotNone(self.query_and_bind("followup", "contacts.contact_details.read", "followup_task", "authz-followup-task"))
         self.assertIsNone(self.query_and_bind("followup", "contacts.contact_details.read", "followup_task", "authz-followup-legacy-task"))
         self.assertIsNone(self.query_and_bind("followup", "contacts.read", "contact", "authz-contact"))
+        self.db.execute(
+            """INSERT INTO contact
+               (id, branch_id, first_name, created_by, created_at, updated_at)
+               VALUES ('authz-task-only-contact', 'authz-branch', 'Task Only', 'authz-user-admin', ?, ?)""",
+            (self.NOW, self.NOW),
+        )
+        self.db.execute(
+            """INSERT INTO followup_task
+               (id, contact_id, branch_id, assignee_user_id, created_by, created_at, updated_at)
+               VALUES ('authz-task-only-task', 'authz-task-only-contact', 'authz-branch',
+                       'authz-user-followup', 'authz-user-admin', ?, ?)""",
+            (self.NOW, self.NOW),
+        )
+        self.assertIsNotNone(
+            self.query_and_bind("followup", "contacts.contact_details.read", "followup_task", "authz-task-only-task"),
+            "a directly assigned task remains visible without a contact-owner row",
+        )
+        self.assertIsNone(
+            self.query_and_bind("followup", "contacts.read", "contact", "authz-task-only-contact"),
+            "task assignment must not grant the full contact profile",
+        )
+
+    def test_assignment_overview_attributes_followup_workload_to_task_assignee(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.ts").read_text(encoding="utf-8")
+        start = source.index("async function listContactAssignmentSummary(")
+        end = source.index("\nasync function ", start + 30)
+        handler = source[start:end]
+        match = re.search(r"env\.DB\.prepare\(`([\s\S]*?)`\)\.bind\(branchId, now, now, branchId, now, branchId, branchId\)\.all", handler)
+        self.assertIsNotNone(match, "assignment summary SQL and bind order must remain executable")
+        rows = self.db.execute(
+            match.group(1),
+            ("authz-branch", self.NOW, self.NOW, "authz-branch", self.NOW, "authz-branch", "authz-branch"),
+        ).fetchall()
+        field = next(row for row in rows if row[1] == "Field Worker")
+        followup = next(row for row in rows if row[1] == "Follow-up Volunteer")
+        self.assertEqual(field[2], 1, "the field worker owns the contact")
+        self.assertEqual(field[3], 0, "the follow-up task must not be attributed to the contact owner")
+        self.assertEqual(followup[2], 1, "the volunteer owns a different contact")
+        self.assertEqual(followup[3], 3, "all open tasks must be attributed to their actual assignee")
+
 
     def test_prayer_intercessor_requires_exact_active_explicit_share(self):
         self.db.execute(

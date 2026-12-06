@@ -76,17 +76,13 @@ WHERE sp.id = ?
       AND ? IS NOT NULL
       AND EXISTS (
         SELECT 1 FROM contact_assignment ca
-        WHERE ca.contact_id = ?
-          AND ca.branch_id = b.id
+        WHERE ca.contact_id = ? AND ca.branch_id = b.id
           AND ca.assignee_user_id = sp.auth_user_id
-          AND ca.starts_at <= ?
-          AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+          AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
           AND ca.reason <> 'Auto-assigned to the capturing staff member'
-
           AND NOT EXISTS (
             SELECT 1 FROM contact_assignment_audit caa
-            WHERE caa.assignment_id = ca.id
-              AND caa.action = 'assigned'
+            WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
               AND caa.reason = 'Auto-assigned to the capturing staff member'
           )
       )
@@ -97,23 +93,20 @@ WHERE sp.id = ?
       AND ? IS NOT NULL
       AND EXISTS (
         SELECT 1 FROM followup_task ft
-        WHERE ft.id = ?
-          AND ft.branch_id = b.id
+        WHERE ft.id = ? AND ft.branch_id = b.id
           AND ft.assignee_user_id = sp.auth_user_id
-          AND EXISTS (
+          AND NOT EXISTS (
             SELECT 1 FROM contact_assignment ca
-            WHERE ca.contact_id = ft.contact_id
-              AND ca.branch_id = ft.branch_id
+            WHERE ca.contact_id = ft.contact_id AND ca.branch_id = ft.branch_id
               AND ca.assignee_user_id = sp.auth_user_id
-              AND ca.starts_at <= ?
-              AND (ca.ends_at IS NULL OR ca.ends_at > ?)
-              AND ca.reason <> 'Auto-assigned to the capturing staff member'
-
-              AND NOT EXISTS (
-                SELECT 1 FROM contact_assignment_audit caa
-                WHERE caa.assignment_id = ca.id
-                  AND caa.action = 'assigned'
-                  AND caa.reason = 'Auto-assigned to the capturing staff member'
+              AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+              AND (
+                ca.reason = 'Auto-assigned to the capturing staff member'
+                OR EXISTS (
+                  SELECT 1 FROM contact_assignment_audit caa
+                  WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+                    AND caa.reason = 'Auto-assigned to the capturing staff member'
+                )
               )
           )
       )

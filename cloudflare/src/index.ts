@@ -1556,39 +1556,55 @@ function bestScope(scopes: string[]): ContactScopeMode | null {
 }
 
 function contactScopePredicate(
-  mode: ContactScopeMode | null,
-  alias: string,
-  staffUserId: string,
-  branchId: string,
-  now: string,
+  mode: ContactScopeMode | null, alias: string, staffUserId: string, branchId: string, now: string,
+  includeFollowupTaskAssignments = false,
 ): { sql: string; values: unknown[] } {
   if (mode === "branch") return { sql: "1 = 1", values: [] };
-  if (mode === "team") return {
-    sql: `EXISTS (
-      SELECT 1
-      FROM contact_assignment ca
-      JOIN team active_team
-        ON active_team.id = ca.team_id
-       AND active_team.branch_id = ca.branch_id
-       AND active_team.is_active = 1
-      JOIN staff_team_membership tm
-        ON tm.team_id = ca.team_id AND tm.branch_id = ca.branch_id
-      JOIN staff_profile team_member
-        ON team_member.id = tm.staff_profile_id
-      WHERE ca.contact_id = ${alias}.id
-        AND ca.branch_id = ${alias}.branch_id
-        AND team_member.auth_user_id = ?
-        AND team_member.account_status = 'active'
-        AND team_member.deactivated_at IS NULL
-        AND tm.membership_role = 'leader'
-        AND tm.revoked_at IS NULL
-        AND tm.starts_at <= ?
-        AND (tm.ends_at IS NULL OR tm.ends_at > ?)
-        AND ca.starts_at <= ?
-        AND (ca.ends_at IS NULL OR ca.ends_at > ?)
-    )`,
-    values: [staffUserId, now, now, now, now],
-  };
+  if (mode === "team") {
+    const followupTaskScope = includeFollowupTaskAssignments ? `
+      OR EXISTS (
+        SELECT 1 FROM followup_task ft
+        WHERE ft.contact_id = ${alias}.id AND ft.branch_id = ${alias}.branch_id
+          AND ft.status IN ('open', 'in_progress')
+          AND EXISTS (
+            SELECT 1 FROM staff_profile leader_staff
+            JOIN staff_team_membership leader ON leader.staff_profile_id = leader_staff.id
+            JOIN team leader_team ON leader_team.id = leader.team_id
+              AND leader_team.branch_id = leader.branch_id AND leader_team.is_active = 1
+            WHERE leader_staff.auth_user_id = ? AND leader_staff.account_status = 'active'
+              AND leader_staff.deactivated_at IS NULL AND leader.branch_id = ${alias}.branch_id
+              AND leader.membership_role = 'leader' AND leader.revoked_at IS NULL
+              AND leader.starts_at <= ? AND (leader.ends_at IS NULL OR leader.ends_at > ?)
+              AND (leader.team_id = ft.team_id OR EXISTS (
+                SELECT 1 FROM staff_profile assigned_staff
+                JOIN staff_team_membership member ON member.staff_profile_id = assigned_staff.id
+                JOIN team member_team ON member_team.id = member.team_id
+                  AND member_team.branch_id = member.branch_id AND member_team.is_active = 1
+                WHERE assigned_staff.auth_user_id = ft.assignee_user_id
+                  AND assigned_staff.account_status = 'active' AND assigned_staff.deactivated_at IS NULL
+                  AND member.team_id = leader.team_id AND member.branch_id = ${alias}.branch_id
+                  AND member.revoked_at IS NULL AND member.starts_at <= ?
+                  AND (member.ends_at IS NULL OR member.ends_at > ?)
+              ))
+          )
+      )` : "";
+    return {
+      sql: `(EXISTS (
+        SELECT 1 FROM contact_assignment ca
+        JOIN team active_team ON active_team.id = ca.team_id
+          AND active_team.branch_id = ca.branch_id AND active_team.is_active = 1
+        JOIN staff_team_membership tm ON tm.team_id = ca.team_id AND tm.branch_id = ca.branch_id
+        JOIN staff_profile team_member ON team_member.id = tm.staff_profile_id
+        WHERE ca.contact_id = ${alias}.id AND ca.branch_id = ${alias}.branch_id
+          AND team_member.auth_user_id = ? AND team_member.account_status = 'active'
+          AND team_member.deactivated_at IS NULL AND tm.membership_role = 'leader'
+          AND tm.revoked_at IS NULL AND tm.starts_at <= ?
+          AND (tm.ends_at IS NULL OR tm.ends_at > ?) AND ca.starts_at <= ?
+          AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+      ) ${followupTaskScope})`,
+      values: [staffUserId, now, now, now, now, ...(includeFollowupTaskAssignments ? [staffUserId, now, now, now, now] : [])],
+    };
+  }
   if (mode === "assigned") return {
     sql: `EXISTS (
       SELECT 1 FROM contact_assignment ca
@@ -1596,15 +1612,12 @@ function contactScopePredicate(
         AND ca.branch_id = ${alias}.branch_id
         AND ca.assignee_user_id = ?
         AND ca.reason <> 'Auto-assigned to the capturing staff member'
-
         AND NOT EXISTS (
           SELECT 1 FROM contact_assignment_audit caa
-          WHERE caa.assignment_id = ca.id
-            AND caa.action = 'assigned'
+          WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
             AND caa.reason = 'Auto-assigned to the capturing staff member'
         )
-        AND ca.starts_at <= ?
-        AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+        AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
     )`,
     values: [staffUserId, now, now],
   };
@@ -1612,47 +1625,58 @@ function contactScopePredicate(
 }
 
 async function contactResourceContext(
-  request: Request,
-  env: Env,
-  contactId: string,
+  request: Request, env: Env, contactId: string,
 ): Promise<
   | { ok: true; context: Extract<Awaited<ReturnType<typeof resolveStaffContext>>, { state: "authenticated" }>; teamId?: string }
   | { ok: false; response: Response }
 > {
   const context = await resolveStaffContext(request, env);
-  if (context.state !== "authenticated") {
-    return { ok: false, response: mapCapabilityFailure(context.state, crypto.randomUUID(), request.headers.get("Origin") ?? undefined) };
-  }
-  if (!context.activeBranch) {
-    return { ok: false, response: mapCapabilityFailure("branch_required", crypto.randomUUID(), request.headers.get("Origin") ?? undefined) };
-  }
+  if (context.state !== "authenticated") return { ok: false, response: mapCapabilityFailure(context.state, crypto.randomUUID(), request.headers.get("Origin") ?? undefined) };
+  if (!context.activeBranch) return { ok: false, response: mapCapabilityFailure("branch_required", crypto.randomUUID(), request.headers.get("Origin") ?? undefined) };
   const contact = await env.DB.prepare(`
-    SELECT id FROM contact
-    WHERE id = ? AND branch_id = ? AND contact_status <> 'merged'
-    LIMIT 1
+    SELECT id FROM contact WHERE id = ? AND branch_id = ? AND contact_status <> 'merged' LIMIT 1
   `).bind(contactId, context.activeBranch.branchId).first<{ id: string }>();
-  if (!contact) {
-    return { ok: false, response: json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND" } }, crypto.randomUUID(), request.headers.get("Origin") ?? undefined) };
-  }
+  if (!contact) return { ok: false, response: json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND" } }, crypto.randomUUID(), request.headers.get("Origin") ?? undefined) };
+  const now = new Date().toISOString();
   const team = await env.DB.prepare(`
-    SELECT ca.team_id
-    FROM contact_assignment ca
-    JOIN staff_team_membership tm
-      ON tm.team_id = ca.team_id AND tm.branch_id = ca.branch_id
-    WHERE ca.contact_id = ? AND ca.branch_id = ?
-      AND tm.staff_profile_id = ? AND tm.membership_role = 'leader'
-      AND tm.revoked_at IS NULL
-      AND tm.starts_at <= ?
-      AND (tm.ends_at IS NULL OR tm.ends_at > ?)
-      AND ca.starts_at <= ?
-      AND (ca.ends_at IS NULL OR ca.ends_at > ?)
-    LIMIT 1
-  `).bind(
-    contactId, context.activeBranch.branchId, context.staff.profileId,
-    new Date().toISOString(), new Date().toISOString(),
-    new Date().toISOString(), new Date().toISOString(),
-  ).first<{ team_id: string }>();
-  return { ok: true, context, teamId: team?.team_id };
+    SELECT ca.team_id FROM contact_assignment ca
+    JOIN staff_team_membership tm ON tm.team_id = ca.team_id AND tm.branch_id = ca.branch_id
+    WHERE ca.contact_id = ? AND ca.branch_id = ? AND tm.staff_profile_id = ?
+      AND tm.membership_role = 'leader' AND tm.revoked_at IS NULL AND tm.starts_at <= ?
+      AND (tm.ends_at IS NULL OR tm.ends_at > ?) AND ca.starts_at <= ?
+      AND (ca.ends_at IS NULL OR ca.ends_at > ?) LIMIT 1
+  `).bind(contactId, context.activeBranch.branchId, context.staff.profileId, now, now, now, now)
+    .first<{ team_id: string }>();
+  let teamId = team?.team_id;
+  if (!teamId && context.activeBranch.roles.includes("team_leader")) {
+    const taskTeam = await env.DB.prepare(`
+      SELECT leader.team_id FROM staff_team_membership leader
+      JOIN team active_team ON active_team.id = leader.team_id
+        AND active_team.branch_id = leader.branch_id AND active_team.is_active = 1
+      WHERE leader.staff_profile_id = ? AND leader.branch_id = ?
+        AND leader.membership_role = 'leader' AND leader.revoked_at IS NULL
+        AND leader.starts_at <= ? AND (leader.ends_at IS NULL OR leader.ends_at > ?)
+        AND EXISTS (
+          SELECT 1 FROM followup_task ft
+          WHERE ft.contact_id = ? AND ft.branch_id = ? AND ft.status IN ('open', 'in_progress')
+            AND (ft.team_id = leader.team_id OR EXISTS (
+              SELECT 1 FROM staff_profile assigned_staff
+              JOIN staff_team_membership member ON member.staff_profile_id = assigned_staff.id
+              JOIN team member_team ON member_team.id = member.team_id
+                AND member_team.branch_id = member.branch_id AND member_team.is_active = 1
+              WHERE assigned_staff.auth_user_id = ft.assignee_user_id
+                AND assigned_staff.account_status = 'active' AND assigned_staff.deactivated_at IS NULL
+                AND member.team_id = leader.team_id AND member.branch_id = ft.branch_id
+                AND member.revoked_at IS NULL AND member.starts_at <= ?
+                AND (member.ends_at IS NULL OR member.ends_at > ?)
+            ))
+        )
+      ORDER BY leader.starts_at DESC, leader.team_id LIMIT 1
+    `).bind(context.staff.profileId, context.activeBranch.branchId, now, now, contactId, context.activeBranch.branchId, now, now)
+      .first<{ team_id: string }>();
+    teamId = taskTeam?.team_id;
+  }
+  return { ok: true, context, teamId };
 }
 
 async function listContacts(
@@ -1676,7 +1700,7 @@ async function listContacts(
   const followupPredicate = followupReadScope
     ? followupScopePredicate(followupReadScope, "ft", context.staff.profileId, context.staff.userId, now)
     : null;
-  const readPredicate = contactScopePredicate(readScope, "c", context.staff.userId, context.activeBranch.branchId, now);
+  const readPredicate = contactScopePredicate(readScope, "c", context.staff.userId, context.activeBranch.branchId, now, true);
   const detailPredicate = contactScopePredicate(detailScope, "c", context.staff.userId, context.activeBranch.branchId, now);
   const privatePredicate = contactScopePredicate(privateScope, "c", context.staff.userId, context.activeBranch.branchId, now);
   const url = new URL(request.url);
@@ -1893,8 +1917,7 @@ async function listContactAssignmentSummary(
                ORDER BY starts_at DESC, created_at DESC
              ) AS assignment_rank
       FROM contact_assignment ca
-      WHERE ca.branch_id = ?
-        AND ca.starts_at <= ?
+      WHERE ca.branch_id = ? AND ca.starts_at <= ?
         AND (ca.ends_at IS NULL OR ca.ends_at > ?)
         AND ca.reason <> 'Auto-assigned to the capturing staff member'
         AND NOT EXISTS (
@@ -1904,27 +1927,44 @@ async function listContactAssignmentSummary(
         )
     ),
     contact_owners AS (
-      SELECT c.id AS contact_id,
-             ra.assignee_user_id,
-             ra.team_id
+      SELECT c.id AS contact_id, ra.assignee_user_id, ra.team_id
       FROM contact c
-      LEFT JOIN ranked_assignments ra
-        ON ra.contact_id = c.id AND ra.assignment_rank = 1
+      LEFT JOIN ranked_assignments ra ON ra.contact_id = c.id AND ra.assignment_rank = 1
       WHERE c.branch_id = ? AND c.contact_status = 'active'
     ),
+    owner_counts AS (
+      SELECT assignee_user_id, team_id, COUNT(DISTINCT contact_id) AS contact_count
+      FROM contact_owners
+      GROUP BY assignee_user_id, team_id
+    ),
+    task_progress AS (
+      SELECT ft.assignee_user_id, ft.team_id,
+             SUM(CASE WHEN ft.status IN ('open','in_progress') THEN 1 ELSE 0 END) AS open_followup_count,
+             SUM(CASE WHEN ft.status = 'completed' THEN 1 ELSE 0 END) AS completed_followup_count,
+             SUM(CASE WHEN ft.status IN ('open','in_progress')
+                       AND ft.due_at IS NOT NULL AND ft.due_at < ? THEN 1 ELSE 0 END) AS overdue_followup_count
+      FROM followup_task ft
+      JOIN contact c ON c.id = ft.contact_id AND c.branch_id = ft.branch_id
+      WHERE ft.branch_id = ? AND c.contact_status = 'active'
+        AND ft.status IN ('open', 'in_progress', 'completed')
+      GROUP BY ft.assignee_user_id, ft.team_id
+    ),
+    progress_keys AS (
+      SELECT assignee_user_id, team_id FROM owner_counts
+      UNION
+      SELECT assignee_user_id, team_id FROM task_progress
+    ),
     progress AS (
-      SELECT owners.assignee_user_id,
-             owners.team_id,
-             COUNT(DISTINCT owners.contact_id) AS contact_count,
-             COALESCE(SUM(CASE WHEN ft.status IN ('open','in_progress') THEN 1 ELSE 0 END), 0) AS open_followup_count,
-             COALESCE(SUM(CASE WHEN ft.status = 'completed' THEN 1 ELSE 0 END), 0) AS completed_followup_count,
-             COALESCE(SUM(CASE WHEN ft.status IN ('open','in_progress')
-                                AND ft.due_at IS NOT NULL AND ft.due_at < ?
-                               THEN 1 ELSE 0 END), 0) AS overdue_followup_count
-      FROM contact_owners owners
-      LEFT JOIN followup_task ft
-        ON ft.contact_id = owners.contact_id AND ft.branch_id = ?
-      GROUP BY owners.assignee_user_id, owners.team_id
+      SELECT responsibility_keys.assignee_user_id, responsibility_keys.team_id,
+             COALESCE(owners.contact_count, 0) AS contact_count,
+             COALESCE(tasks.open_followup_count, 0) AS open_followup_count,
+             COALESCE(tasks.completed_followup_count, 0) AS completed_followup_count,
+             COALESCE(tasks.overdue_followup_count, 0) AS overdue_followup_count
+      FROM progress_keys responsibility_keys
+      LEFT JOIN owner_counts owners
+        ON owners.assignee_user_id IS responsibility_keys.assignee_user_id AND owners.team_id IS responsibility_keys.team_id
+      LEFT JOIN task_progress tasks
+        ON tasks.assignee_user_id IS responsibility_keys.assignee_user_id AND tasks.team_id IS responsibility_keys.team_id
     )
     SELECT
       CASE WHEN progress.team_id IS NOT NULL THEN 'team'
@@ -1936,15 +1976,11 @@ async function listContactAssignmentSummary(
                   THEN COALESCE(assigned_staff.full_name, 'Staff member')
                   ELSE 'Inactive staff member' END
            ELSE 'Unassigned' END AS assignee_label,
-      progress.contact_count,
-      progress.open_followup_count,
-      progress.completed_followup_count,
-      progress.overdue_followup_count
+      progress.contact_count, progress.open_followup_count,
+      progress.completed_followup_count, progress.overdue_followup_count
     FROM progress
-    LEFT JOIN staff_profile assigned_staff
-      ON assigned_staff.auth_user_id = progress.assignee_user_id
-    LEFT JOIN team assigned_team
-      ON assigned_team.id = progress.team_id AND assigned_team.branch_id = ?
+    LEFT JOIN staff_profile assigned_staff ON assigned_staff.auth_user_id = progress.assignee_user_id
+    LEFT JOIN team assigned_team ON assigned_team.id = progress.team_id AND assigned_team.branch_id = ?
     ORDER BY progress.contact_count DESC, assignee_label COLLATE NOCASE
   `).bind(branchId, now, now, branchId, now, branchId, branchId).all<{
     assignee_type: "staff" | "team" | "unassigned";
@@ -2214,7 +2250,7 @@ async function getContact(
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
   const scope = access.decision.scopeMode as ContactScopeMode;
   const now = new Date().toISOString();
-  const predicate = contactScopePredicate(scope, "c", access.staff.userId, access.activeBranch.branchId, now);
+  const predicate = contactScopePredicate(scope, "c", access.staff.userId, access.activeBranch.branchId, now, true);
   const details = await authorizeRequestCapability(request, env, "contacts.contact_details.read", {
     type: "contact", recordId: contactId, teamId: resource.teamId,
   });
@@ -2625,6 +2661,7 @@ async function listContactInteractions(
     access.staff.userId,
     access.activeBranch.branchId,
     now,
+    true,
   );
   const rows = await env.DB.prepare(`
     SELECT i.id, i.interaction_type, i.occurred_at, i.outcome_code,
@@ -2696,7 +2733,7 @@ async function createContactInteraction(
   }
   const interactionId = crypto.randomUUID();
   const now = new Date().toISOString();
-  const predicate = contactScopePredicate(access.decision.scopeMode as ContactScopeMode, "c", access.staff.userId, access.activeBranch.branchId, now);
+  const predicate = contactScopePredicate(access.decision.scopeMode as ContactScopeMode, "c", access.staff.userId, access.activeBranch.branchId, now, true);
   const result = await env.DB.prepare(`
     INSERT INTO contact_interaction
       (id, contact_id, branch_id, actor_user_id, interaction_type, occurred_at,
@@ -2833,7 +2870,7 @@ async function createContactNote(
   }
   const noteId = crypto.randomUUID();
   const now = new Date().toISOString();
-  const predicate = contactScopePredicate(scope as ContactScopeMode, "c", access.staff.userId, access.activeBranch.branchId, now);
+  const predicate = contactScopePredicate(scope as ContactScopeMode, "c", access.staff.userId, access.activeBranch.branchId, now, true);
   const result = await env.DB.prepare(`
     INSERT INTO contact_note
       (id, contact_id, branch_id, author_user_id, body, visibility, team_id, created_at, updated_at)
@@ -2864,21 +2901,23 @@ function followupScopePredicate(
 ): { sql: string; values: unknown[] } {
   if (mode === "branch") return { sql: "1 = 1", values: [] };
   if (mode === "assigned") return {
-    sql: `${alias}.assignee_user_id = ? AND EXISTS (
+    // A task can be assigned without a contact owner. Preserve the legacy safeguard
+    // that hides records whose only same-user responsibility is auto-capture.
+    sql: `${alias}.assignee_user_id = ? AND NOT EXISTS (
       SELECT 1 FROM contact_assignment ca
       WHERE ca.contact_id = ${alias}.contact_id
         AND ca.branch_id = ${alias}.branch_id
         AND ca.assignee_user_id = ?
-        AND ca.reason <> 'Auto-assigned to the capturing staff member'
-
-        AND NOT EXISTS (
-          SELECT 1 FROM contact_assignment_audit caa
-          WHERE caa.assignment_id = ca.id
-            AND caa.action = 'assigned'
-            AND caa.reason = 'Auto-assigned to the capturing staff member'
-        )
         AND ca.starts_at <= ?
         AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+        AND (
+          ca.reason = 'Auto-assigned to the capturing staff member'
+          OR EXISTS (
+            SELECT 1 FROM contact_assignment_audit caa
+            WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+              AND caa.reason = 'Auto-assigned to the capturing staff member'
+          )
+        )
     )`,
     values: [staffUserId, staffUserId, now, now],
   };
@@ -3282,7 +3321,7 @@ async function createFollowupTask(
       FROM followup_task WHERE branch_id = ? AND client_request_id = ? LIMIT 1
     `).bind(context.activeBranch.branchId, idempotencyKey).first<{ id: string; digest_hex: string }>();
     if (raced && raced.digest_hex.toLowerCase() === digestHex) {
-      return json(200, { ok: true, task_id: raced.id, idempotent_replay: true }, requestId, origin);
+      return respondWithTask(raced.id, 200, true);
     }
     return json(409, { ok: false, error: { code: "FOLLOWUP_TASK_CREATE_CONFLICT" } }, requestId, origin);
   }
