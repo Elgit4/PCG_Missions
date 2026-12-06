@@ -8,6 +8,9 @@
 # Release trigger: ship the installable PWA experience from PR #306.
 # Release trigger: production ship of compact responsive staff login page from PR #309 (2026-12-05).
 # Release trigger: deploy live Pages sign-out middleware fallback from PR #310 (2026-12-06).
+# Release trigger: ship the colourful Kente-inspired overview welcome-card banner (2026-12-06).
+# Release trigger: compact the Kente-inspired overview welcome-card banner and reduce motif scale (2026-12-06).
+# Release trigger: reduce the overview welcome-card African-pattern banner height slightly from PR #317 (2026-12-06).
 name: PCG Missions frontend-only production deploy
 
 on:
