@@ -167,14 +167,24 @@ describe("OverviewDashboard", () => {
           completed_followup_count: 7,
           overdue_followup_count: 0,
         },
+        {
+          assignee_type: "staff",
+          assignee_label: "Task Assignee",
+          contact_count: 0,
+          open_followup_count: 2,
+          completed_followup_count: 0,
+          overdue_followup_count: 1,
+        },
       ],
     }));
 
     expect(html).toContain("Contact assignments &amp; follow-up progress");
-    expect(html).toContain("Branch-wide ownership and follow-up totals");
+    expect(html).toContain("Contact ownership and follow-up workload are attributed separately");
     expect(html).toContain("Nana Osei");
     expect(html).toContain("Welcome Team");
-    expect(html).toContain("3 contacts");
+    expect(html).toContain("3 owned contacts");
+    expect(html).toContain("0 owned contacts");
+    expect(html).toContain("Task Assignee");
     expect(html).toContain("7");
     expect(html).toContain("Overdue");
     expect(html).toContain("Manage contacts");
