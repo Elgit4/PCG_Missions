@@ -1814,7 +1814,9 @@ async function listContacts(
         : assignedToMe ? "You" : "Assigned staff member";
     const { scoped_total: scopedTotal, assignment_assignee_user_id, assignment_team_id,
       assignment_starts_at, assignment_assignee_name, assignment_assignee_status,
-      assignment_team_name, ...contact } = row;
+      assignment_team_name, followup_assignee_user_id, followup_team_id, followup_status,
+      followup_due_at, followup_created_at, followup_assignee_name, followup_team_name,
+      ...contact } = row;
     void scopedTotal;
     void assignment_assignee_user_id;
     void assignment_team_id;
