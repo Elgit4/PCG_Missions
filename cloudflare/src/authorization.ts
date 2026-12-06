@@ -74,28 +74,17 @@ WHERE sp.id = ?
       rc.scope_mode = 'assigned'
       AND ? = 'contact'
       AND ? IS NOT NULL
-      AND (
-        EXISTS (
-          SELECT 1 FROM contact_assignment ca
-          WHERE ca.contact_id = ? AND ca.branch_id = b.id
-            AND ca.assignee_user_id = sp.auth_user_id
-            AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
-            AND ca.reason <> 'Auto-assigned to the capturing staff member'
-            AND NOT EXISTS (
-              SELECT 1 FROM contact_assignment_audit caa
-              WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
-                AND caa.reason = 'Auto-assigned to the capturing staff member'
-            )
-        )
-        OR (
-          c.code IN ('contacts.read', 'contacts.interaction.create', 'contacts.note.create')
-          AND EXISTS (
-            SELECT 1 FROM followup_task ft
-            WHERE ft.contact_id = ? AND ft.branch_id = b.id
-              AND ft.assignee_user_id = sp.auth_user_id
-              AND ft.status IN ('open', 'in_progress')
+      AND EXISTS (
+        SELECT 1 FROM contact_assignment ca
+        WHERE ca.contact_id = ? AND ca.branch_id = b.id
+          AND ca.assignee_user_id = sp.auth_user_id
+          AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+          AND ca.reason <> 'Auto-assigned to the capturing staff member'
+          AND NOT EXISTS (
+            SELECT 1 FROM contact_assignment_audit caa
+            WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+              AND caa.reason = 'Auto-assigned to the capturing staff member'
           )
-        )
       )
     )
     OR (
@@ -182,7 +171,6 @@ export async function authorizeCapability(
     input.now,
     input.now,
     resourceType,
-    recordId,
     recordId,
     recordId,
     input.now,

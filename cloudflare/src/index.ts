@@ -1605,27 +1605,22 @@ function contactScopePredicate(
       values: [staffUserId, now, now, now, now, ...(includeFollowupTaskAssignments ? [staffUserId, now, now, now, now] : [])],
     };
   }
-  if (mode === "assigned") {
-    const followupTaskScope = includeFollowupTaskAssignments ? `
-      OR EXISTS (
-        SELECT 1 FROM followup_task ft
-        WHERE ft.contact_id = ${alias}.id AND ft.branch_id = ${alias}.branch_id
-          AND ft.assignee_user_id = ? AND ft.status IN ('open', 'in_progress')
-      )` : "";
-    return {
-      sql: `(EXISTS (
-        SELECT 1 FROM contact_assignment ca
-        WHERE ca.contact_id = ${alias}.id AND ca.branch_id = ${alias}.branch_id
-          AND ca.assignee_user_id = ?
-          AND ca.reason <> 'Auto-assigned to the capturing staff member'
-          AND NOT EXISTS (SELECT 1 FROM contact_assignment_audit caa
-            WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
-              AND caa.reason = 'Auto-assigned to the capturing staff member')
-          AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
-      ) ${followupTaskScope})`,
-      values: [staffUserId, now, now, ...(includeFollowupTaskAssignments ? [staffUserId] : [])],
-    };
-  }
+  if (mode === "assigned") return {
+    sql: `EXISTS (
+      SELECT 1 FROM contact_assignment ca
+      WHERE ca.contact_id = ${alias}.id
+        AND ca.branch_id = ${alias}.branch_id
+        AND ca.assignee_user_id = ?
+        AND ca.reason <> 'Auto-assigned to the capturing staff member'
+        AND NOT EXISTS (
+          SELECT 1 FROM contact_assignment_audit caa
+          WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+            AND caa.reason = 'Auto-assigned to the capturing staff member'
+        )
+        AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+    )`,
+    values: [staffUserId, now, now],
+  };
   return { sql: "0 = 1", values: [] };
 }
 
@@ -1653,7 +1648,7 @@ async function contactResourceContext(
   `).bind(contactId, context.activeBranch.branchId, context.staff.profileId, now, now, now, now)
     .first<{ team_id: string }>();
   let teamId = team?.team_id;
-  if (!teamId) {
+  if (!teamId && context.activeBranch.roles.includes("team_leader")) {
     const taskTeam = await env.DB.prepare(`
       SELECT leader.team_id FROM staff_team_membership leader
       JOIN team active_team ON active_team.id = leader.team_id
@@ -2780,29 +2775,22 @@ async function listContactNotes(
     JOIN staff_profile author ON author.auth_user_id = n.author_user_id
     WHERE n.contact_id = ? AND n.branch_id = ? AND (${contactScopePredicate(
       access.decision.scopeMode as ContactScopeMode, "c", access.staff.userId,
-      access.activeBranch.branchId, now, true,
+      access.activeBranch.branchId, now,
     ).sql})
       AND (
         (n.visibility = 'author_only' AND n.author_user_id = ?)
         OR (n.visibility = 'branch_scope' AND ? = 'branch')
-        OR (n.visibility = 'assigned_scope' AND (
-          EXISTS (
-            SELECT 1 FROM contact_assignment ca
-            WHERE ca.contact_id = n.contact_id AND ca.branch_id = n.branch_id
-              AND ca.assignee_user_id = ? AND ca.starts_at <= ?
-              AND (ca.ends_at IS NULL OR ca.ends_at > ?)
-              AND ca.reason <> 'Auto-assigned to the capturing staff member'
-              AND NOT EXISTS (
-                SELECT 1 FROM contact_assignment_audit caa
-                WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
-                  AND caa.reason = 'Auto-assigned to the capturing staff member'
-              )
-          )
-          OR EXISTS (
-            SELECT 1 FROM followup_task ft
-            WHERE ft.contact_id = n.contact_id AND ft.branch_id = n.branch_id
-              AND ft.assignee_user_id = ? AND ft.status IN ('open', 'in_progress')
-          )
+        OR (n.visibility = 'assigned_scope' AND EXISTS (
+          SELECT 1 FROM contact_assignment ca
+          WHERE ca.contact_id = n.contact_id AND ca.branch_id = n.branch_id
+            AND ca.assignee_user_id = ? AND ca.starts_at <= ?
+            AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+            AND ca.reason <> 'Auto-assigned to the capturing staff member'
+            AND NOT EXISTS (
+              SELECT 1 FROM contact_assignment_audit caa
+              WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+                AND caa.reason = 'Auto-assigned to the capturing staff member'
+            )
         ))
         OR (n.visibility = 'team_scope' AND EXISTS (
           SELECT 1 FROM staff_team_membership tm
@@ -2817,11 +2805,10 @@ async function listContactNotes(
     contactId, access.activeBranch.branchId,
     ...contactScopePredicate(
       access.decision.scopeMode as ContactScopeMode, "c", access.staff.userId,
-      access.activeBranch.branchId, now, true,
+      access.activeBranch.branchId, now,
     ).values,
     access.staff.userId, scope,
     access.staff.userId, now, now,
-    access.staff.userId,
     access.staff.profileId, now, now,
   ).all<{
     id: string; author_user_id: string; author_name: string; body: string;

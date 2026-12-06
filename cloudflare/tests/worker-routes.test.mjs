@@ -2443,23 +2443,13 @@ test("Follow-up Volunteer reads tasks assigned directly to them without a separa
   assert.ok(taskQuery.values.includes(AUTH_USER_ID));
 });
 
-test("Follow-up Volunteer reads a contact through their active task without gaining private identity fields", async (t) => {
-  t.mock.method(globalThis, "fetch", async (input) => {
-    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
-    assert.equal(url.pathname, "/auth/v1/user");
-    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
-  });
-  const fixture = authorizedDirectoryEnv("follow_up_volunteer", [["contacts.read", "assigned"]]);
-  const response = await worker.fetch(authenticatedDirectoryRequest("/api/v1/contacts/" + CONTACT_ID), fixture.env);
-  assert.equal(response.status, 200);
-  const contactRead = fixture.calls.find((call) => call.kind === "first" && call.sql.includes("FROM contact c") && call.sql.includes("SELECT c.id"));
-  assert.ok(contactRead);
-  assert.match(contactRead.sql, /FROM followup_task ft/);
-  assert.match(contactRead.sql, /ft\.status IN \('open', 'in_progress'\)/);
-  assert.ok(contactRead.values.includes(AUTH_USER_ID));
-  const payload = await response.json();
-  assert.equal(payload.data.phone_e164, null);
-  assert.equal(payload.data.email_normalized ?? null, null);
+test("Follow-up task assignment does not grant full contact-profile access", () => {
+  const source = readFileSync(new URL("../src/authorization.ts", import.meta.url), "utf8");
+  const start = source.indexOf("AND ? = 'contact'");
+  const end = source.indexOf("OR (", start + 20);
+  const contactScope = source.slice(start, end);
+  assert.match(contactScope, /FROM contact_assignment ca/);
+  assert.doesNotMatch(contactScope, /FROM followup_task ft/);
 });
 
 test("assigned follow-up task authorization does not require contact ownership", () => {
