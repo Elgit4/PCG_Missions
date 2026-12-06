@@ -301,5 +301,8 @@ describe("Contacts and follow-up visual hierarchy", () => {
     expect(workspacePolish).toContain(".cmi-contact-open:focus-visible");
     expect(workspace).toContain('aria-label="Search contacts by first name"');
     expect(workspace).toContain("visibleContacts.map((contact)");
+    expect(workspace).toContain('<th scope="col">ASSIGNED TO</th>');
+    expect(workspace).toContain('data-label="Assigned to"');
+    expect(workspace).toContain('contact.current_assignment?.label ?? "Unassigned"');
   });
 });
