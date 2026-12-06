@@ -2413,3 +2413,15 @@ test("editing an already completed follow-up task preserves its original complet
   assert.match(updateHandler, /SELECT id, status, team_id, assignee_user_id, completed_at/);
   assert.match(updateHandler, /task\.status === "completed" \? task\.completed_at : now/);
 });
+
+test("contact directory includes the responsible assignee for the latest active follow-up task", () => {
+  const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  const start = source.indexOf("async function listContacts(");
+  const end = source.indexOf("\nasync function ", start + 20);
+  const handler = source.slice(start, end);
+  assert.match(handler, /LEFT JOIN followup_task current_ft/);
+  assert.match(handler, /ft\.status IN \('open', 'in_progress'\)/);
+  assert.match(handler, /CASE WHEN ft\.status = 'in_progress' THEN 0 ELSE 1 END/);
+  assert.match(handler, /current_followup_assignment:/);
+  assert.match(handler, /followup_assignee_name \|\| "Assigned staff member"/);
+});
