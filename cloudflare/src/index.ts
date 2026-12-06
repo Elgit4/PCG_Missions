@@ -3249,12 +3249,12 @@ async function updateFollowupTask(
   if (!context.activeBranch) return mapCapabilityFailure("branch_required", requestId, origin);
   const now = new Date().toISOString();
   const task = await env.DB.prepare(`
-    SELECT id, status, team_id, assignee_user_id
+    SELECT id, status, team_id, assignee_user_id, completed_at
     FROM followup_task
     WHERE id = ? AND branch_id = ?
     LIMIT 1
   `).bind(taskId, context.activeBranch.branchId).first<{
-    id: string; status: string; team_id: string | null; assignee_user_id: string | null;
+    id: string; status: string; team_id: string | null; assignee_user_id: string | null; completed_at: string | null;
   }>();
   if (!task) return json(404, { ok: false, error: { code: "FOLLOWUP_TASK_NOT_FOUND" } }, requestId, origin);
 
@@ -3344,7 +3344,7 @@ async function updateFollowupTask(
   const assignments: string[] = ["status = ?", "completed_at = ?", "updated_at = ?"];
   const values: unknown[] = [
     nextStatus,
-    nextStatus === "completed" ? now : null,
+    nextStatus === "completed" ? (task.status === "completed" ? task.completed_at : now) : null,
     now,
   ];
   if (priority !== undefined) { assignments.push("priority = ?"); values.push(priority); }
