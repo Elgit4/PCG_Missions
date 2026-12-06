@@ -2426,3 +2426,55 @@ test("contact directory includes the responsible assignee for the latest active 
   assert.match(handler, /current_followup_assignment:/);
   assert.match(handler, /followup_assignee_name \|\| "Assigned staff member"/);
 });
+
+test("Follow-up Volunteer reads tasks assigned directly to them without a separate contact-owner assignment", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("follow_up_volunteer", [["followup.read", "assigned"]]);
+  const response = await worker.fetch(authenticatedDirectoryRequest("/api/v1/followup/tasks?status=open"), fixture.env);
+  assert.equal(response.status, 200);
+  const taskQuery = fixture.calls.find((call) => call.kind === "all" && call.sql.includes("FROM followup_task ft") && call.sql.includes("JOIN contact c"));
+  assert.ok(taskQuery);
+  assert.match(taskQuery.sql, /ft\.assignee_user_id = \?/);
+  assert.doesNotMatch(taskQuery.sql, /FROM contact_assignment ca/);
+  assert.ok(taskQuery.values.includes(AUTH_USER_ID));
+});
+
+test("Follow-up Volunteer reads a contact through their active task without gaining private identity fields", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("follow_up_volunteer", [["contacts.read", "assigned"]]);
+  const response = await worker.fetch(authenticatedDirectoryRequest("/api/v1/contacts/" + CONTACT_ID), fixture.env);
+  assert.equal(response.status, 200);
+  const contactRead = fixture.calls.find((call) => call.kind === "first" && call.sql.includes("FROM contact c") && call.sql.includes("SELECT c.id"));
+  assert.ok(contactRead);
+  assert.match(contactRead.sql, /FROM followup_task ft/);
+  assert.match(contactRead.sql, /ft\.status IN \('open', 'in_progress'\)/);
+  assert.ok(contactRead.values.includes(AUTH_USER_ID));
+  const payload = await response.json();
+  assert.equal(payload.data.phone_e164, null);
+  assert.equal(payload.data.email_normalized ?? null, null);
+});
+
+test("assigned follow-up task authorization does not require contact ownership", () => {
+  const source = readFileSync(new URL("../src/authorization.ts", import.meta.url), "utf8");
+  const start = source.indexOf("AND ? = 'followup_task'");
+  const end = source.indexOf("OR (", start + 20);
+  const taskScope = source.slice(start, end);
+  assert.match(taskScope, /ft\.assignee_user_id = sp\.auth_user_id/);
+  assert.doesNotMatch(taskScope, /contact_assignment/);
+});
+
+test("follow-up idempotency race returns the complete task response envelope", () => {
+  const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  const start = source.indexOf("async function createFollowupTask(");
+  const end = source.indexOf("\nasync function updateFollowupTask(", start + 20);
+  const handler = source.slice(start, end);
+  assert.match(handler, /if \(raced && raced\.digest_hex\.toLowerCase\(\) === digestHex\)\s*\{\s*return respondWithTask\(raced\.id, 200, true\);/);
+});
