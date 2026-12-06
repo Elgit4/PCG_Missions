@@ -3,7 +3,7 @@
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  padding-top: 94px;
+  padding-top: 88px;
   border-left-color: #D7AD4B;
 }
 
@@ -11,7 +11,7 @@
   position: absolute;
   inset: 0 0 auto;
   z-index: 0;
-  height: 64px;
+  height: 58px;
   content: "";
   background-color: #173B2F;
   background-image: url("/patterns/pcg-overview-kente-banner.svg");
@@ -34,17 +34,7 @@ html[data-theme="dark"] .cmi-dashboard .cmi-dashboard-hero {
 @media (max-width: 760px) {
   .cmi-telegram-shell .cmi-content .cmi-dashboard .cmi-dashboard-hero {
     min-height: 0;
-    padding: 80px 22px 22px;
-  }
-
-  .cmi-dashboard .cmi-dashboard-hero::before {
-    height: 52px;
-  }
-}
-
-@media (max-width: 480px) {
-  .cmi-telegram-shell .cmi-content .cmi-dashboard .cmi-dashboard-hero {
-    padding: 74px 16px 18px;
+    padding: 74px 22px 22px;
   }
 
   .cmi-dashboard .cmi-dashboard-hero::before {
@@ -52,9 +42,19 @@ html[data-theme="dark"] .cmi-dashboard .cmi-dashboard-hero {
   }
 }
 
+@media (max-width: 480px) {
+  .cmi-telegram-shell .cmi-content .cmi-dashboard .cmi-dashboard-hero {
+    padding: 68px 16px 18px;
+  }
+
+  .cmi-dashboard .cmi-dashboard-hero::before {
+    height: 40px;
+  }
+}
+
 @media (max-width: 390px) {
   .cmi-telegram-shell .cmi-content .cmi-dashboard .cmi-dashboard-hero {
-    padding: 70px 13px 16px;
+    padding: 64px 13px 16px;
   }
 }
 
