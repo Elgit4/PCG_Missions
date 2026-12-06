@@ -3288,6 +3288,11 @@ async function updateFollowupTask(
   const body = await readJsonBody(request);
   if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
   const payload = body.value as { status?: unknown; priority?: unknown; due_at?: unknown; task_note?: unknown };
+  const allowed = new Set(["status","priority","due_at","task_note"]);
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+      Object.keys(payload).length === 0 || Object.keys(payload).some((key) => !allowed.has(key))) {
+    return json(400, { ok: false, error: { code: "INVALID_FOLLOWUP_UPDATE" } }, requestId, origin);
+  }
   // Lifecycle transitions belong to the person currently responsible for the work.
   // Branch-level administrators may manage assignments/details, but must not start
   // or complete a task assigned to someone else.
@@ -3309,11 +3314,6 @@ async function updateFollowupTask(
     if (!isCurrentAssignee) {
       return json(403, { ok: false, error: { code: "FOLLOWUP_TASK_EXECUTION_NOT_ASSIGNED" } }, requestId, origin);
     }
-  }
-  const allowed = new Set(["status","priority","due_at","task_note"]);
-  if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
-      Object.keys(payload).length === 0 || Object.keys(payload).some((key) => !allowed.has(key))) {
-    return json(400, { ok: false, error: { code: "INVALID_FOLLOWUP_UPDATE" } }, requestId, origin);
   }
 
   const nextStatus = payload.status === undefined ? task.status : payload.status;
