@@ -1200,6 +1200,27 @@ class AuthorizationQueryTests(unittest.TestCase):
         self.assertIsNotNone(self.query_and_bind("followup", "contacts.contact_details.read", "followup_task", "authz-followup-task"))
         self.assertIsNone(self.query_and_bind("followup", "contacts.contact_details.read", "followup_task", "authz-followup-legacy-task"))
         self.assertIsNone(self.query_and_bind("followup", "contacts.read", "contact", "authz-contact"))
+        self.db.execute(
+            """INSERT INTO contact
+               (id, branch_id, first_name, created_by, created_at, updated_at)
+               VALUES ('authz-task-only-contact', 'authz-branch', 'Task Only', 'authz-user-admin', ?, ?)""",
+            (self.NOW, self.NOW),
+        )
+        self.db.execute(
+            """INSERT INTO followup_task
+               (id, contact_id, branch_id, assignee_user_id, created_by, created_at, updated_at)
+               VALUES ('authz-task-only-task', 'authz-task-only-contact', 'authz-branch',
+                       'authz-user-followup', 'authz-user-admin', ?, ?)""",
+            (self.NOW, self.NOW),
+        )
+        self.assertIsNotNone(
+            self.query_and_bind("followup", "contacts.contact_details.read", "followup_task", "authz-task-only-task"),
+            "a directly assigned task remains visible without a contact-owner row",
+        )
+        self.assertIsNone(
+            self.query_and_bind("followup", "contacts.read", "contact", "authz-task-only-contact"),
+            "task assignment must not grant the full contact profile",
+        )
 
     def test_assignment_overview_attributes_followup_workload_to_task_assignee(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "index.ts").read_text(encoding="utf-8")
