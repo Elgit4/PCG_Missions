@@ -50,11 +50,11 @@ describe("PCG Missions overview Kente banner", () => {
 
   it("renders both themes as outline-only artwork over their solid theme base", () => {
     for (const artwork of [banner, darkBanner]) {
-      const foreground = artwork.replace(/<rect width="480" height="96" fill="#[0-9A-Fa-f]{6}"\\/>/, "");
+      const foreground = artwork.replace(/<rect width="480" height="96" fill="#[0-9A-Fa-f]{6}"[^>]*>/, "");
       expect(foreground).not.toMatch(/fill="#[0-9A-Fa-f]{6}"/i);
       expect(foreground).toContain('fill="none"');
       expect(foreground).toContain('stroke-width="1.6"');
-      expect(artwork).toMatch(/<rect width="480" height="96" fill="#[0-9A-Fa-f]{6}"\\/>/);
+      expect(artwork).toMatch(/<rect width="480" height="96" fill="#[0-9A-Fa-f]{6}"[^>]*>/);
     }
   });
 
