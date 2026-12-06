@@ -1174,8 +1174,8 @@ class AuthorizationQueryTests(unittest.TestCase):
         values = (
             "authz-branch", actor_profile, capability, self.NOW, self.NOW,
             team_id, team_id, self.NOW, self.NOW,
-            resource_type, record_id, record_id, self.NOW, self.NOW,
-            resource_type, record_id, record_id, self.NOW, self.NOW,
+            resource_type, record_id, record_id, record_id, self.NOW, self.NOW,
+            resource_type, record_id, record_id,
             resource_type, record_id, resource_type, record_id,
             self.NOW, self.NOW, resource_type, record_id, actor_profile,
         )
