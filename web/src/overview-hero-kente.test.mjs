@@ -10,8 +10,8 @@ describe("PCG Missions overview Kente banner", () => {
     expect(stylesheet).toContain(".cmi-dashboard .cmi-dashboard-hero::before");
     expect(stylesheet).toContain('background-image: url("/patterns/pcg-overview-kente-banner.svg")');
     expect(stylesheet).toContain("background-repeat: repeat-x");
-    expect(stylesheet).toContain("height: 64px");
-    expect(stylesheet).toContain("padding-top: 94px");
+    expect(stylesheet).toContain("height: 58px");
+    expect(stylesheet).toContain("padding-top: 88px");
     expect(stylesheet).toContain("background-size: auto 100%");
     expect(stylesheet).toContain("overflow: hidden");
     expect(stylesheet).toContain(".cmi-dashboard .cmi-dashboard-hero > *");
@@ -37,9 +37,9 @@ describe("PCG Missions overview Kente banner", () => {
     expect(stylesheet).toContain("@media (max-width: 760px)");
     expect(stylesheet).toContain("@media (max-width: 480px)");
     expect(stylesheet).toContain("@media (max-width: 390px)");
-    expect(stylesheet).toContain("height: 52px");
     expect(stylesheet).toContain("height: 46px");
-    expect(stylesheet).toContain("padding: 70px 13px 16px");
+    expect(stylesheet).toContain("height: 40px");
+    expect(stylesheet).toContain("padding: 64px 13px 16px");
   });
 
   it("loads after the existing desktop, mobile and dark-mode styles", () => {
