@@ -1,9 +1,9 @@
-/* PCG Missions overview hero — a bold Kente-inspired textile header. */
+/* PCG Missions overview hero — a compact Kente-inspired textile header. */
 .cmi-dashboard .cmi-dashboard-hero {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  padding-top: 126px;
+  padding-top: 94px;
   border-left-color: #D7AD4B;
 }
 
@@ -11,14 +11,14 @@
   position: absolute;
   inset: 0 0 auto;
   z-index: 0;
-  height: 96px;
+  height: 64px;
   content: "";
   background-color: #173B2F;
   background-image: url("/patterns/pcg-overview-kente-banner.svg");
   background-repeat: repeat-x;
   background-position: center;
   background-size: auto 100%;
-  box-shadow: 0 3px 0 #D7AD4B, 0 7px 13px rgba(18, 36, 28, .14);
+  box-shadow: 0 2px 0 #D7AD4B, 0 5px 10px rgba(18, 36, 28, .12);
   pointer-events: none;
 }
 
@@ -34,27 +34,27 @@ html[data-theme="dark"] .cmi-dashboard .cmi-dashboard-hero {
 @media (max-width: 760px) {
   .cmi-telegram-shell .cmi-content .cmi-dashboard .cmi-dashboard-hero {
     min-height: 0;
-    padding: 104px 22px 22px;
+    padding: 80px 22px 22px;
   }
 
   .cmi-dashboard .cmi-dashboard-hero::before {
-    height: 76px;
+    height: 52px;
   }
 }
 
 @media (max-width: 480px) {
   .cmi-telegram-shell .cmi-content .cmi-dashboard .cmi-dashboard-hero {
-    padding: 96px 16px 18px;
+    padding: 74px 16px 18px;
   }
 
   .cmi-dashboard .cmi-dashboard-hero::before {
-    height: 68px;
+    height: 46px;
   }
 }
 
 @media (max-width: 390px) {
   .cmi-telegram-shell .cmi-content .cmi-dashboard .cmi-dashboard-hero {
-    padding: 93px 13px 16px;
+    padding: 70px 13px 16px;
   }
 }
 
