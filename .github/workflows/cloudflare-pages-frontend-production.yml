@@ -121,3 +121,4 @@ jobs:
 # Release trigger: compact the Kente-inspired overview welcome-card banner and reduce motif scale (2026-12-06).
 # Release trigger: switch the compact overview Kente banner to theme-specific light and dark artwork from PR #319 (2026-12-06).
 # Release trigger: ship the refreshed vivid Kente dark-mode banner palette from PR #321 (2026-12-06).
+# Release trigger: deploy the restrained dark-mode overview Kente banner palette from PR #323 (2026-12-06).
