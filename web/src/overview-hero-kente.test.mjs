@@ -2,13 +2,13 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const banner = readFileSync(new URL("../public/patterns/pcg-overview-kente-banner.svg", import.meta.url), "utf8");
+const darkBanner = readFileSync(new URL("../public/patterns/pcg-overview-kente-banner-dark.svg", import.meta.url), "utf8");
 const stylesheet = readFileSync(new URL("./overview-hero-kente.css", import.meta.url), "utf8");
 const entry = readFileSync(new URL("./main.tsx", import.meta.url), "utf8");
 
 describe("PCG Missions overview Kente banner", () => {
   it("uses a compact horizontal textile strip above the welcome content", () => {
     expect(stylesheet).toContain(".cmi-dashboard .cmi-dashboard-hero::before");
-    expect(stylesheet).toContain('background-image: url("/patterns/pcg-overview-kente-banner.svg")');
     expect(stylesheet).toContain("background-repeat: repeat-x");
     expect(stylesheet).toContain("height: 58px");
     expect(stylesheet).toContain("padding-top: 88px");
@@ -17,7 +17,7 @@ describe("PCG Missions overview Kente banner", () => {
     expect(stylesheet).toContain(".cmi-dashboard .cmi-dashboard-hero > *");
   });
 
-  it("uses a professional Kente-inspired palette without purple", () => {
+  it("uses the warm Ghanaian Kente palette in light mode without purple", () => {
     for (const colour of ["#173B2F", "#174A40", "#203B49", "#8A3A32", "#1A554E", "#D7AD4B", "#F2E4BE", "#B84939"]) {
       expect(banner).toContain(colour);
     }
@@ -25,12 +25,26 @@ describe("PCG Missions overview Kente banner", () => {
     expect(banner).toContain("Kente-inspired horizontal textile band");
   });
 
-  it("retains the smaller geometric diamond and woven-check details", () => {
-    expect(banner).toContain("M60 14 94 48 60 82 26 48Z");
-    expect(banner).toContain("M180 20 208 48 180 76 152 48Z");
-    expect(banner).toContain("M300 14 334 48 300 82 266 48Z");
-    expect(banner).toContain("M420 14 454 48 420 82 386 48Z");
-    expect(banner).toContain("M122 8H238V88H122Z");
+  it("switches to a darker, theme-matched textile and softer gold trim in dark mode", () => {
+    expect(stylesheet).toContain('html[data-theme="dark"]');
+    expect(stylesheet).toContain('--cmi-overview-banner-art: url("/patterns/pcg-overview-kente-banner-dark.svg")');
+    expect(stylesheet).toContain("--cmi-overview-banner-edge: #C9A65A");
+    expect(stylesheet).toContain("--cmi-overview-banner-shadow: 0 2px 0 #C9A65A");
+    for (const colour of ["#121212", "#21372F", "#22313A", "#402A27", "#263D38", "#C9A65A", "#E9DFC8", "#B85B4D"]) {
+      expect(darkBanner).toContain(colour);
+    }
+    expect(darkBanner).toContain("M60 14 94 48 60 82 26 48Z");
+    expect(darkBanner).not.toMatch(/purple|violet|#7c3aed|#8b5cf6|#6d28d9/i);
+  });
+
+  it("retains the geometric diamond and woven-check details in both themes", () => {
+    for (const artwork of [banner, darkBanner]) {
+      expect(artwork).toContain("M60 14 94 48 60 82 26 48Z");
+      expect(artwork).toContain("M180 20 208 48 180 76 152 48Z");
+      expect(artwork).toContain("M300 14 334 48 300 82 266 48Z");
+      expect(artwork).toContain("M420 14 454 48 420 82 386 48Z");
+      expect(artwork).toContain("M122 8H238V88H122Z");
+    }
   });
 
   it("keeps the banner compact and responsive on phones", () => {
