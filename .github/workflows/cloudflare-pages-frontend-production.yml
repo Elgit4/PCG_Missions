@@ -111,3 +111,4 @@ jobs:
             deployedCommit: process.env.GITHUB_SHA
           }, null, 2));
           NODE
+# Release trigger: ship the subtle Kente-inspired staff login background pattern (2026-12-06).
