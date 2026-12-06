@@ -37,17 +37,17 @@ html[data-theme="dark"] .pcg-auth{--auth-bg:#080d13;--auth-surface:#111a24;--aut
   background-repeat: repeat;
   background-position: center;
   background-size: 240px 240px;
-  opacity: .72;
+  opacity: .84;
 }
 
 html[data-theme="dark"] .pcg-auth::before {
   background-image: url("/patterns/pcg-ghana-kente-dark.svg");
-  opacity: .62;
+  opacity: .76;
 }
 
 @media (prefers-reduced-transparency: reduce) {
   .pcg-auth::before {
-    opacity: .24;
+    opacity: .96;
   }
 }
 
