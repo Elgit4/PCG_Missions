@@ -1,10 +1,25 @@
-/* PCG Missions overview hero — a compact Kente-inspired textile header. */
+/* PCG Missions overview hero — compact Kente-inspired textile header.
+   The artwork and metallic trim switch with the workspace colour theme. */
+:root {
+  --cmi-overview-banner-base: #173B2F;
+  --cmi-overview-banner-edge: #D7AD4B;
+  --cmi-overview-banner-art: url("/patterns/pcg-overview-kente-banner.svg");
+  --cmi-overview-banner-shadow: 0 2px 0 #D7AD4B, 0 5px 10px rgba(18, 36, 28, .12);
+}
+
+html[data-theme="dark"] {
+  --cmi-overview-banner-base: #121212;
+  --cmi-overview-banner-edge: #C9A65A;
+  --cmi-overview-banner-art: url("/patterns/pcg-overview-kente-banner-dark.svg");
+  --cmi-overview-banner-shadow: 0 2px 0 #C9A65A, 0 5px 12px rgba(0, 0, 0, .42);
+}
+
 .cmi-dashboard .cmi-dashboard-hero {
   position: relative;
   isolation: isolate;
   overflow: hidden;
   padding-top: 88px;
-  border-left-color: #D7AD4B;
+  border-left-color: var(--cmi-overview-banner-edge);
 }
 
 .cmi-dashboard .cmi-dashboard-hero::before {
@@ -13,22 +28,18 @@
   z-index: 0;
   height: 58px;
   content: "";
-  background-color: #173B2F;
-  background-image: url("/patterns/pcg-overview-kente-banner.svg");
+  background-color: var(--cmi-overview-banner-base);
+  background-image: var(--cmi-overview-banner-art);
   background-repeat: repeat-x;
   background-position: center;
   background-size: auto 100%;
-  box-shadow: 0 2px 0 #D7AD4B, 0 5px 10px rgba(18, 36, 28, .12);
+  box-shadow: var(--cmi-overview-banner-shadow);
   pointer-events: none;
 }
 
 .cmi-dashboard .cmi-dashboard-hero > * {
   position: relative;
   z-index: 1;
-}
-
-html[data-theme="dark"] .cmi-dashboard .cmi-dashboard-hero {
-  border-left-color: #D7AD4B !important;
 }
 
 @media (max-width: 760px) {
