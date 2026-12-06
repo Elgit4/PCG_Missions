@@ -25,16 +25,16 @@ describe("PCG Missions overview Kente banner", () => {
     expect(banner).toContain("Kente-inspired horizontal textile band");
   });
 
-  it("switches to a darker, theme-matched textile and softer gold trim in dark mode", () => {
+  it("uses a vivid, high-contrast Kente palette in dark mode instead of muted greyed-out colours", () => {
     expect(stylesheet).toContain('html[data-theme="dark"]');
     expect(stylesheet).toContain('--cmi-overview-banner-art: url("/patterns/pcg-overview-kente-banner-dark.svg")');
     expect(stylesheet).toContain("--cmi-overview-banner-edge: #C9A65A");
     expect(stylesheet).toContain("--cmi-overview-banner-shadow: 0 2px 0 #C9A65A");
-    for (const colour of ["#121212", "#21372F", "#22313A", "#402A27", "#263D38", "#C9A65A", "#E9DFC8", "#B85B4D"]) {
+    for (const colour of ["#111915", "#176044", "#174A5A", "#74362D", "#14574B", "#F0C15A", "#FFF0D3", "#E06A46"]) {
       expect(darkBanner).toContain(colour);
     }
     expect(darkBanner).toContain("M60 14 94 48 60 82 26 48Z");
-    expect(darkBanner).not.toMatch(/purple|violet|#7c3aed|#8b5cf6|#6d28d9/i);
+    expect(darkBanner).not.toMatch(/purple|violet|#7c3aed|#8b5cf6|#6d28d9|#121212|#21372f|#22313a|#402a27|#263d38|#c9a65a|#e9dfc8|#b85b4d/i);
   });
 
   it("retains the geometric diamond and woven-check details in both themes", () => {
