@@ -2,25 +2,25 @@
   <title>PCG Missions understated night-mode Kente textile band</title>
   <desc>An understated Ghanaian-inspired geometric weave drawn as open, unfilled outlines in muted forest green, antique gold and warm ivory on a deep charcoal-green base.</desc>
   <rect width="480" height="96" fill="#111713"/>
-  <rect width="480" height="5" fill="none"/ stroke="#B49A67" stroke-width="1.6">
-  <rect y="5" width="480" height="2" fill="none"/ stroke="#D5CBB5" stroke-width="1.6">
-  <rect y="89" width="480" height="2" fill="none"/ stroke="#D5CBB5" stroke-width="1.6">
-  <rect y="91" width="480" height="5" fill="none"/ stroke="#B49A67" stroke-width="1.6">
+  <rect width="480" height="5" fill="none" stroke="#B49A67" stroke-width="1.6"/>
+  <rect y="5" width="480" height="2" fill="none" stroke="#D5CBB5" stroke-width="1.6"/>
+  <rect y="89" width="480" height="2" fill="none" stroke="#D5CBB5" stroke-width="1.6"/>
+  <rect y="91" width="480" height="5" fill="none" stroke="#B49A67" stroke-width="1.6"/>
 
   <g>
-    <rect x="2" y="8" width="116" height="80" fill="none"/ stroke="#293B30" stroke-width="1.6">
+    <rect x="2" y="8" width="116" height="80" fill="none" stroke="#293B30" stroke-width="1.6"/>
     <path d="M8 8V88M16 8V88M24 8V88M96 8V88M104 8V88M112 8V88" stroke="#B49A67" stroke-width="2" opacity=".8"/>
     <path d="M8 19H24M8 27H24M8 35H24M8 43H24M8 51H24M8 59H24M8 67H24M8 75H24" stroke="#D5CBB5" stroke-width="2"/>
     <path d="M96 19H112M96 27H112M96 35H112M96 43H112M96 51H112M96 59H112M96 67H112M96 75H112" stroke="#77745F" stroke-width="2"/>
     <path d="M60 14 94 48 60 82 26 48Z" fill="none" stroke="#D5CBB5" stroke-width="2"/>
-    <path d="M60 24 84 48 60 72 36 48Z" fill="none"/ stroke="#77745F" stroke-width="1.6">
-    <path d="M60 34 74 48 60 62 46 48Z" fill="none"/ stroke="#D5CBB5" stroke-width="1.6">
-    <path d="M60 41 67 48 60 55 53 48Z" fill="none"/ stroke="#293B30" stroke-width="1.6">
-    <path d="M30 14 38 22 30 30 22 22ZM90 66 98 74 90 82 82 74Z" fill="none"/ stroke="#D5CBB5" stroke-width="1.6">
+    <path d="M60 24 84 48 60 72 36 48Z" fill="none" stroke="#77745F" stroke-width="1.6"/>
+    <path d="M60 34 74 48 60 62 46 48Z" fill="none" stroke="#D5CBB5" stroke-width="1.6"/>
+    <path d="M60 41 67 48 60 55 53 48Z" fill="none" stroke="#293B30" stroke-width="1.6"/>
+    <path d="M30 14 38 22 30 30 22 22ZM90 66 98 74 90 82 82 74Z" fill="none" stroke="#D5CBB5" stroke-width="1.6"/>
   </g>
 
   <g>
-    <rect x="122" y="8" width="116" height="80" fill="none"/ stroke="#202D28" stroke-width="1.6">
+    <rect x="122" y="8" width="116" height="80" fill="none" stroke="#202D28" stroke-width="1.6"/>
     <path d="M122 8H238V88H122Z" stroke="#B49A67" stroke-width="1.5"/>
     <g fill="none" stroke="#B49A67" stroke-width="1.6">
       <rect x="130" y="16" width="15" height="12"/><rect x="160" y="16" width="15" height="12"/><rect x="190" y="16" width="15" height="12"/><rect x="220" y="16" width="10" height="12"/>
@@ -34,30 +34,30 @@
       <rect x="145" y="64" width="15" height="12"/><rect x="175" y="64" width="15" height="12"/><rect x="205" y="64" width="15" height="12"/>
     </g>
     <path d="M180 20 208 48 180 76 152 48Z" fill="none" stroke="#D5CBB5" stroke-width="2"/>
-    <path d="M180 30 198 48 180 66 162 48Z" fill="none"/ stroke="#B49A67" stroke-width="1.6">
-    <path d="M180 39 189 48 180 57 171 48Z" fill="none"/ stroke="#77745F" stroke-width="1.6">
-    <path d="M180 44 184 48 180 52 176 48Z" fill="none"/ stroke="#D5CBB5" stroke-width="1.6">
+    <path d="M180 30 198 48 180 66 162 48Z" fill="none" stroke="#B49A67" stroke-width="1.6"/>
+    <path d="M180 39 189 48 180 57 171 48Z" fill="none" stroke="#77745F" stroke-width="1.6"/>
+    <path d="M180 44 184 48 180 52 176 48Z" fill="none" stroke="#D5CBB5" stroke-width="1.6"/>
   </g>
 
   <g>
-    <rect x="242" y="8" width="116" height="80" fill="none"/ stroke="#34362D" stroke-width="1.6">
+    <rect x="242" y="8" width="116" height="80" fill="none" stroke="#34362D" stroke-width="1.6"/>
     <path d="M248 8V88M352 8V88" stroke="#D5CBB5" stroke-width="2"/>
-    <path d="M260 8 274 22 260 36 246 22M340 60 354 74 340 88 326 74" fill="none"/ stroke="#B49A67" stroke-width="1.6">
+    <path d="M260 8 274 22 260 36 246 22M340 60 354 74 340 88 326 74" fill="none" stroke="#B49A67" stroke-width="1.6"/>
     <path d="M300 14 334 48 300 82 266 48Z" fill="none" stroke="#B49A67" stroke-width="2"/>
-    <path d="M300 25 323 48 300 71 277 48Z" fill="none"/ stroke="#D5CBB5" stroke-width="1.6">
-    <path d="M300 34 314 48 300 62 286 48Z" fill="none"/ stroke="#77745F" stroke-width="1.6">
-    <path d="M300 41 307 48 300 55 293 48Z" fill="none"/ stroke="#B49A67" stroke-width="1.6">
+    <path d="M300 25 323 48 300 71 277 48Z" fill="none" stroke="#D5CBB5" stroke-width="1.6"/>
+    <path d="M300 34 314 48 300 62 286 48Z" fill="none" stroke="#77745F" stroke-width="1.6"/>
+    <path d="M300 41 307 48 300 55 293 48Z" fill="none" stroke="#B49A67" stroke-width="1.6"/>
     <path d="M246 42H266M334 54H354M246 54H266M334 42H354" stroke="#B49A67" stroke-width="3"/>
   </g>
 
   <g>
-    <rect x="362" y="8" width="116" height="80" fill="none"/ stroke="#26372D" stroke-width="1.6">
+    <rect x="362" y="8" width="116" height="80" fill="none" stroke="#26372D" stroke-width="1.6"/>
     <path d="M370 8V88M378 8V88M386 8V88M454 8V88M462 8V88M470 8V88" stroke="#B49A67" stroke-width="2"/>
     <path d="M370 18H386M370 34H386M370 50H386M370 66H386M370 82H386M454 18H470M454 34H470M454 50H470M454 66H470M454 82H470" stroke="#D5CBB5" stroke-width="2"/>
     <path d="M420 14 454 48 420 82 386 48Z" fill="none" stroke="#D5CBB5" stroke-width="2"/>
-    <path d="M420 25 443 48 420 71 397 48Z" fill="none"/ stroke="#77745F" stroke-width="1.6">
-    <path d="M420 35 433 48 420 61 407 48Z" fill="none"/ stroke="#D5CBB5" stroke-width="1.6">
-    <path d="M420 42 426 48 420 54 414 48Z" fill="none"/ stroke="#26372D" stroke-width="1.6">
+    <path d="M420 25 443 48 420 71 397 48Z" fill="none" stroke="#77745F" stroke-width="1.6"/>
+    <path d="M420 35 433 48 420 61 407 48Z" fill="none" stroke="#D5CBB5" stroke-width="1.6"/>
+    <path d="M420 42 426 48 420 54 414 48Z" fill="none" stroke="#26372D" stroke-width="1.6"/>
   </g>
 
   <path d="M120 8V88M240 8V88M360 8V88" stroke="#D5CBB5" stroke-width="2" opacity=".9"/>
