@@ -169,7 +169,7 @@ export function OverviewDashboard({
                     <span className="cmi-dashboard-contact-activity-icon"><Users size={16} /></span>
                     <div className="cmi-dashboard-contact-activity-copy">
                       <strong>{contactName(contact)}</strong>
-                      <small>{contact.current_assignment?.label ?? "Assignment details unavailable"}</small>
+                      <small>{contact.current_assignment?.label ?? "Unassigned"}</small>
                     </div>
                     <time dateTime={contact.created_at ?? undefined}>
                       {formatContactCreatedAt(contact.created_at, branchTimeZone)}
