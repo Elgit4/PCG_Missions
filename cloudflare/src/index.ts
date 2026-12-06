@@ -1955,16 +1955,16 @@ async function listContactAssignmentSummary(
       SELECT assignee_user_id, team_id FROM task_progress
     ),
     progress AS (
-      SELECT keys.assignee_user_id, keys.team_id,
+      SELECT responsibility_keys.assignee_user_id, responsibility_keys.team_id,
              COALESCE(owners.contact_count, 0) AS contact_count,
              COALESCE(tasks.open_followup_count, 0) AS open_followup_count,
              COALESCE(tasks.completed_followup_count, 0) AS completed_followup_count,
              COALESCE(tasks.overdue_followup_count, 0) AS overdue_followup_count
-      FROM progress_keys keys
+      FROM progress_keys responsibility_keys
       LEFT JOIN owner_counts owners
-        ON owners.assignee_user_id IS keys.assignee_user_id AND owners.team_id IS keys.team_id
+        ON owners.assignee_user_id IS responsibility_keys.assignee_user_id AND owners.team_id IS responsibility_keys.team_id
       LEFT JOIN task_progress tasks
-        ON tasks.assignee_user_id IS keys.assignee_user_id AND tasks.team_id IS keys.team_id
+        ON tasks.assignee_user_id IS responsibility_keys.assignee_user_id AND tasks.team_id IS responsibility_keys.team_id
     )
     SELECT
       CASE WHEN progress.team_id IS NOT NULL THEN 'team'
