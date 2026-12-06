@@ -1720,7 +1720,14 @@ async function listContacts(
            current_ca.starts_at AS assignment_starts_at,
            assigned_staff.full_name AS assignment_assignee_name,
            assigned_staff.account_status AS assignment_assignee_status,
-           assigned_team.name AS assignment_team_name
+           assigned_team.name AS assignment_team_name,
+           current_ft.assignee_user_id AS followup_assignee_user_id,
+           current_ft.team_id AS followup_team_id,
+           current_ft.status AS followup_status,
+           current_ft.due_at AS followup_due_at,
+           current_ft.created_at AS followup_created_at,
+           followup_staff.full_name AS followup_assignee_name,
+           followup_team.name AS followup_team_name
     FROM contact c
     LEFT JOIN contact_assignment current_ca
       ON current_ca.id = (
@@ -1739,6 +1746,22 @@ async function listContacts(
       ON assigned_staff.auth_user_id = current_ca.assignee_user_id
     LEFT JOIN team assigned_team
       ON assigned_team.id = current_ca.team_id AND assigned_team.branch_id = c.branch_id
+    LEFT JOIN followup_task current_ft
+      ON current_ft.id = (
+        SELECT ft.id
+        FROM followup_task ft
+        WHERE ft.contact_id = c.id AND ft.branch_id = c.branch_id
+          AND ft.status IN ('open', 'in_progress')
+        ORDER BY
+          CASE WHEN ft.status = 'in_progress' THEN 0 ELSE 1 END,
+          CASE WHEN ft.due_at IS NULL THEN 1 ELSE 0 END,
+          ft.due_at ASC, ft.created_at DESC, ft.id DESC
+        LIMIT 1
+      )
+    LEFT JOIN staff_profile followup_staff
+      ON followup_staff.auth_user_id = current_ft.assignee_user_id
+    LEFT JOIN team followup_team
+      ON followup_team.id = current_ft.team_id AND followup_team.branch_id = c.branch_id
     WHERE c.branch_id = ?
       AND ${statusPredicate}
       AND (
@@ -1775,6 +1798,10 @@ async function listContacts(
     assignment_assignee_user_id: string | null; assignment_team_id: string | null;
     assignment_starts_at: string | null; assignment_assignee_name: string | null;
     assignment_assignee_status: string | null; assignment_team_name: string | null;
+    followup_assignee_user_id: string | null; followup_team_id: string | null;
+    followup_status: "open" | "in_progress" | null; followup_due_at: string | null;
+    followup_created_at: string | null; followup_assignee_name: string | null;
+    followup_team_name: string | null;
   }>();
   const total = rows.results?.[0]?.scoped_total ?? 0;
   const contacts = (rows.results ?? []).map((row) => {
@@ -1795,10 +1822,27 @@ async function listContacts(
     void assignment_assignee_status;
     void assignment_team_name;
     const assignmentStartsAt = assignment_starts_at;
-    return { ...contact, current_assignment: assignmentStartsAt ? {
-      assignee_type: isTeamAssignment ? "team" as const : "staff" as const,
-      label: assignmentLabel, starts_at: assignmentStartsAt, assigned_to_me: assignedToMe,
-    } : null };
+    const followupAssignedToMe = !!followup_assignee_user_id && followup_assignee_user_id === context.staff.userId;
+    const hasFollowupTeam = !!followup_team_id;
+    const followupAssignmentLabel = !followup_status ? null : hasFollowupTeam
+      ? (canReadTeamAssignments ? followup_team_name || "Assigned team" : "Assigned team")
+      : canReadStaffAssignments
+        ? followup_assignee_name || "Assigned staff member"
+        : followupAssignedToMe ? "You" : "Assigned staff member";
+    return { ...contact,
+      current_assignment: assignmentStartsAt ? {
+        assignee_type: isTeamAssignment ? "team" as const : "staff" as const,
+        label: assignmentLabel, starts_at: assignmentStartsAt, assigned_to_me: assignedToMe,
+      } : null,
+      current_followup_assignment: followup_status && followupAssignmentLabel ? {
+        assignee_type: hasFollowupTeam ? "team" as const : "staff" as const,
+        label: followupAssignmentLabel,
+        status: followup_status,
+        due_at: followup_due_at,
+        created_at: followup_created_at,
+        assigned_to_me: followupAssignedToMe,
+      } : null,
+    };
   });
   return json(200, { ok: true, data: contacts, total }, requestId, origin);
 }
