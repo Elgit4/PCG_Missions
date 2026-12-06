@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240" fill="none">
+  <title>Subtle dark Kente-inspired geometric textile pattern</title>
+  <g stroke-linecap="square" stroke-linejoin="miter">
+    <g stroke="#d0b47c" stroke-width="1" opacity=".19">
+      <path d="M0 24H240M0 216H240M24 0V240M216 0V240"/>
+      <path d="M0 72H240M0 168H240M72 0V240M168 0V240" opacity=".55"/>
+      <path d="M24 24 72 72 24 120 -24 72Z"/>
+      <path d="M216 24 264 72 216 120 168 72Z"/>
+      <path d="M24 120 72 168 24 216 -24 168Z"/>
+      <path d="M216 120 264 168 216 216 168 168Z"/>
+      <path d="M120 24 168 72 120 120 72 72Z" opacity=".7"/>
+      <path d="M120 120 168 168 120 216 72 168Z" opacity=".7"/>
+    </g>
+    <g stroke="#83aa96" stroke-width="1.15" opacity=".16">
+      <path d="M24 24 48 48 24 72 0 48M216 24 240 48 216 72 192 48"/>
+      <path d="M24 168 48 192 24 216 0 192M216 168 240 192 216 216 192 192"/>
+      <path d="M96 0 120 24 144 0M96 240 120 216 144 240"/>
+      <path d="M0 96 24 120 0 144M240 96 216 120 240 144"/>
+      <path d="M84 84H156V156H84Z"/>
+      <path d="M96 96H144V144H96Z"/>
+    </g>
+    <g stroke="#d58d83" stroke-width="1.1" opacity=".15">
+      <path d="M96 120 120 96 144 120 120 144Z"/>
+      <path d="M108 120 120 108 132 120 120 132Z"/>
+      <path d="M12 12H36V36H12ZM204 12H228V36H204Z"/>
+      <path d="M12 204H36V228H12ZM204 204H228V228H204Z"/>
+    </g>
+  </g>
+  <g opacity=".15">
+    <path fill="#d0b47c" d="M44 8h8v8h-8zM60 8h8v8h-8zM76 8h8v8h-8zM156 8h8v8h-8zM172 8h8v8h-8zM188 8h8v8h-8z"/>
+    <path fill="#83aa96" d="M8 44h8v8H8zM8 60h8v8H8zM8 76h8v8H8zM224 44h8v8h-8zM224 60h8v8h-8zM224 76h8v8h-8z"/>
+    <path fill="#d58d83" d="M44 224h8v8h-8zM60 224h8v8h-8zM76 224h8v8h-8zM156 224h8v8h-8zM172 224h8v8h-8zM188 224h8v8h-8z"/>
+  </g>
+</svg>
