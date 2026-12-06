@@ -136,6 +136,19 @@ describe("PCG frontend system", () => {
     expect(layoutCss).not.toMatch(/purple|violet|#7c3aed|#8b5cf6|#6d28d9/i);
   });
 
+
+  it("keeps overview assignment progress visible on dark surfaces", () => {
+    expect(darkCss).toContain('html[data-theme="dark"] .cmi-dashboard-assignment-progress');
+    expect(darkCss).toContain('html[data-theme="dark"] .cmi-dashboard-assignment-card');
+    expect(darkCss).toContain('background: #1A1A1A !important');
+    expect(darkCss).toContain('color: #F8FAFC !important');
+    expect(darkCss).toContain('color: rgba(248, 250, 252, 0.72) !important');
+    expect(darkCss).toContain('color: #EF4444 !important');
+    expect(contrast("#F8FAFC", "#1A1A1A")).toBeGreaterThanOrEqual(7);
+    expect(contrast(composite("rgba(248, 250, 252, 0.72)", "#1A1A1A"), "#1A1A1A")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast("#EF4444", "#1A1A1A")).toBeGreaterThanOrEqual(4.5);
+  });
+
   it("keeps the patch-referenced login information panel accessible at small screens", () => {
     expect(layoutCss).toContain(".staff-login-service-list > div");
     expect(layoutCss).toContain(".staff-login-aside-foot");

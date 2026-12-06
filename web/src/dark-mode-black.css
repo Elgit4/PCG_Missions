@@ -389,3 +389,28 @@ html[data-theme="dark"] .cmi-dashboard-hero-meta small {
 html[data-theme="dark"] .cmi-dashboard-hero-meta strong {
   color: #F8FAFC !important;
 }
+
+/* Assignment progress is intentionally excluded from the light fallback surface.
+   Give its owner cards an explicit raised charcoal surface and readable type. */
+html[data-theme="dark"] .cmi-dashboard-assignment-progress {
+  background: #121212 !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #F8FAFC !important;
+}
+html[data-theme="dark"] .cmi-dashboard-assignment-card {
+  background: #1A1A1A !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  color: #F8FAFC !important;
+}
+html[data-theme="dark"] .cmi-dashboard-assignment-heading strong,
+html[data-theme="dark"] .cmi-dashboard-assignment-stats strong {
+  color: #F8FAFC !important;
+}
+html[data-theme="dark"] .cmi-dashboard-assignment-heading span,
+html[data-theme="dark"] .cmi-dashboard-assignment-stats small {
+  color: rgba(248, 250, 252, 0.72) !important;
+}
+html[data-theme="dark"] .cmi-dashboard-assignment-stats .is-alert strong,
+html[data-theme="dark"] .cmi-dashboard-assignment-stats .is-alert small {
+  color: #EF4444 !important;
+}
