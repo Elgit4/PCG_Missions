@@ -3288,6 +3288,28 @@ async function updateFollowupTask(
   const body = await readJsonBody(request);
   if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
   const payload = body.value as { status?: unknown; priority?: unknown; due_at?: unknown; task_note?: unknown };
+  // Lifecycle transitions belong to the person currently responsible for the work.
+  // Branch-level administrators may manage assignments/details, but must not start
+  // or complete a task assigned to someone else.
+  if (payload.status !== undefined && payload.status !== task.status) {
+    let isCurrentAssignee = task.assignee_user_id === context.staff.userId;
+    if (!isCurrentAssignee && task.team_id) {
+      const membership = await env.DB.prepare(`
+        SELECT tm.id
+        FROM staff_team_membership tm
+        JOIN team t ON t.id = tm.team_id AND t.branch_id = tm.branch_id AND t.is_active = 1
+        WHERE tm.team_id = ? AND tm.staff_profile_id = ? AND tm.branch_id = ?
+          AND tm.revoked_at IS NULL
+          AND tm.starts_at <= ? AND (tm.ends_at IS NULL OR tm.ends_at > ?)
+        LIMIT 1
+      `).bind(task.team_id, context.staff.profileId, context.activeBranch.branchId, now, now)
+        .first<{ id: string }>();
+      isCurrentAssignee = !!membership;
+    }
+    if (!isCurrentAssignee) {
+      return json(403, { ok: false, error: { code: "FOLLOWUP_TASK_EXECUTION_NOT_ASSIGNED" } }, requestId, origin);
+    }
+  }
   const allowed = new Set(["status","priority","due_at","task_note"]);
   if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
       Object.keys(payload).length === 0 || Object.keys(payload).some((key) => !allowed.has(key))) {
