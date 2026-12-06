@@ -1669,8 +1669,8 @@ async function listContacts(
   if (!readScope) return json(403, { ok: false, error: { code: "CAPABILITY_DENIED" } }, requestId, origin);
   const detailScope = bestScope(grants.filter((g) => g.code === "contacts.contact_details.read").map((g) => g.scopeMode));
   const privateScope = bestScope(grants.filter((g) => g.code === "contacts.private_fields.read").map((g) => g.scopeMode));
-  const canReadStaffAssignments = grants.some((grant) => grant.code === "staff.directory.read");
-  const canReadTeamAssignments = grants.some((grant) => grant.code === "team.read");
+  const canReadStaffAssignments = bestScope(grants.filter((grant) => grant.code === "staff.directory.read").map((grant) => grant.scopeMode)) === "branch";
+  const canReadTeamAssignments = bestScope(grants.filter((grant) => grant.code === "team.read").map((grant) => grant.scopeMode)) === "branch";
   const now = new Date().toISOString();
   const readPredicate = contactScopePredicate(readScope, "c", context.staff.userId, context.activeBranch.branchId, now);
   const detailPredicate = contactScopePredicate(detailScope, "c", context.staff.userId, context.activeBranch.branchId, now);
@@ -1782,10 +1782,9 @@ async function listContacts(
     const isTeamAssignment = !!row.assignment_team_id;
     const assignmentLabel = !row.assignment_starts_at ? "Unassigned" : isTeamAssignment
       ? (canReadTeamAssignments ? row.assignment_team_name || "Assigned team" : "Assigned team")
-      : assignedToMe ? "You"
       : canReadStaffAssignments
         ? (row.assignment_assignee_status === "active" ? row.assignment_assignee_name || "Assigned staff member" : "Inactive staff member")
-        : "Assigned staff member";
+        : assignedToMe ? "You" : "Assigned staff member";
     const { scoped_total: scopedTotal, assignment_assignee_user_id, assignment_team_id,
       assignment_starts_at, assignment_assignee_name, assignment_assignee_status,
       assignment_team_name, ...contact } = row;
