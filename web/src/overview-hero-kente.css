@@ -8,10 +8,10 @@
 }
 
 html[data-theme="dark"] {
-  --cmi-overview-banner-base: #121212;
-  --cmi-overview-banner-edge: #C9A65A;
+  --cmi-overview-banner-base: #111713;
+  --cmi-overview-banner-edge: #B49A67;
   --cmi-overview-banner-art: url("/patterns/pcg-overview-kente-banner-dark.svg");
-  --cmi-overview-banner-shadow: 0 2px 0 #C9A65A, 0 5px 12px rgba(0, 0, 0, .42);
+  --cmi-overview-banner-shadow: 0 2px 0 #A98F5D, 0 4px 9px rgba(0, 0, 0, .28);
 }
 
 .cmi-dashboard .cmi-dashboard-hero {
