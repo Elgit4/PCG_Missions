@@ -1671,7 +1671,11 @@ async function listContacts(
   const privateScope = bestScope(grants.filter((g) => g.code === "contacts.private_fields.read").map((g) => g.scopeMode));
   const canReadStaffAssignments = bestScope(grants.filter((grant) => grant.code === "staff.directory.read").map((grant) => grant.scopeMode)) === "branch";
   const canReadTeamAssignments = bestScope(grants.filter((grant) => grant.code === "team.read").map((grant) => grant.scopeMode)) === "branch";
+  const followupReadScope = bestScope(grants.filter((grant) => grant.code === "followup.read").map((grant) => grant.scopeMode));
   const now = new Date().toISOString();
+  const followupPredicate = followupReadScope
+    ? followupScopePredicate(followupReadScope, "ft", context.staff.profileId, context.staff.userId, now)
+    : null;
   const readPredicate = contactScopePredicate(readScope, "c", context.staff.userId, context.activeBranch.branchId, now);
   const detailPredicate = contactScopePredicate(detailScope, "c", context.staff.userId, context.activeBranch.branchId, now);
   const privatePredicate = contactScopePredicate(privateScope, "c", context.staff.userId, context.activeBranch.branchId, now);
@@ -1752,6 +1756,7 @@ async function listContacts(
         FROM followup_task ft
         WHERE ft.contact_id = c.id AND ft.branch_id = c.branch_id
           AND ft.status IN ('open', 'in_progress')
+          AND (${followupPredicate?.sql ?? "0 = 1"})
         ORDER BY
           CASE WHEN ft.status = 'in_progress' THEN 0 ELSE 1 END,
           CASE WHEN ft.due_at IS NULL THEN 1 ELSE 0 END,
@@ -1782,6 +1787,7 @@ async function listContacts(
     privateScope ? 1 : 0, ...privatePredicate.values,
     privateScope ? 1 : 0, ...privatePredicate.values,
     now, now,
+    ...(followupPredicate?.values ?? []),
     context.activeBranch.branchId,
     ...(status === "all" ? [] : [status]),
     searchPattern, searchPattern, searchPattern, searchPattern,
