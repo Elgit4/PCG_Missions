@@ -1240,11 +1240,10 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             values = (
                 selected_branch, profile_id, capability, now, now,
                 "", "", now, now,
-                "", "", "", now, now,
+                "", "", "", "", now, now,
                 "", "", "",
-                now, now,
-                "", "", "", "",
-                now, now, "", "", profile_id,
+                "", "", "", "", now, now,
+                "", "", profile_id,
             )
             self.assertEqual(query.count("?"), len(values))
             return self.db.execute(query, values).fetchone()
@@ -1363,11 +1362,10 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             values = (
                 branch_id, profile_id, capability, now, now,
                 resource_team_id, resource_team_id, now, now,
-                "", "", "", now, now,
+                "", "", "", "", now, now,
                 "", "", "",
-                now, now,
-                "", "", "", "",
-                now, now, "", "", profile_id,
+                "", "", "", "", now, now,
+                "", "", profile_id,
             )
             self.assertEqual(query.count("?"), len(values))
             return self.db.execute(query, values).fetchone()
