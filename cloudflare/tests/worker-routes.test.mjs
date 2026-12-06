@@ -355,6 +355,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
   const batches = [];
   const resetRequest = { id: "90000000-0000-4000-8000-000000000002", target_profile_id: COVERED_STAFF_ID, branch_id: BRANCH_ID, status: "pending", expires_at: "2099-01-01T00:00:00.000Z", auth_user_id: "10000000-0000-4000-8000-000000000002", email: "reset-target@example.test" };
   let followupTaskStatus = "open";
+  let followupTaskAssigneeUserId = AUTH_USER_ID;
   let eventRow = { id: "40000000-0000-4000-8000-000000000001", branch_id: BRANCH_ID, title: "Missions Conference", starts_at: "2026-12-01T09:00:00.000Z", ends_at: "2026-12-01T17:00:00.000Z", status: "draft", visibility: "private", registration_state: "closed", capacity: 100 };
   let eventStaffAssignment = null;
   let eventTeamAssignment = null;
@@ -408,7 +409,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
             return { auth_user_id: "10000000-0000-4000-8000-000000000003" };
           }
           if (this.sql.includes("FROM followup_task") && this.sql.includes("SELECT id, status, team_id, assignee_user_id")) {
-            return { id: "90000000-0000-4000-8000-000000000001", status: "open", team_id: null, assignee_user_id: AUTH_USER_ID };
+            return { id: "90000000-0000-4000-8000-000000000001", status: "open", team_id: null, assignee_user_id: followupTaskAssigneeUserId };
           }
           if (this.sql.includes("FROM followup_task") && this.sql.includes("SELECT id, branch_id, contact_id, assignee_user_id")) {
             return {
@@ -610,6 +611,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
     calls,
     batches,
     get writes() { return writes; },
+    setFollowupTaskAssigneeUserId(value) { followupTaskAssigneeUserId = value; },
     env: {
       DB,
       APP_ENV: "non-production",
@@ -1240,7 +1242,7 @@ test("Admin/Pastor can create an idempotent branch-scoped follow-up task assigne
   assert.ok(fixture.calls.some((call) => call.kind === "batch" && call.statements === 3));
 });
 
-test("Admin/Pastor can update a follow-up task and receive the full updated record", async (t) => {
+test("Admin/Pastor cannot start or complete a follow-up task assigned to another staff member", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
     assert.equal(url.pathname, "/auth/v1/user");
@@ -1252,6 +1254,7 @@ test("Admin/Pastor can update a follow-up task and receive the full updated reco
     ["followup.assign", "branch"],
     ["followup.update", "branch"],
   ]);
+  fixture.setFollowupTaskAssigneeUserId("10000000-0000-4000-8000-000000000002");
   const response = await worker.fetch(new Request(
     "https://worker.example/api/v1/followup/tasks/90000000-0000-4000-8000-000000000001",
     {
@@ -1266,11 +1269,9 @@ test("Admin/Pastor can update a follow-up task and receive the full updated reco
   ), fixture.env);
   const payload = await response.json();
 
-  assert.equal(response.status, 200);
-  assert.equal(payload.data.id, "90000000-0000-4000-8000-000000000001");
-  assert.equal(payload.data.status, "completed");
-  assert.equal(payload.data.assignee_user_id, AUTH_USER_ID);
-  assert.equal(fixture.writes, 2);
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "FOLLOWUP_TASK_EXECUTION_NOT_ASSIGNED");
+  assert.equal(fixture.writes, 0);
 });
 
 test("Prayer Intercessor cannot update follow-up tasks without the follow-up update grant", async (t) => {

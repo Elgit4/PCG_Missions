@@ -101,6 +101,24 @@ function isOverdue(task: FollowUpTask): boolean {
     !!task.due_at && new Date(task.due_at).getTime() < Date.now();
 }
 
+function isTaskAssignedToStaff(
+  task: FollowUpTask,
+  userId: string,
+  profileId: string,
+  teams: TeamRecord[],
+): boolean {
+  if (task.assignee_user_id === userId) return true;
+  if (!task.team_id) return false;
+  const now = Date.now();
+  const team = teams.find((item) => item.id === task.team_id && item.is_active);
+  return !!team?.members.some((member) =>
+    member.staff_profile_id === profileId &&
+    member.staff?.account_status === "active" &&
+    new Date(member.starts_at).getTime() <= now &&
+    (member.ends_at === null || new Date(member.ends_at).getTime() > now)
+  );
+}
+
 function WorkspaceSkeleton({ page }: { page: Page }) {
   const isOverview = page === "Overview";
   const isTable = page === "Contacts" || page === "Staff" || page === "Follow-up" || page === "Access requests";
@@ -1027,7 +1045,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     if (
       taskMutationInFlight.current || !canUpdateTasks || !branchId ||
       task.status === status || task.status === "completed" ||
-      task.status === "cancelled"
+      task.status === "cancelled" ||
+      !isTaskAssignedToStaff(task, session.user.id, session.staff.id, teams)
     ) return;
     taskMutationInFlight.current = true;
     setActionError("");
@@ -1465,7 +1484,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               return <article className="cmi-task-row" key={task.id}><div className="cmi-task-symbol"><CalendarClock size={18} /></div>
                 <div className="cmi-task-copy"><strong>{contact ? displayName(contact) : "Contact details restricted"}</strong><p>{task.task_note || "No operational note"}</p><small>{formatDate(task.due_at, branchTimeZone)} · Priority {task.priority}</small></div>
                 <span className={`cmi-task-status status-${isOverdue(task) ? "overdue" : task.status}`}>{isOverdue(task) ? "Overdue" : statusLabel(task.status)}</span>
-                {canUpdateTasks && (task.status === "open" || task.status === "in_progress") && <div className="cmi-task-actions">
+                {canUpdateTasks && isTaskAssignedToStaff(task, session.user.id, session.staff.id, teams) && (task.status === "open" || task.status === "in_progress") && <div className="cmi-task-actions">
                   {task.status === "open" && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => void updateTaskStatus(task, "in_progress")} disabled={updatingTaskId !== null}>{updatingTaskId === task.id ? "Saving…" : "Start"}</button>}
                   <button type="button" className="cmi-button cmi-button-primary" onClick={() => void updateTaskStatus(task, "completed")} disabled={updatingTaskId !== null}>{updatingTaskId === task.id ? "Saving…" : <><CheckCircle2 size={14} /> Complete</>}</button>
                 </div>}
