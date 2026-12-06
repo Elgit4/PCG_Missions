@@ -303,6 +303,8 @@ describe("Contacts and follow-up visual hierarchy", () => {
     expect(workspace).toContain("visibleContacts.map((contact)");
     expect(workspace).toContain('<th scope="col">ASSIGNED TO</th>');
     expect(workspace).toContain('data-label="Assigned to"');
-    expect(workspace).toContain('contact.current_assignment?.label ?? "Unassigned"');
+    expect(workspace).toContain('contact.current_assignment?.label ?? contact.current_followup_assignment?.label ?? "Unassigned"');
+    expect(workspace).toContain('Open follow-up');
+    expect(workspace).toContain('contact.current_followup_assignment.label');
   });
 });
