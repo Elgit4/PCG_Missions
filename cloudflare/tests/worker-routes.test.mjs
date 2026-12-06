@@ -2404,3 +2404,12 @@ test("contact assignment labels respect branch-scoped staff and team directory a
   assert.match(source, /bestScope\(grants\.filter\(\(grant\) => grant\.code === "team\.read"\)\.map\(\(grant\) => grant\.scopeMode\)\) === "branch"/);
   assert.match(source, /: assignedToMe \? "You" : "Assigned staff member"/);
 });
+
+test("editing an already completed follow-up task preserves its original completion timestamp", () => {
+  const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  const updateStart = source.indexOf("async function updateFollowupTask(");
+  const updateEnd = source.indexOf("\nasync function ", updateStart + 20);
+  const updateHandler = source.slice(updateStart, updateEnd);
+  assert.match(updateHandler, /SELECT id, status, team_id, assignee_user_id, completed_at/);
+  assert.match(updateHandler, /task\.status === "completed" \? task\.completed_at : now/);
+});
