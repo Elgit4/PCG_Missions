@@ -25,7 +25,7 @@ describe("PCG Missions overview Kente banner", () => {
   });
 
   it("uses geometric diamonds, alternating checks and woven stripe details", () => {
-    expect(banner).toContain("  60 14 94 48 60 82 26 48Z");
+    expect(banner).toContain("M60 14 94 48 60 82 26 48Z");
     expect(banner).toContain("M180 20 208 48 180 76 152 48Z");
     expect(banner).toContain("M300 14 334 48 300 82 266 48Z");
     expect(banner).toContain("M420 14 454 48 420 82 386 48Z");
