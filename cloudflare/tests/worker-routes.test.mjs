@@ -2421,6 +2421,7 @@ test("contact directory includes the responsible assignee for the latest active 
   const handler = source.slice(start, end);
   assert.match(handler, /LEFT JOIN followup_task current_ft/);
   assert.match(handler, /ft\.status IN \('open', 'in_progress'\)/);
+  assert.match(handler, /followupScopePredicate\(followupReadScope, "ft"/);
   assert.match(handler, /CASE WHEN ft\.status = 'in_progress' THEN 0 ELSE 1 END/);
   assert.match(handler, /current_followup_assignment:/);
   assert.match(handler, /followup_assignee_name \|\| "Assigned staff member"/);
