@@ -124,3 +124,4 @@ jobs:
 # Release trigger: deploy the restrained dark-mode overview Kente banner palette from PR #323 (2026-12-06).
 # Release trigger: deploy the outline-only overview Kente design in both light and dark themes from PR #325 (2026-12-06).
 # Release trigger: deploy the dark-mode assignment progress contrast fix from PR #327 (2026-12-06).
+# Release trigger: deploy the white-and-black minimal PCG Missions startup loader from PR #329 (2026-12-06).
