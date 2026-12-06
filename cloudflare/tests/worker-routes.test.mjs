@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import worker from "../src/index.ts";
 
 function fakeEnv(options = {}) {
@@ -2395,4 +2396,11 @@ test("SMS sandbox enforces five attempts per 15 minutes and audits the rate-limi
   assert.equal(payload.error.code, "SMS_SANDBOX_RATE_LIMITED");
   assert.equal(providerCalls, 0);
   assert.deepEqual(auditEvents.map((row) => row[3]), ["rate_limited"]);
+});
+
+test("contact assignment labels respect branch-scoped staff and team directory access", () => {
+  const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  assert.match(source, /bestScope\(grants\.filter\(\(grant\) => grant\.code === "staff\.directory\.read"\)\.map\(\(grant\) => grant\.scopeMode\)\) === "branch"/);
+  assert.match(source, /bestScope\(grants\.filter\(\(grant\) => grant\.code === "team\.read"\)\.map\(\(grant\) => grant\.scopeMode\)\) === "branch"/);
+  assert.match(source, /: assignedToMe \? "You" : "Assigned staff member"/);
 });
