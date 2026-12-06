@@ -326,6 +326,15 @@ export interface ContactCurrentAssignment {
   assigned_to_me: boolean;
 }
 
+export interface ContactCurrentFollowUpAssignment {
+  assignee_type: "staff" | "team";
+  label: string;
+  status: "open" | "in_progress";
+  due_at: string | null;
+  created_at: string | null;
+  assigned_to_me: boolean;
+}
+
 export interface ContactAssignmentSummary {
   assignee_type: "staff" | "team" | "unassigned";
   assignee_label: string;
@@ -349,6 +358,7 @@ export interface ContactRecord {
   contact_status: string;
   identity_redacted?: boolean;
   current_assignment?: ContactCurrentAssignment | null;
+  current_followup_assignment?: ContactCurrentFollowUpAssignment | null;
   created_at?: string;
   updated_at?: string;
 }
