@@ -17,23 +17,29 @@ describe("PCG Missions African-inspired staff login background", () => {
   it("keeps the pattern restrained and repeatable", () => {
     expect(stylesheet).toContain("background-repeat: repeat");
     expect(stylesheet).toContain("background-size: 240px 240px");
-    expect(stylesheet).toMatch(/opacity:\s*\.72/);
+    expect(stylesheet).toMatch(/opacity:\s*\.84/);
     expect(lightPattern).toContain("Kente-inspired geometric textile pattern");
     expect(lightPattern).toContain("#967346");
     expect(lightPattern).toContain("#4f7968");
     expect(lightPattern).toContain("#b46b62");
+    expect(lightPattern).toContain('opacity=".26"');
+    expect(lightPattern).toContain('opacity=".23"');
   });
 
   it("provides a separate low-contrast pattern for the black dark-mode canvas", () => {
     expect(stylesheet).toContain('background-image: url("/patterns/pcg-ghana-kente-dark.svg")');
+    expect(stylesheet).toMatch(/html\[data-theme="dark"\] \.pcg-auth::before\s*\{[^}]*opacity:\s*\.76/s);
     expect(darkPattern).toContain("Kente-inspired geometric textile pattern");
     expect(darkPattern).toContain("#d0b47c");
     expect(darkPattern).toContain("#83aa96");
     expect(darkPattern).toContain("#d58d83");
+    expect(darkPattern).toContain('opacity=".24"');
+    expect(darkPattern).toContain('opacity=".21"');
   });
 
   it("respects reduced-transparency and forced-colors preferences", () => {
     expect(stylesheet).toContain("@media (prefers-reduced-transparency: reduce)");
+    expect(stylesheet).toMatch(/prefers-reduced-transparency: reduce\)[\s\S]*?opacity:\s*\.96/);
     expect(stylesheet).toContain("@media (forced-colors: active)");
     expect(stylesheet).toContain("background-image: none");
   });
