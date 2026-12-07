@@ -3022,7 +3022,13 @@ async function createContactFollowUpReport(
         AND notification.category = 'contact_report_submitted'
         AND notification.target_type = 'contact'
         AND notification.target_id = ?
-    `).bind(access.activeBranch.branchId, contactId)
+        AND substr(notification.idempotency_key, 1, length(?)) = ?
+    `).bind(
+      access.activeBranch.branchId,
+      contactId,
+      `contact-followup-report:${reportId}:`,
+      `contact-followup-report:${reportId}:`,
+    )
       .all<{ id: string; endpoint: string; p256dh: string; auth_secret: string }>();
     if ((subscriptions.results ?? []).length) {
         const vapid = await ensureWebPushVapidKeys(env.DB, env.BETTER_AUTH_SECRET);
