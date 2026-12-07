@@ -92,6 +92,7 @@ async function d1(sql, params = []) {
           encoding: "utf8",
           maxBuffer: 16 * 1024 * 1024,
           stdio: ["ignore", "pipe", "pipe"],
+          shell: process.platform === "win32",
         },
       );
     } catch (error) {
@@ -99,7 +100,7 @@ async function d1(sql, params = []) {
         error?.stderr?.toString?.(),
         error?.stdout?.toString?.(),
         error instanceof Error ? error.message : "Unknown error",
-      ].filter(Boolean).join("\\n").slice(0, 1200);
+      ].filter(Boolean).join("\n").slice(0, 1200);
       throw new Error(`Local D1 acceptance query failed: ${details}`);
     }
 
