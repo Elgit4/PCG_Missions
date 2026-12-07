@@ -231,11 +231,11 @@ export interface AssignedPrayerInbox {
 export interface StaffNotificationRecord {
   id: string;
   // Preserve older notification rows; Reports is not an active workspace or navigation target.
-  category: "followup_assigned" | "event_assigned" | "report_reviewed" | "system";
+  category: "followup_assigned" | "event_assigned" | "report_reviewed" | "contact_report_submitted" | "system";
   title: string;
   body: string;
   // Historical ministry_report targets remain representable but resolve to no staff page.
-  target_type: "followup_task" | "event" | "ministry_report" | null;
+  target_type: "followup_task" | "event" | "ministry_report" | "contact_followup_report" | null;
   target_id: string | null;
   created_at: string;
   read_at: string | null;
