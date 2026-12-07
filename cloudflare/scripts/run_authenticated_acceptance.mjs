@@ -275,6 +275,10 @@ await d1(
   "INSERT INTO staff_team_membership(id,staff_profile_id,team_id,branch_id,membership_role,starts_at,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
   [randomUUID(), followupVolunteer.profileId, teamId, branchId, "member", nowIso, admin.profileId, nowIso],
 );
+await d1(
+  "INSERT INTO staff_team_membership(id,staff_profile_id,team_id,branch_id,membership_role,starts_at,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+  [randomUUID(), worker.profileId, teamId, branchId, "member", nowIso, admin.profileId, nowIso],
+);
 console.log("SYNTHETIC_IDENTITIES_SEEDED");
 
 const unauthenticated = await fetchWithTimeout(`${workerUrl}/api/v1/me`);
