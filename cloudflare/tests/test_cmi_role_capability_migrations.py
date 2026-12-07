@@ -1364,6 +1364,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 resource_team_id, resource_team_id, now, now,
                 "", "", "", now, now,
                 "", "", "", now, now,
+                now, now, now, now,
                 "", "", "", "", now, now,
                 "", "", profile_id,
             )
