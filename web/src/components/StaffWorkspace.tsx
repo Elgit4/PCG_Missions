@@ -412,6 +412,38 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     setActionError(messageFor(error));
   }, [expireSession]);
 
+  // Native Web Push opens the authenticated Contacts view with a contact ID.
+  // Re-resolve the record through the Worker instead of trusting any cached
+  // notification payload or exposing contact details in the URL.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const requestedContactId = params.get("contact_id")?.trim() ?? "";
+    if (!requestedContactId) return;
+
+    params.delete("contact_id");
+    const remainingQuery = params.toString();
+    const cleanUrl = window.location.pathname +
+      (remainingQuery ? "?" + remainingQuery : "") +
+      window.location.hash;
+    window.history.replaceState(window.history.state, "", cleanUrl);
+
+    if (!canReadContacts) {
+      setActionError("This contact is no longer available within your current access scope.");
+      return;
+    }
+
+    let current = true;
+    setPage("Contacts");
+    void api.getContact(branchId, requestedContactId).then((result) => {
+      if (current) setSelectedContact(result.data);
+    }).catch((error: unknown) => {
+      if (!current) return;
+      if (error instanceof CmiApiError && error.status === 401) expireSession();
+      else setActionError(messageFor(error));
+    });
+    return () => { current = false; };
+  }, [api, branchId, canReadContacts, expireSession]);
+
   useEffect(() => {
     let current = true;
     paginationVersion.current += 1;
