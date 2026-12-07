@@ -64,7 +64,7 @@ describe("assigned-contact follow-up reports", () => {
     expect(worker).toContain("contactScopePredicate");
     expect(worker).toContain("async function listContactFollowUpReports");
     expect(worker).toContain("async function createContactFollowUpReport");
-    expect(worker).toContain("contact_followup_report:");
+    expect(worker).toContain("contact-followup-report:");
   });
 
   it("provides a report form and a typed API path in the contact record", () => {
