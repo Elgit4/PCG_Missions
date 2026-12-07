@@ -48,3 +48,33 @@ test("follow-up creation and reassignment retain their existing notification pro
   assert.match(worker, /followup-task:\$\{taskId\}:assignment:/);
   assert.match(worker, /INSERT OR IGNORE INTO staff_notification/);
 });
+
+
+test("contact follow-up reports atomically notify only currently authorised branch, assigned and team readers", () => {
+  const start = worker.indexOf("async function createContactFollowupReport(");
+  const end = worker.indexOf("async function listContactNotes(", start);
+  assert.ok(start >= 0 && end > start);
+  const producer = worker.slice(start, end);
+
+  assert.match(producer, /authorizeRequestCapability\(request, env, "contacts\.followup_report\.create"/);
+  assert.match(producer, /contact_assignment_audit/);
+  assert.match(producer, /'contact_report_submitted'/);
+  assert.match(producer, /'contact_followup_report'/);
+  assert.match(producer, /JOIN role_capability rc/);
+  assert.match(producer, /cap\.code = 'contacts\.read'/);
+  assert.match(producer, /rc\.scope_mode = 'branch'/);
+  assert.match(producer, /rc\.scope_mode = 'assigned'/);
+  assert.match(producer, /rc\.scope_mode = 'team'/);
+  assert.match(producer, /staff_team_membership/);
+  assert.match(producer, /sp\.auth_user_id <> \?/);
+  assert.match(producer, /INSERT OR IGNORE INTO staff_notification/);
+  assert.match(producer, /await env\.DB\.batch\(statements\)/);
+  assert.match(producer, /ensureWebPushVapidKeys/);
+  assert.match(producer, /sendWebPushNotification/);
+  assert.match(producer, /Promise\.allSettled/);
+  assert.match(producer, /delivery\.value\.status === 404 \|\| delivery\.value\.status === 410/);
+  assert.match(producer, /idempotent_replay: true/);
+  assert.match(producer, /CONTACT_FOLLOWUP_REPORT_WRITE_FAILED/);
+  assert.doesNotMatch(producer, /payload\.report_body.*staff_notification/s);
+  assert.match(producer, /A follow-up report is ready for review by staff with access/);
+});
