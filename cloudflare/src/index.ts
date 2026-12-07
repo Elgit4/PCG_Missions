@@ -2998,15 +2998,18 @@ async function createContactFollowUpReport(
   // Native browser/OS delivery is secondary to durable inbox rows. Only
   // opted-in subscriptions receive push; message contents remain generic.
   try {
-    const profileIds = [...new Set(visibleRecipients.map((recipient) => recipient.profileId))];
-    if (profileIds.length) {
-      const placeholders = profileIds.map(() => "?").join(",");
-      const subscriptions = await env.DB.prepare(`
-        SELECT id, endpoint, p256dh, auth_secret
-        FROM staff_push_subscription
-        WHERE staff_profile_id IN (${placeholders})
-      `).bind(...profileIds).all<{ id: string; endpoint: string; p256dh: string; auth_secret: string }>();
-      if ((subscriptions.results ?? []).length) {
+    const subscriptions = await env.DB.prepare(`
+      SELECT DISTINCT push.id, push.endpoint, push.p256dh, push.auth_secret
+      FROM staff_notification notification
+      JOIN staff_profile recipient ON recipient.auth_user_id = notification.recipient_user_id
+      JOIN staff_push_subscription push ON push.staff_profile_id = recipient.id
+      WHERE notification.branch_id = ?
+        AND notification.category = 'contact_report_submitted'
+        AND notification.target_type = 'contact_followup_report'
+        AND notification.target_id = ?
+    `).bind(access.activeBranch.branchId, reportId)
+      .all<{ id: string; endpoint: string; p256dh: string; auth_secret: string }>();
+    if ((subscriptions.results ?? []).length) {
         const vapid = await ensureWebPushVapidKeys(env.DB, env.BETTER_AUTH_SECRET);
         const pushPayload = {
           title: "New follow-up report",
