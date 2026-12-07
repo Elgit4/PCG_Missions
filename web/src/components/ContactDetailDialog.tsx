@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   AlertCircle,
@@ -108,6 +108,7 @@ export function ContactDetailDialog({
   const [followUpReports, setFollowUpReports] = useState<ContactFollowUpReport[]>([]);
   const [showFollowUpReportForm, setShowFollowUpReportForm] = useState(false);
   const [savingFollowUpReport, setSavingFollowUpReport] = useState(false);
+  const followUpReportRequest = useRef<{ fingerprint: string; id: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -315,12 +316,22 @@ export function ContactDetailDialog({
       next_action: String(form.get("next_action") ?? "").trim() || null,
       next_action_at: nextActionDate ? nextActionDate.toISOString() : null,
     };
+    const fingerprint = JSON.stringify(input);
+    if (!followUpReportRequest.current || followUpReportRequest.current.fingerprint !== fingerprint) {
+      followUpReportRequest.current = { fingerprint, id: crypto.randomUUID() };
+    }
     setSavingFollowUpReport(true);
     setActionError("");
     setNotice("");
     try {
-      const result = await api.createContactFollowUpReport(branchId, contact.id, input);
-      setFollowUpReports((current) => [result.data, ...current]);
+      const result = await api.createContactFollowUpReport(
+        branchId, contact.id, input, followUpReportRequest.current.id,
+      );
+      setFollowUpReports((current) => [
+        result.data,
+        ...current.filter((item) => item.id !== result.data.id),
+      ]);
+      followUpReportRequest.current = null;
       setShowFollowUpReportForm(false);
       setNotice("Follow-up report submitted. Permitted staff have been notified.");
       formElement.reset();
