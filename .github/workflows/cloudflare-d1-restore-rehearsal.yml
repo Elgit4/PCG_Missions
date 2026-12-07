@@ -119,7 +119,7 @@ jobs:
           npx wrangler d1 migrations apply "$DB_NAME" --remote --config wrangler.restore-rehearsal.toml 2>&1 | tee /tmp/pcg-d1-migrations.log
           migration_status=${PIPESTATUS[0]}
           set -e
-          if [[ "$migration_status" -ne 0 ]] && grep -Eiq "Your account has exceeded D1\x27s free tier daily row write limit" /tmp/pcg-d1-migrations.log; then
+          if [[ "$migration_status" -ne 0 ]] && grep -Eiq "Your account has exceeded D1's free tier daily row write limit" /tmp/pcg-d1-migrations.log; then
             reset_at="$(date -u -d '00:05 tomorrow' +%s)"
             now="$(date -u +%s)"
             wait_seconds=$((reset_at - now))
@@ -170,7 +170,7 @@ jobs:
             npx wrangler d1 execute "$DB_NAME" --remote --config wrangler.restore-rehearsal.toml --command "$sql" 2>&1 | tee "$log_file"
             local status=${PIPESTATUS[0]}
             set -e
-            if [[ "$status" -ne 0 ]] && grep -Eiq "Your account has exceeded D1\x27s free tier daily row (read|write) limit" "$log_file"; then
+            if [[ "$status" -ne 0 ]] && grep -Eiq "Your account has exceeded D1's free tier daily row (read|write) limit" "$log_file"; then
               return 75
             fi
             return "$status"
