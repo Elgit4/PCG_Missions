@@ -2672,37 +2672,19 @@ async function isCurrentContactAssignee(
           AND tm.starts_at <= ? AND (tm.ends_at IS NULL OR tm.ends_at > ?)
           AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
           AND ca.reason <> 'Auto-assigned to the capturing staff member'
-      ) AS team_contact_assignment,
-      EXISTS (
-        SELECT 1 FROM followup_task ft
-        WHERE ft.contact_id = ? AND ft.branch_id = ? AND ft.assignee_user_id = ?
-          AND ft.status IN ('open','in_progress')
-      ) AS direct_followup_assignment,
-      EXISTS (
-        SELECT 1 FROM followup_task ft
-        JOIN staff_team_membership tm ON tm.team_id = ft.team_id AND tm.branch_id = ft.branch_id
-        JOIN team t ON t.id = tm.team_id AND t.branch_id = tm.branch_id AND t.is_active = 1
-        WHERE ft.contact_id = ? AND ft.branch_id = ? AND ft.team_id IS NOT NULL
-          AND ft.status IN ('open','in_progress')
-          AND tm.staff_profile_id = ? AND tm.revoked_at IS NULL
-          AND tm.starts_at <= ? AND (tm.ends_at IS NULL OR tm.ends_at > ?)
-      ) AS team_followup_assignment
+          AND NOT EXISTS (
+            SELECT 1 FROM contact_assignment_audit caa
+            WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+              AND caa.reason = 'Auto-assigned to the capturing staff member'
+          )
+      ) AS team_contact_assignment
   `).bind(
     contactId, branchId, userId, now, now,
     contactId, branchId, profileId, now, now, now, now,
-    contactId, branchId, userId,
-    contactId, branchId, profileId, now, now,
-  ).first<{
-    direct_contact_assignment: number;
-    team_contact_assignment: number;
-    direct_followup_assignment: number;
-    team_followup_assignment: number;
-  }>();
+  ).first<{ direct_contact_assignment: number; team_contact_assignment: number }>();
   return !!row && (
     Number(row.direct_contact_assignment) === 1 ||
-    Number(row.team_contact_assignment) === 1 ||
-    Number(row.direct_followup_assignment) === 1 ||
-    Number(row.team_followup_assignment) === 1
+    Number(row.team_contact_assignment) === 1
   );
 }
 
