@@ -3014,6 +3014,73 @@ async function listFollowupTasks(
   return json(200, { ok: true, data: rows.results ?? [] }, requestId, origin);
 }
 
+function followupStaffTargetEligibilitySql(profileAlias: string, branchExpression: string): string {
+  return `EXISTS (
+    SELECT 1
+    FROM staff_role_assignment target_assignment
+    JOIN role target_role
+      ON target_role.id = target_assignment.role_id
+      AND target_role.is_active = 1
+    JOIN role_capability target_read_grant
+      ON target_read_grant.role_id = target_role.id
+    JOIN capability target_read_capability
+      ON target_read_capability.id = target_read_grant.capability_id
+      AND target_read_capability.code = 'followup.read'
+      AND target_read_capability.is_active = 1
+    JOIN role_capability target_update_grant
+      ON target_update_grant.role_id = target_role.id
+      AND target_update_grant.scope_mode = target_read_grant.scope_mode
+    JOIN capability target_update_capability
+      ON target_update_capability.id = target_update_grant.capability_id
+      AND target_update_capability.code = 'followup.update'
+      AND target_update_capability.is_active = 1
+    WHERE target_assignment.staff_profile_id = ${profileAlias}.id
+      AND target_assignment.branch_id = ${branchExpression}
+      AND target_assignment.revoked_at IS NULL
+      AND target_assignment.starts_at <= ?
+      AND (target_assignment.ends_at IS NULL OR target_assignment.ends_at > ?)
+      AND (
+        target_read_grant.scope_mode IN ('branch', 'assigned')
+        OR (
+          target_read_grant.scope_mode = 'team'
+          AND target_role.code = 'team_leader'
+          AND EXISTS (
+            SELECT 1
+            FROM staff_team_membership eligible_team_leader
+            JOIN team eligible_team
+              ON eligible_team.id = eligible_team_leader.team_id
+              AND eligible_team.branch_id = eligible_team_leader.branch_id
+              AND eligible_team.is_active = 1
+            WHERE eligible_team_leader.staff_profile_id = ${profileAlias}.id
+              AND eligible_team_leader.branch_id = target_assignment.branch_id
+              AND eligible_team_leader.membership_role = 'leader'
+              AND eligible_team_leader.revoked_at IS NULL
+              AND eligible_team_leader.starts_at <= ?
+              AND (eligible_team_leader.ends_at IS NULL OR eligible_team_leader.ends_at > ?)
+          )
+        )
+      )
+  )`;
+}
+
+function followupTeamTargetEligibilitySql(teamAlias: string, branchExpression: string): string {
+  return `EXISTS (
+    SELECT 1
+    FROM staff_team_membership target_team_leader_membership
+    JOIN staff_profile target_team_leader
+      ON target_team_leader.id = target_team_leader_membership.staff_profile_id
+      AND target_team_leader.account_status = 'active'
+      AND target_team_leader.deactivated_at IS NULL
+    WHERE target_team_leader_membership.team_id = ${teamAlias}.id
+      AND target_team_leader_membership.branch_id = ${branchExpression}
+      AND target_team_leader_membership.membership_role = 'leader'
+      AND target_team_leader_membership.revoked_at IS NULL
+      AND target_team_leader_membership.starts_at <= ?
+      AND (target_team_leader_membership.ends_at IS NULL OR target_team_leader_membership.ends_at > ?)
+      AND ${followupStaffTargetEligibilitySql("target_team_leader", branchExpression)}
+  )`;
+}
+
 async function createFollowupTask(
   request: Request,
   env: Env,
