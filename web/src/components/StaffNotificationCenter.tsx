@@ -56,10 +56,10 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
       if (version !== requestVersion.current) return;
       const notifications = result.data.notifications;
       if (notificationsPrimed.current && document.visibilityState === "visible") {
-        const freshContactAlert = notifications.find((item) =>
-          item.title === "New contact added" && !seenNotificationIds.current.has(item.id)
+        const freshNotification = notifications.find((item) =>
+          !seenNotificationIds.current.has(item.id)
         );
-        if (freshContactAlert) setLiveAlert(freshContactAlert);
+        if (freshNotification) setLiveAlert(freshNotification);
       }
       for (const item of notifications) seenNotificationIds.current.add(item.id);
       if (seenNotificationIds.current.size > 100) {
@@ -233,7 +233,8 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
       if (activeBranchId.current === branchId) setSavingId(null);
     }
     setOpen(false);
-    if (item.target_type) onNavigate(item.target_type);
+    if (item.target_type === "contact_followup_report") onOpenContacts();
+    else if (item.target_type) onNavigate(item.target_type);
     else if (item.title === "New contact added") onOpenContacts();
   };
 
