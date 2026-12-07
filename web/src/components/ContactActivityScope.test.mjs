@@ -50,8 +50,10 @@ describe("new-contact device notifications", () => {
   it("displays background push through the service worker and routes notification clicks", () => {
     expect(serviceWorker).toContain('self.addEventListener("push"');
     expect(serviceWorker).toContain('self.addEventListener("notificationclick"');
-    expect(worker).toContain('url: "/?view=contacts"');
+    expect(worker).toContain('url: "/?view=contacts&contact_id=" + encodeURIComponent(contactId)');
     expect(workspace).toContain('requestedView === "contacts"');
+    expect(workspace).toContain('new URLSearchParams(window.location.search).get("contact_id")');
+    expect(workspace).toContain("contactDeepLinkStarted.current");
   });
 });
 
