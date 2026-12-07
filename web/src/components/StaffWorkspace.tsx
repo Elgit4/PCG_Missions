@@ -1235,7 +1235,18 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
           </div>
           <div className="cmi-topbar-actions">
             <StaffNotificationCenter api={api} branchId={branchId} onSessionExpired={expireSession}
-              onOpenContacts={() => { if (availablePages.includes("Contacts")) setPage("Contacts"); }}
+              onOpenContacts={(contactId) => {
+                if (!availablePages.includes("Contacts")) return;
+                setPage("Contacts");
+                if (contactId) {
+                  void api.getContact(branchId, contactId).then((result) => {
+                    setSelectedContact(result.data);
+                  }).catch((error) => {
+                    if (error instanceof CmiApiError && error.status === 401) expireSession();
+                    else setActionError(messageFor(error));
+                  });
+                }
+              }}
               onNavigate={(target) => {
                 const destination = target === "followup_task" ? "Follow-up" : target === "event" ? "Events" : null;
                 if (destination && availablePages.includes(destination)) setPage(destination);
