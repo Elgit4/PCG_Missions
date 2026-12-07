@@ -164,6 +164,9 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const [recentContactsTotal, setRecentContactsTotal] = useState(0);
   const [assignmentProgress, setAssignmentProgress] = useState<ContactAssignmentSummary[]>([]);
   const [selectedContact, setSelectedContact] = useState<ContactRecord | null>(null);
+  const [requestedContactId] = useState(() => typeof window !== "undefined"
+    ? new URLSearchParams(window.location.search).get("contact_id")?.trim() ?? ""
+    : "");
   const [tasks, setTasks] = useState<FollowUpTask[]>([]);
   const [taskStatusFilter, setTaskStatusFilter] = useState<TaskStatusFilter>("all");
   const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
@@ -224,6 +227,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const mobileSidebarTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileSidebarRef = useRef<HTMLElement>(null);
   const contactRequestRef = useRef<{ fingerprint: string; id: string } | null>(null);
+  const contactDeepLinkStarted = useRef(false);
   const taskRequestRef = useRef<{ fingerprint: string; id: string } | null>(null);
   const paginationVersion = useRef(0);
   const taskMutationInFlight = useRef(false);
@@ -413,13 +417,15 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   }, [expireSession]);
 
   // Native Web Push opens the authenticated Contacts view with a contact ID.
-  // Re-resolve the record through the Worker instead of trusting any cached
-  // notification payload or exposing contact details in the URL.
+  // Re-resolve the record through the Worker rather than trusting any cached
+  // notification payload or exposing contact details in the URL. The ref keeps
+  // React Strict Mode's development effect replay from cancelling the first
+  // request after the query string has been cleaned.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const requestedContactId = params.get("contact_id")?.trim() ?? "";
-    if (!requestedContactId) return;
+    if (!requestedContactId || contactDeepLinkStarted.current) return;
+    contactDeepLinkStarted.current = true;
 
+    const params = new URLSearchParams(window.location.search);
     params.delete("contact_id");
     const remainingQuery = params.toString();
     const cleanUrl = window.location.pathname +
@@ -432,17 +438,14 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       return;
     }
 
-    let current = true;
     setPage("Contacts");
     void api.getContact(branchId, requestedContactId).then((result) => {
-      if (current) setSelectedContact(result.data);
+      setSelectedContact(result.data);
     }).catch((error: unknown) => {
-      if (!current) return;
       if (error instanceof CmiApiError && error.status === 401) expireSession();
       else setActionError(messageFor(error));
     });
-    return () => { current = false; };
-  }, [api, branchId, canReadContacts, expireSession]);
+  }, [api, branchId, canReadContacts, expireSession, requestedContactId]);
 
   useEffect(() => {
     let current = true;
