@@ -83,7 +83,8 @@ test("creates generic recipient-scoped reminders with a due-time and assignee id
   assert.match(insert.sql, /'A follow-up task is due\. Open Follow-up to review it\.'/);
   assert.match(insert.sql, /'followup_task'/);
   assert.match(insert.sql, /WHERE EXISTS/);
-  assert.match(insert.sql, /ft\.assignee_user_id = \?/);
+  assert.match(insert.sql, /ft\.assignee_user_id = recipient\.auth_user_id/);
+  assert.match(insert.sql, /staff_team_membership tm/);
   assert.match(insert.sql, /ft\.due_at = \?/);
   assert.match(insert.sql, /a\.branch_id = ft\.branch_id/);
   assert.equal(insert.values[1], task.branch_id);
