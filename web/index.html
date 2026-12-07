@@ -26,6 +26,17 @@
         const root = document.documentElement;
         root.dataset.theme = theme;
         root.style.colorScheme = theme;
+
+        // Fetch the selected login texture while the application bundle is loading.
+        const patternPreload = document.createElement("link");
+        patternPreload.rel = "preload";
+        patternPreload.as = "image";
+        patternPreload.href = theme === "dark"
+          ? "/patterns/pcg-ghana-kente-dark.svg?v=1"
+          : "/patterns/pcg-ghana-kente.svg?v=1";
+        patternPreload.fetchPriority = "high";
+        document.head.appendChild(patternPreload);
+
         const themeColor = document.querySelector('meta[name="theme-color"]');
         if (themeColor) themeColor.content = theme === "dark" ? "#000000" : "#F8FAFC";
         const colorScheme = document.querySelector('meta[name="color-scheme"]');
