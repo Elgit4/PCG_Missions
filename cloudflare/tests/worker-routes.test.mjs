@@ -2040,8 +2040,8 @@ test("Coordinator contact assignment inserts revalidate contact read permissions
     statement.sql.includes("INSERT INTO contact_assignment")
   );
   assert.ok(insert);
-  assert.match(insert.sql, /contactStaffTargetEligibilitySql|contact_read_capability\.code = 'contacts.read'/);
   assert.ok(insert.sql.includes("target_read_capability.code = 'contacts.read'"));
+  assert.ok(insert.sql.includes("target_read_grant.scope_mode IN ('branch', 'assigned')"));
 });
 
 test("Admin/Pastor can read branch-wide contact assignment progress when all required grants are present", async () => {
