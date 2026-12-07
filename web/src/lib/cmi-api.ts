@@ -397,35 +397,6 @@ export interface ContactNote {
   updated_at?: string;
 }
 
-export type ContactFollowupReportOutcome =
-  | "connected"
-  | "no_answer"
-  | "follow_up_required"
-  | "visit_completed"
-  | "not_interested"
-  | "other";
-
-export interface ContactFollowupReport {
-  id: string;
-  contact_id: string;
-  author_user_id: string;
-  author_name: string;
-  interaction_type: ContactInteraction["interaction_type"];
-  outcome_code: ContactFollowupReportOutcome;
-  report_body: string;
-  next_action: string | null;
-  next_action_at: string | null;
-  created_at: string;
-}
-
-export interface ContactFollowupReportCreateInput {
-  interaction_type: ContactFollowupReport["interaction_type"];
-  outcome_code: ContactFollowupReportOutcome;
-  report_body: string;
-  next_action?: string | null;
-  next_action_at?: string | null;
-}
-
 export interface ContactInteraction {
   id: string;
   interaction_type: "call" | "visit" | "message" | "meeting" | "other";
@@ -885,25 +856,6 @@ export class CmiApiClient {
     input: ContactFollowUpReportCreateInput,
   ) {
     return this.request<ContactFollowUpReport>(
-      "staff-operations",
-      `/contacts/${encodeURIComponent(contactId)}/reports`,
-      { method: "POST", query: { branch_id: branchId }, body: input },
-    );
-  }
-
-  listContactFollowupReports(branchId: string, contactId: string) {
-    return this.request<ContactFollowupReport[]>(
-      "staff-operations",
-      `/contacts/${encodeURIComponent(contactId)}/reports`,
-      { query: { branch_id: branchId } },
-    );
-  }
-  createContactFollowupReport(
-    branchId: string,
-    contactId: string,
-    input: ContactFollowupReportCreateInput,
-  ) {
-    return this.request<ContactFollowupReport>(
       "staff-operations",
       `/contacts/${encodeURIComponent(contactId)}/reports`,
       { method: "POST", query: { branch_id: branchId }, body: input },
