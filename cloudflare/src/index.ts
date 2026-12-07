@@ -2667,9 +2667,17 @@ async function isCurrentContactAssignee(
         SELECT 1 FROM contact_assignment ca
         JOIN staff_team_membership tm ON tm.team_id = ca.team_id AND tm.branch_id = ca.branch_id
         JOIN team t ON t.id = tm.team_id AND t.branch_id = tm.branch_id AND t.is_active = 1
+        JOIN staff_role_assignment role_assignment
+          ON role_assignment.staff_profile_id = tm.staff_profile_id
+         AND role_assignment.branch_id = ca.branch_id
+        JOIN role active_role
+          ON active_role.id = role_assignment.role_id
+         AND active_role.code = 'team_leader' AND active_role.is_active = 1
         WHERE ca.contact_id = ? AND ca.branch_id = ? AND ca.team_id IS NOT NULL
           AND tm.staff_profile_id = ? AND tm.membership_role = 'leader' AND tm.revoked_at IS NULL
           AND tm.starts_at <= ? AND (tm.ends_at IS NULL OR tm.ends_at > ?)
+          AND role_assignment.revoked_at IS NULL
+          AND role_assignment.starts_at <= ? AND (role_assignment.ends_at IS NULL OR role_assignment.ends_at > ?)
           AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
           AND ca.reason <> 'Auto-assigned to the capturing staff member'
           AND NOT EXISTS (
@@ -2680,7 +2688,7 @@ async function isCurrentContactAssignee(
       ) AS team_contact_assignment
   `).bind(
     contactId, branchId, userId, now, now,
-    contactId, branchId, profileId, now, now, now, now,
+    contactId, branchId, profileId, now, now, now, now, now, now,
   ).first<{ direct_contact_assignment: number; team_contact_assignment: number }>();
   return !!row && (
     Number(row.direct_contact_assignment) === 1 ||
