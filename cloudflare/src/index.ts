@@ -2582,12 +2582,20 @@ async function assignContact(
             SELECT 1 FROM contact c
             WHERE c.id = contact_assignment.contact_id
               AND c.branch_id = contact_assignment.branch_id
+              AND c.contact_status = 'active'
               AND (${contactPredicate.sql})
+              AND NOT EXISTS (
+                SELECT 1 FROM contact_assignment future_assignment
+                WHERE future_assignment.contact_id = c.id
+                  AND future_assignment.branch_id = c.branch_id
+                  AND future_assignment.starts_at > ?
+                  AND (future_assignment.ends_at IS NULL OR future_assignment.ends_at > ?)
+              )
           )
       `).bind(
         transitionAt, access.staff.userId, reason,
         contactId, access.activeBranch.branchId, now, transitionAt,
-        ...contactPredicate.values,
+        ...contactPredicate.values, now, now,
       ),
       env.DB.prepare(`
         INSERT INTO contact_assignment
@@ -2596,10 +2604,16 @@ async function assignContact(
         FROM contact c
         WHERE c.id = ? AND c.branch_id = ? AND c.contact_status = 'active'
           AND (${contactPredicate.sql})
+          AND NOT EXISTS (
+            SELECT 1 FROM contact_assignment competing_assignment
+            WHERE competing_assignment.contact_id = c.id
+              AND competing_assignment.branch_id = c.branch_id
+              AND (competing_assignment.ends_at IS NULL OR competing_assignment.ends_at > ?)
+          )
       `).bind(
         assignmentId, assigneeUserId, selectedTeamId, access.staff.userId,
         transitionAt, reason, transitionAt, contactId, access.activeBranch.branchId,
-        ...contactPredicate.values,
+        ...contactPredicate.values, transitionAt,
       ),
       // Record immutable reassignment events using the old task owner before
       // moving open work to the new contact owner/team.
@@ -2619,9 +2633,15 @@ async function assignContact(
         WHERE ft.contact_id = ? AND ft.branch_id = ?
           AND ft.status IN ('open', 'in_progress')
           AND (ft.assignee_user_id IS NOT ? OR ft.team_id IS NOT ?)
+          AND EXISTS (
+            SELECT 1 FROM contact_assignment new_assignment
+            WHERE new_assignment.id = ? AND new_assignment.contact_id = ft.contact_id
+              AND new_assignment.branch_id = ft.branch_id
+          )
       `).bind(
         access.staff.userId, assigneeProfileId || null, selectedTeamId, reason,
         transitionAt, contactId, access.activeBranch.branchId, assigneeUserId, selectedTeamId,
+        assignmentId,
       ),
       env.DB.prepare(`
         UPDATE followup_task
@@ -2629,9 +2649,14 @@ async function assignContact(
         WHERE contact_id = ? AND branch_id = ?
           AND status IN ('open', 'in_progress')
           AND (assignee_user_id IS NOT ? OR team_id IS NOT ?)
+          AND EXISTS (
+            SELECT 1 FROM contact_assignment new_assignment
+            WHERE new_assignment.id = ? AND new_assignment.contact_id = followup_task.contact_id
+              AND new_assignment.branch_id = followup_task.branch_id
+          )
       `).bind(
         assigneeUserId, selectedTeamId, transitionAt, contactId,
-        access.activeBranch.branchId, assigneeUserId, selectedTeamId,
+        access.activeBranch.branchId, assigneeUserId, selectedTeamId, assignmentId,
       ),
     ];
     if (assigneeUserId !== null) {
@@ -2647,9 +2672,23 @@ async function assignContact(
         WHERE ft.contact_id = ? AND ft.branch_id = ?
           AND ft.status IN ('open', 'in_progress')
           AND ft.assignee_user_id = ? AND ft.updated_at = ?
+          AND EXISTS (
+            SELECT 1 FROM followup_task_event handoff_event
+            WHERE handoff_event.task_id = ft.id
+              AND handoff_event.actor_user_id = ?
+              AND handoff_event.event_type = 'reassigned'
+              AND handoff_event.created_at = ?
+              AND json_extract(handoff_event.details, '$.source') = 'contact_assignment_handoff'
+          )
+          AND EXISTS (
+            SELECT 1 FROM contact_assignment new_assignment
+            WHERE new_assignment.id = ? AND new_assignment.contact_id = ft.contact_id
+              AND new_assignment.branch_id = ft.branch_id
+          )
       `).bind(
         assigneeUserId, assignmentId, transitionAt, contactId,
         access.activeBranch.branchId, assigneeUserId, transitionAt,
+        access.staff.userId, transitionAt, assignmentId,
       ));
     }
     const results = await env.DB.batch(assignmentStatements);

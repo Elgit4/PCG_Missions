@@ -1126,6 +1126,8 @@ test("Admin/Pastor can assign a contact to an active staff member and receives t
   assert.ok(assignmentSql.some((sql) => sql.includes("INSERT INTO followup_task_event")));
   assert.ok(assignmentSql.some((sql) => sql.includes("UPDATE followup_task")));
   assert.ok(assignmentSql.some((sql) => sql.includes("INSERT OR IGNORE INTO staff_notification")));
+  assert.match(assignmentSql[0], /future_assignment\.starts_at > \?/);
+  assert.match(assignmentSql[1], /competing_assignment\.ends_at IS NULL/);
 });
 
 test("Team Leader can assign a contact only within the leader's active team", async (t) => {
