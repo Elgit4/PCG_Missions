@@ -2665,6 +2665,7 @@ test("a broad contact reader cannot submit a follow-up report unless the contact
         Cookie: "better-auth.session_token=verified-test-token",
         "X-Branch-Id": BRANCH_ID,
         "Content-Type": "application/json",
+        "Idempotency-Key": "broad-reader-report-denial",
       },
       body: JSON.stringify({
         interaction_type: "call",
