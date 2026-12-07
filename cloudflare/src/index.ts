@@ -3185,17 +3185,13 @@ async function createFollowupTask(
       SELECT sp.id AS profile_id, sp.auth_user_id
       FROM staff_profile sp
       WHERE ${assigneeLookup} AND sp.account_status = 'active'
-        AND EXISTS (
-          SELECT 1 FROM staff_role_assignment ra
-          JOIN role r ON r.id = ra.role_id AND r.is_active = 1
-          WHERE ra.staff_profile_id = sp.id AND ra.branch_id = ?
-            AND ra.revoked_at IS NULL AND ra.starts_at <= ?
-            AND (ra.ends_at IS NULL OR ra.ends_at > ?)
-        )
+        AND ${followupStaffTargetEligibilitySql("sp", "?")}
       LIMIT 1
-    `).bind(assigneeLookupValue, context.activeBranch.branchId, now, now)
+    `).bind(assigneeLookupValue, context.activeBranch.branchId, now, now, now, now)
       .first<{ profile_id: string; auth_user_id: string }>();
-    if (!target) return json(400, { ok: false, error: { code: "FOLLOWUP_ASSIGNEE_NOT_ACTIVE" } }, requestId, origin);
+    if (!target) {
+      return json(403, { ok: false, error: { code: "FOLLOWUP_ASSIGNEE_NOT_ELIGIBLE" } }, requestId, origin);
+    }
     assigneeUserId = target.auth_user_id;
     if (assignScope === "team") {
       const member = await env.DB.prepare(`
@@ -3208,10 +3204,18 @@ async function createFollowupTask(
       if (!member) return json(403, { ok: false, error: { code: "FOLLOWUP_ASSIGNEE_OUTSIDE_TEAM" } }, requestId, origin);
     }
   } else {
-    const targetTeam = await env.DB.prepare(
-      "SELECT id FROM team WHERE id = ? AND branch_id = ? AND is_active = 1 LIMIT 1",
-    ).bind(requestedTeamId, context.activeBranch.branchId).first<{ id: string }>();
-    if (!targetTeam) return json(400, { ok: false, error: { code: "FOLLOWUP_TEAM_NOT_ACTIVE" } }, requestId, origin);
+    const targetTeam = await env.DB.prepare(`
+      SELECT target_team.id
+      FROM team target_team
+      WHERE target_team.id = ? AND target_team.branch_id = ?
+        AND target_team.is_active = 1
+        AND ${followupTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
+      LIMIT 1
+    `).bind(requestedTeamId, context.activeBranch.branchId, now, now, now, now, now, now)
+      .first<{ id: string }>();
+    if (!targetTeam) {
+      return json(409, { ok: false, error: { code: "FOLLOWUP_TEAM_NO_ELIGIBLE_LEADER" } }, requestId, origin);
+    }
     teamId = targetTeam.id;
     if (assignScope === "team" && teamId !== teamIdForScope) {
       return json(403, { ok: false, error: { code: "FOLLOWUP_TEAM_OUTSIDE_SCOPE" } }, requestId, origin);
@@ -3273,14 +3277,10 @@ async function createFollowupTask(
   const targetPredicate = assigneeUserId !== null
     ? `EXISTS (
         SELECT 1 FROM staff_profile target
-        JOIN staff_role_assignment target_assignment ON target_assignment.staff_profile_id = target.id
-        JOIN role target_role ON target_role.id = target_assignment.role_id AND target_role.is_active = 1
         WHERE target.auth_user_id = ?
           AND target.account_status = 'active'
-          AND target_assignment.branch_id = c.branch_id
-          AND target_assignment.revoked_at IS NULL
-          AND target_assignment.starts_at <= ?
-          AND (target_assignment.ends_at IS NULL OR target_assignment.ends_at > ?)
+          AND target.deactivated_at IS NULL
+          AND ${followupStaffTargetEligibilitySql("target", "c.branch_id")}
           ${assignScope === "team" ? `AND EXISTS (
             SELECT 1 FROM staff_team_membership target_member
             WHERE target_member.staff_profile_id = target.id
@@ -3295,11 +3295,16 @@ async function createFollowupTask(
         SELECT 1 FROM team target_team
         WHERE target_team.id = ? AND target_team.branch_id = c.branch_id
           AND target_team.is_active = 1
+          AND ${followupTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
           ${assignScope === "team" ? "AND target_team.id = ?" : ""}
       )`;
   const targetValues = assigneeUserId !== null
-    ? assignScope === "team" ? [assigneeUserId, now, now, teamIdForScope, now, now] : [assigneeUserId, now, now]
-    : assignScope === "team" ? [teamId, teamIdForScope] : [teamId];
+    ? assignScope === "team"
+      ? [assigneeUserId, now, now, now, now, teamIdForScope, now, now]
+      : [assigneeUserId, now, now, now, now]
+    : assignScope === "team"
+      ? [teamId, now, now, now, now, now, now, teamIdForScope]
+      : [teamId, now, now, now, now, now, now];
   const listScopeTeamId = teamId ?? teamIdForScope;
   const listPredicate = listId === null
     ? "1 = 1"
