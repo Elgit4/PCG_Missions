@@ -139,9 +139,9 @@ export async function processDueFollowupReminders(
           )
           AND (
             (current_owner.assignee_user_id IS NOT NULL
-              AND current_owner.assignee_user_id <> ft.assignee_user_id)
+              AND (ft.assignee_user_id IS NULL OR current_owner.assignee_user_id <> ft.assignee_user_id))
             OR (current_owner.team_id IS NOT NULL
-              AND current_owner.team_id <> ft.team_id)
+              AND (ft.team_id IS NULL OR current_owner.team_id <> ft.team_id))
           )
       )
       AND NOT EXISTS (
@@ -254,9 +254,9 @@ export async function processDueFollowupReminders(
               )
               AND (
                 (current_owner.assignee_user_id IS NOT NULL
-                  AND current_owner.assignee_user_id <> ft.assignee_user_id)
+                  AND (ft.assignee_user_id IS NULL OR current_owner.assignee_user_id <> ft.assignee_user_id))
                 OR (current_owner.team_id IS NOT NULL
-                  AND current_owner.team_id <> ft.team_id)
+                  AND (ft.team_id IS NULL OR current_owner.team_id <> ft.team_id))
               )
           )
       )
