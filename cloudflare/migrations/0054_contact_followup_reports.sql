@@ -154,6 +154,7 @@ FROM (
 ) grants
 JOIN role r ON r.code = grants.role_code AND r.is_active = 1
 JOIN capability c ON c.code = 'contacts.followup_report.create' AND c.is_active = 1
+WHERE 1 = 1
 ON CONFLICT(role_id, capability_id, scope_mode) DO NOTHING;
 
 UPDATE app_meta SET schema_version = 54 WHERE id = 1 AND schema_version = 53;
