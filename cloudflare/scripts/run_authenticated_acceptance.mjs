@@ -762,13 +762,14 @@ if (
   adminFollowupReportRead.status !== 200 || !adminFollowupReportRead.payload?.data?.some((report) => report.id === followupReportId) ||
   coordinatorFollowupReportRead.status !== 200 || !coordinatorFollowupReportRead.payload?.data?.some((report) => report.id === followupReportId) ||
   ![403, 404].includes(volunteerFollowupReportRead.status) ||
-  ![403, 404].includes(teamLeaderFollowupReportRead.status) ||
+  teamLeaderFollowupReportRead.status !== 200 || !teamLeaderFollowupReportRead.payload?.data?.some((report) => report.id === followupReportId) ||
   prayerFollowupReportRead.status !== 403 ||
   ![403, 404].includes(unassignedFollowupReportCreate.status) ||
   followupReportReplay.status !== 200 || followupReportReplay.payload?.idempotent_replay !== true ||
-  reportRecipients.size !== 2 || !reportRecipients.has(admin.userId) || !reportRecipients.has(reviewer.userId) ||
+  reportRecipients.size !== 3 || !reportRecipients.has(admin.userId) || !reportRecipients.has(reviewer.userId) ||
+  !reportRecipients.has(teamLeader.userId) ||
   reportRecipients.has(worker.userId) || reportRecipients.has(followupVolunteer.userId) ||
-  reportRecipients.has(teamLeader.userId) || reportRecipients.has(prayerIntercessor.userId) ||
+  reportRecipients.has(prayerIntercessor.userId) ||
   followupReportNotifications.some((row) =>
     row.category !== "contact_report_submitted" ||
     row.target_type !== "contact_followup_report" ||
