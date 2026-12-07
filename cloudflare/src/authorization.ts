@@ -109,6 +109,38 @@ WHERE sp.id = ?
                 )
               )
           )
+          -- A direct task assignment remains valid without a separate contact owner.
+          -- Once the contact has an explicit owner, a previous owner must
+          -- not retain access to that contact's tasks after a handoff.
+          AND NOT EXISTS (
+            SELECT 1 FROM contact_assignment ca
+            WHERE ca.contact_id = ft.contact_id AND ca.branch_id = ft.branch_id
+              AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+              AND ca.reason <> 'Auto-assigned to the capturing staff member'
+              AND NOT EXISTS (
+                SELECT 1 FROM contact_assignment_audit caa
+                WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+                  AND caa.reason = 'Auto-assigned to the capturing staff member'
+              )
+              AND (
+                (ca.assignee_user_id IS NOT NULL AND ca.assignee_user_id <> sp.auth_user_id)
+                OR (
+                  ca.team_id IS NOT NULL
+                  AND NOT EXISTS (
+                    SELECT 1 FROM staff_profile task_assignee
+                    JOIN staff_team_membership tm ON tm.staff_profile_id = task_assignee.id
+                    JOIN team active_team ON active_team.id = tm.team_id
+                      AND active_team.branch_id = tm.branch_id AND active_team.is_active = 1
+                    WHERE task_assignee.auth_user_id = ft.assignee_user_id
+                      AND task_assignee.account_status = 'active'
+                      AND task_assignee.deactivated_at IS NULL
+                      AND tm.team_id = ca.team_id AND tm.branch_id = ft.branch_id
+                      AND tm.revoked_at IS NULL
+                      AND tm.starts_at <= ? AND (tm.ends_at IS NULL OR tm.ends_at > ?)
+                  )
+                )
+              )
+          )
       )
     )
     OR (
@@ -192,6 +224,10 @@ export async function authorizeCapability(
     resourceType,
     recordId,
     recordId,
+    input.now,
+    input.now,
+    input.now,
+    input.now,
     input.now,
     input.now,
     resourceType,
