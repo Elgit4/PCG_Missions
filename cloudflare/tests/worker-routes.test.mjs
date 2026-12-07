@@ -1286,7 +1286,7 @@ test("Admin/Pastor cannot create a team follow-up task without an eligible activ
   assert.equal(response.status, 409);
   assert.equal(payload.error.code, "FOLLOWUP_TEAM_NO_ELIGIBLE_LEADER");
   const teamLookup = fixture.calls.find((call) =>
-    call.kind === "first" && call.sql.includes("SELECT target_team.id FROM team target_team")
+    call.kind === "first" && call.sql.includes("SELECT target_team.id") && call.sql.includes("FROM team target_team")
   );
   assert.ok(teamLookup);
   assert.match(teamLookup.sql, /target_team_leader_membership.membership_role = 'leader'/);
