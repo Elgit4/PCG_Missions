@@ -3029,7 +3029,6 @@ async function createContactFollowUpReport(
           }
         }
       }
-    }
   } catch {
     console.warn("contact_followup_report_web_push_failed", {
       request_id: requestId, branch_id: access.activeBranch.branchId, report_id: reportId,
