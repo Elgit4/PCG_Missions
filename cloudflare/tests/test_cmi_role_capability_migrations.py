@@ -1595,7 +1595,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                (id,staff_profile_id,team_id,branch_id,membership_role,starts_at,
                 ends_at,revoked_at,created_by,created_at)
                VALUES ('report-team-membership','staff-1','team-1','branch-1',
-                       'member',?,NULL,NULL,'staff-1',?)""",
+                       'leader',?,NULL,NULL,'staff-1',?)""",
             (started, started),
         )
         self.db.execute(
@@ -1616,6 +1616,36 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                        NULL,NULL,?)""",
             (now,),
         )
+
+        # An ordinary team member is not automatically the responsible
+        # report author for a team-owned contact; the Team Leader is.
+        self.db.execute(
+            'INSERT INTO "user" (id,name,email,emailVerified,image,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?)',
+            ("user-team-member", "Team Member", "team-member@example.test", 1, None, 1, 1),
+        )
+        self.db.execute(
+            """INSERT INTO staff_profile
+               (id,auth_user_id,full_name,account_status,created_at,updated_at)
+               VALUES ('staff-team-member','user-team-member','Team Member','active',?,?)""",
+            (started, started),
+        )
+        self.db.execute(
+            """INSERT INTO staff_team_membership
+               (id,staff_profile_id,team_id,branch_id,membership_role,starts_at,
+                ends_at,revoked_at,created_by,created_at)
+               VALUES ('report-team-member-membership','staff-team-member','team-1','branch-1',
+                       'member',?,NULL,NULL,'staff-1',?)""",
+            (started, started),
+        )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "CONTACT_FOLLOWUP_REPORT_NOT_AUTHORIZED"):
+            self.db.execute(
+                """INSERT INTO contact_followup_report
+                   (id,contact_id,branch_id,author_user_id,interaction_type,outcome_code,
+                    report_body,created_at)
+                   VALUES ('report-team-member-denied','report-team-contact','branch-1','user-team-member',
+                           'visit','visit_completed','A non-leader team member cannot submit this report.',?)""",
+                (now,),
+            )
 
         # A valid staff profile with no current contact/team assignment cannot
         # write a report, even if it knows the contact and report identifiers.
