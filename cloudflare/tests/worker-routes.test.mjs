@@ -1858,6 +1858,78 @@ test("Admin/Pastor role approval queues return the standard data envelope", asyn
 });
 
 
+test("Coordinator can assign a contact directly to an eligible branch-scoped field worker", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator", [
+    ["contacts.assign", "branch"],
+    ["contacts.read", "branch"],
+  ]);
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/assign",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        assignee_profile_id: COVERED_STAFF_ID,
+        reason: "Transfer visitor follow-up to an authorised field worker.",
+      }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 201);
+  assert.equal(payload.data.assignee_profile_id, COVERED_STAFF_ID);
+  const insert = fixture.batches.flat().find((statement) =>
+    statement.sql.includes("INSERT INTO contact_assignment")
+  );
+  assert.ok(insert);
+  assert.ok(insert.sql.includes("target_read_capability.code = 'contacts.read'"));
+});
+
+test("Coordinator can assign a contact to a team with an eligible Team Leader", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator", [
+    ["contacts.assign", "branch"],
+    ["contacts.read", "branch"],
+  ]);
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/assign",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        team_id: OWN_TEAM_ID,
+        reason: "Route visitor follow-up to a team with an eligible leader.",
+      }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 201);
+  assert.equal(payload.data.team_id, OWN_TEAM_ID);
+  const insert = fixture.batches.flat().find((statement) =>
+    statement.sql.includes("INSERT INTO contact_assignment")
+  );
+  assert.ok(insert);
+  assert.ok(insert.sql.includes("target_read_capability.code = 'contacts.read'"));
+});
+
 test("Coordinator cannot assign a contact to active staff without scoped contacts.read access", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
