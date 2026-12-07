@@ -46,6 +46,15 @@ function formatDate(value: string | null, timeZone: string): string {
 function statusLabel(status: string): string {
   return status.replaceAll("_", " ").replace(/\b\w/g, (character) => character.toUpperCase());
 }
+function priorityLabel(priority: number): string {
+  return ({
+    1: "Urgent",
+    2: "Normal",
+    3: "Low",
+    4: "Very low",
+    5: "Minimal",
+  } as Record<number, string>)[priority] ?? "Unspecified";
+}
 
 function FeedbackMark({ success = false }: { success?: boolean }) {
   return (
@@ -572,6 +581,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   }).sort((a, b) => {
     const overdueOrder = Number(isOverdue(b)) - Number(isOverdue(a));
     if (overdueOrder) return overdueOrder;
+    const priorityOrder = a.priority - b.priority;
+    if (priorityOrder) return priorityOrder;
     return (a.due_at ? new Date(a.due_at).getTime() : Number.MAX_SAFE_INTEGER) -
       (b.due_at ? new Date(b.due_at).getTime() : Number.MAX_SAFE_INTEGER);
   });
@@ -1494,7 +1505,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                       ? "Assigned staff member"
                       : "Assignment unavailable";
               return <article className="cmi-task-row" key={task.id}><div className="cmi-task-symbol"><CalendarClock size={18} /></div>
-                <div className="cmi-task-copy"><strong>{taskContactName}</strong><p>{task.task_note || "No operational note"}</p><small>{formatDate(task.due_at, branchTimeZone)} · Priority {task.priority} · {taskOwner}</small>{task.completed_at && <small>Completed {formatDate(task.completed_at, branchTimeZone)}</small>}</div>
+                <div className="cmi-task-copy"><strong>{taskContactName}</strong><p>{task.task_note || "No operational note"}</p><small>{formatDate(task.due_at, branchTimeZone)} · {priorityLabel(task.priority)} priority · {taskOwner}</small>{task.completed_at && <small>Completed {formatDate(task.completed_at, branchTimeZone)}</small>}</div>
                 <span className={`cmi-task-status status-${isOverdue(task) ? "overdue" : task.status}`}>{isOverdue(task) ? "Overdue" : statusLabel(task.status)}</span>
                 {canUpdateTasks && isTaskAssignedToStaff(task, session.user.id, session.staff.id, teams) && (task.status === "open" || task.status === "in_progress") && <div className="cmi-task-actions">
                   {task.status === "open" && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => void updateTaskStatus(task, "in_progress")} disabled={updatingTaskId !== null}>{updatingTaskId === task.id ? "Saving…" : "Start"}</button>}
