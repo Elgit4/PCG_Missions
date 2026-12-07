@@ -387,7 +387,7 @@ jobs:
           preview="https://pcg-missions-api-preview.pcg-missions-nonprod.workers.dev"
           health="$(curl --retry 3 --retry-delay 2 --retry-all-errors --fail --silent --show-error "$preview/health")"
           echo "$health"
-          node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==53 || p.auth_configuration!=="ready") process.exit(1)' "$health"
+          node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==54 || p.auth_configuration!=="ready") process.exit(1)' "$health"
           me_status="$(curl --silent --show-error -o /tmp/pcg-preview-me.json -w "%{http_code}" "$preview/api/v1/me")"
           test "$me_status" = "401"
           session_status="$(curl --silent --show-error -o /tmp/pcg-preview-session.json -w "%{http_code}" "$preview/api/auth/get-session")"
@@ -444,7 +444,7 @@ jobs:
           walk(root);
           const row = candidates[0];
           if (!row || row.environment !== "production" ||
-              ![45, 46, 47, 48, 49, 50, 51, 52, 53].includes(Number(row.schema_version)) ||
+              ![45, 46, 47, 48, 49, 50, 51, 52, 53, 54].includes(Number(row.schema_version)) ||
               Number(row.schema_version) !== Number(row.latest_migration_id) ||
               Number(row.migration_count) !== Number(row.schema_version) ||
               Number(row.first_migration_id) !== 1 ||
@@ -534,9 +534,9 @@ jobs:
           walk(root);
           const row = candidates[0];
           if (!row || row.environment !== "production" ||
-              Number(row.schema_version) !== 53 ||
-              Number(row.latest_migration_id) !== 53 ||
-              Number(row.migration_count) !== 53 ||
+              Number(row.schema_version) !== 54 ||
+              Number(row.latest_migration_id) !== 54 ||
+              Number(row.migration_count) !== 54 ||
               Number(row.schema_version) !== Number(row.latest_migration_id) ||
               Number(row.migration_count) !== Number(row.schema_version) ||
               Number(row.first_migration_id) !== 1 ||
