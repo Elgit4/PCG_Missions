@@ -1296,6 +1296,47 @@ test("Admin/Pastor cannot create a team follow-up task without an eligible activ
   assert.equal(fixture.writes, 0);
 });
 
+test("Admin/Pastor cannot hand off a follow-up task to staff without active follow-up read and update grants", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("admin_pastor", [
+    ["followup.read", "branch"],
+    ["followup.assign", "branch"],
+    ["followup.update", "branch"],
+  ]);
+  fixture.setFollowupTargetEligible(false);
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/followup/tasks/90000000-0000-4000-8000-000000000001/assign",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        assignee_profile_id: COVERED_STAFF_ID,
+        reason: "Transfer this task to an authorised follow-up worker.",
+      }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "FOLLOWUP_ASSIGNEE_NOT_ELIGIBLE");
+  const targetLookup = fixture.calls.find((call) =>
+    call.kind === "first" && call.sql.includes("SELECT sp.id AS profile_id, sp.auth_user_id")
+  );
+  assert.ok(targetLookup);
+  assert.match(targetLookup.sql, /target_read_capability.code = 'followup.read'/);
+  assert.match(targetLookup.sql, /target_update_capability.code = 'followup.update'/);
+  assert.equal(fixture.batches.length, 0);
+  assert.equal(fixture.writes, 0);
+});
+
 test("Admin/Pastor can create an idempotent branch-scoped follow-up task assigned by Auth user ID", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
