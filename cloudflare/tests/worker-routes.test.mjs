@@ -2585,8 +2585,11 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
   assert.equal(noticeStatement.values[3], reportStatement.values[0]);
   assert.equal(noticeStatement.sql.includes("'contact_report_submitted'"), true);
   assert.equal(noticeStatement.sql.includes("'contact_followup_report'"), true);
-  assert.equal(noticeStatement.values.includes(payload.data.report_body), false);
-  assert.equal(noticeStatement.values.includes(CONTACT_ID), false);
+  // The contact ID is used only by the SQL authorization predicate (index 7);
+  // it must not be one of the values written into the notification row.
+  assert.equal(noticeStatement.values.slice(0, 6).includes(payload.data.report_body), false);
+  assert.equal(noticeStatement.values.slice(0, 6).includes(CONTACT_ID), false);
+  assert.equal(noticeStatement.values[7], CONTACT_ID);
 });
 
 test("an identical follow-up report retry returns the original report without another D1 write", async (t) => {
