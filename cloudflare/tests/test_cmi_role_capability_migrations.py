@@ -1731,7 +1731,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                (id,branch_id,recipient_user_id,category,title,body,target_type,target_id,idempotency_key,created_at)
                VALUES ('report-notification','branch-1','user-1','contact_report_submitted',
                        'New follow-up report','A report is available for your authorised workspace.',
-                       'contact_followup_report','report-direct-1','report-notification-idem',?)""",
+                       'contact','report-direct-contact','report-notification-idem',?)""",
             (now,),
         )
         self.assertEqual(
