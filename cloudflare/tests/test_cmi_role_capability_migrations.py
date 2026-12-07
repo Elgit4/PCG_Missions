@@ -863,8 +863,21 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertTrue(all(count > 0 for count in actual_counts.values()))
         self.assertEqual(
             self.db.execute("SELECT COUNT(*) FROM capability WHERE is_active = 1").fetchone()[0],
-            71,
+            73,
         )
+        retired_standalone_capabilities = (
+            "announcement.create.scoped", "announcement.publish.scoped", "announcement.read.scoped",
+            "announcements.manage", "announcements.read", "area.manage", "area.read",
+            "calendar.manage.scoped", "calendar.read.scoped", "calendar.manage", "calendar.read",
+            "content.manage.draft", "content.publish", "content.manage", "event.registration.manage.scoped",
+            "report.export.scoped", "report.read.scoped", "report.review.scoped", "report.submit.scoped",
+        )
+        active_retired = self.db.execute(
+            "SELECT code FROM capability WHERE is_active = 1 AND code IN (" +
+            ",".join("?" for _ in retired_standalone_capabilities) + ")",
+            retired_standalone_capabilities,
+        ).fetchall()
+        self.assertEqual(active_retired, [])
 
         admin = self.grants("admin_pastor")
         coordinator = self.grants("coordinator")
