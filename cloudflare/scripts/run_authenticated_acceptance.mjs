@@ -675,6 +675,23 @@ const unassignedContactRead = await api(workerCookie, "/api/v1/contacts/" + cont
 if (![403, 404].includes(unassignedContactRead.status)) {
   throw new Error("Contact creator received record access before an explicit assignment.");
 }
+const unassignedReportAttempt = await api(workerCookie, "/api/v1/contacts/" + contactId + "/reports", "POST", {
+  interaction_type: "call",
+  outcome_code: "connected",
+  report_body: "This unassigned report attempt must be rejected before a supervisor assigns the contact.",
+});
+if (![403, 404].includes(unassignedReportAttempt.status)) {
+  throw new Error("Contact creator could submit a report before an explicit assignment: " +
+    unassignedReportAttempt.status + " " + JSON.stringify(unassignedReportAttempt.payload));
+}
+if ((await d1("SELECT COUNT(*) AS count FROM contact_followup_report WHERE contact_id=?", [contactId]))[0]?.count !== 0) {
+  throw new Error("A denied unassigned report attempt created a report record.");
+}
+const prayerReportAttempt = await api(prayerIntercessorCookie, "/api/v1/contacts/" + contactId + "/reports");
+if (prayerReportAttempt.status !== 403) {
+  throw new Error("Prayer Intercessor unexpectedly read an ordinary visitor follow-up report.");
+}
+
 const unassignedFollowupCreate = await api(workerCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: contactId,
   assignee_user_id: worker.userId,
@@ -697,6 +714,62 @@ const assignedContactRead = await api(workerCookie, "/api/v1/contacts/" + contac
 if (assignedContactRead.status !== 200) {
   throw new Error("Assigned follow-up worker could not read the contact after explicit assignment.");
 }
+const firstFollowUpReport = await api(workerCookie, "/api/v1/contacts/" + contactId + "/reports", "POST", {
+  interaction_type: "visit",
+  outcome_code: "follow_up_required",
+  report_body: "Visited the contact, discussed next steps and agreed to continue the follow-up.",
+  next_action: "Call to confirm the next meeting",
+  next_action_at: endsAt,
+});
+if (firstFollowUpReport.status !== 201 || !firstFollowUpReport.payload?.data?.id) {
+  throw new Error("Assigned Field Worker could not submit a follow-up report: " +
+    firstFollowUpReport.status + " " + JSON.stringify(firstFollowUpReport.payload));
+}
+const firstFollowUpReportId = firstFollowUpReport.payload.data.id;
+const adminReportHistory = await api(adminCookie, "/api/v1/contacts/" + contactId + "/reports");
+const coordinatorReportHistory = await api(reviewerCookie, "/api/v1/contacts/" + contactId + "/reports");
+const workerReportHistory = await api(workerCookie, "/api/v1/contacts/" + contactId + "/reports");
+if ([adminReportHistory, coordinatorReportHistory, workerReportHistory].some((result) =>
+  result.status !== 200 || !result.payload?.data?.some((report) => report.id === firstFollowUpReportId)
+)) {
+  throw new Error("A currently permitted Admin/Pastor, Coordinator or assigned Field Worker could not read the new report.");
+}
+const reportNotifications = await Promise.all([
+  api(adminCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50"),
+  api(reviewerCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50"),
+  api(workerCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50"),
+]);
+for (const [index, result] of reportNotifications.entries()) {
+  if (result.status !== 200) throw new Error("A report notification recipient inbox could not be read.");
+  const matching = result.payload?.data?.notifications?.filter((item) =>
+    item.title === "New follow-up report" && item.body.includes("submitted a follow-up update")
+  ) ?? [];
+  if (index < 2 && matching.length === 0) {
+    throw new Error("A permitted reviewer did not receive a generic follow-up report notification.");
+  }
+  if (index === 2 && matching.length > 0) {
+    throw new Error("The report author received a notification for their own report.");
+  }
+}
+const reportNotificationRows = await d1(
+  "SELECT recipient_user_id,title,body,target_type,target_id,idempotency_key FROM staff_notification WHERE idempotency_key LIKE ?",
+  ["contact-followup-report:" + firstFollowUpReportId + ":%"],
+);
+if (!reportNotificationRows.some((row) => row.recipient_user_id === admin.userId) ||
+    !reportNotificationRows.some((row) => row.recipient_user_id === reviewer.userId) ||
+    reportNotificationRows.some((row) => row.recipient_user_id === worker.userId) ||
+    reportNotificationRows.some((row) =>
+      row.body.includes("Visited the contact") || row.body.includes(contactId) ||
+      row.target_type !== null || row.target_id !== null
+    )) {
+  throw new Error("Follow-up report notifications were not recipient-scoped, author-excluded and privacy-safe.");
+}
+const prayerReportRead = await api(prayerIntercessorCookie, "/api/v1/contacts/" + contactId + "/reports");
+if (prayerReportRead.status !== 403) {
+  throw new Error("Prayer Intercessor unexpectedly gained report-history access after contact assignment.");
+}
+console.log("ASSIGNED_CONTACT_REPORT_AND_NOTIFICATION_ACCEPTANCE_PASSED");
+
 const followupCreate = await api(workerCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: contactId,
   assignee_user_id: worker.userId,
@@ -902,6 +975,31 @@ if (teamLeaderStaffAssign.status !== 201) {
   throw new Error("Team Leader could not hand off a contact to an active member of their team: " + teamLeaderStaffAssign.status + " " + JSON.stringify(teamLeaderStaffAssign.payload));
 }
 await new Promise((resolve) => setTimeout(resolve, 1250));
+const volunteerReportHistory = await api(followupVolunteerCookie, "/api/v1/contacts/" + contactId + "/reports");
+if (volunteerReportHistory.status !== 200 ||
+    !volunteerReportHistory.payload?.data?.some((report) => report.id === firstFollowUpReportId)) {
+  throw new Error("New Follow-up Volunteer could not read report history after contact responsibility was handed off.");
+}
+const previousWorkerReportHistory = await api(workerCookie, "/api/v1/contacts/" + contactId + "/reports");
+if (![403, 404].includes(previousWorkerReportHistory.status)) {
+  throw new Error("Previous Field Worker retained report access after contact responsibility was transferred.");
+}
+const volunteerFollowUpReport = await api(followupVolunteerCookie, "/api/v1/contacts/" + contactId + "/reports", "POST", {
+  interaction_type: "message",
+  outcome_code: "connected",
+  report_body: "The assigned volunteer made contact and confirmed the next practical step.",
+  next_action: "Complete the agreed follow-up visit",
+});
+if (volunteerFollowUpReport.status !== 201 || !volunteerFollowUpReport.payload?.data?.id) {
+  throw new Error("Newly assigned Follow-up Volunteer could not submit a report for the contact.");
+}
+const volunteerReportHistoryAfterSubmit = await api(followupVolunteerCookie, "/api/v1/contacts/" + contactId + "/reports");
+if (volunteerReportHistoryAfterSubmit.status !== 200 ||
+    !volunteerReportHistoryAfterSubmit.payload?.data?.some((report) => report.id === volunteerFollowUpReport.payload.data.id)) {
+  throw new Error("Follow-up Volunteer report was not added to the contact's immutable report history.");
+}
+console.log("REPORT_HISTORY_HANDOFF_AND_REVOKED_ACCESS_PASSED");
+
 const volunteerContacts = await api(followupVolunteerCookie, "/api/v1/contacts?limit=50&offset=0");
 if (volunteerContacts.status !== 200 || !volunteerContacts.payload?.data?.some((contact) => contact.id === contactId)) {
   throw new Error("Follow-up Volunteer could not read the contact currently assigned to them.");
