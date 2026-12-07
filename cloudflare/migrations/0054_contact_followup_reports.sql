@@ -1,7 +1,8 @@
 -- Assigned-contact follow-up reports.
--- Reports are immutable operational updates on contacts currently assigned to
--- the author individually or to a team the author actively leads. Report text
--- must never contain prayer/pastoral-care narratives or private credentials.
+-- Immutable operational updates attached to one canonical contact. Only the
+-- current individual assignee or a current member of the assigned team may
+-- submit. Prayer/pastoral-care narratives and private credentials do not
+-- belong in this ordinary contact workflow.
 
 CREATE TABLE contact_followup_report (
   id TEXT PRIMARY KEY,
@@ -30,42 +31,67 @@ CREATE INDEX contact_followup_report_contact_time_idx
 CREATE INDEX contact_followup_report_author_time_idx
   ON contact_followup_report(author_user_id, branch_id, created_at DESC);
 
+-- The Worker checks capability and assignment before submission. This trigger
+-- independently rechecks current contact assignment at the D1 write boundary
+-- so a concurrent handoff cannot leave a report authored by the old owner.
 CREATE TRIGGER contact_followup_report_authorize_insert
 BEFORE INSERT ON contact_followup_report
 BEGIN
   SELECT CASE WHEN NOT EXISTS (
     SELECT 1
-    FROM staff_profile author
-    JOIN branch b ON b.id = NEW.branch_id AND b.is_active = 1
-    WHERE author.auth_user_id = NEW.author_user_id
+    FROM contact c
+    JOIN staff_profile author ON author.auth_user_id = NEW.author_user_id
+    WHERE c.id = NEW.contact_id
+      AND c.branch_id = NEW.branch_id
+      AND c.contact_status = 'active'
       AND author.account_status = 'active'
       AND author.deactivated_at IS NULL
-      AND EXISTS (
-        SELECT 1
-        FROM contact_assignment ca
-        WHERE ca.contact_id = NEW.contact_id
-          AND ca.branch_id = NEW.branch_id
-          AND ca.starts_at <= NEW.created_at
-          AND (ca.ends_at IS NULL OR ca.ends_at > NEW.created_at)
-          AND ca.reason <> 'Auto-assigned to the capturing staff member'
-          AND (
-            ca.assignee_user_id = NEW.author_user_id
-            OR (
-              ca.team_id IS NOT NULL
-              AND EXISTS (
-                SELECT 1
-                FROM staff_team_membership tm
-                JOIN team t ON t.id = tm.team_id
-                  AND t.branch_id = tm.branch_id AND t.is_active = 1
-                WHERE tm.team_id = ca.team_id
-                  AND tm.branch_id = ca.branch_id
-                  AND tm.staff_profile_id = author.id
-                  AND tm.revoked_at IS NULL
-                  AND tm.starts_at <= NEW.created_at
-                  AND (tm.ends_at IS NULL OR tm.ends_at > NEW.created_at)
-              )
+      AND (
+        EXISTS (
+          SELECT 1
+          FROM contact_assignment ca
+          WHERE ca.contact_id = c.id
+            AND ca.branch_id = c.branch_id
+            AND ca.assignee_user_id = author.auth_user_id
+            AND ca.starts_at <= NEW.created_at
+            AND (ca.ends_at IS NULL OR ca.ends_at > NEW.created_at)
+            AND ca.reason <> 'Auto-assigned to the capturing staff member'
+            AND NOT EXISTS (
+              SELECT 1
+              FROM contact_assignment_audit caa
+              WHERE caa.assignment_id = ca.id
+                AND caa.action = 'assigned'
+                AND caa.reason = 'Auto-assigned to the capturing staff member'
             )
-          )
+        )
+        OR EXISTS (
+          SELECT 1
+          FROM contact_assignment ca
+          JOIN team assigned_team
+            ON assigned_team.id = ca.team_id
+           AND assigned_team.branch_id = ca.branch_id
+           AND assigned_team.is_active = 1
+          JOIN staff_team_membership membership
+            ON membership.team_id = ca.team_id
+           AND membership.branch_id = ca.branch_id
+           AND membership.staff_profile_id = author.id
+          WHERE ca.contact_id = c.id
+            AND ca.branch_id = c.branch_id
+            AND ca.team_id IS NOT NULL
+            AND ca.starts_at <= NEW.created_at
+            AND (ca.ends_at IS NULL OR ca.ends_at > NEW.created_at)
+            AND membership.revoked_at IS NULL
+            AND membership.starts_at <= NEW.created_at
+            AND (membership.ends_at IS NULL OR membership.ends_at > NEW.created_at)
+            AND ca.reason <> 'Auto-assigned to the capturing staff member'
+            AND NOT EXISTS (
+              SELECT 1
+              FROM contact_assignment_audit caa
+              WHERE caa.assignment_id = ca.id
+                AND caa.action = 'assigned'
+                AND caa.reason = 'Auto-assigned to the capturing staff member'
+            )
+        )
       )
   ) THEN RAISE(ABORT, 'CONTACT_FOLLOWUP_REPORT_NOT_AUTHORIZED') END;
 END;
@@ -81,42 +107,6 @@ BEFORE DELETE ON contact_followup_report
 BEGIN
   SELECT RAISE(ABORT, 'CONTACT_FOLLOWUP_REPORT_IMMUTABLE');
 END;
-
--- The report endpoints have their own grants so ordinary note/interaction
--- permissions do not implicitly grant report access.
-INSERT INTO capability (id, code, description, sensitivity, is_active, created_at)
-VALUES
-  ('cap-contact-followup-report-create','contacts.followup_report.create',
-   'Write follow-up reports for contacts within the current assignment scope.','restricted',1,strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  ('cap-contact-followup-report-read','contacts.followup_report.read',
-   'Read follow-up reports for contacts within the current assignment scope.','restricted',1,strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-ON CONFLICT(code) DO UPDATE SET
-  description=excluded.description,
-  sensitivity=excluded.sensitivity,
-  is_active=1;
-
--- Preserve the established six-role model: Prayer Intercessors do not receive
--- ordinary contact/report access. Branch oversight sees branch reports;
--- Team Leaders see reports for their team scope; Field Workers and Follow-up
--- Volunteers see only their directly assigned contacts.
-INSERT OR IGNORE INTO role_capability (role_id, capability_id, scope_mode, created_at)
-SELECT r.id, c.id,
-  CASE r.code
-    WHEN 'admin_pastor' THEN 'branch'
-    WHEN 'coordinator' THEN 'branch'
-    WHEN 'team_leader' THEN 'team'
-    ELSE 'assigned'
-  END,
-  strftime('%Y-%m-%dT%H:%M:%fZ','now')
-FROM role r
-JOIN capability c ON c.code IN (
-  'contacts.followup_report.create',
-  'contacts.followup_report.read'
-)
-WHERE r.code IN (
-  'admin_pastor','coordinator','team_leader',
-  'field_worker','follow_up_volunteer'
-);
 
 UPDATE app_meta SET schema_version=54
 WHERE id=1 AND schema_version=53;
