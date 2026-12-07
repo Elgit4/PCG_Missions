@@ -1,4 +1,19 @@
 -- Contact-level follow-up reports, recipient-scoped alerts and native Web Push delivery.
+-- Refuse to modify any database that is not exactly at schema 53 or lacks
+-- the six-role/notification foundation this migration extends.
+CREATE TABLE contact_followup_reports_v54_guard (ok INTEGER NOT NULL CHECK (ok = 1));
+INSERT INTO contact_followup_reports_v54_guard (ok)
+SELECT CASE WHEN
+  (SELECT schema_version FROM app_meta WHERE id = 1) = 53
+  AND (SELECT environment FROM app_meta WHERE id = 1) IN ('production','non-production')
+  AND (SELECT COUNT(*) FROM role WHERE code IN (
+    'admin_pastor','coordinator','team_leader','field_worker','follow_up_volunteer','prayer_intercessor'
+  ) AND is_active = 1) = 6
+  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='staff_notification')
+  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='contact_assignment')
+  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='followup_task')
+THEN 1 ELSE 0 END;
+
 -- Reports are append-only operational records attached to the explicit assignment
 -- that was current when the report was submitted. This does not restore the retired
 -- standalone Ministry Reports workspace.
@@ -179,3 +194,14 @@ WHERE 1 = 1
 ON CONFLICT(role_id, capability_id, scope_mode) DO NOTHING;
 
 UPDATE app_meta SET schema_version = 54 WHERE id = 1 AND schema_version = 53;
+
+DELETE FROM contact_followup_reports_v54_guard;
+INSERT INTO contact_followup_reports_v54_guard (ok)
+SELECT CASE WHEN
+  (SELECT schema_version FROM app_meta WHERE id = 1) = 54
+  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='contact_followup_report')
+  AND EXISTS (SELECT 1 FROM capability WHERE code='contacts.followup_report.create' AND is_active=1)
+  AND EXISTS (SELECT 1 FROM staff_notification
+              WHERE category IN ('followup_assigned','event_assigned','report_reviewed','contact_report_submitted','system') LIMIT 1)
+THEN 1 ELSE 0 END;
+DROP TABLE contact_followup_reports_v54_guard;
