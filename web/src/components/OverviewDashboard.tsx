@@ -69,6 +69,16 @@ function isTaskOverdue(task: FollowUpTask, now: number): boolean {
     !!task.due_at && new Date(task.due_at).getTime() < now;
 }
 
+function taskPriorityLabel(priority: number): string {
+  return ({
+    1: "Urgent",
+    2: "Normal",
+    3: "Low",
+    4: "Very low",
+    5: "Minimal",
+  } as Record<number, string>)[priority] ?? "Unspecified";
+}
+
 function todayInTimeZone(timeZone: string): string {
   try {
     return new Intl.DateTimeFormat("en-GH", {
@@ -96,6 +106,8 @@ export function OverviewDashboard({
   const priorityQueue = [...openTasks].sort((a, b) => {
     const overdueDifference = Number(isTaskOverdue(b, now)) - Number(isTaskOverdue(a, now));
     if (overdueDifference !== 0) return overdueDifference;
+    const priorityDifference = a.priority - b.priority;
+    if (priorityDifference !== 0) return priorityDifference;
     const aDue = a.due_at ? new Date(a.due_at).getTime() : Number.POSITIVE_INFINITY;
     const bDue = b.due_at ? new Date(b.due_at).getTime() : Number.POSITIVE_INFINITY;
     return aDue - bDue;
@@ -229,7 +241,7 @@ export function OverviewDashboard({
                     <span className={"cmi-dashboard-task-indicator" + (overdue ? " is-overdue" : "")} />
                     <div className="cmi-dashboard-task-copy">
                       <strong>{contact ? contactName(contact) : canReadContacts ? "Linked contact" : "Contact details are restricted"}</strong>
-                      <span>{task.status === "in_progress" ? "In progress" : "Open"} · Priority {task.priority}/5</span>
+                      <span>{task.status === "in_progress" ? "In progress" : "Open"} · {taskPriorityLabel(task.priority)} priority</span>
                     </div>
                     <div className="cmi-dashboard-task-due">
                       <span className={overdue ? "is-overdue" : ""}>{overdue ? "Overdue" : "Due"}</span>
