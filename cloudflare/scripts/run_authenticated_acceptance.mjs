@@ -760,7 +760,7 @@ const reportNotifications = await Promise.all([
   api(workerCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50"),
   api(teamLeaderCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50"),
   api(followupVolunteerCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50"),
-  api(otherBranchAdminCookie, "/api/v1/notifications?branch_id=" + otherBranchId + "&limit=50"),
+  api(otherBranchAdminCookie, "/api/v1/notifications?branch_id=" + otherBranchId + "&limit=50", "GET", undefined, undefined, otherBranchId),
 ]);
 for (const [index, result] of reportNotifications.entries()) {
   if (result.status !== 200) throw new Error("A report notification recipient inbox could not be read.");
@@ -952,6 +952,14 @@ const volunteerReport = await api(
 );
 if (volunteerReport.status !== 201 || !volunteerReport.payload?.data?.id) {
   throw new Error("The explicitly assigned Follow-up Volunteer could not submit a contact report.");
+}
+const volunteerReportHistory = await api(
+  followupVolunteerCookie,
+  "/api/v1/contacts/" + volunteerContactId + "/reports",
+);
+if (volunteerReportHistory.status !== 200 ||
+    !volunteerReportHistory.payload?.data?.some((report) => report.id === volunteerReport.payload.data.id)) {
+  throw new Error("The assigned Follow-up Volunteer could not read the report they submitted.");
 }
 const volunteerReportRows = await d1(
   "SELECT branch_id,recipient_user_id,body,target_type,target_id,idempotency_key FROM staff_notification WHERE idempotency_key LIKE ?",
