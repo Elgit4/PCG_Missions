@@ -17,6 +17,7 @@ import {
 import { CmiApiError } from "../lib/cmi-api";
 import { formatApplicationError } from "../lib/error-messages";
 import type {
+  ContactAssignmentHistoryRecord,
   ContactInteraction,
   ContactInteractionCreateInput,
   ContactNote,
@@ -102,6 +103,7 @@ export function ContactDetailDialog({
   const [contact, setContact] = useState(initialContact);
   const [notes, setNotes] = useState<ContactNote[]>([]);
   const [interactions, setInteractions] = useState<ContactInteraction[]>([]);
+  const [assignmentHistory, setAssignmentHistory] = useState<ContactAssignmentHistoryRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -137,7 +139,8 @@ export function ContactDetailDialog({
       api.getContact(branchId, initialContact.id),
       noteRequest,
       api.listContactInteractions(branchId, initialContact.id),
-    ]).then(([contactResult, noteResult, interactionResult]) => {
+      api.listContactAssignmentHistory(branchId, initialContact.id),
+    ]).then(([contactResult, noteResult, interactionResult, assignmentHistoryResult]) => {
       if (!current) return;
       if (contactResult.status === "rejected") {
         const error = contactResult.reason;
@@ -148,6 +151,7 @@ export function ContactDetailDialog({
         setLoadError(actionErrorMessage(error));
         setNotes([]);
         setInteractions([]);
+        setAssignmentHistory([]);
         return;
       }
       setContact(contactResult.value.data);
@@ -169,6 +173,18 @@ export function ContactDetailDialog({
       } else {
         setInteractions([]);
         const error = interactionResult.reason;
+        if (error instanceof CmiApiError && error.status === 401) {
+          onSessionExpired();
+          return;
+        }
+        setLoadError((previous) => previous || actionErrorMessage(error));
+      }
+
+      if (assignmentHistoryResult.status === "fulfilled") {
+        setAssignmentHistory(assignmentHistoryResult.value.data);
+      } else {
+        setAssignmentHistory([]);
+        const error = assignmentHistoryResult.reason;
         if (error instanceof CmiApiError && error.status === 401) {
           onSessionExpired();
           return;
@@ -390,6 +406,29 @@ export function ContactDetailDialog({
               )}
             </section>
 
+            <section className="cmi-detail-section cmi-contact-assignment-history">
+              <div className="cmi-detail-section-heading">
+                <div><p className="cmi-eyebrow">RESPONSIBILITY HISTORY</p><h3>Assignment changes</h3></div>
+                <span className="cmi-detail-count">{assignmentHistory.length}</span>
+              </div>
+              <div className="cmi-detail-timeline">
+                {assignmentHistory.map((entry) => {
+                  const target = entry.assignee_type === "team"
+                    ? entry.team_name || "Assigned team"
+                    : entry.assignee_name || "Assigned staff member";
+                  return <article className="cmi-detail-timeline-item" key={entry.id}>
+                    <div className="cmi-detail-timeline-icon"><Users size={15} /></div>
+                    <div>
+                      <strong>{entry.action === "assigned" ? "Assigned to " : "Assignment ended for "}{target}</strong>
+                      <small>{entry.action === "assigned" ? "Recorded by " : "Ended by "}{entry.actor_name || "Staff member"} · {formatDate(entry.created_at, timeZone)}</small>
+                      <p>{entry.reason}</p>
+                    </div>
+                  </article>;
+                })}
+                {!loading && assignmentHistory.length === 0 && <p className="cmi-detail-muted">No assignment changes have been recorded for this contact.</p>}
+              </div>
+            </section>
+
             {canAssignContact && <section className="cmi-detail-section">
               <div className="cmi-detail-section-heading">
                 <div><p className="cmi-eyebrow">RESPONSIBILITY</p><h3>Assign contact</h3></div>
@@ -439,7 +478,7 @@ export function ContactDetailDialog({
                 <div className="cmi-detail-timeline">
                   {notes.map((note) => <article className="cmi-detail-timeline-item" key={note.id}>
                     <div className="cmi-detail-timeline-icon"><MessageSquareText size={15} /></div>
-                    <div><p>{note.body}</p><time dateTime={note.created_at}>{formatDate(note.created_at, timeZone)}</time></div>
+                    <div><p>{note.body}</p><small>Recorded by {note.author_name || "Staff member"}</small><time dateTime={note.created_at}>{formatDate(note.created_at, timeZone)}</time></div>
                   </article>)}
                   {!loading && notes.length === 0 && <p className="cmi-detail-muted">No ordinary follow-up notes have been recorded yet.</p>}
                 </div>
@@ -476,6 +515,7 @@ export function ContactDetailDialog({
                   <div>
                     <strong>{interactionLabel(interaction.interaction_type)}{interaction.outcome_code ? ` · ${interaction.outcome_code.replaceAll("_", " ")}` : ""}</strong>
                     {interaction.summary && <p>{interaction.summary}</p>}
+                    <small>Recorded by {interaction.actor_name || "Staff member"}</small>
                     <time dateTime={interaction.occurred_at}>{formatDate(interaction.occurred_at, timeZone)}</time>
                     {interaction.next_action_at && <small className="cmi-detail-next-action"><CalendarClock size={13} /> Next action {formatDate(interaction.next_action_at, timeZone)}</small>}
                   </div>
