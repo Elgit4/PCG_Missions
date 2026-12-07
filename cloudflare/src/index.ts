@@ -2830,7 +2830,11 @@ async function createContactFollowUpReport(
   // contacts.read grant and pass the current record-level contact predicate.
   // Failure to resolve recipients aborts the submission instead of silently
   // saving a report without its required durable inbox notifications.
-  let visibleRecipients: { userId: string; profileId: string }[] = [];
+  let visibleRecipients: Array<{
+    userId: string;
+    profileId: string;
+    scopeMode: ContactScopeMode;
+  }> = [];
   try {
     const candidates = await env.DB.prepare(`
       SELECT DISTINCT sp.auth_user_id, sp.id AS staff_profile_id, rc.scope_mode
@@ -2872,10 +2876,12 @@ async function createContactFollowUpReport(
             AND (${recipientPredicate.sql}) LIMIT 1
         `).bind(contactId, access.activeBranch.branchId, ...recipientPredicate.values)
           .first<{ visible: number }>();
-        if (visible) return { userId, profileId: candidate.profileId };
+        if (visible) return { userId, profileId: candidate.profileId, scopeMode: scope };
       }
       return null;
-    }))).filter((recipient): recipient is { userId: string; profileId: string } => recipient !== null);
+    }))).filter((recipient): recipient is {
+      userId: string; profileId: string; scopeMode: ContactScopeMode;
+    } => recipient !== null);
   } catch {
     console.warn("contact_followup_report_recipient_resolution_failed", {
       request_id: requestId, branch_id: access.activeBranch.branchId,
@@ -2899,17 +2905,66 @@ async function createContactFollowUpReport(
     nextAction, nextActionAt, idempotencyKey, now, contactId, access.activeBranch.branchId,
     ...predicate.values,
   );
-  const notificationStatements = visibleRecipients.map((recipient) => env.DB.prepare(`
-    INSERT OR IGNORE INTO staff_notification
-      (id, branch_id, recipient_user_id, category, title, body,
-       target_type, target_id, idempotency_key, created_at)
-    VALUES (?, ?, ?, 'contact_report_submitted', 'New follow-up report',
-      'A follow-up report is available in a contact you are permitted to access. Open PCG Missions to review it.',
-      'contact_followup_report', ?, ?, ?)
-  `).bind(
-    crypto.randomUUID(), access.activeBranch.branchId, recipient.userId,
-    reportId, `contact-followup-report:${reportId}:${recipient.userId}`, now,
-  ));
+  const notificationStatements = visibleRecipients.map((recipient) => {
+    const recipientPredicate = contactScopePredicate(
+      recipient.scopeMode,
+      "c",
+      recipient.userId,
+      access.activeBranch.branchId,
+      now,
+      true,
+    );
+    return env.DB.prepare(`
+      INSERT OR IGNORE INTO staff_notification
+        (id, branch_id, recipient_user_id, category, title, body,
+         target_type, target_id, idempotency_key, created_at)
+      SELECT ?, ?, ?, 'contact_report_submitted', 'New follow-up report',
+             'A follow-up report is available in a contact you are permitted to access. Open PCG Missions to review it.',
+             'contact_followup_report', ?, ?, ?
+      WHERE EXISTS (
+        SELECT 1
+        FROM staff_profile recipient
+        JOIN staff_role_assignment role_assignment
+          ON role_assignment.staff_profile_id = recipient.id
+         AND role_assignment.branch_id = ?
+        JOIN role active_role ON active_role.id = role_assignment.role_id AND active_role.is_active = 1
+        JOIN role_capability grant_row ON grant_row.role_id = active_role.id
+        JOIN capability read_capability
+          ON read_capability.id = grant_row.capability_id
+         AND read_capability.code = 'contacts.read'
+         AND read_capability.is_active = 1
+        WHERE recipient.id = ? AND recipient.auth_user_id = ?
+          AND recipient.account_status = 'active'
+          AND recipient.deactivated_at IS NULL
+          AND recipient.deleted_at IS NULL
+          AND role_assignment.revoked_at IS NULL
+          AND role_assignment.starts_at <= ?
+          AND (role_assignment.ends_at IS NULL OR role_assignment.ends_at > ?)
+          AND grant_row.scope_mode = ?
+      )
+      AND EXISTS (
+        SELECT 1 FROM contact c
+        WHERE c.id = ? AND c.branch_id = ? AND c.contact_status <> 'merged'
+          AND (${recipientPredicate.sql})
+      )
+    `).bind(
+      crypto.randomUUID(),
+      access.activeBranch.branchId,
+      recipient.userId,
+      reportId,
+      `contact-followup-report:${reportId}:${recipient.userId}`,
+      now,
+      access.activeBranch.branchId,
+      recipient.profileId,
+      recipient.userId,
+      now,
+      now,
+      recipient.scopeMode,
+      contactId,
+      access.activeBranch.branchId,
+      ...recipientPredicate.values,
+    );
+  });
   let batchResults: Array<{ success: boolean; meta?: { changes?: number } }>;
   try {
     batchResults = await env.DB.batch([insertStatement, ...notificationStatements]);
