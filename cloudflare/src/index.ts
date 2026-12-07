@@ -2867,13 +2867,13 @@ async function createContactFollowUpReport(
       byUser.set(candidate.auth_user_id, existing);
     }
     visibleRecipients = (await Promise.all([...byUser.entries()].map(async ([userId, candidate]) => {
-      // A person can have more than one legitimate route to this record (for
-      // example, an active direct assignment plus a Team Leader grant). Test
-      // every granted scope, not only the broadest scope label: a team scope
-      // for an unrelated team must not mask a valid direct assignment.
+      // A person can have more than one legitimate route to this record. Keep
+      // every currently valid scope so a stale/revoked grant cannot suppress
+      // another valid route during the notification write.
       const scopes = [...new Set(candidate.scopes)]
         .filter((scope): scope is ContactScopeMode =>
           scope === "branch" || scope === "team" || scope === "assigned");
+      const visibleScopes: ContactScopeMode[] = [];
       for (const scope of scopes) {
         const recipientPredicate = contactScopePredicate(
           scope, "c", userId, access.activeBranch.branchId, now, true,
@@ -2884,11 +2884,13 @@ async function createContactFollowUpReport(
             AND (${recipientPredicate.sql}) LIMIT 1
         `).bind(contactId, access.activeBranch.branchId, ...recipientPredicate.values)
           .first<{ visible: number }>();
-        if (visible) return { userId, profileId: candidate.profileId, scopeMode: scope };
+        if (visible) visibleScopes.push(scope);
       }
-      return null;
+      return visibleScopes.length
+        ? { userId, profileId: candidate.profileId, scopeModes: visibleScopes }
+        : null;
     }))).filter((recipient): recipient is {
-      userId: string; profileId: string; scopeMode: ContactScopeMode;
+      userId: string; profileId: string; scopeModes: ContactScopeMode[];
     } => recipient !== null);
   } catch {
     console.warn("contact_followup_report_recipient_resolution_failed", {
@@ -2914,13 +2916,22 @@ async function createContactFollowUpReport(
     ...predicate.values,
   );
   const notificationStatements = visibleRecipients.map((recipient) => {
-    const recipientPredicate = contactScopePredicate(
-      recipient.scopeMode,
-      "c",
-      recipient.userId,
-      access.activeBranch.branchId,
-      now,
-      true,
+    const currentScopes = recipient.scopeModes.map((scopeMode) => ({
+      scopeMode,
+      predicate: contactScopePredicate(
+        scopeMode,
+        "c",
+        recipient.userId,
+        access.activeBranch.branchId,
+        now,
+        true,
+      ),
+    }));
+    const currentScopeSql = currentScopes.map(({ scopeMode, predicate }) =>
+      `(grant_row.scope_mode = ? AND (${predicate.sql}))`
+    ).join(" OR ");
+    const currentScopeValues = currentScopes.flatMap(({ scopeMode, predicate }) =>
+      [scopeMode, ...predicate.values]
     );
     return env.DB.prepare(`
       INSERT OR IGNORE INTO staff_notification
@@ -2941,6 +2952,8 @@ async function createContactFollowUpReport(
           ON read_capability.id = grant_row.capability_id
          AND read_capability.code = 'contacts.read'
          AND read_capability.is_active = 1
+        JOIN contact c
+          ON c.id = ? AND c.branch_id = ? AND c.contact_status <> 'merged'
         WHERE recipient.id = ? AND recipient.auth_user_id = ?
           AND recipient.account_status = 'active'
           AND recipient.deactivated_at IS NULL
@@ -2948,12 +2961,7 @@ async function createContactFollowUpReport(
           AND role_assignment.revoked_at IS NULL
           AND role_assignment.starts_at <= ?
           AND (role_assignment.ends_at IS NULL OR role_assignment.ends_at > ?)
-          AND grant_row.scope_mode = ?
-      )
-      AND EXISTS (
-        SELECT 1 FROM contact c
-        WHERE c.id = ? AND c.branch_id = ? AND c.contact_status <> 'merged'
-          AND (${recipientPredicate.sql})
+          AND (${currentScopeSql})
       )
     `).bind(
       crypto.randomUUID(),
@@ -2963,14 +2971,13 @@ async function createContactFollowUpReport(
       `contact-followup-report:${reportId}:${recipient.userId}`,
       now,
       access.activeBranch.branchId,
+      contactId,
+      access.activeBranch.branchId,
       recipient.profileId,
       recipient.userId,
       now,
       now,
-      recipient.scopeMode,
-      contactId,
-      access.activeBranch.branchId,
-      ...recipientPredicate.values,
+      ...currentScopeValues,
     );
   });
   let batchResults: Array<{ success: boolean; meta?: { changes?: number } }>;
