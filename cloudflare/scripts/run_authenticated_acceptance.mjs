@@ -1599,6 +1599,20 @@ const volunteerTeamReminderNotification = (volunteerTeamReminderInbox.payload?.d
   notice.target_id === teamReminderTaskId && notice.category === "system");
 const workerReminderRows = scheduledReminderRows.filter((row) => row.recipient_user_id === worker.userId);
 const volunteerReminderRows = scheduledReminderRows.filter((row) => row.recipient_user_id === followupVolunteer.userId);
+const scheduledReminderDebug = {
+  firstRun: scheduledReminderFirstRun,
+  replay: scheduledReminderReplay,
+  afterReschedule: scheduledReminderAfterReschedule,
+  afterContactHandoff: scheduledReminderAfterReassignment,
+  teamReminder: scheduledTeamReminder,
+  revokedAssignee: scheduledReminderForRevokedAssignee,
+  inactiveAssignee: scheduledReminderForInactiveAssignee,
+  rows: scheduledReminderRows,
+  workerRows: workerReminderRows.length,
+  volunteerRows: volunteerReminderRows.length,
+  task: await d1("SELECT assignee_user_id, team_id, due_at, status FROM followup_task WHERE id=?", [scheduledReminderTaskId]),
+};
+console.log("SCHEDULED_REMINDER_ACCEPTANCE_DIAGNOSTICS", JSON.stringify(scheduledReminderDebug));
 if (scheduledReminderRows.length !== 3 || workerReminderRows.length !== 1 ||
     volunteerReminderRows.length !== 2 ||
     scheduledReminderRows.some((row) => row.branch_id !== branchId ||
