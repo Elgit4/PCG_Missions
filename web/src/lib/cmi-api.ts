@@ -410,6 +410,29 @@ export interface ContactNoteCreateInput {
   body: string;
 }
 
+export interface ContactFollowUpReport {
+  id: string;
+  contact_id: string;
+  interaction_type: "call" | "visit" | "message" | "meeting" | "other";
+  outcome_code: "connected" | "no_answer" | "follow_up_required" | "visit_completed" | "not_interested" | "other";
+  report_body: string;
+  next_action: string | null;
+  next_action_at: string | null;
+  created_at: string;
+  author_name: string;
+  authored_by_me: number;
+}
+
+export interface ContactFollowUpReportCreateInput {
+  interaction_type: ContactFollowUpReport["interaction_type"];
+  outcome_code: ContactFollowUpReport["outcome_code"];
+  report_body: string;
+  next_action?: string | null;
+  next_action_at?: string | null;
+}
+
+
+
 export interface ContactInteractionCreateInput {
   interaction_type: ContactInteraction["interaction_type"];
   occurred_at?: string | null;
@@ -604,6 +627,7 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
     if (suffix === "/contacts" && (verb === "GET" || verb === "POST")) return "/api/v1/contacts";
     if (/^\/contacts\/[^/]+$/.test(suffix) && (verb === "GET" || verb === "PATCH")) return "/api/v1" + suffix;
     if (/^\/contacts\/[^/]+\/interactions$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
+    if (/^\/contacts\/[^/]+\/reports$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
     if (/^\/contacts\/[^/]+\/notes$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
     if (/^\/contacts\/[^/]+\/assign$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     if (suffix === "/staff" && verb === "GET") return "/api/v1/staff";
@@ -814,6 +838,25 @@ export class CmiApiClient {
     return this.request<ContactInteraction>(
       "staff-operations",
       `/contacts/${encodeURIComponent(contactId)}/interactions`,
+      { method: "POST", query: { branch_id: branchId }, body: input },
+    );
+  }
+
+  listContactFollowUpReports(branchId: string, contactId: string) {
+    return this.request<ContactFollowUpReport[]>(
+      "staff-operations",
+      `/contacts/${encodeURIComponent(contactId)}/reports`,
+      { query: { branch_id: branchId } },
+    );
+  }
+  createContactFollowUpReport(
+    branchId: string,
+    contactId: string,
+    input: ContactFollowUpReportCreateInput,
+  ) {
+    return this.request<ContactFollowUpReport>(
+      "staff-operations",
+      `/contacts/${encodeURIComponent(contactId)}/reports`,
       { method: "POST", query: { branch_id: branchId }, body: input },
     );
   }
