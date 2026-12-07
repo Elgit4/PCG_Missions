@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   AlertCircle,
@@ -19,6 +19,8 @@ import { formatApplicationError } from "../lib/error-messages";
 import type {
   ContactInteraction,
   ContactInteractionCreateInput,
+  ContactFollowupReport,
+  ContactFollowupReportCreateInput,
   ContactNote,
   ContactRecord,
   ContactUpdateInput,
@@ -39,6 +41,8 @@ interface ContactDetailDialogProps {
   canUpdateContactIdentity: boolean;
   canReadNotes: boolean;
   canCreateNotes: boolean;
+  canReadFollowupReports: boolean;
+  canCreateFollowupReport: boolean;
   canRecordInteraction: boolean;
   canCreateFollowUp: boolean;
   canAssignContact: boolean;
@@ -90,6 +94,8 @@ export function ContactDetailDialog({
   canUpdateContactIdentity,
   canReadNotes,
   canCreateNotes,
+  canReadFollowupReports,
+  canCreateFollowupReport,
   canRecordInteraction,
   canCreateFollowUp,
   canAssignContact,
@@ -102,14 +108,18 @@ export function ContactDetailDialog({
   const [contact, setContact] = useState(initialContact);
   const [notes, setNotes] = useState<ContactNote[]>([]);
   const [interactions, setInteractions] = useState<ContactInteraction[]>([]);
+  const [followupReports, setFollowupReports] = useState<ContactFollowupReport[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
   const [noteBody, setNoteBody] = useState("");
   const [showInteractionForm, setShowInteractionForm] = useState(false);
+  const [showFollowupReportForm, setShowFollowupReportForm] = useState(false);
   const [savingNote, setSavingNote] = useState(false);
   const [savingInteraction, setSavingInteraction] = useState(false);
+  const [savingFollowupReport, setSavingFollowupReport] = useState(false);
+  const followupReportRequest = useRef<{ fingerprint: string; id: string } | null>(null);
   const [savingAssignment, setSavingAssignment] = useState(false);
   const [editingContact, setEditingContact] = useState(false);
   const [savingContact, setSavingContact] = useState(false);
@@ -133,11 +143,15 @@ export function ContactDetailDialog({
     const noteRequest = canReadNotes
       ? api.listContactNotes(branchId, initialContact.id)
       : Promise.resolve({ data: [] as ContactNote[], request_id: "" });
+    const reportRequest = canReadFollowupReports
+      ? api.listContactFollowupReports(branchId, initialContact.id)
+      : Promise.resolve({ data: [] as ContactFollowupReport[], request_id: "" });
     void Promise.allSettled([
       api.getContact(branchId, initialContact.id),
       noteRequest,
       api.listContactInteractions(branchId, initialContact.id),
-    ]).then(([contactResult, noteResult, interactionResult]) => {
+      reportRequest,
+    ]).then(([contactResult, noteResult, interactionResult, reportResult]) => {
       if (!current) return;
       if (contactResult.status === "rejected") {
         const error = contactResult.reason;
@@ -175,12 +189,24 @@ export function ContactDetailDialog({
         }
         setLoadError((previous) => previous || actionErrorMessage(error));
       }
+
+      if (reportResult.status === "fulfilled") {
+        setFollowupReports(reportResult.value.data);
+      } else {
+        setFollowupReports([]);
+        const error = reportResult.reason;
+        if (error instanceof CmiApiError && error.status === 401) {
+          onSessionExpired();
+          return;
+        }
+        setLoadError((previous) => previous || actionErrorMessage(error));
+      }
     }).finally(() => {
       if (current) setLoading(false);
     });
 
     return () => { current = false; };
-  }, [api, branchId, canReadNotes, initialContact.id, onSessionExpired, open, refreshKey]);
+  }, [api, branchId, canReadNotes, canReadFollowupReports, initialContact.id, onSessionExpired, open, refreshKey]);
 
   const updateContact = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -242,6 +268,56 @@ export function ContactDetailDialog({
       setActionError(actionErrorMessage(error));
     } finally {
       setSavingNote(false);
+    }
+  };
+
+  const createFollowupReport = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canCreateFollowupReport || !contact.current_assignment || savingFollowupReport) return;
+    const form = new FormData(event.currentTarget);
+    const rawNextAction = String(form.get("next_action_at") ?? "");
+    const parsedNextAction = rawNextAction ? new Date(rawNextAction) : null;
+    if (parsedNextAction && Number.isNaN(parsedNextAction.getTime())) {
+      setActionError("Enter a valid next-action date and time.");
+      return;
+    }
+    const input: ContactFollowupReportCreateInput = {
+      interaction_type: String(form.get("interaction_type") ?? "call") as ContactFollowupReportCreateInput["interaction_type"],
+      outcome_code: String(form.get("outcome_code") ?? "other") as ContactFollowupReportCreateInput["outcome_code"],
+      report_body: String(form.get("report_body") ?? "").trim(),
+      next_action_at: parsedNextAction ? parsedNextAction.toISOString() : null,
+      next_action_note: String(form.get("next_action_note") ?? "").trim() || null,
+    };
+    if (input.report_body.length < 10 || input.report_body.length > 4000) {
+      setActionError("Write a report between 10 and 4,000 characters.");
+      return;
+    }
+    const fingerprint = JSON.stringify(input);
+    if (!followupReportRequest.current || followupReportRequest.current.fingerprint !== fingerprint) {
+      followupReportRequest.current = { fingerprint, id: crypto.randomUUID() };
+    }
+    setSavingFollowupReport(true);
+    setActionError("");
+    setNotice("");
+    try {
+      const result = await api.createContactFollowupReport(
+        branchId, contact.id, input, followupReportRequest.current.id,
+      );
+      setFollowupReports((current) => [
+        result.data,
+        ...current.filter((item) => item.id !== result.data.id),
+      ]);
+      followupReportRequest.current = null;
+      setShowFollowupReportForm(false);
+      setNotice("Follow-up report submitted. Staff with permission have been notified.");
+      event.currentTarget.reset();
+    } catch (error) {
+      if (error instanceof CmiApiError && error.status === 401) onSessionExpired();
+      setActionError(error instanceof CmiApiError && error.status === 409
+        ? "This contact's assignment changed. Refresh the contact before submitting another report."
+        : actionErrorMessage(error));
+    } finally {
+      setSavingFollowupReport(false);
     }
   };
 
@@ -447,6 +523,86 @@ export function ContactDetailDialog({
                 <p className="cmi-detail-muted">Note history is not included in this account's permissions.</p>
               )}
             </section>
+
+            {canReadFollowupReports && <section className="cmi-detail-section cmi-followup-report-section">
+              <div className="cmi-detail-section-heading">
+                <div><p className="cmi-eyebrow">FOLLOW-UP RECORD</p><h3>Follow-up reports</h3></div>
+                <span className="cmi-detail-count">{followupReports.length}</span>
+              </div>
+              {canCreateFollowupReport && (
+                contact.current_assignment ? (
+                  <div className="cmi-detail-report-composer">
+                    {!showFollowupReportForm ? (
+                      <div className="cmi-detail-form-footer">
+                        <small>Write a dated report for the current assignment. Permitted staff receive an inbox notification; subscribed devices also receive a mobile or desktop alert.</small>
+                        <button type="button" className="cmi-button cmi-button-primary" onClick={() => setShowFollowupReportForm(true)}>
+                          <Plus size={14} /> Write report
+                        </button>
+                      </div>
+                    ) : (
+                      <form className="cmi-detail-form" onSubmit={createFollowupReport}>
+                        <div className="cmi-detail-form-grid">
+                          <label>Contact method
+                            <select name="interaction_type" defaultValue="call">
+                              <option value="call">Phone call</option><option value="visit">In-person visit</option>
+                              <option value="message">Message</option><option value="meeting">Meeting</option><option value="other">Other</option>
+                            </select>
+                          </label>
+                          <label>Outcome
+                            <select name="outcome_code" defaultValue="follow_up_required">
+                              <option value="connected">Connected</option><option value="no_answer">No answer</option>
+                              <option value="follow_up_required">Further follow-up required</option>
+                              <option value="visit_completed">Visit completed</option><option value="not_interested">Not interested</option>
+                              <option value="other">Other</option>
+                            </select>
+                          </label>
+                          <label className="cmi-detail-form-wide">Report
+                            <textarea name="report_body" rows={5} minLength={10} maxLength={4000} required
+                              placeholder="Record what happened, the person's response and the practical next step." />
+                          </label>
+                          <label className="cmi-detail-form-wide">Next follow-up date <span>Optional</span>
+                            <input type="datetime-local" name="next_action_at" />
+                          </label>
+                          <label className="cmi-detail-form-wide">Next-action note <span>Optional, up to 500 characters</span>
+                            <input type="text" name="next_action_note" maxLength={500} placeholder="For example, call again next week." />
+                          </label>
+                        </div>
+                        <div className="cmi-detail-report-safety">
+                          <ShieldCheck size={15} />
+                          <span>Keep reports to ordinary follow-up information. Do not include prayer requests, pastoral counselling, medical, financial or other sensitive details. Use the restricted prayer or pastoral-care workflow for sensitive matters.</span>
+                        </div>
+                        <div className="cmi-detail-form-footer">
+                          <small>Reports are permanently recorded against the current assignment and cannot be edited or deleted.</small>
+                          <div className="cmi-detail-form-actions">
+                            <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setShowFollowupReportForm(false)} disabled={savingFollowupReport}>Cancel</button>
+                            <button type="submit" className="cmi-button cmi-button-primary" disabled={savingFollowupReport}>
+                              <Save size={14} />{savingFollowupReport ? "Submitting…" : "Submit report"}
+                            </button>
+                          </div>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                ) : (
+                  <p className="cmi-detail-muted">A contact must have an explicit active assignment before a follow-up report can be submitted.</p>
+                )
+              )}
+              <div className="cmi-detail-timeline">
+                {followupReports.map((report) => (
+                  <article className="cmi-detail-timeline-item cmi-followup-report-item" key={report.id}>
+                    <div className="cmi-detail-timeline-icon"><MessageSquareText size={15} /></div>
+                    <div>
+                      <strong>{interactionLabel(report.interaction_type)} · {report.outcome_code.replaceAll("_", " ")}</strong>
+                      <p>{report.report_body}</p>
+                      <small className="cmi-detail-report-author">Submitted by {report.author_name}</small>
+                      <time dateTime={report.created_at}>{formatDate(report.created_at, timeZone)}</time>
+                      {report.next_action_at && <small className="cmi-detail-next-action"><CalendarClock size={13} /> Next action {formatDate(report.next_action_at, timeZone)}{report.next_action_note ? ` · ${report.next_action_note}` : ""}</small>}
+                    </div>
+                  </article>
+                ))}
+                {!loading && followupReports.length === 0 && <p className="cmi-detail-muted">No follow-up reports have been submitted for this contact yet.</p>}
+              </div>
+            </section>}
 
             <section className="cmi-detail-section">
               <div className="cmi-detail-section-heading">
