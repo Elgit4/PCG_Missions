@@ -357,6 +357,8 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
   const resetRequest = { id: "90000000-0000-4000-8000-000000000002", target_profile_id: COVERED_STAFF_ID, branch_id: BRANCH_ID, status: "pending", expires_at: "2099-01-01T00:00:00.000Z", auth_user_id: "10000000-0000-4000-8000-000000000002", email: "reset-target@example.test" };
   let followupTaskStatus = "open";
   let followupTaskAssigneeUserId = AUTH_USER_ID;
+  let followupTargetEligible = true;
+  let followupTeamTargetEligible = true;
   let eventRow = { id: "40000000-0000-4000-8000-000000000001", branch_id: BRANCH_ID, title: "Missions Conference", starts_at: "2026-12-01T09:00:00.000Z", ends_at: "2026-12-01T17:00:00.000Z", status: "draft", visibility: "private", registration_state: "closed", capacity: 100 };
   let eventStaffAssignment = null;
   let eventTeamAssignment = null;
@@ -373,6 +375,9 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
           if (this.sql.includes("SELECT id,branch_id,title,starts_at,ends_at,status") && this.sql.includes("FROM event")) return eventRow;
           if (this.sql.includes("SELECT id,account_status FROM staff_profile")) return { id: STAFF_PROFILE_ID, account_status: "active" };
           if (this.sql.includes("SELECT sra.id FROM staff_role_assignment")) return { id: "active-role-assignment" };
+          if (this.sql.includes("SELECT target_team.id") && this.sql.includes("FROM team target_team")) {
+            return followupTeamTargetEligible ? { id: this.values[0] } : null;
+          }
           if (this.sql.includes("FROM team WHERE id")) return [OWN_TEAM_ID, OTHER_TEAM_ID].includes(this.values[0]) ? { id: this.values[0] } : null;
           if (this.sql.includes("SELECT id,event_id,branch_id,starts_at,ends_at,revoked_at FROM event_staff_assignment")) return eventStaffAssignment;
           if (this.sql.includes("SELECT id,event_id,branch_id,starts_at,ends_at,revoked_at FROM event_team_assignment")) return eventTeamAssignment;
@@ -404,7 +409,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
               : { assignee_user_id: OTHER_STAFF_ID.replace("20000000", "10000000"), team_id: null, starts_at: "2026-11-20T09:00:00.000Z", assignee_name: "Assigned Worker", assignee_status: "active", team_name: null };
           }
           if (this.sql.includes("SELECT sp.id AS profile_id, sp.auth_user_id") && this.sql.includes("FROM staff_profile sp")) {
-            return { profile_id: STAFF_PROFILE_ID, auth_user_id: AUTH_USER_ID };
+            return followupTargetEligible ? { profile_id: STAFF_PROFILE_ID, auth_user_id: AUTH_USER_ID } : null;
           }
           if (this.sql.includes("SELECT sp.auth_user_id") && this.sql.includes("FROM staff_profile sp")) {
             return { auth_user_id: "10000000-0000-4000-8000-000000000003" };
@@ -613,6 +618,8 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
     batches,
     get writes() { return writes; },
     setFollowupTaskAssigneeUserId(value) { followupTaskAssigneeUserId = value; },
+    setFollowupTargetEligible(value) { followupTargetEligible = value; },
+    setFollowupTeamTargetEligible(value) { followupTeamTargetEligible = value; },
     env: {
       DB,
       APP_ENV: "non-production",
@@ -1199,6 +1206,78 @@ test("staff without contacts.assign cannot reassign a contact", async (t) => {
 
   assert.equal(response.status, 403);
   assert.equal(payload.error.code, "CAPABILITY_DENIED");
+  assert.equal(fixture.batches.length, 0);
+  assert.equal(fixture.writes, 0);
+});
+
+test("Admin/Pastor cannot create a follow-up task assigned to active staff without follow-up read and update access", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("admin_pastor", [
+    ["followup.read", "branch"],
+    ["followup.create", "branch"],
+    ["followup.assign", "branch"],
+    ["followup.update", "branch"],
+  ]);
+  fixture.setFollowupTargetEligible(false);
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/followup/tasks", {
+    method: "POST",
+    headers: {
+      Cookie: "better-auth.session_token=verified-test-token",
+      "X-Branch-Id": BRANCH_ID,
+      "Idempotency-Key": "ineligible-task-target-123",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      contact_id: CONTACT_ID,
+      assignee_profile_id: COVERED_STAFF_ID,
+      priority: 2,
+      task_note: "Follow up with visitor",
+    }),
+  }), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "FOLLOWUP_ASSIGNEE_NOT_ELIGIBLE");
+  assert.equal(fixture.batches.length, 0);
+  assert.equal(fixture.writes, 0);
+});
+
+test("Admin/Pastor cannot create a team follow-up task without an eligible active Team Leader", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("admin_pastor", [
+    ["followup.read", "branch"],
+    ["followup.create", "branch"],
+    ["followup.assign", "branch"],
+    ["followup.update", "branch"],
+  ]);
+  fixture.setFollowupTeamTargetEligible(false);
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/followup/tasks", {
+    method: "POST",
+    headers: {
+      Cookie: "better-auth.session_token=verified-test-token",
+      "X-Branch-Id": BRANCH_ID,
+      "Idempotency-Key": "team-without-leader-task-123",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      contact_id: CONTACT_ID,
+      team_id: OWN_TEAM_ID,
+      priority: 2,
+      task_note: "Follow up with visitor",
+    }),
+  }), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 409);
+  assert.equal(payload.error.code, "FOLLOWUP_TEAM_NO_ELIGIBLE_LEADER");
   assert.equal(fixture.batches.length, 0);
   assert.equal(fixture.writes, 0);
 });
