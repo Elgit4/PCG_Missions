@@ -2533,7 +2533,7 @@ async function assignContact(
         ${teamTargetPredicate}
       LIMIT 1
     `).bind(
-      assigneeProfileId, access.activeBranch.branchId, now, now, now, now,
+      assigneeProfileId, access.activeBranch.branchId, now, now,
       ...(scope === "team" ? [resource.teamId, access.activeBranch.branchId, now, now] : []),
     ).first<{ auth_user_id: string }>();
     if (!target) {
@@ -2551,7 +2551,7 @@ async function assignContact(
         AND target_team.is_active = 1
         AND ${contactTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
       LIMIT 1
-    `).bind(teamId, access.activeBranch.branchId, now, now, now, now, now, now)
+    `).bind(teamId, access.activeBranch.branchId, now, now, now, now)
       .first<{ id: string }>();
     if (!targetTeam) {
       return json(409, { ok: false, error: { code: "TEAM_NO_ELIGIBLE_CONTACT_OWNER" } }, requestId, origin);
@@ -2599,11 +2599,11 @@ async function assignContact(
       )`;
   const assignmentTargetValues = assigneeUserId !== null
     ? scope === "team"
-      ? [assigneeUserId, now, now, now, now, resource.teamId, now, now]
-      : [assigneeUserId, now, now, now, now]
+      ? [assigneeUserId, now, now, resource.teamId, now, now]
+      : [assigneeUserId, now, now]
     : scope === "team"
-      ? [selectedTeamId, now, now, now, now, now, now, resource.teamId]
-      : [selectedTeamId, now, now, now, now, now, now];
+      ? [selectedTeamId, now, now, now, now, resource.teamId]
+      : [selectedTeamId, now, now, now, now];
 
   const transitionAt = new Date(Date.now() + 1000).toISOString();
   const assignmentId = crypto.randomUUID();
