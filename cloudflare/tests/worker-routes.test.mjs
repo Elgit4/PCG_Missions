@@ -2589,6 +2589,19 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
   assert.equal(noticeStatement.values[7], CONTACT_ID, "the same contact ID is used for the write-time authorization predicate");
   assert.equal(noticeStatement.values.includes("team"), false, "the unrelated team scope is not retained");
   assert.equal(noticeStatement.values.includes("assigned"), true, "the valid direct assignment scope remains eligible");
+  const pushSubscriptionQuery = fixture.calls.find((call) =>
+    call.kind === "all" && call.sql.includes("SELECT DISTINCT push.id, push.endpoint")
+  );
+  assert.ok(pushSubscriptionQuery, "the report must resolve opted-in device subscriptions");
+  assert.match(
+    pushSubscriptionQuery.sql,
+    /substr\\(notification\\.idempotency_key, 1, length\\(\\?\\)\\) = \\?/,
+    "push delivery must be limited to notifications created for this report",
+  );
+  assert.ok(
+    pushSubscriptionQuery.values.includes(`contact-followup-report:${payload.data.id}:`),
+    "the push query must use this report's notification key prefix",
+  );
 });
 
 test("an identical follow-up report retry returns the original report without another D1 write", async (t) => {
