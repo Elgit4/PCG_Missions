@@ -123,8 +123,8 @@ describe("OverviewDashboard", () => {
     const html = renderToStaticMarkup(createElement(OverviewDashboard, {
       ...baseProps,
       contacts: [
-        { id: "low-contact", branch_id: "branch-1", first_name: "Low", last_name: "Priority" },
-        { id: "urgent-contact", branch_id: "branch-1", first_name: "Urgent", last_name: "Priority" },
+        { id: "low-contact", branch_id: "branch-1", first_name: "Low", last_name: "Priority", contact_status: "active" },
+        { id: "urgent-contact", branch_id: "branch-1", first_name: "Urgent", last_name: "Priority", contact_status: "active" },
       ],
       tasks: [
         { id: "low-task", branch_id: "branch-1", contact_id: "low-contact", priority: 5, due_at: "2026-12-10T10:00:00.000Z", task_note: null, status: "open" },
