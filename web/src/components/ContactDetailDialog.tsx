@@ -420,7 +420,7 @@ export function ContactDetailDialog({
                   return <article className="cmi-detail-timeline-item" key={entry.id}>
                     <div className="cmi-detail-timeline-icon"><Users size={15} /></div>
                     <div>
-                      <strong>{entry.action === "assigned" ? "Assigned to " : "Assignment ended for "}{target}</strong>
+                      <strong>{entry.action === "assigned" ? "Assigned to " : entry.action === "ended_early" ? "Handoff ended early for " : "Assignment ended for "}{target}</strong>
                       <small>{entry.action === "assigned" ? "Recorded by " : "Ended by "}{entry.actor_name || "Staff member"} · {formatDate(entry.created_at, timeZone)}</small>
                       <p>{entry.reason}</p>
                     </div>
