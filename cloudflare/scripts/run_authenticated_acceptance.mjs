@@ -1229,10 +1229,9 @@ const scheduledReminderDb = {
     return results;
   },
 };
-// A preceding handoff deliberately changed the contact owner. Due reminders
-// must follow the task's current assignee, not require that person to own the CRM
-// contact as well.
-await new Promise((resolve) => setTimeout(resolve, 1100));
+// The previous contact handoff moved the active task to the Follow-up Volunteer.
+// The scheduler must follow the transferred task and current contact owner.
+await new Promise((resolve) => setTimeout(resolve, 1250));
 const scheduledReminderFirstRun = await processDueFollowupReminders(
   { DB: scheduledReminderDb },
   Date.now(),
@@ -1252,7 +1251,7 @@ if (scheduledReminderReplay.due_tasks_found !== 0 ||
 
 const rescheduledReminderDueAt = new Date(Date.now() - 30_000).toISOString();
 const reminderReschedule = await api(
-  workerCookie,
+  followupVolunteerCookie,
   "/api/v1/followup/tasks/" + scheduledReminderTaskId,
   "PATCH",
   { due_at: rescheduledReminderDueAt },
@@ -1270,17 +1269,28 @@ if (scheduledReminderAfterReschedule.due_tasks_found !== 1 ||
   throw new Error("Rescheduling a due task did not produce one new idempotent reminder: " + JSON.stringify(scheduledReminderAfterReschedule));
 }
 
-const reminderReassignment = await api(
+const reminderContactHandoff = await api(
   adminCookie,
-  "/api/v1/followup/tasks/" + scheduledReminderTaskId + "/assign",
+  "/api/v1/contacts/" + contactId + "/assign",
   "POST",
   {
-    assignee_profile_id: followupVolunteer.profileId,
-    reason: "Synthetic acceptance verifies due reminders follow the current assignee.",
+    assignee_profile_id: worker.profileId,
+    reason: "Synthetic acceptance transfers contact ownership back to the Field Worker.",
   },
 );
-if (reminderReassignment.status !== 200) {
-  throw new Error("Admin/Pastor could not reassign the scheduled reminder fixture: " + reminderReassignment.status + " " + JSON.stringify(reminderReassignment.payload));
+if (reminderContactHandoff.status !== 201) {
+  throw new Error("Admin/Pastor could not transfer contact ownership for reminder acceptance: " + reminderContactHandoff.status + " " + JSON.stringify(reminderContactHandoff.payload));
+}
+await new Promise((resolve) => setTimeout(resolve, 1250));
+const workerTasksAfterContactHandoff = await api(workerCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=all");
+if (workerTasksAfterContactHandoff.status !== 200 ||
+    !workerTasksAfterContactHandoff.payload?.data?.some((task) => task.id === scheduledReminderTaskId)) {
+  throw new Error("Field Worker did not receive the active follow-up task after contact ownership handoff.");
+}
+const volunteerTasksAfterContactHandoff = await api(followupVolunteerCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=all");
+if (volunteerTasksAfterContactHandoff.status !== 200 ||
+    volunteerTasksAfterContactHandoff.payload?.data?.some((task) => task.id === scheduledReminderTaskId)) {
+  throw new Error("Previous Follow-up Volunteer retained task access after contact ownership handoff.");
 }
 const scheduledReminderAfterReassignment = await processDueFollowupReminders(
   { DB: scheduledReminderDb },
@@ -1410,7 +1420,7 @@ await new Promise((resolve) => setTimeout(resolve, 1100));
 
 const revokedAssigneeTaskCreate = await api(adminCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: reminderControlContactId,
-  assignee_user_id: worker.userId,
+  assignee_profile_id: revokedReminderUser.profileId,
   priority: 2,
   due_at: new Date(Date.now() - 10_000).toISOString(),
   task_note: "Synthetic revoked-assignee reminder exclusion fixture",
@@ -1419,13 +1429,7 @@ if (revokedAssigneeTaskCreate.status !== 201 || !revokedAssigneeTaskCreate.paylo
   throw new Error("Could not create the revoked-assignee follow-up fixture: " + revokedAssigneeTaskCreate.status + " " + JSON.stringify(revokedAssigneeTaskCreate.payload));
 }
 const revokedAssigneeTaskId = revokedAssigneeTaskCreate.payload.data.id;
-// Seed the otherwise-invalid historical assignment directly in disposable D1.
-// This deliberately bypasses the API's assignment guard so the scheduler's
-// own active-role exclusion is tested independently.
-await d1(
-  "UPDATE followup_task SET assignee_user_id=? WHERE id=? AND branch_id=?",
-  [revokedReminderUser.userId, revokedAssigneeTaskId, branchId],
-);
+
 const scheduledReminderForRevokedAssignee = await processDueFollowupReminders(
   { DB: scheduledReminderDb },
   Date.now(),
@@ -1456,7 +1460,7 @@ await d1(
 );
 const inactiveAssigneeTaskCreate = await api(adminCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: reminderControlContactId,
-  assignee_user_id: worker.userId,
+  assignee_profile_id: inactiveReminderUser.profileId,
   priority: 2,
   due_at: new Date(Date.now() - 10_000).toISOString(),
   task_note: "Synthetic inactive-assignee reminder exclusion fixture",
@@ -1465,10 +1469,7 @@ if (inactiveAssigneeTaskCreate.status !== 201 || !inactiveAssigneeTaskCreate.pay
   throw new Error("Could not create the inactive-assignee follow-up fixture: " + inactiveAssigneeTaskCreate.status + " " + JSON.stringify(inactiveAssigneeTaskCreate.payload));
 }
 const inactiveAssigneeTaskId = inactiveAssigneeTaskCreate.payload.data.id;
-await d1(
-  "UPDATE followup_task SET assignee_user_id=? WHERE id=? AND branch_id=?",
-  [inactiveReminderUser.userId, inactiveAssigneeTaskId, branchId],
-);
+
 const scheduledReminderForInactiveAssignee = await processDueFollowupReminders(
   { DB: scheduledReminderDb },
   Date.now(),
@@ -1495,8 +1496,8 @@ const volunteerTeamReminderNotification = (volunteerTeamReminderInbox.payload?.d
   notice.target_id === teamReminderTaskId && notice.category === "system");
 const workerReminderRows = scheduledReminderRows.filter((row) => row.recipient_user_id === worker.userId);
 const volunteerReminderRows = scheduledReminderRows.filter((row) => row.recipient_user_id === followupVolunteer.userId);
-if (scheduledReminderRows.length !== 3 || workerReminderRows.length !== 2 ||
-    volunteerReminderRows.length !== 1 ||
+if (scheduledReminderRows.length !== 3 || workerReminderRows.length !== 1 ||
+    volunteerReminderRows.length !== 2 ||
     scheduledReminderRows.some((row) => row.branch_id !== branchId ||
       row.target_type !== "followup_task" || row.category !== "system") ||
     new Set(scheduledReminderRows.map((row) => row.idempotency_key)).size !== 3) {
