@@ -2772,6 +2772,13 @@ async function createContactFollowUpReport(
   }
 
   const now = new Date().toISOString();
+  const assigned = await isCurrentContactAssignee(
+    env, contactId, access.activeBranch.branchId, access.staff.userId, access.staff.profileId, now,
+  );
+  if (!assigned) {
+    return json(403, { ok: false, error: { code: "CONTACT_NOT_CURRENTLY_ASSIGNED_TO_YOU" } }, requestId, origin);
+  }
+
   const existing = await env.DB.prepare(
     "SELECT r.id, r.contact_id, r.author_user_id, r.interaction_type, r.outcome_code, " +
     "r.report_body, r.next_action, r.next_action_at, r.created_at, author.full_name AS author_name " +
@@ -2794,13 +2801,6 @@ async function createContactFollowUpReport(
       return json(409, { ok: false, error: { code: "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD" } }, requestId, origin);
     }
     return json(200, { ok: true, data: { ...existing, authored_by_me: 1 }, idempotent_replay: true }, requestId, origin);
-  }
-
-  const assigned = await isCurrentContactAssignee(
-    env, contactId, access.activeBranch.branchId, access.staff.userId, access.staff.profileId, now,
-  );
-  if (!assigned) {
-    return json(403, { ok: false, error: { code: "CONTACT_NOT_CURRENTLY_ASSIGNED_TO_YOU" } }, requestId, origin);
   }
 
   const currentAssignment = await env.DB.prepare(
@@ -2841,7 +2841,7 @@ async function createContactFollowUpReport(
   let visibleRecipients: Array<{
     userId: string;
     profileId: string;
-    scopeMode: ContactScopeMode;
+    scopeModes: ContactScopeMode[];
   }> = [];
   try {
     const candidates = await env.DB.prepare(`
