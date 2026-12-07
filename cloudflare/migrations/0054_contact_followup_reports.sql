@@ -75,6 +75,7 @@ BEGIN
             ON membership.team_id = ca.team_id
            AND membership.branch_id = ca.branch_id
            AND membership.staff_profile_id = author.id
+            AND membership.membership_role = 'leader'
           WHERE ca.contact_id = c.id
             AND ca.branch_id = c.branch_id
             AND ca.team_id IS NOT NULL
