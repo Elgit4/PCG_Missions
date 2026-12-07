@@ -30,6 +30,46 @@ CREATE INDEX contact_followup_report_contact_time_idx
 CREATE INDEX contact_followup_report_author_time_idx
   ON contact_followup_report(author_user_id, branch_id, created_at DESC);
 
+CREATE TRIGGER contact_followup_report_authorize_insert
+BEFORE INSERT ON contact_followup_report
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1
+    FROM staff_profile author
+    JOIN branch b ON b.id = NEW.branch_id AND b.is_active = 1
+    WHERE author.auth_user_id = NEW.author_user_id
+      AND author.account_status = 'active'
+      AND author.deactivated_at IS NULL
+      AND EXISTS (
+        SELECT 1
+        FROM contact_assignment ca
+        WHERE ca.contact_id = NEW.contact_id
+          AND ca.branch_id = NEW.branch_id
+          AND ca.starts_at <= NEW.created_at
+          AND (ca.ends_at IS NULL OR ca.ends_at > NEW.created_at)
+          AND ca.reason <> 'Auto-assigned to the capturing staff member'
+          AND (
+            ca.assignee_user_id = NEW.author_user_id
+            OR (
+              ca.team_id IS NOT NULL
+              AND EXISTS (
+                SELECT 1
+                FROM staff_team_membership tm
+                JOIN team t ON t.id = tm.team_id
+                  AND t.branch_id = tm.branch_id AND t.is_active = 1
+                WHERE tm.team_id = ca.team_id
+                  AND tm.branch_id = ca.branch_id
+                  AND tm.staff_profile_id = author.id
+                  AND tm.revoked_at IS NULL
+                  AND tm.starts_at <= NEW.created_at
+                  AND (tm.ends_at IS NULL OR tm.ends_at > NEW.created_at)
+              )
+            )
+          )
+      )
+  ) THEN RAISE(ABORT, 'CONTACT_FOLLOWUP_REPORT_NOT_AUTHORIZED') END;
+END;
+
 CREATE TRIGGER contact_followup_report_no_update
 BEFORE UPDATE ON contact_followup_report
 BEGIN
