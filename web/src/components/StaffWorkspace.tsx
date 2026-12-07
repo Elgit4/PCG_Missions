@@ -284,6 +284,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const canUpdateContactIdentity = hasCapability(session, "contact.identity.update.scoped", branchId);
   const canReadContactNotes = hasCapability(session, "contact.note.read.scoped", branchId);
   const canCreateContactNotes = hasCapability(session, "contact.note.create", branchId);
+  const canReadContactFollowupReports = hasCapability(session, "contacts.read", branchId);
+  const canCreateContactFollowupReports = hasCapability(session, "contacts.followup_report.create", branchId);
   const canRecordContactInteraction = hasCapability(session, "contact.interaction.record", branchId);
   const taskCreateGrant = session.capabilities.find((grant) =>
     grant.code === "followup.task.create" && grant.branch_id === branchId
@@ -1665,6 +1667,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         canUpdateContactIdentity={canUpdateContactIdentity}
         canReadNotes={canReadContactNotes}
         canCreateNotes={canCreateContactNotes}
+        canReadFollowupReports={canReadContactFollowupReports}
+        canCreateFollowupReport={canCreateContactFollowupReports}
         canRecordInteraction={canRecordContactInteraction}
         canCreateFollowUp={canCreateTasks && canSelfAssignTask}
         canAssignContact={canAssignContacts}
