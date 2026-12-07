@@ -934,6 +934,7 @@ const prayerAssignmentHistory = await api(
 if (prayerAssignmentHistory.status !== 403) {
   throw new Error("Prayer Intercessor unexpectedly received visitor assignment history.");
 }
+// Confirm the new contact owner receives the transferred open task in their own scope.
 const volunteerTasksAfterContactHandoff = await api(followupVolunteerCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=all");
 const transferredReminderTask = (await d1(
   "SELECT assignee_user_id, team_id, status FROM followup_task WHERE id=? AND branch_id=?",
