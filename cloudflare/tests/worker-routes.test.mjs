@@ -2500,6 +2500,9 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
       if (sql.includes("AS direct_contact_assignment")) {
         return { direct_contact_assignment: 1, team_contact_assignment: 0 };
       }
+      if (sql.includes("SELECT ca.id FROM contact_assignment ca")) {
+        return { id: "90000000-0000-4000-8000-000000000098" };
+      }
       if (sql.includes("FROM contact_followup_report r") && sql.includes("WHERE r.id = ?")) {
         return {
           id: "90000000-0000-4000-8000-000000000099",
@@ -2547,6 +2550,7 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
         Cookie: "better-auth.session_token=verified-test-token",
         "X-Branch-Id": BRANCH_ID,
         "Content-Type": "application/json",
+        "Idempotency-Key": "report-route-idempotency-1",
       },
       body: JSON.stringify({
         interaction_type: "visit",
@@ -2569,10 +2573,18 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
   );
   assert.ok(reportAndNoticeBatch, "report and durable recipient notification must be committed in one D1 batch");
   assert.equal(reportAndNoticeBatch.length, 2);
+  const reportStatement = reportAndNoticeBatch.find((statement) =>
+    statement.sql.includes("INSERT INTO contact_followup_report")
+  );
   const noticeStatement = reportAndNoticeBatch.find((statement) =>
     statement.sql.includes("INSERT OR IGNORE INTO staff_notification")
   );
+  assert.equal(reportStatement.values[1], "90000000-0000-4000-8000-000000000098");
+  assert.equal(reportStatement.values[8], "report-route-idempotency-1");
   assert.equal(noticeStatement.values[2], "10000000-0000-4000-8000-000000000003");
+  assert.equal(noticeStatement.values[3], reportStatement.values[0]);
+  assert.equal(noticeStatement.sql.includes("'contact_report_submitted'"), true);
+  assert.equal(noticeStatement.sql.includes("'contact_followup_report'"), true);
   assert.equal(noticeStatement.values.includes(payload.data.report_body), false);
   assert.equal(noticeStatement.values.includes(CONTACT_ID), false);
 });
