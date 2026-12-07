@@ -6805,7 +6805,7 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
     if (url.pathname === "/api/v1/contacts" && request.method === "POST") {
       return createContact(request, env, requestId, origin);
     }
-    const contactFollowupReportsMatch = url.pathname.match(/^\\/api\\/v1\\/contacts\\/([^/]+)\\/followup-reports$/);
+    const contactFollowupReportsMatch = url.pathname.match(/^\/api\/v1\/contacts\/([^/]+)\/followup-reports$/);
     if (contactFollowupReportsMatch && (request.method === "GET" || request.method === "POST")) {
       let contactId: string;
       try { contactId = decodeURIComponent(contactFollowupReportsMatch[1]); }
