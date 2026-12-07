@@ -43,7 +43,7 @@ BEGIN
     JOIN staff_profile author ON author.auth_user_id = NEW.author_user_id
     WHERE c.id = NEW.contact_id
       AND c.branch_id = NEW.branch_id
-      AND c.contact_status = 'active'
+      AND c.contact_status <> 'merged'
       AND author.account_status = 'active'
       AND author.deactivated_at IS NULL
       AND (
