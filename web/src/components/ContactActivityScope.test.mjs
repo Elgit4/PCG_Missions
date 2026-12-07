@@ -59,12 +59,19 @@ describe("assigned-contact follow-up reports", () => {
     expect(reportMigration).toContain("CREATE TABLE contact_followup_report");
     expect(reportMigration).toContain("contact_followup_report_no_update");
     expect(reportMigration).toContain("contact_followup_report_no_delete");
+    expect(reportMigration).toContain("assignment_id TEXT NOT NULL");
+    expect(reportMigration).toContain("idempotency_key TEXT NOT NULL UNIQUE");
+    expect(reportMigration).toContain("contact_followup_report_authorize_insert");
     expect(worker).toContain("CONTACT_NOT_CURRENTLY_ASSIGNED_TO_YOU");
     expect(worker).toContain("isCurrentContactAssignee");
     expect(worker).toContain("contactScopePredicate");
     expect(worker).toContain("async function listContactFollowUpReports");
     expect(worker).toContain("async function createContactFollowUpReport");
     expect(worker).toContain("contact-followup-report:");
+    expect(worker).toContain("request.headers.get(\"Idempotency-Key\")");
+    expect(worker).toContain("currentAssignment.id");
+    expect(worker).toContain("'contact_report_submitted'");
+    expect(worker).toContain("'contact_followup_report'");
   });
 
   it("provides a report form and a typed API path in the contact record", () => {
@@ -72,6 +79,8 @@ describe("assigned-contact follow-up reports", () => {
     expect(contactDetail).toContain("Write report");
     expect(contactDetail).toContain("createFollowUpReport");
     expect(contactDetail).toContain("contact.can_write_followup_report");
+    expect(contactDetail).toContain("followUpReportRequest");
+    expect(contactDetail).toContain("idempotencyKey");
     expect(apiClient).toContain("listContactFollowUpReports");
     expect(apiClient).toContain("createContactFollowUpReport");
     expect(apiClient).toContain("/reports");
@@ -90,6 +99,7 @@ describe("assigned-contact follow-up reports", () => {
   it("shows newly received notifications as pop-ups and supports opt-in native device push", () => {
     expect(notifications).toContain("const freshAlert = notifications.find");
     expect(notifications).toContain('item.title === "New follow-up report"');
+    expect(notifications).toContain('item.target_type === "contact_followup_report"');
     expect(notifications).toContain("Notification.requestPermission()");
     expect(notifications).toContain("registration.pushManager.subscribe");
     expect(serviceWorker).toContain('self.addEventListener("push"');
