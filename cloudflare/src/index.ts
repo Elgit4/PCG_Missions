@@ -2801,16 +2801,26 @@ async function createContactFollowUpReport(
       byUser.set(candidate.auth_user_id, existing);
     }
     visibleRecipients = (await Promise.all([...byUser.entries()].map(async ([userId, candidate]) => {
-      const scope = bestScope(candidate.scopes);
-      if (!scope) return null;
-      const recipientPredicate = contactScopePredicate(scope, "c", userId, access.activeBranch.branchId, now, true);
-      const visible = await env.DB.prepare(`
-        SELECT 1 AS visible FROM contact c
-        WHERE c.id = ? AND c.branch_id = ? AND c.contact_status <> 'merged'
-          AND (${recipientPredicate.sql}) LIMIT 1
-      `).bind(contactId, access.activeBranch.branchId, ...recipientPredicate.values)
-        .first<{ visible: number }>();
-      return visible ? { userId, profileId: candidate.profileId } : null;
+      // A person can have more than one legitimate route to this record (for
+      // example, an active direct assignment plus a Team Leader grant). Test
+      // every granted scope, not only the broadest scope label: a team scope
+      // for an unrelated team must not mask a valid direct assignment.
+      const scopes = [...new Set(candidate.scopes)]
+        .filter((scope): scope is ContactScopeMode =>
+          scope === "branch" || scope === "team" || scope === "assigned");
+      for (const scope of scopes) {
+        const recipientPredicate = contactScopePredicate(
+          scope, "c", userId, access.activeBranch.branchId, now, true,
+        );
+        const visible = await env.DB.prepare(`
+          SELECT 1 AS visible FROM contact c
+          WHERE c.id = ? AND c.branch_id = ? AND c.contact_status <> 'merged'
+            AND (${recipientPredicate.sql}) LIMIT 1
+        `).bind(contactId, access.activeBranch.branchId, ...recipientPredicate.values)
+          .first<{ visible: number }>();
+        if (visible) return { userId, profileId: candidate.profileId };
+      }
+      return null;
     }))).filter((recipient): recipient is { userId: string; profileId: string } => recipient !== null);
   } catch {
     console.warn("contact_followup_report_recipient_resolution_failed", {
