@@ -103,6 +103,10 @@ export async function processDueFollowupReminders(
         SELECT 1
         FROM staff_role_assignment a
         JOIN role r ON r.id = a.role_id AND r.is_active = 1
+          JOIN role_capability followup_grant ON followup_grant.role_id = r.id
+            AND followup_grant.scope_mode IN ('branch', 'team', 'assigned')
+          JOIN capability followup_read ON followup_read.id = followup_grant.capability_id
+            AND followup_read.code = 'followup.read' AND followup_read.is_active = 1
         WHERE a.staff_profile_id = recipient.id
           AND a.branch_id = ft.branch_id
           AND a.revoked_at IS NULL
@@ -148,6 +152,10 @@ export async function processDueFollowupReminders(
             SELECT 1
             FROM staff_role_assignment a
             JOIN role r ON r.id = a.role_id AND r.is_active = 1
+          JOIN role_capability followup_grant ON followup_grant.role_id = r.id
+            AND followup_grant.scope_mode IN ('branch', 'team', 'assigned')
+          JOIN capability followup_read ON followup_read.id = followup_grant.capability_id
+            AND followup_read.code = 'followup.read' AND followup_read.is_active = 1
             WHERE a.staff_profile_id = recipient.id
               AND a.branch_id = ft.branch_id
               AND a.revoked_at IS NULL
