@@ -917,6 +917,59 @@ if (fieldWorkerTasksAfterHandoff.status !== 200 ||
     fieldWorkerTasksAfterHandoff.payload?.data?.some((task) => task.id === followupTaskId)) {
   throw new Error("Previous Field Worker retained follow-up task access after the contact handoff.");
 }
+const volunteerTasksAfterContactHandoff = await api(followupVolunteerCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=all");
+const transferredReminderTask = (await d1(
+  "SELECT assignee_user_id, team_id, status FROM followup_task WHERE id=? AND branch_id=?",
+  [scheduledReminderTaskId, branchId],
+))[0];
+const teamHandoffEvent = (await d1(
+  "SELECT actor_user_id, event_type, details FROM followup_task_event WHERE task_id=? AND event_type='reassigned' AND actor_user_id=? ORDER BY created_at ASC LIMIT 1",
+  [scheduledReminderTaskId, admin.userId],
+))[0];
+const handoffEvent = (await d1(
+  "SELECT actor_user_id, event_type, details FROM followup_task_event WHERE task_id=? AND event_type='reassigned' AND actor_user_id=? ORDER BY created_at DESC LIMIT 1",
+  [scheduledReminderTaskId, teamLeader.userId],
+))[0];
+const handoffNotification = (await d1(
+  "SELECT recipient_user_id, category, target_type, target_id, idempotency_key FROM staff_notification WHERE branch_id=? AND recipient_user_id=? AND category='followup_assigned' AND target_type='followup_task' AND target_id=? AND idempotency_key LIKE 'contact-assignment:%' LIMIT 1",
+  [branchId, followupVolunteer.userId, scheduledReminderTaskId],
+))[0];
+let teamHandoffDetails = null;
+let handoffDetails = null;
+try { teamHandoffDetails = teamHandoffEvent ? JSON.parse(teamHandoffEvent.details) : null; } catch { teamHandoffDetails = null; }
+try { handoffDetails = handoffEvent ? JSON.parse(handoffEvent.details) : null; } catch { handoffDetails = null; }
+// The task moves in two legitimate stages: Field Worker -> team, then team ->
+// Follow-up Volunteer. The second immutable event must therefore name the
+// previous team, not the original individual assignee.
+const handoffAcceptanceState = {
+  taskListStatus: volunteerTasksAfterContactHandoff.status === 200,
+  taskVisibleToRecipient: volunteerTasksAfterContactHandoff.payload?.data?.some((task) => task.id === scheduledReminderTaskId) === true,
+  taskAssigneeMatches: transferredReminderTask?.assignee_user_id === followupVolunteer.userId,
+  taskTeamCleared: transferredReminderTask?.team_id === null,
+  taskRemainsOpen: transferredReminderTask?.status === "open",
+  firstHandoffActorMatches: teamHandoffEvent?.actor_user_id === admin.userId,
+  firstHandoffPreviousAssigneeMatches: teamHandoffDetails?.previous_assignee_user_id === worker.userId,
+  firstHandoffTeamMatches: teamHandoffDetails?.team_id === teamId,
+  secondHandoffActorMatches: handoffEvent?.actor_user_id === teamLeader.userId,
+  secondHandoffPreviousTeamMatches: handoffDetails?.previous_team_id === teamId,
+  secondHandoffHasNoPreviousIndividualAssignee: handoffDetails?.previous_assignee_user_id === null,
+  secondHandoffProfileMatches: handoffDetails?.assignee_profile_id === followupVolunteer.profileId,
+  secondHandoffSourceMatches: handoffDetails?.source === "contact_assignment_handoff",
+  notificationRecipientMatches: handoffNotification?.recipient_user_id === followupVolunteer.userId,
+  notificationTargetMatches: handoffNotification?.target_id === scheduledReminderTaskId,
+};
+if (Object.values(handoffAcceptanceState).some((value) => value !== true)) {
+  console.error("CONTACT_HANDOFF_ACCEPTANCE_STATE", JSON.stringify({
+    checks: handoffAcceptanceState,
+    task: transferredReminderTask ?? null,
+    teamHandoffEvent: teamHandoffEvent ?? null,
+    teamHandoffDetails,
+    handoffEvent: handoffEvent ?? null,
+    handoffDetails,
+    notification: handoffNotification ?? null,
+  }));
+  throw new Error("Active follow-up work, its audit event, or its recipient notification was not transferred with the contact owner.");
+}
 const prayerContactBoundary = await api(prayerIntercessorCookie, "/api/v1/contacts?limit=50&offset=0");
 if (prayerContactBoundary.status !== 403) {
   throw new Error("Prayer Intercessor unexpectedly received ordinary visitor-contact access.");
