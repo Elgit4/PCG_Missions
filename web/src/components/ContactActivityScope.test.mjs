@@ -50,6 +50,8 @@ describe("new-contact device notifications", () => {
   it("displays background push through the service worker and routes notification clicks", () => {
     expect(serviceWorker).toContain('self.addEventListener("push"');
     expect(serviceWorker).toContain('self.addEventListener("notificationclick"');
+    expect(worker).toContain('url: "/?view=contacts"');
+    expect(workspace).toContain('requestedView === "contacts"');
   });
 });
 
