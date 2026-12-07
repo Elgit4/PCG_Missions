@@ -1400,6 +1400,17 @@ if (revokedReminderContactAssignment.status !== 201) {
   throw new Error("Could not assign reminder fixture to the soon-to-be-revoked staff member.");
 }
 await new Promise((resolve) => setTimeout(resolve, 1100));
+const revokedAssigneeTaskCreate = await api(adminCookie, "/api/v1/followup/tasks", "POST", {
+  contact_id: reminderControlContactId,
+  assignee_profile_id: revokedReminderUser.profileId,
+  priority: 2,
+  due_at: new Date(Date.now() - 10_000).toISOString(),
+  task_note: "Synthetic revoked-assignee reminder exclusion fixture",
+}, "qa-revoked-reminder-" + runId);
+if (revokedAssigneeTaskCreate.status !== 201 || !revokedAssigneeTaskCreate.payload?.data?.id) {
+  throw new Error("Could not create the revoked-assignee follow-up fixture before role revocation: " + revokedAssigneeTaskCreate.status + " " + JSON.stringify(revokedAssigneeTaskCreate.payload));
+}
+const revokedAssigneeTaskId = revokedAssigneeTaskCreate.payload.data.id;
 const revokedReminderRoleResult = await api(
   adminCookie,
   "/api/v1/staff/roles/" + revokedReminderRoleId,
@@ -1409,26 +1420,6 @@ const revokedReminderRoleResult = await api(
 if (revokedReminderRoleResult.status !== 200) {
   throw new Error("Could not revoke the reminder fixture role before scheduled processing.");
 }
-const reminderControlAssignment = await api(adminCookie, "/api/v1/contacts/" + reminderControlContactId + "/assign", "POST", {
-  assignee_profile_id: worker.profileId,
-  reason: "Explicit supervisor assignment for reminder acceptance fixtures.",
-});
-if (reminderControlAssignment.status !== 201) {
-  throw new Error("Could not assign the reminder-control contact to the worker.");
-}
-await new Promise((resolve) => setTimeout(resolve, 1100));
-
-const revokedAssigneeTaskCreate = await api(adminCookie, "/api/v1/followup/tasks", "POST", {
-  contact_id: reminderControlContactId,
-  assignee_profile_id: revokedReminderUser.profileId,
-  priority: 2,
-  due_at: new Date(Date.now() - 10_000).toISOString(),
-  task_note: "Synthetic revoked-assignee reminder exclusion fixture",
-}, "qa-revoked-reminder-" + runId);
-if (revokedAssigneeTaskCreate.status !== 201 || !revokedAssigneeTaskCreate.payload?.data?.id) {
-  throw new Error("Could not create the revoked-assignee follow-up fixture: " + revokedAssigneeTaskCreate.status + " " + JSON.stringify(revokedAssigneeTaskCreate.payload));
-}
-const revokedAssigneeTaskId = revokedAssigneeTaskCreate.payload.data.id;
 
 const scheduledReminderForRevokedAssignee = await processDueFollowupReminders(
   { DB: scheduledReminderDb },
@@ -1453,11 +1444,6 @@ if (inactiveReminderContactAssignment.status !== 201) {
   throw new Error("Could not assign reminder fixture to the soon-to-be-inactive staff member.");
 }
 await new Promise((resolve) => setTimeout(resolve, 1100));
-const inactiveReminderAt = new Date().toISOString();
-await d1(
-  "UPDATE staff_profile SET account_status='inactive',deactivated_at=?,account_status_changed_by=?,account_status_changed_branch_id=?,account_status_reason=?,updated_at=? WHERE id=?",
-  [inactiveReminderAt, admin.profileId, branchId, "Synthetic acceptance deactivates this account to verify reminder suppression.", inactiveReminderAt, inactiveReminderUser.profileId],
-);
 const inactiveAssigneeTaskCreate = await api(adminCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: reminderControlContactId,
   assignee_profile_id: inactiveReminderUser.profileId,
@@ -1466,10 +1452,14 @@ const inactiveAssigneeTaskCreate = await api(adminCookie, "/api/v1/followup/task
   task_note: "Synthetic inactive-assignee reminder exclusion fixture",
 }, "qa-inactive-reminder-" + runId);
 if (inactiveAssigneeTaskCreate.status !== 201 || !inactiveAssigneeTaskCreate.payload?.data?.id) {
-  throw new Error("Could not create the inactive-assignee follow-up fixture: " + inactiveAssigneeTaskCreate.status + " " + JSON.stringify(inactiveAssigneeTaskCreate.payload));
+  throw new Error("Could not create the inactive-assignee follow-up fixture before deactivation: " + inactiveAssigneeTaskCreate.status + " " + JSON.stringify(inactiveAssigneeTaskCreate.payload));
 }
 const inactiveAssigneeTaskId = inactiveAssigneeTaskCreate.payload.data.id;
-
+const inactiveReminderAt = new Date().toISOString();
+await d1(
+  "UPDATE staff_profile SET account_status='inactive',deactivated_at=?,account_status_changed_by=?,account_status_changed_branch_id=?,account_status_reason=?,updated_at=? WHERE id=?",
+  [inactiveReminderAt, admin.profileId, branchId, "Synthetic acceptance deactivates this account to verify reminder suppression.", inactiveReminderAt, inactiveReminderUser.profileId],
+);
 const scheduledReminderForInactiveAssignee = await processDueFollowupReminders(
   { DB: scheduledReminderDb },
   Date.now(),
