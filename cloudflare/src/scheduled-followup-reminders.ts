@@ -26,9 +26,10 @@ const MAX_REMINDERS_PER_INVOCATION = 50;
  * Create one private in-app reminder per currently responsible staff member
  * for each due follow-up task. A direct task assignment targets one staff member;
  * a team assignment targets active Team Leaders with the team-scoped follow-up
- * read capability, so every notification recipient can open and act on the task.
- * Contact ownership is deliberately not consulted:
- * the task's current assignment is the source of responsibility.
+ * read and update capability, so every notification recipient can open and act on the task.
+ * When a contact has an explicit current owner, the task assignment must match
+ * that owner. Contact handoffs move active tasks first; stale former owners are
+ * therefore excluded from reminder selection and write-time revalidation.
  *
  * The idempotency key includes the task, exact due instant and recipient. A
  * reschedule or reassignment therefore has a new reminder identity, while
@@ -81,6 +82,10 @@ export async function processDueFollowupReminders(
             AND team_read_grant.scope_mode = 'team'
           JOIN capability followup_read ON followup_read.id = team_read_grant.capability_id
             AND followup_read.code = 'followup.read' AND followup_read.is_active = 1
+          JOIN role_capability team_update_grant ON team_update_grant.role_id = team_leader.id
+            AND team_update_grant.scope_mode = team_read_grant.scope_mode
+          JOIN capability followup_update ON followup_update.id = team_update_grant.capability_id
+            AND followup_update.code = 'followup.update' AND followup_update.is_active = 1
           WHERE team_leader_role.staff_profile_id = member.id
             AND team_leader_role.branch_id = ft.branch_id
             AND team_leader_role.revoked_at IS NULL
@@ -103,15 +108,41 @@ export async function processDueFollowupReminders(
         SELECT 1
         FROM staff_role_assignment a
         JOIN role r ON r.id = a.role_id AND r.is_active = 1
-          JOIN role_capability followup_grant ON followup_grant.role_id = r.id
-            AND followup_grant.scope_mode IN ('branch', 'team', 'assigned')
-          JOIN capability followup_read ON followup_read.id = followup_grant.capability_id
+          JOIN role_capability followup_read_grant ON followup_read_grant.role_id = r.id
+            AND followup_read_grant.scope_mode IN ('branch', 'team', 'assigned')
+          JOIN capability followup_read ON followup_read.id = followup_read_grant.capability_id
             AND followup_read.code = 'followup.read' AND followup_read.is_active = 1
+          JOIN role_capability followup_update_grant ON followup_update_grant.role_id = r.id
+            AND followup_update_grant.scope_mode = followup_read_grant.scope_mode
+          JOIN capability followup_update ON followup_update.id = followup_update_grant.capability_id
+            AND followup_update.code = 'followup.update' AND followup_update.is_active = 1
         WHERE a.staff_profile_id = recipient.id
           AND a.branch_id = ft.branch_id
           AND a.revoked_at IS NULL
           AND datetime(a.starts_at) <= datetime(?)
           AND (a.ends_at IS NULL OR datetime(a.ends_at) > datetime(?))
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM contact_assignment current_owner
+        WHERE current_owner.contact_id = ft.contact_id
+          AND current_owner.branch_id = ft.branch_id
+          AND datetime(current_owner.starts_at) <= datetime(?)
+          AND (current_owner.ends_at IS NULL OR datetime(current_owner.ends_at) > datetime(?))
+          AND COALESCE(current_owner.reason, '') <> 'Auto-assigned to the capturing staff member'
+          AND NOT EXISTS (
+            SELECT 1
+            FROM contact_assignment_audit current_owner_audit
+            WHERE current_owner_audit.assignment_id = current_owner.id
+              AND current_owner_audit.action = 'assigned'
+              AND current_owner_audit.reason = 'Auto-assigned to the capturing staff member'
+          )
+          AND (
+            (current_owner.assignee_user_id IS NOT NULL
+              AND current_owner.assignee_user_id <> ft.assignee_user_id)
+            OR (current_owner.team_id IS NOT NULL
+              AND current_owner.team_id <> ft.team_id)
+          )
       )
       AND NOT EXISTS (
         SELECT 1
@@ -121,7 +152,7 @@ export async function processDueFollowupReminders(
       )
     ORDER BY datetime(tr.due_at) ASC, tr.id ASC, tr.recipient_user_id ASC
     LIMIT ${MAX_REMINDERS_PER_INVOCATION}
-  `).bind(now, now, now, now, now, now, now).all<DueFollowupRecipient>();
+  `).bind(now, now, now, now, now, now, now, now, now).all<DueFollowupRecipient>();
 
   const recipients = due.results ?? [];
   if (recipients.length === 0) {
@@ -152,10 +183,14 @@ export async function processDueFollowupReminders(
             SELECT 1
             FROM staff_role_assignment a
             JOIN role r ON r.id = a.role_id AND r.is_active = 1
-          JOIN role_capability followup_grant ON followup_grant.role_id = r.id
-            AND followup_grant.scope_mode IN ('branch', 'team', 'assigned')
-          JOIN capability followup_read ON followup_read.id = followup_grant.capability_id
+          JOIN role_capability followup_read_grant ON followup_read_grant.role_id = r.id
+            AND followup_read_grant.scope_mode IN ('branch', 'team', 'assigned')
+          JOIN capability followup_read ON followup_read.id = followup_read_grant.capability_id
             AND followup_read.code = 'followup.read' AND followup_read.is_active = 1
+          JOIN role_capability followup_update_grant ON followup_update_grant.role_id = r.id
+            AND followup_update_grant.scope_mode = followup_read_grant.scope_mode
+          JOIN capability followup_update ON followup_update.id = followup_update_grant.capability_id
+            AND followup_update.code = 'followup.update' AND followup_update.is_active = 1
             WHERE a.staff_profile_id = recipient.id
               AND a.branch_id = ft.branch_id
               AND a.revoked_at IS NULL
@@ -188,6 +223,10 @@ export async function processDueFollowupReminders(
                       AND team_read_grant.scope_mode = 'team'
                     JOIN capability followup_read ON followup_read.id = team_read_grant.capability_id
                       AND followup_read.code = 'followup.read' AND followup_read.is_active = 1
+                    JOIN role_capability team_update_grant ON team_update_grant.role_id = team_leader.id
+                      AND team_update_grant.scope_mode = team_read_grant.scope_mode
+                    JOIN capability followup_update ON followup_update.id = team_update_grant.capability_id
+                      AND followup_update.code = 'followup.update' AND followup_update.is_active = 1
                     WHERE team_leader_role.staff_profile_id = recipient.id
                       AND team_leader_role.branch_id = ft.branch_id
                       AND team_leader_role.revoked_at IS NULL
@@ -197,6 +236,28 @@ export async function processDueFollowupReminders(
                   AND (tm.ends_at IS NULL OR datetime(tm.ends_at) > datetime(?))
               )
             )
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM contact_assignment current_owner
+            WHERE current_owner.contact_id = ft.contact_id
+              AND current_owner.branch_id = ft.branch_id
+              AND datetime(current_owner.starts_at) <= datetime(?)
+              AND (current_owner.ends_at IS NULL OR datetime(current_owner.ends_at) > datetime(?))
+              AND COALESCE(current_owner.reason, '') <> 'Auto-assigned to the capturing staff member'
+              AND NOT EXISTS (
+                SELECT 1
+                FROM contact_assignment_audit current_owner_audit
+                WHERE current_owner_audit.assignment_id = current_owner.id
+                  AND current_owner_audit.action = 'assigned'
+                  AND current_owner_audit.reason = 'Auto-assigned to the capturing staff member'
+              )
+              AND (
+                (current_owner.assignee_user_id IS NOT NULL
+                  AND current_owner.assignee_user_id <> ft.assignee_user_id)
+                OR (current_owner.team_id IS NOT NULL
+                  AND current_owner.team_id <> ft.team_id)
+              )
           )
       )
     `).bind(
@@ -210,6 +271,8 @@ export async function processDueFollowupReminders(
       item.id,
       item.branch_id,
       item.due_at,
+      now,
+      now,
       now,
       now,
       now,
