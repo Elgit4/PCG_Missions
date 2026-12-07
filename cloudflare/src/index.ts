@@ -2848,9 +2848,14 @@ async function createContactFollowUpReport(
   let batchResults: Array<{ success: boolean; meta?: { changes?: number } }>;
   try {
     batchResults = await env.DB.batch([insertStatement, ...notificationStatements]);
-  } catch {
+  } catch (error) {
+    const diagnostic = error instanceof Error ? error.message : "";
+    if (diagnostic.includes("CONTACT_FOLLOWUP_REPORT_NOT_AUTHORIZED")) {
+      return json(403, { ok: false, error: { code: "CONTACT_NOT_CURRENTLY_ASSIGNED_TO_YOU" } }, requestId, origin);
+    }
     console.warn("contact_followup_report_commit_failed", {
       request_id: requestId, branch_id: access.activeBranch.branchId,
+      error_name: error instanceof Error ? error.name : typeof error,
     });
     return json(409, { ok: false, error: { code: "CONTACT_FOLLOWUP_REPORT_COMMIT_FAILED" } }, requestId, origin);
   }
