@@ -2956,7 +2956,7 @@ async function createContactFollowUpReport(
         const pushPayload = {
           title: "New follow-up report",
           body: "A staff member submitted an update for a contact you are permitted to access. Open PCG Missions to review it.",
-          url: "/",
+          url: "/?view=contacts",
           tag: "pcg-followup-report-" + reportId,
         };
         const deliveries = await Promise.allSettled((subscriptions.results ?? []).map(async (device) => ({
