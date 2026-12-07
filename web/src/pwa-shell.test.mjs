@@ -80,7 +80,7 @@ describe("PCG Missions offline privacy boundary", () => {
 
   it("revalidates hashed assets before using an offline cached copy", () => {
     expect(serviceWorker).toContain(
-      'const SHELL_URLS = ["/", "/offline.html", "/logo.svg", "/manifest.webmanifest", "/pwa-icon-192.svg", "/pwa-icon-maskable.svg"];',
+      'const SHELL_URLS = ["/", "/offline.html", "/logo.svg", "/manifest.webmanifest", "/pwa-icon-192.svg", "/pwa-icon-maskable.svg", "/patterns/pcg-ghana-kente.svg?v=1", "/patterns/pcg-ghana-kente-dark.svg?v=1", "/patterns/pcg-overview-kente-banner.svg?v=1", "/patterns/pcg-overview-kente-banner-dark.svg?v=1"];',
     );
     expect(serviceWorker).toContain(
       '["script", "style", "image", "font"].includes(request.destination)',
@@ -93,7 +93,7 @@ describe("PCG Missions offline privacy boundary", () => {
 
 
   it("forces already-open tabs onto the new asset manifest when a deployment activates", () => {
-    expect(serviceWorker).toContain('const CACHE_NAME = "pcg-missions-shell-v9";');
+    expect(serviceWorker).toContain('const CACHE_NAME = "pcg-missions-shell-v10";');
     expect(serviceWorker).toContain('self.clients.matchAll({ type: "window", includeUncontrolled: true })');
     expect(serviceWorker).toContain("client.navigate(client.url)");
   });
