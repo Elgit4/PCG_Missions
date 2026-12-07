@@ -1242,6 +1242,13 @@ test("Admin/Pastor cannot create a follow-up task assigned to active staff witho
 
   assert.equal(response.status, 403);
   assert.equal(payload.error.code, "FOLLOWUP_ASSIGNEE_NOT_ELIGIBLE");
+  const targetLookup = fixture.calls.find((call) =>
+    call.kind === "first" && call.sql.includes("SELECT sp.id AS profile_id, sp.auth_user_id")
+  );
+  assert.ok(targetLookup);
+  assert.match(targetLookup.sql, /target_read_capability.code = 'followup.read'/);
+  assert.match(targetLookup.sql, /target_update_capability.code = 'followup.update'/);
+  assert.match(targetLookup.sql, /target_update_grant.scope_mode = target_read_grant.scope_mode/);
   assert.equal(fixture.batches.length, 0);
   assert.equal(fixture.writes, 0);
 });
@@ -1278,6 +1285,13 @@ test("Admin/Pastor cannot create a team follow-up task without an eligible activ
 
   assert.equal(response.status, 409);
   assert.equal(payload.error.code, "FOLLOWUP_TEAM_NO_ELIGIBLE_LEADER");
+  const teamLookup = fixture.calls.find((call) =>
+    call.kind === "first" && call.sql.includes("SELECT target_team.id FROM team target_team")
+  );
+  assert.ok(teamLookup);
+  assert.match(teamLookup.sql, /target_team_leader_membership.membership_role = 'leader'/);
+  assert.match(teamLookup.sql, /target_read_capability.code = 'followup.read'/);
+  assert.match(teamLookup.sql, /target_update_capability.code = 'followup.update'/);
   assert.equal(fixture.batches.length, 0);
   assert.equal(fixture.writes, 0);
 });
@@ -2548,6 +2562,28 @@ test("follow-up idempotency race returns the complete task response envelope", (
   const end = source.indexOf("\nasync function updateFollowupTask(", start + 20);
   const handler = source.slice(start, end);
   assert.match(handler, /if \(raced && raced\.digest_hex\.toLowerCase\(\) === digestHex\)\s*\{\s*return respondWithTask\(raced\.id, 200, true\);/);
+});
+
+test("task creation and handoff revalidate that direct or team recipients can read and execute follow-up work", () => {
+  const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  const helperStart = source.indexOf("function followupStaffTargetEligibilitySql");
+  const helperEnd = source.indexOf("\nfunction followupTeamTargetEligibilitySql", helperStart);
+  const staffEligibility = source.slice(helperStart, helperEnd);
+  assert.match(staffEligibility, /target_read_capability\.code = 'followup.read'/);
+  assert.match(staffEligibility, /target_update_capability\.code = 'followup.update'/);
+  assert.match(staffEligibility, /target_update_grant\.scope_mode = target_read_grant\.scope_mode/);
+
+  const createStart = source.indexOf("async function createFollowupTask(");
+  const createEnd = source.indexOf("\nasync function updateFollowupTask(", createStart);
+  const createHandler = source.slice(createStart, createEnd);
+  assert.match(createHandler, /followupStaffTargetEligibilitySql\("sp", "\?"\)/);
+  assert.match(createHandler, /followupTeamTargetEligibilitySql\("target_team", "target_team\.branch_id"\)/);
+
+  const handoffStart = source.indexOf("async function reassignFollowupTask(");
+  const handoffEnd = source.indexOf("\nasync function listStaffAudit(", handoffStart);
+  const handoffHandler = source.slice(handoffStart, handoffEnd);
+  assert.match(handoffHandler, /followupStaffTargetEligibilitySql\("sp", "\?"\)/);
+  assert.match(handoffHandler, /followupTeamTargetEligibilitySql\("target_team", "target_team\.branch_id"\)/);
 });
 
 test("overview assignment summary attributes follow-up counts to the actual task assignee", () => {
