@@ -66,13 +66,34 @@ BEGIN
       AND (
         (rc.scope_mode = 'branch')
         OR (rc.scope_mode = 'assigned' AND ca.assignee_user_id = actor.auth_user_id)
-        OR (rc.scope_mode = 'team' AND ca.team_id IS NOT NULL AND EXISTS (
-          SELECT 1 FROM staff_team_membership tm
-          JOIN team t ON t.id = tm.team_id AND t.branch_id = tm.branch_id AND t.is_active = 1
-          WHERE tm.staff_profile_id = actor.id AND tm.team_id = ca.team_id
-            AND tm.branch_id = NEW.branch_id AND tm.membership_role = 'leader'
-            AND tm.revoked_at IS NULL AND tm.starts_at <= NEW.created_at
-            AND (tm.ends_at IS NULL OR tm.ends_at > NEW.created_at)
+        OR (rc.scope_mode = 'team' AND EXISTS (
+          SELECT 1
+          FROM staff_team_membership leader
+          JOIN team active_team ON active_team.id = leader.team_id
+            AND active_team.branch_id = leader.branch_id AND active_team.is_active = 1
+          WHERE leader.staff_profile_id = actor.id
+            AND leader.branch_id = NEW.branch_id
+            AND leader.membership_role = 'leader'
+            AND leader.revoked_at IS NULL AND leader.starts_at <= NEW.created_at
+            AND (leader.ends_at IS NULL OR leader.ends_at > NEW.created_at)
+            AND (
+              ca.team_id = leader.team_id
+              OR EXISTS (
+                SELECT 1
+                FROM followup_task ft
+                JOIN staff_profile task_assignee ON task_assignee.auth_user_id = ft.assignee_user_id
+                  AND task_assignee.account_status = 'active'
+                  AND task_assignee.deactivated_at IS NULL
+                JOIN staff_team_membership member ON member.staff_profile_id = task_assignee.id
+                  AND member.team_id = leader.team_id AND member.branch_id = ft.branch_id
+                JOIN team member_team ON member_team.id = member.team_id
+                  AND member_team.branch_id = member.branch_id AND member_team.is_active = 1
+                WHERE ft.contact_id = NEW.contact_id AND ft.branch_id = NEW.branch_id
+                  AND ft.status IN ('open','in_progress')
+                  AND member.revoked_at IS NULL AND member.starts_at <= NEW.created_at
+                  AND (member.ends_at IS NULL OR member.ends_at > NEW.created_at)
+              )
+            )
         ))
       )
   ) THEN RAISE(ABORT, 'CONTACT_FOLLOWUP_REPORT_AUTHOR_NOT_AUTHORIZED') END;
