@@ -75,6 +75,15 @@ test("contact follow-up reports atomically notify only currently authorised bran
   assert.match(producer, /delivery\.value\.status === 404 \|\| delivery\.value\.status === 410/);
   assert.match(producer, /idempotent_replay: true/);
   assert.match(producer, /CONTACT_FOLLOWUP_REPORT_WRITE_FAILED/);
-  assert.doesNotMatch(producer, /payload\.report_body.*staff_notification/s);
+  const notificationInsertStart = producer.indexOf("INSERT OR IGNORE INTO staff_notification");
+  const notificationInsertEnd = producer.indexOf(").bind(", notificationInsertStart);
+  assert.ok(notificationInsertStart >= 0 && notificationInsertEnd > notificationInsertStart);
+  const notificationInsert = producer.slice(notificationInsertStart, notificationInsertEnd);
+  assert.doesNotMatch(notificationInsert, /report_body|payload/);
+  const pushPayloadStart = producer.indexOf("const pushPayload = {");
+  const pushPayloadEnd = producer.indexOf("};", pushPayloadStart);
+  assert.ok(pushPayloadStart >= 0 && pushPayloadEnd > pushPayloadStart);
+  const pushPayload = producer.slice(pushPayloadStart, pushPayloadEnd);
+  assert.doesNotMatch(pushPayload, /report_body|payload|contactId/);
   assert.match(producer, /A follow-up report is ready for review by staff with access/);
 });
