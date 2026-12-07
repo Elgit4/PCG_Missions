@@ -1693,17 +1693,14 @@ if (reminderContactAssignment.status !== 201) {
   throw new Error("Admin/Pastor could not explicitly assign the contact to the follow-up volunteer.");
 }
 await new Promise((resolve) => setTimeout(resolve, 1100));
-const reminderReassignment = await api(
-  adminCookie,
-  "/api/v1/followup/tasks/" + scheduledReminderTaskId + "/assign",
-  "POST",
-  {
-    assignee_profile_id: followupVolunteer.profileId,
-    reason: "Synthetic acceptance verifies due reminders follow the current assignee.",
-  },
-);
-if (reminderReassignment.status !== 200) {
-  throw new Error("Admin/Pastor could not reassign the scheduled reminder fixture: " + reminderReassignment.status + " " + JSON.stringify(reminderReassignment.payload));
+const reminderTaskAfterContactHandoff = (await d1(
+  "SELECT assignee_user_id, team_id, status FROM followup_task WHERE id=? AND branch_id=?",
+  [scheduledReminderTaskId, branchId],
+))[0];
+if (reminderTaskAfterContactHandoff?.assignee_user_id !== followupVolunteer.userId ||
+    reminderTaskAfterContactHandoff?.team_id !== null ||
+    reminderTaskAfterContactHandoff?.status !== "open") {
+  throw new Error("Contact handoff did not transfer the active reminder task to the new volunteer owner.");
 }
 const scheduledReminderAfterReassignment = await processDueFollowupReminders(
   { DB: scheduledReminderDb },
@@ -1711,7 +1708,7 @@ const scheduledReminderAfterReassignment = await processDueFollowupReminders(
 );
 if (scheduledReminderAfterReassignment.due_tasks_found !== 1 ||
     scheduledReminderAfterReassignment.notifications_created !== 1) {
-  throw new Error("Reassigning a due task did not create one reminder for the new assignee: " + JSON.stringify(scheduledReminderAfterReassignment));
+  throw new Error("Transferred task did not produce exactly one scheduled reminder for its new assignee: " + JSON.stringify(scheduledReminderAfterReassignment));
 }
 
 const reminderControlContactCapture = await api(workerCookie, "/api/v1/contacts", "POST", {
