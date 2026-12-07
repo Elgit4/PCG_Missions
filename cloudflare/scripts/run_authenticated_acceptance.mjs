@@ -708,6 +708,85 @@ if (followupCreate.status !== 201) throw new Error("Assigned Field Worker follow
 const followupTaskId = followupCreate.payload?.data?.id;
 if (!followupTaskId) throw new Error("Follow-up creation response did not include a task id");
 
+// A Field Worker may report only on a contact with an explicit current assignment.
+// Branch-level readers (Admin/Pastor and Coordinator) receive generic inbox alerts;
+// unrelated assigned/team users and the report author do not.
+const followupReportKey = "qa-contact-followup-report-" + runId;
+const followupReportInput = {
+  interaction_type: "call",
+  outcome_code: "follow_up_required",
+  report_body: "Spoke with the visitor. They asked for a call next week to discuss the next visit.",
+  next_action_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+  next_action_note: "Call next week and agree a suitable visit time.",
+};
+const followupReportCreate = await api(
+  workerCookie,
+  "/api/v1/contacts/" + contactId + "/followup-reports",
+  "POST",
+  followupReportInput,
+  followupReportKey,
+);
+const followupReportId = followupReportCreate.payload?.data?.id;
+if (followupReportCreate.status !== 201 || !followupReportId ||
+    followupReportCreate.payload?.data?.author_name !== "PCG QA worker") {
+  throw new Error("Assigned Field Worker could not submit an append-only contact follow-up report: " +
+    followupReportCreate.status + " " + JSON.stringify(followupReportCreate.payload));
+}
+const followupReportRead = await api(workerCookie, "/api/v1/contacts/" + contactId + "/followup-reports");
+const adminFollowupReportRead = await api(adminCookie, "/api/v1/contacts/" + contactId + "/followup-reports");
+const coordinatorFollowupReportRead = await api(reviewerCookie, "/api/v1/contacts/" + contactId + "/followup-reports");
+const volunteerFollowupReportRead = await api(followupVolunteerCookie, "/api/v1/contacts/" + contactId + "/followup-reports");
+const teamLeaderFollowupReportRead = await api(teamLeaderCookie, "/api/v1/contacts/" + contactId + "/followup-reports");
+const prayerFollowupReportRead = await api(prayerIntercessorCookie, "/api/v1/contacts/" + contactId + "/followup-reports");
+const unassignedFollowupReportCreate = await api(
+  unassignedCookie,
+  "/api/v1/contacts/" + contactId + "/followup-reports",
+  "POST",
+  { ...followupReportInput, report_body: "An unrelated Field Worker must not submit this report." },
+  "qa-unassigned-report-" + runId,
+);
+const followupReportReplay = await api(
+  workerCookie,
+  "/api/v1/contacts/" + contactId + "/followup-reports",
+  "POST",
+  followupReportInput,
+  followupReportKey,
+);
+const followupReportNotifications = await d1(
+  "SELECT recipient_user_id, category, target_type, target_id, body FROM staff_notification WHERE branch_id=? AND target_type='contact_followup_report' AND target_id=?",
+  [branchId, followupReportId],
+);
+const reportRecipients = new Set(followupReportNotifications.map((row) => row.recipient_user_id));
+if (
+  followupReportRead.status !== 200 || !followupReportRead.payload?.data?.some((report) => report.id === followupReportId) ||
+  adminFollowupReportRead.status !== 200 || !adminFollowupReportRead.payload?.data?.some((report) => report.id === followupReportId) ||
+  coordinatorFollowupReportRead.status !== 200 || !coordinatorFollowupReportRead.payload?.data?.some((report) => report.id === followupReportId) ||
+  ![403, 404].includes(volunteerFollowupReportRead.status) ||
+  ![403, 404].includes(teamLeaderFollowupReportRead.status) ||
+  prayerFollowupReportRead.status !== 403 ||
+  ![403, 404].includes(unassignedFollowupReportCreate.status) ||
+  followupReportReplay.status !== 200 || followupReportReplay.payload?.idempotent_replay !== true ||
+  reportRecipients.size !== 2 || !reportRecipients.has(admin.userId) || !reportRecipients.has(reviewer.userId) ||
+  reportRecipients.has(worker.userId) || reportRecipients.has(followupVolunteer.userId) ||
+  reportRecipients.has(teamLeader.userId) || reportRecipients.has(prayerIntercessor.userId) ||
+  followupReportNotifications.some((row) =>
+    row.category !== "contact_report_submitted" ||
+    row.target_type !== "contact_followup_report" ||
+    row.body.includes(followupReportInput.report_body) ||
+    row.body.includes("Synthetic")
+  )
+) {
+  throw new Error("Contact follow-up report permissions, idempotency or recipient-scoped notifications failed.");
+}
+const reportCounts = await d1(
+  "SELECT COUNT(*) AS reports, COUNT(DISTINCT idempotency_key) AS unique_keys FROM contact_followup_report WHERE contact_id=? AND branch_id=?",
+  [contactId, branchId],
+);
+if (Number(reportCounts[0]?.reports) !== 1 || Number(reportCounts[0]?.unique_keys) !== 1) {
+  throw new Error("Contact follow-up report idempotency created duplicate records.");
+}
+console.log("CONTACT_FOLLOWUP_REPORT_AND_SCOPED_NOTIFICATION_ACCEPTANCE_PASSED");
+
 const initialReminderDueAt = new Date(Date.now() - 60_000).toISOString();
 const scheduledReminderTaskCreate = await api(workerCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: contactId,
