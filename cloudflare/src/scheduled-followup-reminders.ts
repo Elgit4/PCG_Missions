@@ -206,6 +206,8 @@ export async function processDueFollowupReminders(
       now,
       now,
       now,
+      now,
+      now,
     );
   });
 
