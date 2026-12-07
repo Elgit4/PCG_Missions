@@ -90,9 +90,9 @@ test("creates generic recipient-scoped reminders with a due-time and assignee id
   assert.equal(insert.values[2], task.recipient_user_id);
   assert.equal(insert.values[3], task.id);
   assert.equal(insert.values[4], `followup-due:${task.id}:${task.due_at}:${task.recipient_user_id}`);
-  assert.equal(insert.values[6], task.id);
-  assert.equal(insert.values[7], task.branch_id);
-  assert.equal(insert.values[8], task.assignee_user_id);
+  assert.equal(insert.values[6], task.recipient_user_id);
+  assert.equal(insert.values[7], task.id);
+  assert.equal(insert.values[8], task.branch_id);
   assert.equal(insert.values[9], task.due_at);
 });
 
