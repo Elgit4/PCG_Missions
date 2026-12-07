@@ -2888,26 +2888,27 @@ async function createContactFollowUpReport(
   // the actual write boundary, closing the authorization time-of-check gap.
   const insertStatement = env.DB.prepare(`
     INSERT INTO contact_followup_report
-      (id, contact_id, branch_id, author_user_id, interaction_type, outcome_code,
-       report_body, next_action, next_action_at, created_at)
-    SELECT ?, c.id, c.branch_id, ?, ?, ?, ?, ?, ?, ?
+      (id, contact_id, branch_id, assignment_id, author_user_id, interaction_type, outcome_code,
+       report_body, next_action, next_action_at, idempotency_key, created_at)
+    SELECT ?, c.id, c.branch_id, ?, ?, ?, ?, ?, ?, ?, ?, ?
     FROM contact c
     WHERE c.id = ? AND c.branch_id = ? AND c.contact_status <> 'merged'
       AND (${predicate.sql})
   `).bind(
-    reportId, access.staff.userId, interactionType, outcome, reportBody,
-    nextAction, nextActionAt, now, contactId, access.activeBranch.branchId, ...predicate.values,
+    reportId, currentAssignment.id, access.staff.userId, interactionType, outcome, reportBody,
+    nextAction, nextActionAt, idempotencyKey, now, contactId, access.activeBranch.branchId,
+    ...predicate.values,
   );
   const notificationStatements = visibleRecipients.map((recipient) => env.DB.prepare(`
     INSERT OR IGNORE INTO staff_notification
       (id, branch_id, recipient_user_id, category, title, body,
        target_type, target_id, idempotency_key, created_at)
-    VALUES (?, ?, ?, 'system', 'New follow-up report',
-      'A staff member submitted a follow-up update for a contact you are permitted to access. Open Contacts to review it.',
-      NULL, NULL, ?, ?)
+    VALUES (?, ?, ?, 'contact_report_submitted', 'New follow-up report',
+      'A follow-up report is available in a contact you are permitted to access. Open PCG Missions to review it.',
+      'contact_followup_report', ?, ?, ?)
   `).bind(
     crypto.randomUUID(), access.activeBranch.branchId, recipient.userId,
-    `contact-followup-report:${reportId}:${recipient.userId}`, now,
+    reportId, `contact-followup-report:${reportId}:${recipient.userId}`, now,
   ));
   let batchResults: Array<{ success: boolean; meta?: { changes?: number } }>;
   try {
