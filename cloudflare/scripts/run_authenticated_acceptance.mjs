@@ -899,9 +899,16 @@ const teamMemberReportAttempt = await api(
 if (![403, 404].includes(teamMemberRead.status) || ![403, 404].includes(teamMemberReportAttempt.status)) {
   throw new Error("Ordinary team membership incorrectly granted access to team-assigned contact reports.");
 }
+const teamReportNotificationKeys = [
+  admin, reviewer, teamLeader, followupVolunteer, worker, otherBranchAdmin, prayerIntercessor,
+].map((recipient) =>
+  "contact-followup-report:" + teamLeaderReport.payload.data.id + ":" + recipient.userId
+);
 const teamReportRows = await d1(
-  "SELECT branch_id,recipient_user_id,body,target_type,target_id,idempotency_key FROM staff_notification WHERE idempotency_key LIKE ?",
-  ["contact-followup-report:" + teamLeaderReport.payload.data.id + ":%"],
+  "SELECT branch_id,recipient_user_id,body,target_type,target_id,idempotency_key " +
+    "FROM staff_notification WHERE idempotency_key IN (" +
+    teamReportNotificationKeys.map(() => "?").join(",") + ")",
+  teamReportNotificationKeys,
 );
 if (!teamReportRows.some((row) => row.recipient_user_id === admin.userId) ||
     !teamReportRows.some((row) => row.recipient_user_id === reviewer.userId) ||
