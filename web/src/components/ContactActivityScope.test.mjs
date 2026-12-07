@@ -71,7 +71,8 @@ describe("assigned-contact follow-up reports", () => {
     expect(worker).toContain("request.headers.get(\"Idempotency-Key\")");
     expect(worker).toContain("currentAssignment.id");
     expect(worker).toContain("'contact_report_submitted'");
-    expect(worker).toContain("'contact_followup_report'");
+    expect(worker).toContain("'contact'");
+    expect(worker).toContain("currentScopeSql");
   });
 
   it("provides a report form and a typed API path in the contact record", () => {
@@ -98,8 +99,10 @@ describe("assigned-contact follow-up reports", () => {
 
   it("shows newly received notifications as pop-ups and supports opt-in native device push", () => {
     expect(notifications).toContain("const freshAlert = notifications.find");
-    expect(notifications).toContain('item.title === "New follow-up report"');
-    expect(notifications).toContain('item.target_type === "contact_followup_report"');
+    expect(notifications).toContain('item.category === "contact_report_submitted"');
+    expect(notifications).toContain('item.target_type === "contact"');
+    expect(notifications).toContain("onOpenContacts(item.target_id)");
+    expect(workspace).toContain("api.getContact(branchId, contactId)");
     expect(notifications).toContain("Notification.requestPermission()");
     expect(notifications).toContain("registration.pushManager.subscribe");
     expect(serviceWorker).toContain('self.addEventListener("push"');
