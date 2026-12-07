@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { hash } from "bcryptjs";
 import { processDueFollowupReminders } from "../src/scheduled-followup-reminders.ts";
 import { runDirectAttendanceAcceptance } from "./event-attendance-acceptance.mjs";
@@ -7,6 +8,9 @@ import { runDirectAttendanceAcceptance } from "./event-attendance-acceptance.mjs
 const databaseId = process.env.DB_ID;
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+const localD1Mode = process.env.PCG_D1_MODE === "local";
+const databaseName = process.env.DB_NAME || "pcg-missions-local-acceptance";
+const localPersistTo = process.env.PCG_D1_PERSIST_TO || ".wrangler/acceptance-state";
 const workerUrl = (process.env.WORKER_URL || "http://127.0.0.1:8787").replace(/\/$/, "");
 const origin = "http://localhost:8787";
 const runId = process.env.GITHUB_RUN_ID || "local";
@@ -38,8 +42,11 @@ const fetchWithTimeout = async (url, init = {}) => {
   }
 };
 
-if (!databaseId || !accountId || !apiToken) {
+if (!localD1Mode && (!databaseId || !accountId || !apiToken)) {
   throw new Error("Missing Cloudflare D1 acceptance credentials");
+}
+if (localD1Mode && !databaseName) {
+  throw new Error("Missing local D1 acceptance database name");
 }
 
 function sqlLiteral(value) {
@@ -60,6 +67,56 @@ function bindSql(sql, params) {
 }
 
 async function d1(sql, params = []) {
+  const statement = bindSql(sql, params);
+  if (localD1Mode) {
+    let output;
+    try {
+      output = execFileSync(
+        "npx",
+        [
+          "wrangler",
+          "d1",
+          "execute",
+          databaseName,
+          "--local",
+          "--json",
+          "--yes",
+          "--persist-to",
+          localPersistTo,
+          "--config",
+          "wrangler.restore-rehearsal.toml",
+          "--command",
+          statement,
+        ],
+        {
+          encoding: "utf8",
+          maxBuffer: 16 * 1024 * 1024,
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+    } catch (error) {
+      const details = [
+        error?.stderr?.toString?.(),
+        error?.stdout?.toString?.(),
+        error instanceof Error ? error.message : "Unknown error",
+      ].filter(Boolean).join("\\n").slice(0, 1200);
+      throw new Error(`Local D1 acceptance query failed: ${details}`);
+    }
+
+    let payload;
+    try {
+      payload = JSON.parse(output);
+    } catch {
+      throw new Error("Local D1 acceptance query returned invalid JSON.");
+    }
+    const statements = Array.isArray(payload) ? payload : [payload];
+    const failed = statements.find((item) => item?.success === false);
+    if (failed) {
+      throw new Error(`Local D1 acceptance query failed: ${JSON.stringify(failed).slice(0, 600)}`);
+    }
+    return statements.flatMap((item) => Array.isArray(item?.results) ? item.results : []);
+  }
+
   const response = await fetchWithTimeout(
     `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`,
     {
@@ -68,7 +125,7 @@ async function d1(sql, params = []) {
         Authorization: `Bearer ${apiToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ sql: bindSql(sql, params) }),
+      body: JSON.stringify({ sql: statement }),
     },
   );
   const payload = await response.json().catch(() => null);
@@ -1989,4 +2046,6 @@ if (failed.length) throw new Error(`Authenticated API acceptance failed: ${faile
 
 console.log("AUTHENTICATED_API_ACCEPTANCE_PASSED");
 console.log(JSON.stringify(checks));
-console.log("Synthetic QA identities and records remain only in the temporary D1 database and will be removed by the workflow's Time Travel restore.");
+console.log(localD1Mode
+  ? "Synthetic QA identities and records are held in this CI run's isolated local D1 database."
+  : "Synthetic QA identities and records remain only in the temporary D1 database and will be removed by the workflow's Time Travel restore.");
