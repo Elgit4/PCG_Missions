@@ -44,13 +44,13 @@ test("does not write when there are no due assigned follow-up tasks", async () =
   assert.equal(DB.batches, 0);
   assert.equal(DB.prepared.length, 1);
   assert.match(DB.prepared[0].sql, /WITH task_recipients AS/);
-  assert.match(DB.prepared[0].sql, /ft\\.assignee_user_id AS recipient_user_id/);
+  assert.match(DB.prepared[0].sql, /ft\.assignee_user_id AS recipient_user_id/);
   assert.match(DB.prepared[0].sql, /staff_team_membership/);
-  assert.match(DB.prepared[0].sql, /assigned_team\\.is_active = 1/);
-  assert.match(DB.prepared[0].sql, /ft\\.status IN \\('open', 'in_progress'\\)/);
-  assert.match(DB.prepared[0].sql, /datetime\\(ft\\.due_at\\) <= datetime\\(\\?\\)/);
-  assert.match(DB.prepared[0].sql, /recipient\\.account_status = 'active'/);
-  assert.match(DB.prepared[0].sql, /a\\.revoked_at IS NULL/);
+  assert.match(DB.prepared[0].sql, /assigned_team\.is_active = 1/);
+  assert.match(DB.prepared[0].sql, /ft\.status IN \('open', 'in_progress'\)/);
+  assert.match(DB.prepared[0].sql, /datetime\(ft\.due_at\) <= datetime\(\?\)/);
+  assert.match(DB.prepared[0].sql, /recipient\.account_status = 'active'/);
+  assert.match(DB.prepared[0].sql, /a\.revoked_at IS NULL/);
   assert.doesNotMatch(DB.prepared[0].sql, /contact_assignment/);
   assert.match(DB.prepared[0].sql, /NOT EXISTS/);
   assert.deepEqual(DB.prepared[0].values, [
