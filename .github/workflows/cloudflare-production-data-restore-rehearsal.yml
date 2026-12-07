@@ -243,12 +243,12 @@ jobs:
           const visit=v=>{if(Array.isArray(v))return v.forEach(visit);if(!v||typeof v!=="object")return;if(Object.hasOwn(v,"schema_version"))rows.push(v);Object.values(v).forEach(visit)};
           visit(p);
           const row=rows[0];
-          if(!row||Number(row.schema_version)!==53||row.environment!=="production"||
-             Number(row.migration_count)!==53||Number(row.first_migration_id)!==1||
-             Number(row.latest_migration_id)!==53||Number(row.migration_id_sum)!==1431) {
-            throw new Error("The migrated production-data clone did not reach the exact schema-53 migration ledger.");
+          if(!row||Number(row.schema_version)!==54||row.environment!=="production"||
+             Number(row.migration_count)!==54||Number(row.first_migration_id)!==1||
+             Number(row.latest_migration_id)!==54||Number(row.migration_id_sum)!==1485) {
+            throw new Error("The migrated production-data clone did not reach the exact schema-54 migration ledger.");
           }
-          console.log("Production-data clone migrated from the live production schema to schema 53 with a consistent 53-entry ledger.");
+          console.log("Production-data clone migrated from the live production schema to schema 54 with a consistent 53-entry ledger.");
           NODE
 
       - name: Preflight owner-directed deletion on the migrated production-data clone
@@ -466,8 +466,8 @@ jobs:
           const src=JSON.parse(fs.readFileSync("/tmp/pcg-production-source-manifest.normalized.json","utf8"));
           const p=JSON.parse(fs.readFileSync("/tmp/pcg-production-clone-after-restore.json","utf8"));
           const r=p?.[0]?.results?.[0];
-          if(!r||Number(r.schema_version)!==53||r.environment!==src.environment||
-             Number(r.migration_count)!==53||Number(r.probe_tables)!==0||
+          if(!r||Number(r.schema_version)!==54||r.environment!==src.environment||
+             Number(r.migration_count)!==54||Number(r.probe_tables)!==0||
              Number(r.staff_profiles)!==Number(src.staff_profiles)||Number(r.contacts)!==Number(src.contacts)||
              Number(r.followup_tasks)!==Number(src.followup_tasks)||Number(r.events)!==Number(src.events)||
              Number(r.reports)!==Number(src.ministry_reports)||Number(r.prayer_requests)!==Number(src.prayer_requests)) {
