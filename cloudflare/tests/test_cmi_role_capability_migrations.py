@@ -1549,9 +1549,9 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.db.execute(
             """INSERT INTO staff_role_assignment
                (id,staff_profile_id,role_id,branch_id,assigned_by,starts_at,reason,created_at)
-               SELECT 'report-staff-role','staff-1',r.id,'branch-1','staff-1',?,
-                      'Report test administrator role','?'
-               FROM role r WHERE r.code='admin_pastor'""".replace(",'?'", ",?"),
+               VALUES ('report-staff-role','staff-1',
+                       (SELECT id FROM role WHERE code='admin_pastor'),
+                       'branch-1','staff-1',?,'Report test administrator role',?)""",
             (started, started),
         )
         self.db.execute(
