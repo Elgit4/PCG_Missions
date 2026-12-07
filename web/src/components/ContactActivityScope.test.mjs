@@ -80,7 +80,7 @@ describe("assigned-contact follow-up reports", () => {
     expect(contactDetail).toContain("createFollowUpReport");
     expect(contactDetail).toContain("contact.can_write_followup_report");
     expect(contactDetail).toContain("followUpReportRequest");
-    expect(contactDetail).toContain("idempotencyKey");
+    expect(contactDetail).toContain("followUpReportRequest.current.id");
     expect(apiClient).toContain("listContactFollowUpReports");
     expect(apiClient).toContain("createContactFollowUpReport");
     expect(apiClient).toContain("/reports");
