@@ -2758,11 +2758,65 @@ async function createContactFollowUpReport(
     return json(400, { ok: false, error: { code: "INVALID_FOLLOWUP_REPORT_DETAILS" } }, requestId, origin);
   }
 
+  const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() ?? "";
+  if (!/^[A-Za-z0-9:_-]{8,240}$/.test(idempotencyKey)) {
+    return json(400, { ok: false, error: { code: "IDEMPOTENCY_KEY_REQUIRED" } }, requestId, origin);
+  }
+
   const now = new Date().toISOString();
+  const existing = await env.DB.prepare(
+    "SELECT r.id, r.contact_id, r.author_user_id, r.interaction_type, r.outcome_code, " +
+    "r.report_body, r.next_action, r.next_action_at, r.created_at, author.full_name AS author_name " +
+    "FROM contact_followup_report r JOIN staff_profile author ON author.auth_user_id=r.author_user_id " +
+    "WHERE r.idempotency_key=? LIMIT 1"
+  ).bind(idempotencyKey).first<{
+    id: string; contact_id: string; author_user_id: string; interaction_type: string;
+    outcome_code: string; report_body: string; next_action: string | null;
+    next_action_at: string | null; created_at: string; author_name: string;
+  }>();
+  if (existing) {
+    const sameRequest = existing.contact_id === contactId &&
+      existing.author_user_id === access.staff.userId &&
+      existing.interaction_type === interactionType &&
+      existing.outcome_code === outcome &&
+      existing.report_body === reportBody &&
+      existing.next_action === nextAction &&
+      existing.next_action_at === nextActionAt;
+    if (!sameRequest) {
+      return json(409, { ok: false, error: { code: "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD" } }, requestId, origin);
+    }
+    return json(200, { ok: true, data: { ...existing, authored_by_me: 1 }, idempotent_replay: true }, requestId, origin);
+  }
+
   const assigned = await isCurrentContactAssignee(
     env, contactId, access.activeBranch.branchId, access.staff.userId, access.staff.profileId, now,
   );
   if (!assigned) {
+    return json(403, { ok: false, error: { code: "CONTACT_NOT_CURRENTLY_ASSIGNED_TO_YOU" } }, requestId, origin);
+  }
+
+  const currentAssignment = await env.DB.prepare(
+    "SELECT ca.id FROM contact_assignment ca " +
+    "WHERE ca.contact_id=? AND ca.branch_id=? " +
+    "AND ca.starts_at<=? AND (ca.ends_at IS NULL OR ca.ends_at>?) " +
+    "AND ca.reason<>'Auto-assigned to the capturing staff member' " +
+    "AND NOT EXISTS (SELECT 1 FROM contact_assignment_audit caa " +
+    "  WHERE caa.assignment_id=ca.id AND caa.action='assigned' " +
+    "  AND caa.reason='Auto-assigned to the capturing staff member') " +
+    "AND (ca.assignee_user_id=? OR (ca.team_id=? AND EXISTS (" +
+    "  SELECT 1 FROM staff_team_membership leader " +
+    "  JOIN team active_team ON active_team.id=leader.team_id " +
+    "    AND active_team.branch_id=leader.branch_id AND active_team.is_active=1 " +
+    "  WHERE leader.staff_profile_id=? AND leader.team_id=ca.team_id " +
+    "    AND leader.branch_id=ca.branch_id AND leader.membership_role='leader' " +
+    "    AND leader.revoked_at IS NULL AND leader.starts_at<=? " +
+    "    AND (leader.ends_at IS NULL OR leader.ends_at>?)" +
+    "))) ORDER BY ca.starts_at DESC,ca.id DESC LIMIT 1"
+  ).bind(
+    contactId, access.activeBranch.branchId, now, now,
+    access.staff.userId, resource.teamId ?? "", access.staff.profileId, now, now,
+  ).first<{ id: string }>();
+  if (!currentAssignment) {
     return json(403, { ok: false, error: { code: "CONTACT_NOT_CURRENTLY_ASSIGNED_TO_YOU" } }, requestId, origin);
   }
 
