@@ -359,6 +359,7 @@ export interface ContactRecord {
   identity_redacted?: boolean;
   current_assignment?: ContactCurrentAssignment | null;
   current_followup_assignment?: ContactCurrentFollowUpAssignment | null;
+  can_write_followup_report?: boolean;
   created_at?: string;
   updated_at?: string;
 }
