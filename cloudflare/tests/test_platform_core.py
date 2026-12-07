@@ -1224,9 +1224,10 @@ class AuthorizationQueryTests(unittest.TestCase):
         )
 
     def test_previous_followup_assignee_loses_task_access_after_contact_handoff(self):
+        handoff_at = "2026-01-15T12:00:01.000Z"
         self.db.execute(
             "UPDATE contact_assignment SET ends_at = ?, ended_by = ? WHERE id = 'authz-followup-contact-assignment'",
-            ("2026-01-15T11:59:00.000Z", "authz-user-admin"),
+            (handoff_at, "authz-user-admin"),
         )
         self.db.execute(
             """INSERT INTO contact_assignment
@@ -1234,8 +1235,11 @@ class AuthorizationQueryTests(unittest.TestCase):
                VALUES ('authz-followup-handoff', 'authz-followup-contact', 'authz-branch',
                        'authz-user-field', 'authz-user-admin', ?,
                        'Supervisor transferred the contact to the Field Worker', ?)""",
-            (self.NOW, self.NOW),
+            (handoff_at, handoff_at),
         )
+        # Observe the state after the new assignment's effective timestamp. The
+        # task still points to the old user here to assert a fail-closed boundary.
+        self.NOW = "2026-01-15T12:00:02.000Z"
         self.assertIsNone(
             self.query_and_bind("followup", "contacts.contact_details.read", "followup_task", "authz-followup-task"),
             "the previous task assignee must lose access after the contact owner changes",

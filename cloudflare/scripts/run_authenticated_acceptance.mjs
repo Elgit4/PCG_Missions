@@ -920,12 +920,29 @@ const transferredReminderTask = (await d1(
   "SELECT assignee_user_id, team_id, status FROM followup_task WHERE id=? AND branch_id=?",
   [scheduledReminderTaskId, branchId],
 ))[0];
+const handoffEvent = (await d1(
+  "SELECT actor_user_id, event_type, details FROM followup_task_event WHERE task_id=? AND event_type='reassigned' ORDER BY created_at DESC LIMIT 1",
+  [scheduledReminderTaskId],
+))[0];
+const handoffNotification = (await d1(
+  "SELECT recipient_user_id, category, target_type, target_id, idempotency_key FROM staff_notification WHERE branch_id=? AND recipient_user_id=? AND category='followup_assigned' AND target_type='followup_task' AND target_id=? AND idempotency_key LIKE 'contact-assignment:%' LIMIT 1",
+  [branchId, followupVolunteer.userId, scheduledReminderTaskId],
+))[0];
+let handoffDetails = null;
+try { handoffDetails = handoffEvent ? JSON.parse(handoffEvent.details) : null; } catch { handoffDetails = null; }
 if (volunteerTasksAfterContactHandoff.status !== 200 ||
     !volunteerTasksAfterContactHandoff.payload?.data?.some((task) => task.id === scheduledReminderTaskId) ||
     transferredReminderTask?.assignee_user_id !== followupVolunteer.userId ||
     transferredReminderTask?.team_id !== null ||
-    transferredReminderTask?.status !== "open") {
-  throw new Error("Active follow-up work was not transferred to the new contact owner.");
+    transferredReminderTask?.status !== "open" ||
+    handoffEvent?.actor_user_id !== teamLeader.userId ||
+    handoffEvent?.event_type !== "reassigned" ||
+    handoffDetails?.previous_assignee_user_id !== worker.userId ||
+    handoffDetails?.assignee_profile_id !== followupVolunteer.profileId ||
+    handoffDetails?.source !== "contact_assignment_handoff" ||
+    handoffNotification?.recipient_user_id !== followupVolunteer.userId ||
+    handoffNotification?.target_id !== scheduledReminderTaskId) {
+  throw new Error("Active follow-up work, its audit event, or its recipient notification was not transferred with the contact owner.");
 }
 const prayerContactBoundary = await api(prayerIntercessorCookie, "/api/v1/contacts?limit=50&offset=0");
 if (prayerContactBoundary.status !== 403) {
