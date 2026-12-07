@@ -2691,7 +2691,7 @@ async function listContactAssignmentHistory(
   ).all<{
     id: string;
     assignment_id: string;
-    action: "assigned" | "ended";
+    action: "assigned" | "ended" | "ended_early";
     reason: string;
     created_at: string;
     actor_name: string | null;
