@@ -8,7 +8,7 @@ interface Props {
   api: CmiApiClient;
   branchId: string;
   onNavigate: (target: Target) => void;
-  onOpenContacts: () => void;
+  onOpenContacts: (contactId?: string) => void;
   onSessionExpired: () => void;
 }
 function relativeTime(value: string) {
@@ -240,7 +240,9 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
       if (activeBranchId.current === branchId) setSavingId(null);
     }
     setOpen(false);
-    if (item.target_type === "contact_followup_report") onOpenContacts();
+    if (item.category === "contact_report_submitted" && item.target_type === "contact" && item.target_id) {
+      onOpenContacts(item.target_id);
+    } else if (item.target_type === "contact_followup_report") onOpenContacts();
     else if (item.target_type) onNavigate(item.target_type);
     else if (item.title === "New contact added" || item.title === "New follow-up report") onOpenContacts();
   };
