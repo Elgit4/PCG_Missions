@@ -1575,6 +1575,16 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.db.execute(
             "UPDATE data_migration_control SET is_active=0 WHERE import_key='supabase_core_identity'"
         )
+        self.db.execute(
+            'INSERT INTO "user" (id,name,email,emailVerified,image,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?)',
+            ("user-team-leader", "Team Leader", "team-leader-report@example.test", 1, None, 1, 1),
+        )
+        self.db.execute(
+            """INSERT INTO staff_profile
+               (id,auth_user_id,full_name,account_status,created_at,updated_at)
+               VALUES ('staff-team-leader','user-team-leader','Team Leader','active',?,?)""",
+            (started, started),
+        )
         team_leader_role_id = self.db.execute(
             "SELECT id FROM role WHERE code='team_leader'"
         ).fetchone()[0]
@@ -1584,7 +1594,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.db.execute(
             """INSERT INTO staff_role_assignment
                (id,staff_profile_id,role_id,branch_id,assigned_by,starts_at,ends_at,revoked_at,reason,created_at)
-               VALUES ('report-team-leader-role','staff-1',?,'branch-1','staff-1',?,NULL,NULL,
+               VALUES ('report-team-leader-role','staff-team-leader',?,'branch-1','staff-1',?,NULL,NULL,
                        'Controlled team-leader migration test',?)""",
             (team_leader_role_id, started, started),
         )
@@ -1637,7 +1647,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             """INSERT INTO staff_team_membership
                (id,staff_profile_id,team_id,branch_id,membership_role,starts_at,
                 ends_at,revoked_at,created_by,created_at)
-               VALUES ('report-team-membership','staff-1','team-1','branch-1',
+               VALUES ('report-team-membership','staff-team-leader','team-1','branch-1',
                        'leader',?,NULL,NULL,'staff-1',?)""",
             (started, started),
         )
@@ -1653,7 +1663,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             """INSERT INTO contact_followup_report
                (id,contact_id,branch_id,author_user_id,interaction_type,outcome_code,
                 report_body,next_action,next_action_at,created_at)
-               VALUES ('report-team-1','report-team-contact','branch-1','user-1',
+               VALUES ('report-team-1','report-team-contact','branch-1','user-team-leader',
                        'visit','visit_completed',
                        'Visited with the assigned team and recorded the result.',
                        NULL,NULL,?)""",
