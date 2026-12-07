@@ -235,7 +235,7 @@ export interface StaffNotificationRecord {
   title: string;
   body: string;
   // Historical ministry_report targets remain representable but resolve to no staff page.
-  target_type: "followup_task" | "event" | "ministry_report" | "contact_followup_report" | null;
+  target_type: "followup_task" | "event" | "ministry_report" | "contact" | "contact_followup_report" | null;
   target_id: string | null;
   created_at: string;
   read_at: string | null;
