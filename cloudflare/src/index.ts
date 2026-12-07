@@ -2771,35 +2771,12 @@ async function createContactFollowUpReport(
     access.decision.scopeMode as ContactScopeMode, "c", access.staff.userId,
     access.activeBranch.branchId, now, true,
   );
-  const insert = await env.DB.prepare(`
-    INSERT INTO contact_followup_report
-      (id, contact_id, branch_id, author_user_id, interaction_type, outcome_code,
-       report_body, next_action, next_action_at, created_at)
-    SELECT ?, c.id, c.branch_id, ?, ?, ?, ?, ?, ?, ?
-    FROM contact c
-    WHERE c.id = ? AND c.branch_id = ? AND c.contact_status <> 'merged'
-      AND (${predicate.sql})
-  `).bind(
-    reportId, access.staff.userId, interactionType, outcome, reportBody,
-    nextAction, nextActionAt, now, contactId, access.activeBranch.branchId, ...predicate.values,
-  ).run();
-  if (!insert.success || (insert.meta?.changes ?? 0) !== 1) {
-    return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND_OR_NOT_ACCESSIBLE" } }, requestId, origin);
-  }
 
-  const created = await env.DB.prepare(`
-    SELECT r.id, r.contact_id, r.interaction_type, r.outcome_code, r.report_body,
-           r.next_action, r.next_action_at, r.created_at, author.full_name AS author_name,
-           1 AS authored_by_me
-    FROM contact_followup_report r
-    JOIN staff_profile author ON author.auth_user_id = r.author_user_id
-    WHERE r.id = ? AND r.contact_id = ? AND r.branch_id = ? LIMIT 1
-  `).bind(reportId, contactId, access.activeBranch.branchId).first<Record<string, unknown>>();
-  if (!created) return json(500, { ok: false, error: { code: "CONTACT_FOLLOWUP_REPORT_READBACK_FAILED" } }, requestId, origin);
-
-  // Resolve recipients from current contact-read grants and re-check the
-  // record-level scope for each staff member. Notification payloads are generic
-  // and never contain the report, contact name, phone, email or pastoral detail.
+  // Resolve every recipient before writing. A recipient must have an active
+  // contacts.read grant and pass the current record-level contact predicate.
+  // Failure to resolve recipients aborts the submission instead of silently
+  // saving a report without its required durable inbox notifications.
+  let visibleRecipients: { userId: string; profileId: string }[] = [];
   try {
     const candidates = await env.DB.prepare(`
       SELECT DISTINCT sp.auth_user_id, sp.id AS staff_profile_id, rc.scope_mode
@@ -2823,10 +2800,9 @@ async function createContactFollowUpReport(
       existing.scopes.push(candidate.scope_mode);
       byUser.set(candidate.auth_user_id, existing);
     }
-    const visibleRecipients: { userId: string; profileId: string }[] = [];
-    await Promise.all([...byUser.entries()].map(async ([userId, candidate]) => {
+    visibleRecipients = (await Promise.all([...byUser.entries()].map(async ([userId, candidate]) => {
       const scope = bestScope(candidate.scopes);
-      if (!scope) return;
+      if (!scope) return null;
       const recipientPredicate = contactScopePredicate(scope, "c", userId, access.activeBranch.branchId, now, true);
       const visible = await env.DB.prepare(`
         SELECT 1 AS visible FROM contact c
@@ -2834,22 +2810,69 @@ async function createContactFollowUpReport(
           AND (${recipientPredicate.sql}) LIMIT 1
       `).bind(contactId, access.activeBranch.branchId, ...recipientPredicate.values)
         .first<{ visible: number }>();
-      if (visible) visibleRecipients.push({ userId, profileId: candidate.profileId });
-    }));
+      return visible ? { userId, profileId: candidate.profileId } : null;
+    }))).filter((recipient): recipient is { userId: string; profileId: string } => recipient !== null);
+  } catch {
+    console.warn("contact_followup_report_recipient_resolution_failed", {
+      request_id: requestId, branch_id: access.activeBranch.branchId,
+    });
+    return json(503, { ok: false, error: { code: "FOLLOWUP_REPORT_RECIPIENTS_UNAVAILABLE" } }, requestId, origin);
+  }
 
-    const notificationStatements = visibleRecipients.map((recipient) => env.DB.prepare(`
-      INSERT OR IGNORE INTO staff_notification
-        (id, branch_id, recipient_user_id, category, title, body,
-         target_type, target_id, idempotency_key, created_at)
-      VALUES (?, ?, ?, 'system', 'New follow-up report',
-        'A staff member submitted a follow-up update for a contact you are permitted to access. Open Contacts to review it.',
-        NULL, NULL, ?, ?)
-    `).bind(
-      crypto.randomUUID(), access.activeBranch.branchId, recipient.userId,
-      `contact-followup-report:${reportId}:${recipient.userId}`, now,
-    ));
-    if (notificationStatements.length) await env.DB.batch(notificationStatements);
+  // The report and every durable recipient notification commit in one D1
+  // batch. The schema-54 INSERT trigger independently rechecks assignment at
+  // the actual write boundary, closing the authorization time-of-check gap.
+  const insertStatement = env.DB.prepare(`
+    INSERT INTO contact_followup_report
+      (id, contact_id, branch_id, author_user_id, interaction_type, outcome_code,
+       report_body, next_action, next_action_at, created_at)
+    SELECT ?, c.id, c.branch_id, ?, ?, ?, ?, ?, ?, ?
+    FROM contact c
+    WHERE c.id = ? AND c.branch_id = ? AND c.contact_status <> 'merged'
+      AND (${predicate.sql})
+  `).bind(
+    reportId, access.staff.userId, interactionType, outcome, reportBody,
+    nextAction, nextActionAt, now, contactId, access.activeBranch.branchId, ...predicate.values,
+  );
+  const notificationStatements = visibleRecipients.map((recipient) => env.DB.prepare(`
+    INSERT OR IGNORE INTO staff_notification
+      (id, branch_id, recipient_user_id, category, title, body,
+       target_type, target_id, idempotency_key, created_at)
+    VALUES (?, ?, ?, 'system', 'New follow-up report',
+      'A staff member submitted a follow-up update for a contact you are permitted to access. Open Contacts to review it.',
+      NULL, NULL, ?, ?)
+  `).bind(
+    crypto.randomUUID(), access.activeBranch.branchId, recipient.userId,
+    `contact-followup-report:${reportId}:${recipient.userId}`, now,
+  ));
+  let batchResults: Array<{ success: boolean; meta?: { changes?: number } }>;
+  try {
+    batchResults = await env.DB.batch([insertStatement, ...notificationStatements]);
+  } catch {
+    console.warn("contact_followup_report_commit_failed", {
+      request_id: requestId, branch_id: access.activeBranch.branchId,
+    });
+    return json(409, { ok: false, error: { code: "CONTACT_FOLLOWUP_REPORT_COMMIT_FAILED" } }, requestId, origin);
+  }
+  if (batchResults.length !== notificationStatements.length + 1 ||
+      batchResults.some((result) => !result.success) ||
+      (batchResults[0]?.meta?.changes ?? 0) !== 1) {
+    return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND_OR_NOT_ACCESSIBLE" } }, requestId, origin);
+  }
 
+  const created = await env.DB.prepare(`
+    SELECT r.id, r.contact_id, r.interaction_type, r.outcome_code, r.report_body,
+           r.next_action, r.next_action_at, r.created_at, author.full_name AS author_name,
+           1 AS authored_by_me
+    FROM contact_followup_report r
+    JOIN staff_profile author ON author.auth_user_id = r.author_user_id
+    WHERE r.id = ? AND r.contact_id = ? AND r.branch_id = ? LIMIT 1
+  `).bind(reportId, contactId, access.activeBranch.branchId).first<Record<string, unknown>>();
+  if (!created) return json(500, { ok: false, error: { code: "CONTACT_FOLLOWUP_REPORT_READBACK_FAILED" } }, requestId, origin);
+
+  // Native browser/OS delivery is secondary to durable inbox rows. Only
+  // opted-in subscriptions receive push; message contents remain generic.
+  try {
     const profileIds = [...new Set(visibleRecipients.map((recipient) => recipient.profileId))];
     if (profileIds.length) {
       const placeholders = profileIds.map(() => "?").join(",");
@@ -2880,7 +2903,7 @@ async function createContactFollowUpReport(
       }
     }
   } catch {
-    console.warn("contact_followup_report_notification_failed", {
+    console.warn("contact_followup_report_web_push_failed", {
       request_id: requestId, branch_id: access.activeBranch.branchId, report_id: reportId,
     });
   }
