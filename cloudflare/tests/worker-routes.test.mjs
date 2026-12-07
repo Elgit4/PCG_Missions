@@ -538,6 +538,31 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
               role_code: roleCode, capability_code, scope_mode, sensitivity: "restricted",
             })) };
           }
+          if (this.sql.includes("FROM contact_assignment_audit audit")) {
+            return { results: [{
+              id: "assignment-audit-1",
+              assignment_id: "assignment-1",
+              action: "assigned",
+              reason: "Missions leader assigned this contact to a field worker.",
+              created_at: "2026-12-07T12:00:00.000Z",
+              actor_name: "Coordinator",
+              assignee_type: "staff",
+              assignee_name: "Assigned Worker",
+              team_name: null,
+            }] };
+          }
+          if (this.sql.includes("FROM contact_note n")) {
+            return { results: [{
+              id: "contact-note-1",
+              author_user_id: AUTH_USER_ID,
+              author_name: "Coordinator",
+              body: "Arranged a follow-up call.",
+              visibility: "branch_scope",
+              team_id: null,
+              created_at: "2026-12-07T12:01:00.000Z",
+              updated_at: "2026-12-07T12:01:00.000Z",
+            }] };
+          }
           if (this.sql.includes("FROM team t")) {
             const branchRead = this.values[1] === 1;
             return { results: branchRead ? teamRows : teamRows.filter((team) => team.id === OWN_TEAM_ID) };
@@ -559,6 +584,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
               summary: "Spoke with visitor",
               next_action_at: null,
               created_at: "2026-11-21T12:00:01.000Z",
+              actor_name: "Coordinator",
             }] };
           }
           return { results: [] };
@@ -1025,6 +1051,68 @@ test("Prayer Intercessor cannot read visitor contact interaction history", async
     fixture.calls.some((call) => call.kind === "all" && call.sql.includes("FROM contact_interaction i")),
     false,
   );
+});
+
+test("Coordinator can read contact assignment history with responsible actor and target labels", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator");
+  const response = await worker.fetch(authenticatedDirectoryRequest(
+    "/api/v1/contacts/" + CONTACT_ID + "/assignment-history",
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(payload.data[0].action, "assigned");
+  assert.equal(payload.data[0].actor_name, "Coordinator");
+  assert.equal(payload.data[0].assignee_name, "Assigned Worker");
+  assert.ok(fixture.calls.some((call) =>
+    call.kind === "all" && call.sql.includes("FROM contact_assignment_audit audit")
+  ));
+});
+
+test("Prayer Intercessor cannot read visitor contact assignment history", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("prayer_intercessor");
+  const response = await worker.fetch(authenticatedDirectoryRequest(
+    "/api/v1/contacts/" + CONTACT_ID + "/assignment-history",
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "CAPABILITY_DENIED");
+  assert.equal(fixture.calls.some((call) =>
+    call.kind === "all" && call.sql.includes("FROM contact_assignment_audit audit")
+  ), false);
+});
+
+test("Coordinator contact note and interaction history identify the recording staff member", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator");
+  const notesResponse = await worker.fetch(authenticatedDirectoryRequest(
+    "/api/v1/contacts/" + CONTACT_ID + "/notes",
+  ), fixture.env);
+  const notesPayload = await notesResponse.json();
+  const interactionsResponse = await worker.fetch(authenticatedDirectoryRequest(
+    "/api/v1/contacts/" + CONTACT_ID + "/interactions",
+  ), fixture.env);
+  const interactionsPayload = await interactionsResponse.json();
+
+  assert.equal(notesResponse.status, 200);
+  assert.equal(notesPayload.data[0].author_name, "Coordinator");
+  assert.equal(interactionsResponse.status, 200);
+  assert.equal(interactionsPayload.data[0].actor_name, "Coordinator");
 });
 
 test("Coordinator can record a scoped contact interaction through the D1 Worker", async (t) => {
