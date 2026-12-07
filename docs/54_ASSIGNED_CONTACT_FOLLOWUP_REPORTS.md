@@ -11,13 +11,13 @@ The authenticated Worker must confirm all of the following:
 - The user has an active staff profile, role assignment and `contacts.interaction.create` capability in the current branch.
 - The contact is active and belongs to the current branch.
 - The user has current access to the contact under the effective contact scope.
-- The user is currently assigned directly to the contact or is an active member of the explicitly assigned team. The legacy auto-assignment created by contact capture does not count as a follow-up assignment.
+- The user is the current direct assignee, or the active Team Leader of the team currently assigned to the contact. Ordinary team membership alone does not grant report-writing authority. The legacy auto-assignment created by contact capture does not count as a follow-up assignment.
 
 The UI uses a server-projected `can_write_followup_report` value for presentation only. The Worker independently checks the assignment before accepting every write. A user losing the assignment loses access to the contact's report history unless another current permission scope still grants access.
 
 ## Report fields and lifecycle
 
-A report records the author, contact, branch, interaction method, outcome, report narrative, optional next action and optional next-action time. The narrative is limited to 4,000 characters and must contain at least 20 characters. Reports are append-only: edits and deletes are rejected by D1 triggers. Corrections are recorded as a new report rather than rewriting the original.
+A report records the author, contact, branch, exact active assignment ID, interaction method, outcome, report narrative, optional next action and optional next-action time. The narrative is limited to 4,000 characters and must contain at least 20 characters. A unique request idempotency key prevents accidental duplicate reports after retries. D1 revalidates the exact current assignment and active author permission at insert time. Reports are append-only: edits and deletes are rejected by D1 triggers. Corrections are recorded as a new report rather than rewriting the original.
 
 Prayer requests, pastoral-care narratives, credentials and other highly sensitive details must not be stored in ordinary follow-up reports. Those belong in the separate restricted pastoral workflows.
 
@@ -29,9 +29,9 @@ Every report-list request is authorized against the current contact read capabil
 
 After a report is submitted, the Worker resolves eligible recipients from active staff profiles and active `contacts.read` capability grants in the same branch. It evaluates each candidate's actual current contact-record scope before creating a notification. The author is excluded from self-notification.
 
-Each recipient receives a separate inbox row with an idempotency key. Notification titles and bodies are generic and do not include visitor names, report text, phone numbers, email addresses or pastoral information. The notification opens the Contacts workspace; the report remains protected behind normal contact authorization.
+Each permitted recipient receives a separate inbox row with category `contact_report_submitted` and a typed `contact_followup_report` target. Recipient permissions and contact visibility are rechecked in the same D1 batch as the report. Notification titles and bodies are generic and do not include visitor names, report text, phone numbers, email addresses or pastoral information. Opening the alert takes the staff member to the Contacts workspace; the report remains protected behind normal contact authorization.
 
-Staff with device alerts enabled also receive a Web Push notification. Push subscriptions are opt-in per phone/computer. In-app notifications remain available even when push is not enabled. On iPhone/iPad, staff must install PCG Missions to the Home Screen and enable notifications for that installed app where supported. Active app sessions also surface new inbox notifications as dismissible pop-up alerts.
+Staff with device alerts enabled also receive a native Web Push notification through the service worker. Push subscriptions are opt-in per phone/computer and are stored per staff device. Push is sent only for notifications successfully committed to the inbox. In-app notifications remain available even when push is not enabled. On iPhone/iPad, staff must install PCG Missions to the Home Screen and enable notifications for that installed app where supported. Active app sessions also surface new inbox notifications as dismissible pop-up alerts.
 
 No SMS, email or WhatsApp delivery is part of this feature.
 
