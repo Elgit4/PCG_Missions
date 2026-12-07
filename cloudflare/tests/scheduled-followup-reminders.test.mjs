@@ -49,17 +49,24 @@ test("does not write when there are no due assigned follow-up tasks", async () =
   assert.match(DB.prepared[0].sql, /tm\.membership_role = 'leader'/);
   assert.match(DB.prepared[0].sql, /team_leader\.code = 'team_leader'/);
   assert.match(DB.prepared[0].sql, /team_read_grant\.scope_mode = 'team'/);
-  assert.match(DB.prepared[0].sql, /followup_read\.code = 'followup.read'/);
+  assert.match(DB.prepared[0].sql, /followup_read\.code = 'followup\.read'/);
+  assert.match(DB.prepared[0].sql, /team_update_grant\.scope_mode = team_read_grant\.scope_mode/);
+  assert.match(DB.prepared[0].sql, /followup_update\.code = 'followup\.update'/);
   assert.match(DB.prepared[0].sql, /assigned_team\.is_active = 1/);
   assert.match(DB.prepared[0].sql, /ft\.status IN \('open', 'in_progress'\)/);
   assert.match(DB.prepared[0].sql, /datetime\(ft\.due_at\) <= datetime\(\?\)/);
   assert.match(DB.prepared[0].sql, /recipient\.account_status = 'active'/);
-  assert.match(DB.prepared[0].sql, /followup_grant\.scope_mode IN \('branch', 'team', 'assigned'\)/);
-  assert.match(DB.prepared[0].sql, /followup_read\.code = 'followup\.read'/);
+  assert.match(DB.prepared[0].sql, /followup_read_grant\.scope_mode IN \('branch', 'team', 'assigned'\)/);
+  assert.match(DB.prepared[0].sql, /followup_update_grant\.scope_mode = followup_read_grant\.scope_mode/);
   assert.match(DB.prepared[0].sql, /a\.revoked_at IS NULL/);
-  assert.doesNotMatch(DB.prepared[0].sql, /contact_assignment/);
+  assert.match(DB.prepared[0].sql, /FROM contact_assignment current_owner/);
+  assert.match(DB.prepared[0].sql, /current_owner\.assignee_user_id <> ft\.assignee_user_id/);
+  assert.match(DB.prepared[0].sql, /current_owner\.team_id <> ft\.team_id/);
+  assert.match(DB.prepared[0].sql, /contact_assignment_audit current_owner_audit/);
   assert.match(DB.prepared[0].sql, /NOT EXISTS/);
   assert.deepEqual(DB.prepared[0].values, [
+    "2026-11-24T12:00:00.000Z",
+    "2026-11-24T12:00:00.000Z",
     "2026-11-24T12:00:00.000Z",
     "2026-11-24T12:00:00.000Z",
     "2026-11-24T12:00:00.000Z",
