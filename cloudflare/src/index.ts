@@ -3637,14 +3637,14 @@ async function reassignFollowupTask(
   const assignScope = access.decision.scopeMode;
   if (assigneeProfileId) {
     const target = await env.DB.prepare(`
-      SELECT sp.auth_user_id
+      SELECT sp.id AS profile_id, sp.auth_user_id
       FROM staff_profile sp
       WHERE sp.id = ? AND sp.account_status = 'active'
         AND sp.deactivated_at IS NULL
         AND ${followupStaffTargetEligibilitySql("sp", "?")}
       LIMIT 1
     `).bind(assigneeProfileId, context.activeBranch.branchId, now, now, now, now)
-      .first<{ auth_user_id: string }>();
+      .first<{ profile_id: string; auth_user_id: string }>();
     if (!target) {
       return json(403, { ok: false, error: { code: "FOLLOWUP_ASSIGNEE_NOT_ELIGIBLE" } }, requestId, origin);
     }
