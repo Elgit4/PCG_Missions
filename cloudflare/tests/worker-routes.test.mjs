@@ -2593,9 +2593,8 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
     call.kind === "all" && call.sql.includes("SELECT DISTINCT push.id, push.endpoint")
   );
   assert.ok(pushSubscriptionQuery, "the report must resolve opted-in device subscriptions");
-  assert.match(
-    pushSubscriptionQuery.sql,
-    /substr\\(notification\\.idempotency_key, 1, length\\(\\?\\)\\) = \\?/,
+  assert.ok(
+    pushSubscriptionQuery.sql.includes("substr(notification.idempotency_key, 1, length(?)) = ?"),
     "push delivery must be limited to notifications created for this report",
   );
   assert.ok(
