@@ -43,12 +43,15 @@ test("does not write when there are no due assigned follow-up tasks", async () =
   assert.deepEqual(result, { due_tasks_found: 0, notifications_created: 0 });
   assert.equal(DB.batches, 0);
   assert.equal(DB.prepared.length, 1);
-  assert.match(DB.prepared[0].sql, /ft\.status IN \('open', 'in_progress'\)/);
-  assert.match(DB.prepared[0].sql, /datetime\(ft\.due_at\) <= datetime\(\?\)/);
-  assert.match(DB.prepared[0].sql, /sp\.account_status = 'active'/);
-  assert.match(DB.prepared[0].sql, /a\.revoked_at IS NULL/);
-  assert.match(DB.prepared[0].sql, /ca\.assignee_user_id = ft\.assignee_user_id/);
-  assert.match(DB.prepared[0].sql, /contact_assignment_audit/);
+  assert.match(DB.prepared[0].sql, /WITH task_recipients AS/);
+  assert.match(DB.prepared[0].sql, /ft\\.assignee_user_id AS recipient_user_id/);
+  assert.match(DB.prepared[0].sql, /staff_team_membership/);
+  assert.match(DB.prepared[0].sql, /assigned_team\\.is_active = 1/);
+  assert.match(DB.prepared[0].sql, /ft\\.status IN \\('open', 'in_progress'\\)/);
+  assert.match(DB.prepared[0].sql, /datetime\\(ft\\.due_at\\) <= datetime\\(\\?\\)/);
+  assert.match(DB.prepared[0].sql, /recipient\\.account_status = 'active'/);
+  assert.match(DB.prepared[0].sql, /a\\.revoked_at IS NULL/);
+  assert.doesNotMatch(DB.prepared[0].sql, /contact_assignment/);
   assert.match(DB.prepared[0].sql, /NOT EXISTS/);
   assert.deepEqual(DB.prepared[0].values, [
     "2026-11-24T12:00:00.000Z",
@@ -64,6 +67,7 @@ test("creates generic recipient-scoped reminders with a due-time and assignee id
     id: "task-123",
     branch_id: "branch-123",
     assignee_user_id: "user-123",
+    recipient_user_id: "user-123",
     due_at: "2026-11-24T11:45:00.000Z",
   };
   const DB = createDatabase([task]);
@@ -83,9 +87,9 @@ test("creates generic recipient-scoped reminders with a due-time and assignee id
   assert.match(insert.sql, /ft\.due_at = \?/);
   assert.match(insert.sql, /a\.branch_id = ft\.branch_id/);
   assert.equal(insert.values[1], task.branch_id);
-  assert.equal(insert.values[2], task.assignee_user_id);
+  assert.equal(insert.values[2], task.recipient_user_id);
   assert.equal(insert.values[3], task.id);
-  assert.equal(insert.values[4], `followup-due:${task.id}:${task.due_at}:${task.assignee_user_id}`);
+  assert.equal(insert.values[4], `followup-due:${task.id}:${task.due_at}:${task.recipient_user_id}`);
   assert.equal(insert.values[6], task.id);
   assert.equal(insert.values[7], task.branch_id);
   assert.equal(insert.values[8], task.assignee_user_id);
