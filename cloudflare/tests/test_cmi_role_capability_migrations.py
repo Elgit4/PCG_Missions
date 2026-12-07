@@ -1559,22 +1559,6 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                VALUES ('team-1','branch-1','Follow-up Team',?,?)""",
             (started, started),
         )
-        admin_role_id = self.db.execute(
-            "SELECT id FROM role WHERE code='admin_pastor'"
-        ).fetchone()[0]
-        self.db.execute(
-            "UPDATE data_migration_control SET is_active=1 WHERE import_key='supabase_core_identity'"
-        )
-        self.db.execute(
-            """INSERT INTO staff_role_assignment
-               (id,staff_profile_id,role_id,branch_id,assigned_by,starts_at,ends_at,revoked_at,reason,created_at)
-               VALUES ('report-admin-role','staff-1',?,'branch-1','staff-1',?,NULL,NULL,
-                       'Controlled report migration test administrator',?)""",
-            (admin_role_id, started, started),
-        )
-        self.db.execute(
-            "UPDATE data_migration_control SET is_active=0 WHERE import_key='supabase_core_identity'"
-        )
         self.db.execute(
             'INSERT INTO "user" (id,name,email,emailVerified,image,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?)',
             ("user-team-leader", "Team Leader", "team-leader-report@example.test", 1, None, 1, 1),
