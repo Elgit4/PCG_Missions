@@ -201,7 +201,8 @@ SELECT CASE WHEN
   (SELECT schema_version FROM app_meta WHERE id = 1) = 54
   AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='contact_followup_report')
   AND EXISTS (SELECT 1 FROM capability WHERE code='contacts.followup_report.create' AND is_active=1)
-  AND EXISTS (SELECT 1 FROM staff_notification
-              WHERE category IN ('followup_assigned','event_assigned','report_reviewed','contact_report_submitted','system') LIMIT 1)
+  AND EXISTS (SELECT 1 FROM sqlite_schema
+              WHERE type='table' AND name='staff_notification'
+                AND sql LIKE '%contact_report_submitted%')
 THEN 1 ELSE 0 END;
 DROP TABLE contact_followup_reports_v54_guard;
