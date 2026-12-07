@@ -1543,6 +1543,17 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                VALUES ('staff-1','user-1','Assigned Staff','active',?,?)""",
             (started, started),
         )
+        # The assignment insert trigger requires an active, authorized actor.
+        # Use an Admin/Pastor test identity to create the explicit assignment;
+        # the report author remains the assigned staff identity.
+        self.db.execute(
+            """INSERT INTO staff_role_assignment
+               (id,staff_profile_id,role_id,branch_id,assigned_by,starts_at,reason,created_at)
+               SELECT 'report-staff-role','staff-1',r.id,'branch-1','staff-1',?,
+                      'Report test administrator role','?'
+               FROM role r WHERE r.code='admin_pastor'""".replace(",'?'", ",?"),
+            (started, started),
+        )
         self.db.execute(
             """INSERT INTO team (id,branch_id,name,created_at,updated_at)
                VALUES ('team-1','branch-1','Follow-up Team',?,?)""",
