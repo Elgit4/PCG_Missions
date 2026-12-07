@@ -151,7 +151,11 @@ function WorkspaceSkeleton({ page }: { page: Page }) {
 export function StaffWorkspace({ api, session, onSignOut, installAction }: StaffWorkspaceProps) {
   const branchId = session.branches[0]?.id ?? "";
   const [page, setPage] = useState<Page>(() => {
-    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "access-requests") return "Access requests";
+    if (typeof window !== "undefined") {
+      const requestedView = new URLSearchParams(window.location.search).get("view");
+      if (requestedView === "access-requests") return "Access requests";
+      if (requestedView === "contacts" && hasCapability(session, "contacts.read", branchId)) return "Contacts";
+    }
     return "Overview";
   });
   const [contacts, setContacts] = useState<ContactRecord[]>([]);
