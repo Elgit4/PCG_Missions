@@ -2027,7 +2027,7 @@ const checks = {
     scheduledReminderForInactiveAssignee.notifications_created === 0 &&
     Number(inactiveAssigneeReminderCount) === 0 &&
     scheduledReminderRows.length === 3 &&
-    workerReminderRows.length === 2 && volunteerReminderRows.length === 1,
+    workerReminderRows.length === 1 && volunteerReminderRows.length === 2,
   scheduledReminderRecipientScoped: Boolean(scheduledReminderNotification) &&
     Boolean(reassignedReminderNotification) &&
     Boolean(teamLeaderTeamReminderNotification) &&
