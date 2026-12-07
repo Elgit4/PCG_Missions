@@ -2668,7 +2668,7 @@ async function isCurrentContactAssignee(
         JOIN staff_team_membership tm ON tm.team_id = ca.team_id AND tm.branch_id = ca.branch_id
         JOIN team t ON t.id = tm.team_id AND t.branch_id = tm.branch_id AND t.is_active = 1
         WHERE ca.contact_id = ? AND ca.branch_id = ? AND ca.team_id IS NOT NULL
-          AND tm.staff_profile_id = ? AND tm.revoked_at IS NULL
+          AND tm.staff_profile_id = ? AND tm.membership_role = 'leader' AND tm.revoked_at IS NULL
           AND tm.starts_at <= ? AND (tm.ends_at IS NULL OR tm.ends_at > ?)
           AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
           AND ca.reason <> 'Auto-assigned to the capturing staff member'
