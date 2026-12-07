@@ -125,6 +125,7 @@ describe('contact history attribution and assignment provenance', () => {
     expect(contactDetail).toContain('entry.assignee_name');
     expect(contactDetail).toContain('entry.team_name');
     expect(contactDetail).toContain('entry.reason');
+    expect(contactDetail).toContain('entry.action === "ended_early" ? "Handoff ended early for "');
   });
 
   it('identifies who recorded ordinary contact notes and interactions', () => {
