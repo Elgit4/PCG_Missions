@@ -2505,7 +2505,7 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
       }
       if (sql.includes("FROM contact_followup_report r") && sql.includes("WHERE r.id = ?")) {
         return {
-          id: "90000000-0000-4000-8000-000000000099",
+          id: statement.values[0],
           contact_id: CONTACT_ID,
           interaction_type: "visit",
           outcome_code: "follow_up_required",
