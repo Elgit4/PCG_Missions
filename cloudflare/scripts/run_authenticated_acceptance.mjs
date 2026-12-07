@@ -763,8 +763,8 @@ for (const [index, result] of reportNotifications.entries()) {
   if (result.status !== 200) throw new Error("A report notification recipient inbox could not be read.");
   const matching = result.payload?.data?.notifications?.filter((item) =>
     item.category === "contact_report_submitted" &&
-    item.target_type === "contact_followup_report" &&
-    item.target_id === firstFollowUpReportId
+    item.target_type === "contact" &&
+    item.target_id === contactId
   ) ?? [];
   if (index < 2 && matching.length === 0) {
     throw new Error("A permitted reviewer did not receive a generic follow-up report notification.");
@@ -782,7 +782,7 @@ if (!reportNotificationRows.some((row) => row.recipient_user_id === admin.userId
     reportNotificationRows.some((row) => row.recipient_user_id === worker.userId) ||
     reportNotificationRows.some((row) =>
       row.body.includes("Visited the contact") || row.body.includes(contactId) ||
-      row.target_type !== "contact_followup_report" || row.target_id !== firstFollowUpReportId
+      row.target_type !== "contact" || row.target_id !== contactId
     )) {
   throw new Error("Follow-up report notifications were not recipient-scoped, author-excluded and privacy-safe.");
 }
