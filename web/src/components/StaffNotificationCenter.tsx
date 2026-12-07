@@ -240,7 +240,8 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
       if (activeBranchId.current === branchId) setSavingId(null);
     }
     setOpen(false);
-    if (item.target_type) onNavigate(item.target_type);
+    if (item.target_type === "contact_followup_report") onOpenContacts();
+    else if (item.target_type) onNavigate(item.target_type);
     else if (item.title === "New contact added" || item.title === "New follow-up report") onOpenContacts();
   };
 
