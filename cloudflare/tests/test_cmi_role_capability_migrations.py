@@ -1666,6 +1666,22 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                VALUES ('staff-team-member','user-team-member','Team Member','active',?,?)""",
             (started, started),
         )
+        field_worker_role_id = self.db.execute(
+            "SELECT id FROM role WHERE code='field_worker'"
+        ).fetchone()[0]
+        self.db.execute(
+            "UPDATE data_migration_control SET is_active=1 WHERE import_key='supabase_core_identity'"
+        )
+        self.db.execute(
+            """INSERT INTO staff_role_assignment
+               (id,staff_profile_id,role_id,branch_id,assigned_by,starts_at,ends_at,revoked_at,reason,created_at)
+               VALUES ('report-team-member-role','staff-team-member',?,'branch-1','staff-1',?,NULL,NULL,
+                       'Controlled Field Worker migration test',?)""",
+            (field_worker_role_id, started, started),
+        )
+        self.db.execute(
+            "UPDATE data_migration_control SET is_active=0 WHERE import_key='supabase_core_identity'"
+        )
         self.db.execute(
             """INSERT INTO staff_team_membership
                (id,staff_profile_id,team_id,branch_id,membership_role,starts_at,
