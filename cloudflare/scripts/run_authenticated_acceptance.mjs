@@ -1287,9 +1287,9 @@ if (workerTasksAfterContactHandoff.status !== 200 ||
     !workerTasksAfterContactHandoff.payload?.data?.some((task) => task.id === scheduledReminderTaskId)) {
   throw new Error("Field Worker did not receive the active follow-up task after contact ownership handoff.");
 }
-const volunteerTasksAfterContactHandoff = await api(followupVolunteerCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=all");
-if (volunteerTasksAfterContactHandoff.status !== 200 ||
-    volunteerTasksAfterContactHandoff.payload?.data?.some((task) => task.id === scheduledReminderTaskId)) {
+const volunteerTasksAfterReminderOwnerHandoff = await api(followupVolunteerCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=all");
+if (volunteerTasksAfterReminderOwnerHandoff.status !== 200 ||
+    volunteerTasksAfterReminderOwnerHandoff.payload?.data?.some((task) => task.id === scheduledReminderTaskId)) {
   throw new Error("Previous Follow-up Volunteer retained task access after contact ownership handoff.");
 }
 const scheduledReminderAfterReassignment = await processDueFollowupReminders(
