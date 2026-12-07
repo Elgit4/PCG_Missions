@@ -4801,3 +4801,65 @@ html, body, #root { max-width: 100%; overflow-x: clip; }
   font-weight: 780;
   font-variant-numeric: tabular-nums;
 }
+
+
+/* Contact follow-up reports: structured, append-only activity inside the contact record. */
+.cmi-detail-report-composer {
+  margin: 12px 0 4px;
+  padding: 13px;
+  border: 1px solid var(--cmi-border);
+  border-radius: 13px;
+  background: var(--cmi-surface-raised);
+}
+.cmi-detail-report-composer > .cmi-detail-form-footer {
+  margin: 0;
+}
+.cmi-detail-report-safety {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 10px 11px;
+  border: 1px solid var(--cmi-border);
+  border-radius: 10px;
+  background: var(--cmi-surface-raised);
+  color: var(--cmi-muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+.cmi-detail-report-safety svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--cmi-primary);
+}
+.cmi-detail-report-author {
+  display: block;
+  margin-top: 7px;
+  color: var(--cmi-muted);
+  font-size: 10px;
+  font-weight: 650;
+}
+.cmi-followup-report-item > div:last-child > p {
+  margin: 7px 0 0;
+  color: var(--cmi-text);
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.cmi-followup-report-item > div:last-child > strong {
+  display: block;
+  text-transform: capitalize;
+}
+@media (max-width: 640px) {
+  .cmi-detail-report-composer {
+    padding: 10px;
+  }
+  .cmi-detail-report-composer > .cmi-detail-form-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .cmi-detail-report-composer > .cmi-detail-form-footer > button {
+    width: 100%;
+  }
+}
