@@ -1600,16 +1600,16 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             (started, started),
         )
         direct_report = (
-            "report-direct-1", "report-direct-contact", "branch-1", "user-1",
+            "report-direct-1", "report-direct-contact", "branch-1", "report-direct-assignment", "user-1",
             "call", "connected",
             "Spoke with the contact and agreed on a follow-up visit.",
-            "Arrange a visit", "2026-12-09T10:00:00.000Z", now,
+            "Arrange a visit", "2026-12-09T10:00:00.000Z", "report-direct-idempotency-1", now,
         )
         self.db.execute(
             """INSERT INTO contact_followup_report
-               (id,contact_id,branch_id,author_user_id,interaction_type,outcome_code,
-                report_body,next_action,next_action_at,created_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+               (id,contact_id,branch_id,assignment_id,author_user_id,interaction_type,outcome_code,
+                report_body,next_action,next_action_at,idempotency_key,created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
             direct_report,
         )
         with self.assertRaisesRegex(sqlite3.IntegrityError, "CONTACT_FOLLOWUP_REPORT_IMMUTABLE"):
@@ -1645,12 +1645,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         )
         self.db.execute(
             """INSERT INTO contact_followup_report
-               (id,contact_id,branch_id,author_user_id,interaction_type,outcome_code,
-                report_body,next_action,next_action_at,created_at)
-               VALUES ('report-team-1','report-team-contact','branch-1','user-team-leader',
+               (id,contact_id,branch_id,assignment_id,author_user_id,interaction_type,outcome_code,
+                report_body,next_action,next_action_at,idempotency_key,created_at)
+               VALUES ('report-team-1','report-team-contact','branch-1','report-team-assignment','user-team-leader',
                        'visit','visit_completed',
                        'Visited with the assigned team and recorded the result.',
-                       NULL,NULL,?)""",
+                       NULL,NULL,'report-team-idempotency-1',?)""",
             (now,),
         )
 
@@ -1693,10 +1693,11 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         with self.assertRaisesRegex(sqlite3.IntegrityError, "CONTACT_FOLLOWUP_REPORT_NOT_AUTHORIZED"):
             self.db.execute(
                 """INSERT INTO contact_followup_report
-                   (id,contact_id,branch_id,author_user_id,interaction_type,outcome_code,
-                    report_body,created_at)
-                   VALUES ('report-team-member-denied','report-team-contact','branch-1','user-team-member',
-                           'visit','visit_completed','A non-leader team member cannot submit this report.',?)""",
+                   (id,contact_id,branch_id,assignment_id,author_user_id,interaction_type,outcome_code,
+                    report_body,idempotency_key,created_at)
+                   VALUES ('report-team-member-denied','report-team-contact','branch-1','report-team-assignment','user-team-member',
+                           'visit','visit_completed','A non-leader team member cannot submit this report.',
+                           'report-team-member-idempotency',?)""",
                 (now,),
             )
 
@@ -1715,10 +1716,41 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         with self.assertRaisesRegex(sqlite3.IntegrityError, "CONTACT_FOLLOWUP_REPORT_NOT_AUTHORIZED"):
             self.db.execute(
                 """INSERT INTO contact_followup_report
-                   (id,contact_id,branch_id,author_user_id,interaction_type,outcome_code,
-                    report_body,created_at)
-                   VALUES ('report-denied-1','report-direct-contact','branch-1','user-outsider',
-                           'call','connected','This unassigned user must not write a report.',?)""",
+                   (id,contact_id,branch_id,assignment_id,author_user_id,interaction_type,outcome_code,
+                    report_body,idempotency_key,created_at)
+                   VALUES ('report-denied-1','report-direct-contact','branch-1','report-direct-assignment','user-outsider',
+                           'call','connected','This unassigned user must not write a report.',
+                           'report-outsider-idempotency',?)""",
+                (now,),
+            )
+
+        # The new notification category and typed report target are supported
+        # without widening the notification payload to include report content.
+        self.db.execute(
+            """INSERT INTO staff_notification
+               (id,branch_id,recipient_user_id,category,title,body,target_type,target_id,idempotency_key,created_at)
+               VALUES ('report-notification','branch-1','user-1','contact_report_submitted',
+                       'New follow-up report','A report is available for your authorised workspace.',
+                       'contact_followup_report','report-direct-1','report-notification-idem',?)""",
+            (now,),
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT category,target_type,target_id FROM staff_notification WHERE id='report-notification'"
+            ).fetchone(),
+            ("contact_report_submitted", "contact_followup_report", "report-direct-1"),
+        )
+
+        # Reusing an idempotency key for a second persisted report is rejected
+        # by the unique index even when the caller supplies a fresh report ID.
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "UNIQUE constraint failed"):
+            self.db.execute(
+                """INSERT INTO contact_followup_report
+                   (id,contact_id,branch_id,assignment_id,author_user_id,interaction_type,outcome_code,
+                    report_body,idempotency_key,created_at)
+                   VALUES ('report-duplicate-idem','report-direct-contact','branch-1',
+                           'report-direct-assignment','user-1','call','connected',
+                           'A duplicate idempotency key must be rejected.','report-direct-idempotency-1',?)""",
                 (now,),
             )
 
