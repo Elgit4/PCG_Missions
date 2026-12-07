@@ -1516,5 +1516,106 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             isolated.close()
 
 
+
+    def test_followup_reports_require_current_direct_or_team_assignment_and_are_immutable(self):
+        now = "2026-12-07T12:00:00.000Z"
+        started = "2026-12-07T11:00:00.000Z"
+        self.db.execute(
+            """INSERT INTO contact
+               (id, branch_id, first_name, created_at, updated_at)
+               VALUES ('report-direct-contact','branch-1','Direct Contact',?,?)""",
+            (started, started),
+        )
+        self.db.execute(
+            """INSERT INTO contact_assignment
+               (id,contact_id,branch_id,assignee_user_id,team_id,assigned_by,
+                starts_at,ends_at,reason,created_at)
+               VALUES ('report-direct-assignment','report-direct-contact','branch-1',
+                       'user-1',NULL,'user-1',?,NULL,'Assigned by ministry leader',?)""",
+            (started, started),
+        )
+        direct_report = (
+            "report-direct-1", "report-direct-contact", "branch-1", "user-1",
+            "call", "connected",
+            "Spoke with the contact and agreed on a follow-up visit.",
+            "Arrange a visit", "2026-12-09T10:00:00.000Z", now,
+        )
+        self.db.execute(
+            """INSERT INTO contact_followup_report
+               (id,contact_id,branch_id,author_user_id,interaction_type,outcome_code,
+                report_body,next_action,next_action_at,created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            direct_report,
+        )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "CONTACT_FOLLOWUP_REPORT_IMMUTABLE"):
+            self.db.execute(
+                "UPDATE contact_followup_report SET report_body='Tampered report content' WHERE id='report-direct-1'"
+            )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "CONTACT_FOLLOWUP_REPORT_IMMUTABLE"):
+            self.db.execute("DELETE FROM contact_followup_report WHERE id='report-direct-1'")
+
+        # The same author may report on a contact assigned to a team they
+        # currently belong to, not only contacts assigned to them individually.
+        self.db.execute(
+            """INSERT INTO contact
+               (id, branch_id, first_name, created_at, updated_at)
+               VALUES ('report-team-contact','branch-1','Team Contact',?,?)""",
+            (started, started),
+        )
+        self.db.execute(
+            """INSERT INTO staff_team_membership
+               (id,staff_profile_id,team_id,branch_id,membership_role,starts_at,
+                ends_at,revoked_at,created_by,created_at)
+               VALUES ('report-team-membership','staff-1','team-1','branch-1',
+                       'member',?,NULL,NULL,'staff-1',?)""",
+            (started, started),
+        )
+        self.db.execute(
+            """INSERT INTO contact_assignment
+               (id,contact_id,branch_id,assignee_user_id,team_id,assigned_by,
+                starts_at,ends_at,reason,created_at)
+               VALUES ('report-team-assignment','report-team-contact','branch-1',
+                       NULL,'team-1','user-1',?,NULL,'Assigned to follow-up team',?)""",
+            (started, started),
+        )
+        self.db.execute(
+            """INSERT INTO contact_followup_report
+               (id,contact_id,branch_id,author_user_id,interaction_type,outcome_code,
+                report_body,next_action,next_action_at,created_at)
+               VALUES ('report-team-1','report-team-contact','branch-1','user-1',
+                       'visit','visit_completed',
+                       'Visited with the assigned team and recorded the result.',
+                       NULL,NULL,?)""",
+            (now,),
+        )
+
+        # A valid staff profile with no current contact/team assignment cannot
+        # write a report, even if it knows the contact and report identifiers.
+        self.db.execute(
+            'INSERT INTO "user" (id,name,email,createdAt,updatedAt) VALUES (?,?,?,?,?)',
+            ("user-outsider", "Unassigned Staff", "unassigned@example.test", 1, 1),
+        )
+        self.db.execute(
+            """INSERT INTO staff_profile
+               (id,auth_user_id,full_name,account_status,created_at,updated_at)
+               VALUES ('staff-outsider','user-outsider','Unassigned Staff','active',?,?)""",
+            (started, started),
+        )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "CONTACT_FOLLOWUP_REPORT_NOT_AUTHORIZED"):
+            self.db.execute(
+                """INSERT INTO contact_followup_report
+                   (id,contact_id,branch_id,author_user_id,interaction_type,outcome_code,
+                    report_body,created_at)
+                   VALUES ('report-denied-1','report-direct-contact','branch-1','user-outsider',
+                           'call','connected','This unassigned user must not write a report.',?)""",
+                (now,),
+            )
+
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM contact_followup_report").fetchone()[0],
+            2,
+        )
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
 if __name__ == "__main__":
     unittest.main()
