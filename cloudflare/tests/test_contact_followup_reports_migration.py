@@ -125,6 +125,53 @@ class ContactFollowupReportMigrationTests(unittest.TestCase):
                 (self.profiles["field_worker"][0], self.now),
             )
 
+    def test_team_leader_can_report_on_active_work_assigned_to_a_member_of_their_team(self):
+        now = self.now
+        worker_user = self.profiles["field_worker"][0]
+        worker_profile = self.profiles["field_worker"][1]
+        leader_user = self.profiles["team_leader"][0]
+        leader_profile = self.profiles["team_leader"][1]
+        self.db.execute(
+            """INSERT INTO team(id,branch_id,name,description,is_active,created_at,updated_at)
+               VALUES('report-team','report-branch','Report Team',NULL,1,?,?)""",
+            (now, now),
+        )
+        self.db.execute(
+            """INSERT INTO staff_team_membership
+               (id,staff_profile_id,team_id,branch_id,membership_role,starts_at,created_by,created_at)
+               VALUES('report-team-leader-membership',?,'report-team','report-branch','leader',?,?,?)""",
+            (leader_profile, now, self.profiles["admin_pastor"][1], now),
+        )
+        self.db.execute(
+            """INSERT INTO staff_team_membership
+               (id,staff_profile_id,team_id,branch_id,membership_role,starts_at,created_by,created_at)
+               VALUES('report-team-worker-membership',?,'report-team','report-branch','member',?,?,?)""",
+            (worker_profile, now, self.profiles["admin_pastor"][1], now),
+        )
+        self.db.execute(
+            """INSERT INTO followup_task
+               (id,list_id,contact_id,branch_id,assignee_user_id,team_id,priority,due_at,status,
+                task_note,created_by,completed_at,created_at,updated_at)
+               VALUES('report-team-task',NULL,'report-contact','report-branch',?,NULL,3,NULL,'open',
+                      'Operational follow-up task',?,NULL,?,?)""",
+            (worker_user, self.profiles["admin_pastor"][0], now, now),
+        )
+        self.db.execute(
+            """INSERT INTO contact_followup_report
+               (id,branch_id,contact_id,assignment_id,author_user_id,interaction_type,
+                outcome_code,report_body,idempotency_key,created_at)
+               VALUES('report-team-leader','report-branch','report-contact','report-assignment',?,
+                      'visit','connected','The team member completed the first visit and recorded the agreed next step.',
+                      'report-team-leader-key',?)""",
+            (leader_user, now),
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT author_user_id FROM contact_followup_report WHERE id='report-team-leader'"
+            ).fetchone()[0],
+            leader_user,
+        )
+
     def test_prayer_intercessor_cannot_submit_ordinary_contact_followup_reports(self):
         with self.assertRaisesRegex(sqlite3.IntegrityError, "CONTACT_FOLLOWUP_REPORT_AUTHOR_NOT_AUTHORIZED"):
             self.db.execute(
