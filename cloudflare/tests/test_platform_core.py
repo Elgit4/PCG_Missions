@@ -1225,8 +1225,8 @@ class AuthorizationQueryTests(unittest.TestCase):
 
     def test_previous_followup_assignee_loses_task_access_after_contact_handoff(self):
         self.db.execute(
-            "UPDATE contact_assignment SET ends_at = ? WHERE id = 'authz-followup-contact-assignment'",
-            ("2026-01-15T11:59:00.000Z",),
+            "UPDATE contact_assignment SET ends_at = ?, ended_by = ? WHERE id = 'authz-followup-contact-assignment'",
+            ("2026-01-15T11:59:00.000Z", "authz-user-admin"),
         )
         self.db.execute(
             """INSERT INTO contact_assignment
