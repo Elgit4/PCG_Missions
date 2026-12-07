@@ -861,9 +861,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         }
         self.assertEqual(set(actual_counts), self.role_codes())
         self.assertTrue(all(count > 0 for count in actual_counts.values()))
+        # Schema 52 retires removed standalone product grants. The retained
+        # schema-54 contact-report capability is deliberately not a general
+        # Ministry Reports capability and does not revive those retired grants.
         self.assertEqual(
             self.db.execute("SELECT COUNT(*) FROM capability WHERE is_active = 1").fetchone()[0],
-            73,
+            71,
         )
         retired_standalone_capabilities = (
             "announcement.create.scoped", "announcement.publish.scoped", "announcement.read.scoped",
@@ -1520,6 +1523,31 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
     def test_followup_reports_require_current_direct_or_team_assignment_and_are_immutable(self):
         now = "2026-12-07T12:00:00.000Z"
         started = "2026-12-07T11:00:00.000Z"
+        self.db.execute(
+            """INSERT INTO church (id,name,created_at,updated_at)
+               VALUES ('report-church','Report Test Church',?,?)""",
+            (started, started),
+        )
+        self.db.execute(
+            """INSERT INTO branch (id,church_id,name,timezone,created_at,updated_at)
+               VALUES ('branch-1','report-church','Main Branch','Africa/Accra',?,?)""",
+            (started, started),
+        )
+        self.db.execute(
+            'INSERT INTO "user" (id,name,email,emailVerified,image,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?)',
+            ("user-1", "Assigned Staff", "assigned-report@example.test", 1, None, 1, 1),
+        )
+        self.db.execute(
+            """INSERT INTO staff_profile
+               (id,auth_user_id,full_name,account_status,created_at,updated_at)
+               VALUES ('staff-1','user-1','Assigned Staff','active',?,?)""",
+            (started, started),
+        )
+        self.db.execute(
+            """INSERT INTO team (id,branch_id,name,created_at,updated_at)
+               VALUES ('team-1','branch-1','Follow-up Team',?,?)""",
+            (started, started),
+        )
         self.db.execute(
             """INSERT INTO contact
                (id, branch_id, first_name, created_at, updated_at)
