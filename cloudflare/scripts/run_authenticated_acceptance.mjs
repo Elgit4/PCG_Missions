@@ -937,7 +937,7 @@ try { handoffDetails = handoffEvent ? JSON.parse(handoffEvent.details) : null; }
 // Follow-up Volunteer. The second immutable event must therefore name the
 // previous team, not the original individual assignee.
 const handoffAcceptanceState = {
-  taskListStatus: volunteerTasksAfterContactHandoff.status,
+  taskListStatus: volunteerTasksAfterContactHandoff.status === 200,
   taskVisibleToRecipient: volunteerTasksAfterContactHandoff.payload?.data?.some((task) => task.id === scheduledReminderTaskId) === true,
   taskAssigneeMatches: transferredReminderTask?.assignee_user_id === followupVolunteer.userId,
   taskTeamCleared: transferredReminderTask?.team_id === null,
