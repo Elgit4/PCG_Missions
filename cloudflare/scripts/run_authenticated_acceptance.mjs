@@ -915,6 +915,18 @@ if (fieldWorkerTasksAfterHandoff.status !== 200 ||
     fieldWorkerTasksAfterHandoff.payload?.data?.some((task) => task.id === followupTaskId)) {
   throw new Error("Previous Field Worker retained follow-up task access after contact responsibility was transferred.");
 }
+const volunteerTasksAfterContactHandoff = await api(followupVolunteerCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=all");
+const transferredReminderTask = (await d1(
+  "SELECT assignee_user_id, team_id, status FROM followup_task WHERE id=? AND branch_id=?",
+  [scheduledReminderTaskId, branchId],
+))[0];
+if (volunteerTasksAfterContactHandoff.status !== 200 ||
+    !volunteerTasksAfterContactHandoff.payload?.data?.some((task) => task.id === scheduledReminderTaskId) ||
+    transferredReminderTask?.assignee_user_id !== followupVolunteer.userId ||
+    transferredReminderTask?.team_id !== null ||
+    transferredReminderTask?.status !== "open") {
+  throw new Error("Active follow-up work was not transferred to the new contact owner.");
+}
 const prayerContactBoundary = await api(prayerIntercessorCookie, "/api/v1/contacts?limit=50&offset=0");
 if (prayerContactBoundary.status !== 403) {
   throw new Error("Prayer Intercessor unexpectedly received ordinary visitor-contact access.");

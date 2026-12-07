@@ -2571,7 +2571,7 @@ async function assignContact(
   const assignmentId = crypto.randomUUID();
   let batchSummary = { updateSuccess: false, updateChanges: -1, insertSuccess: false, insertChanges: -1 };
   try {
-    const results = await env.DB.batch([
+    const assignmentStatements: D1PreparedStatement[] = [
       env.DB.prepare(`
         UPDATE contact_assignment
         SET ends_at = ?, ended_by = ?, reason = ?
@@ -2601,7 +2601,58 @@ async function assignContact(
         transitionAt, reason, transitionAt, contactId, access.activeBranch.branchId,
         ...contactPredicate.values,
       ),
-    ]);
+      // Record immutable reassignment events using the old task owner before
+      // moving open work to the new contact owner/team.
+      env.DB.prepare(`
+        INSERT INTO followup_task_event
+          (id, task_id, actor_user_id, event_type, from_status, to_status, details, created_at)
+        SELECT lower(hex(randomblob(16))), ft.id, ?, 'reassigned', ft.status, ft.status,
+               json_object(
+                 'previous_assignee_user_id', ft.assignee_user_id,
+                 'previous_team_id', ft.team_id,
+                 'assignee_profile_id', ?,
+                 'team_id', ?,
+                 'reason', ?,
+                 'source', 'contact_assignment_handoff'
+               ), ?
+        FROM followup_task ft
+        WHERE ft.contact_id = ? AND ft.branch_id = ?
+          AND ft.status IN ('open', 'in_progress')
+          AND (ft.assignee_user_id IS NOT ? OR ft.team_id IS NOT ?)
+      `).bind(
+        access.staff.userId, assigneeProfileId || null, selectedTeamId, reason,
+        transitionAt, contactId, access.activeBranch.branchId, assigneeUserId, selectedTeamId,
+      ),
+      env.DB.prepare(`
+        UPDATE followup_task
+        SET assignee_user_id = ?, team_id = ?, updated_at = ?
+        WHERE contact_id = ? AND branch_id = ?
+          AND status IN ('open', 'in_progress')
+          AND (assignee_user_id IS NOT ? OR team_id IS NOT ?)
+      `).bind(
+        assigneeUserId, selectedTeamId, transitionAt, contactId,
+        access.activeBranch.branchId, assigneeUserId, selectedTeamId,
+      ),
+    ];
+    if (assigneeUserId !== null) {
+      assignmentStatements.push(env.DB.prepare(`
+        INSERT OR IGNORE INTO staff_notification
+          (id, branch_id, recipient_user_id, category, title, body,
+           target_type, target_id, idempotency_key, created_at)
+        SELECT lower(hex(randomblob(16))), ft.branch_id, ?, 'followup_assigned',
+               'Follow-up task reassigned',
+               'An open follow-up task has moved with the contact assignment.',
+               'followup_task', ft.id, 'contact-assignment:' || ? || ':task:' || ft.id, ?
+        FROM followup_task ft
+        WHERE ft.contact_id = ? AND ft.branch_id = ?
+          AND ft.status IN ('open', 'in_progress')
+          AND ft.assignee_user_id = ? AND ft.updated_at = ?
+      `).bind(
+        assigneeUserId, assignmentId, transitionAt, contactId,
+        access.activeBranch.branchId, assigneeUserId, transitionAt,
+      ));
+    }
+    const results = await env.DB.batch(assignmentStatements);
     batchSummary = {
       updateSuccess: results[0]?.success === true,
       updateChanges: results[0]?.meta?.changes ?? -1,
@@ -2901,8 +2952,9 @@ function followupScopePredicate(
 ): { sql: string; values: unknown[] } {
   if (mode === "branch") return { sql: "1 = 1", values: [] };
   if (mode === "assigned") return {
-    // A task can be assigned without a contact owner. Preserve the legacy safeguard
-    // that hides records whose only same-user responsibility is auto-capture.
+    // A task can be assigned without a contact owner. An automatic capture
+    // assignment is not a grant, and an explicit contact handoff supersedes
+    // the previous owner's task access.
     sql: `${alias}.assignee_user_id = ? AND NOT EXISTS (
       SELECT 1 FROM contact_assignment ca
       WHERE ca.contact_id = ${alias}.contact_id
@@ -2918,8 +2970,38 @@ function followupScopePredicate(
               AND caa.reason = 'Auto-assigned to the capturing staff member'
           )
         )
+    ) AND NOT EXISTS (
+      SELECT 1 FROM contact_assignment ca
+      WHERE ca.contact_id = ${alias}.contact_id
+        AND ca.branch_id = ${alias}.branch_id
+        AND ca.starts_at <= ?
+        AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+        AND ca.reason <> 'Auto-assigned to the capturing staff member'
+        AND NOT EXISTS (
+          SELECT 1 FROM contact_assignment_audit caa
+          WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+            AND caa.reason = 'Auto-assigned to the capturing staff member'
+        )
+        AND (
+          (ca.assignee_user_id IS NOT NULL AND ca.assignee_user_id <> ?)
+          OR (
+            ca.team_id IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM staff_profile task_assignee
+              JOIN staff_team_membership tm ON tm.staff_profile_id = task_assignee.id
+              JOIN team active_team ON active_team.id = tm.team_id
+                AND active_team.branch_id = tm.branch_id AND active_team.is_active = 1
+              WHERE task_assignee.auth_user_id = ${alias}.assignee_user_id
+                AND task_assignee.account_status = 'active'
+                AND task_assignee.deactivated_at IS NULL
+                AND tm.team_id = ca.team_id AND tm.branch_id = ${alias}.branch_id
+                AND tm.revoked_at IS NULL
+                AND tm.starts_at <= ? AND (tm.ends_at IS NULL OR tm.ends_at > ?)
+            )
+          )
+        )
     )`,
-    values: [staffUserId, staffUserId, now, now],
+    values: [staffUserId, staffUserId, now, now, now, now, staffUserId, now, now],
   };
   if (mode === "team") return {
     sql: `EXISTS (
