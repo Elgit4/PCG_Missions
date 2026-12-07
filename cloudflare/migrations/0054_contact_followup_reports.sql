@@ -42,5 +42,41 @@ BEGIN
   SELECT RAISE(ABORT, 'CONTACT_FOLLOWUP_REPORT_IMMUTABLE');
 END;
 
+-- The report endpoints have their own grants so ordinary note/interaction
+-- permissions do not implicitly grant report access.
+INSERT INTO capability (id, code, description, sensitivity, is_active, created_at)
+VALUES
+  ('cap-contact-followup-report-create','contacts.followup_report.create',
+   'Write follow-up reports for contacts within the current assignment scope.','restricted',1,strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  ('cap-contact-followup-report-read','contacts.followup_report.read',
+   'Read follow-up reports for contacts within the current assignment scope.','restricted',1,strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+ON CONFLICT(code) DO UPDATE SET
+  description=excluded.description,
+  sensitivity=excluded.sensitivity,
+  is_active=1;
+
+-- Preserve the established six-role model: Prayer Intercessors do not receive
+-- ordinary contact/report access. Branch oversight sees branch reports;
+-- Team Leaders see reports for their team scope; Field Workers and Follow-up
+-- Volunteers see only their directly assigned contacts.
+INSERT OR IGNORE INTO role_capability (role_id, capability_id, scope_mode, created_at)
+SELECT r.id, c.id,
+  CASE r.code
+    WHEN 'admin_pastor' THEN 'branch'
+    WHEN 'coordinator' THEN 'branch'
+    WHEN 'team_leader' THEN 'team'
+    ELSE 'assigned'
+  END,
+  strftime('%Y-%m-%dT%H:%M:%fZ','now')
+FROM role r
+JOIN capability c ON c.code IN (
+  'contacts.followup_report.create',
+  'contacts.followup_report.read'
+)
+WHERE r.code IN (
+  'admin_pastor','coordinator','team_leader',
+  'field_worker','follow_up_volunteer'
+);
+
 UPDATE app_meta SET schema_version=54
 WHERE id=1 AND schema_version=53;
