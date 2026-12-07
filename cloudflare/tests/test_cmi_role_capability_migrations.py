@@ -50,12 +50,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
 
-    def test_full_migration_chain_reaches_schema_53(self):
+    def test_full_migration_chain_reaches_schema_54(self):
         self.assertEqual(
             self.db.execute(
                 "SELECT schema_version, environment FROM app_meta WHERE id = 1"
             ).fetchone(),
-            (53, "non-production"),
+            (54, "non-production"),
         )
         self.assertEqual(
             self.role_codes(),
