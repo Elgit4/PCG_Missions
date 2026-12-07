@@ -1,5 +1,5 @@
-const CACHE_NAME = "pcg-missions-shell-v9";
-const SHELL_URLS = ["/", "/offline.html", "/logo.svg", "/manifest.webmanifest", "/pwa-icon-192.svg", "/pwa-icon-maskable.svg"];
+const CACHE_NAME = "pcg-missions-shell-v10";
+const SHELL_URLS = ["/", "/offline.html", "/logo.svg", "/manifest.webmanifest", "/pwa-icon-192.svg", "/pwa-icon-maskable.svg", "/patterns/pcg-ghana-kente.svg?v=1", "/patterns/pcg-ghana-kente-dark.svg?v=1", "/patterns/pcg-overview-kente-banner.svg?v=1", "/patterns/pcg-overview-kente-banner-dark.svg?v=1"];
 const API_PREFIXES = ["/api/", "/functions/v1/", "/auth/v1/", "/rest/v1/", "/storage/v1/"];
 
 function hasExpectedAssetMimeType(request, response) {
@@ -98,6 +98,27 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || API_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) return;
+
+  // Pattern URLs carry an explicit version. Serve cached artwork immediately;
+  // bump the ?v= token when the artwork changes so old copies cannot persist.
+  if (url.pathname.startsWith("/patterns/")) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(request);
+      if (cached && hasExpectedAssetMimeType(request, cached)) return cached;
+
+      try {
+        const response = await fetch(request);
+        if (response.ok && response.type === "basic" && hasExpectedAssetMimeType(request, response)) {
+          await cache.put(request, response.clone());
+        }
+        return response;
+      } catch {
+        return Response.error();
+      }
+    })());
+    return;
+  }
 
   if (request.mode === "navigate") {
     event.respondWith((async () => {

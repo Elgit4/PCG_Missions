@@ -27,7 +27,7 @@ describe("PCG Missions overview Kente banner", () => {
 
   it("uses a restrained charcoal, forest, antique-gold and ivory palette in dark mode", () => {
     expect(stylesheet).toContain('html[data-theme="dark"]');
-    expect(stylesheet).toContain('--cmi-overview-banner-art: url("/patterns/pcg-overview-kente-banner-dark.svg")');
+    expect(stylesheet).toContain('--cmi-overview-banner-art: url("/patterns/pcg-overview-kente-banner-dark.svg?v=1")');
     expect(stylesheet).toContain("--cmi-overview-banner-edge: #B49A67");
     expect(stylesheet).toContain("--cmi-overview-banner-shadow: 0 2px 0 #A98F5D");
     for (const colour of ["#111713", "#293B30", "#202D28", "#34362D", "#26372D", "#B49A67", "#D5CBB5", "#77745F"]) {

@@ -8,7 +8,7 @@ const darkPattern = readFileSync(new URL("../public/patterns/pcg-ghana-kente-dar
 describe("PCG Missions African-inspired staff login background", () => {
   it("uses the Kente-inspired repeat as a decorative layer behind the login content", () => {
     expect(stylesheet).toContain(".pcg-auth::before");
-    expect(stylesheet).toContain('background-image: url("/patterns/pcg-ghana-kente.svg")');
+    expect(stylesheet).toContain('background-image: url("/patterns/pcg-ghana-kente.svg?v=1")');
     expect(stylesheet).toMatch(/\.pcg-auth\s*\{[^}]*isolation:\s*isolate/s);
     expect(stylesheet).toMatch(/\.pcg-auth::before\s*\{[^}]*z-index:\s*-1/s);
     expect(stylesheet).toMatch(/\.pcg-auth::before\s*\{[^}]*pointer-events:\s*none/s);
@@ -27,7 +27,7 @@ describe("PCG Missions African-inspired staff login background", () => {
   });
 
   it("provides a separate low-contrast pattern for the black dark-mode canvas", () => {
-    expect(stylesheet).toContain('background-image: url("/patterns/pcg-ghana-kente-dark.svg")');
+    expect(stylesheet).toContain('background-image: url("/patterns/pcg-ghana-kente-dark.svg?v=1")');
     expect(stylesheet).toMatch(/html\[data-theme="dark"\] \.pcg-auth::before\s*\{[^}]*opacity:\s*\.76/s);
     expect(darkPattern).toContain("Kente-inspired geometric textile pattern");
     expect(darkPattern).toContain("#d0b47c");
