@@ -758,6 +758,9 @@ const reportNotifications = await Promise.all([
   api(adminCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50"),
   api(reviewerCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50"),
   api(workerCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50"),
+  api(teamLeaderCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50"),
+  api(followupVolunteerCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50"),
+  api(otherBranchAdminCookie, "/api/v1/notifications?branch_id=" + otherBranchId + "&limit=50"),
 ]);
 for (const [index, result] of reportNotifications.entries()) {
   if (result.status !== 200) throw new Error("A report notification recipient inbox could not be read.");
@@ -767,28 +770,204 @@ for (const [index, result] of reportNotifications.entries()) {
     item.target_id === contactId
   ) ?? [];
   if (index < 2 && matching.length === 0) {
-    throw new Error("A permitted reviewer did not receive a generic follow-up report notification.");
+    throw new Error("A permitted branch reviewer did not receive a generic follow-up report notification.");
   }
-  if (index === 2 && matching.length > 0) {
-    throw new Error("The report author received a notification for their own report.");
+  if (index >= 2 && matching.length > 0) {
+    throw new Error("An author, unrelated team member or other-branch user received a report notification.");
   }
 }
 const reportNotificationRows = await d1(
-  "SELECT recipient_user_id,title,body,target_type,target_id,idempotency_key FROM staff_notification WHERE idempotency_key LIKE ?",
+  "SELECT branch_id,recipient_user_id,title,body,target_type,target_id,idempotency_key FROM staff_notification WHERE idempotency_key LIKE ?",
   ["contact-followup-report:" + firstFollowUpReportId + ":%"],
 );
 if (!reportNotificationRows.some((row) => row.recipient_user_id === admin.userId) ||
     !reportNotificationRows.some((row) => row.recipient_user_id === reviewer.userId) ||
-    reportNotificationRows.some((row) => row.recipient_user_id === worker.userId) ||
+    reportNotificationRows.some((row) => [
+      worker.userId, teamLeader.userId, followupVolunteer.userId,
+      prayerIntercessor.userId, otherBranchAdmin.userId,
+    ].includes(row.recipient_user_id)) ||
     reportNotificationRows.some((row) =>
+      row.branch_id !== branchId ||
       row.body.includes("Visited the contact") || row.body.includes(contactId) ||
       row.target_type !== "contact" || row.target_id !== contactId
     )) {
-  throw new Error("Follow-up report notifications were not recipient-scoped, author-excluded and privacy-safe.");
+  throw new Error("Follow-up report notifications were not branch-scoped, permission-filtered, author-excluded and privacy-safe.");
 }
 const prayerReportRead = await api(prayerIntercessorCookie, "/api/v1/contacts/" + contactId + "/reports");
 if (prayerReportRead.status !== 403) {
   throw new Error("Prayer Intercessor unexpectedly gained report-history access after contact assignment.");
+}
+const crossBranchReportRead = await api(
+  otherBranchAdminCookie,
+  "/api/v1/contacts/" + contactId + "/reports",
+  "GET", undefined, undefined, otherBranchId,
+);
+if (![403, 404].includes(crossBranchReportRead.status)) {
+  throw new Error("Another branch could read this contact's follow-up reports.");
+}
+
+// An author must lose report history and cannot replay an old idempotency key
+// after contact responsibility has moved away from them.
+const moveReportContactAway = await api(adminCookie, "/api/v1/contacts/" + contactId + "/assign", "POST", {
+  assignee_profile_id: unassigned.profileId,
+  reason: "Reassign contact to verify previous report author access is revoked.",
+});
+if (moveReportContactAway.status !== 201) {
+  throw new Error("Could not reassign the report contact for stale-author access verification.");
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
+const staleAuthorRead = await api(workerCookie, "/api/v1/contacts/" + contactId + "/reports");
+const staleAuthorReplay = await api(
+  workerCookie,
+  "/api/v1/contacts/" + contactId + "/reports",
+  "POST",
+  firstFollowUpReportInput,
+  firstFollowUpReportIdempotencyKey,
+);
+if (![403, 404].includes(staleAuthorRead.status) || staleAuthorReplay.status !== 403) {
+  throw new Error("A previous report author retained read or idempotent replay access after reassignment.");
+}
+const restoreOriginalReportAssignment = await api(adminCookie, "/api/v1/contacts/" + contactId + "/assign", "POST", {
+  assignee_profile_id: worker.profileId,
+  reason: "Restore the synthetic field worker assignment for follow-up lifecycle tests.",
+});
+if (restoreOriginalReportAssignment.status !== 201) {
+  throw new Error("Could not restore the synthetic field worker assignment after stale-author verification.");
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
+
+// The Team Leader may report for a contact explicitly assigned to their team.
+// An ordinary team member must not inherit that report-writing permission.
+const teamContactCapture = await api(adminCookie, "/api/v1/contacts", "POST", {
+  first_name: "Team",
+  last_name: "Report",
+  preferred_name: null,
+  phone_e164: null,
+  email: null,
+  age_range: null,
+  preferred_language: null,
+  source_metadata: { device_type: "automated-team-report-acceptance" },
+}, "qa-team-report-contact-" + runId);
+if (teamContactCapture.status !== 201 || !teamContactCapture.payload?.data?.id) {
+  throw new Error("Could not create the synthetic team-assigned report contact.");
+}
+const teamContactId = teamContactCapture.payload.data.id;
+const teamContactAssignment = await api(adminCookie, "/api/v1/contacts/" + teamContactId + "/assign", "POST", {
+  team_id: teamId,
+  reason: "Explicit assignment to the QA Follow-up Team for team leader report acceptance.",
+});
+if (teamContactAssignment.status !== 201) {
+  throw new Error("Admin/Pastor could not assign a contact to the active follow-up team.");
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
+const teamLeaderContactRead = await api(teamLeaderCookie, "/api/v1/contacts/" + teamContactId);
+if (teamLeaderContactRead.status !== 200) {
+  throw new Error("The active Team Leader could not read a contact assigned to their team.");
+}
+const teamLeaderReportInput = {
+  interaction_type: "visit",
+  outcome_code: "connected",
+  report_body: "The team leader met the contact and recorded the agreed next steps.",
+  next_action: "Confirm the follow-up visit with the team",
+  next_action_at: endsAt,
+};
+const teamLeaderReport = await api(
+  teamLeaderCookie,
+  "/api/v1/contacts/" + teamContactId + "/reports",
+  "POST",
+  teamLeaderReportInput,
+  "qa-team-contact-report-" + runId,
+);
+if (teamLeaderReport.status !== 201 || !teamLeaderReport.payload?.data?.id) {
+  throw new Error("The active Team Leader could not submit a report for their assigned team contact.");
+}
+const teamMemberRead = await api(followupVolunteerCookie, "/api/v1/contacts/" + teamContactId);
+const teamMemberReportAttempt = await api(
+  followupVolunteerCookie,
+  "/api/v1/contacts/" + teamContactId + "/reports",
+  "POST",
+  teamLeaderReportInput,
+  "qa-team-member-report-" + runId,
+);
+if (![403, 404].includes(teamMemberRead.status) || ![403, 404].includes(teamMemberReportAttempt.status)) {
+  throw new Error("Ordinary team membership incorrectly granted access to team-assigned contact reports.");
+}
+const teamReportRows = await d1(
+  "SELECT branch_id,recipient_user_id,body,target_type,target_id,idempotency_key FROM staff_notification WHERE idempotency_key LIKE ?",
+  ["contact-followup-report:" + teamLeaderReport.payload.data.id + ":%"],
+);
+if (!teamReportRows.some((row) => row.recipient_user_id === admin.userId) ||
+    !teamReportRows.some((row) => row.recipient_user_id === reviewer.userId) ||
+    teamReportRows.some((row) => [
+      teamLeader.userId, followupVolunteer.userId, worker.userId,
+      otherBranchAdmin.userId, prayerIntercessor.userId,
+    ].includes(row.recipient_user_id)) ||
+    teamReportRows.some((row) =>
+      row.branch_id !== branchId || row.target_type !== "contact" ||
+      row.target_id !== teamContactId || row.body.includes(teamContactId)
+    )) {
+  throw new Error("Team-assigned report notifications did not respect team, branch, author and content privacy boundaries.");
+}
+
+// A Follow-up Volunteer may write when explicitly assigned the contact directly;
+// role membership by itself does not make the volunteer a report author.
+const volunteerContactCapture = await api(adminCookie, "/api/v1/contacts", "POST", {
+  first_name: "Volunteer",
+  last_name: "Report",
+  preferred_name: null,
+  phone_e164: null,
+  email: null,
+  age_range: null,
+  preferred_language: null,
+  source_metadata: { device_type: "automated-volunteer-report-acceptance" },
+}, "qa-volunteer-report-contact-" + runId);
+if (volunteerContactCapture.status !== 201 || !volunteerContactCapture.payload?.data?.id) {
+  throw new Error("Could not create the synthetic Follow-up Volunteer report contact.");
+}
+const volunteerContactId = volunteerContactCapture.payload.data.id;
+const volunteerContactAssignment = await api(adminCookie, "/api/v1/contacts/" + volunteerContactId + "/assign", "POST", {
+  assignee_profile_id: followupVolunteer.profileId,
+  reason: "Explicit direct assignment to the Follow-up Volunteer for report acceptance.",
+});
+if (volunteerContactAssignment.status !== 201) {
+  throw new Error("Admin/Pastor could not assign a contact directly to a Follow-up Volunteer.");
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
+const volunteerContactRead = await api(followupVolunteerCookie, "/api/v1/contacts/" + volunteerContactId);
+if (volunteerContactRead.status !== 200) {
+  throw new Error("The explicitly assigned Follow-up Volunteer could not read the contact.");
+}
+const volunteerReport = await api(
+  followupVolunteerCookie,
+  "/api/v1/contacts/" + volunteerContactId + "/reports",
+  "POST",
+  {
+    interaction_type: "call",
+    outcome_code: "follow_up_required",
+    report_body: "The volunteer spoke with the contact and agreed to another call.",
+    next_action: "Call again to confirm progress",
+    next_action_at: endsAt,
+  },
+  "qa-volunteer-contact-report-" + runId,
+);
+if (volunteerReport.status !== 201 || !volunteerReport.payload?.data?.id) {
+  throw new Error("The explicitly assigned Follow-up Volunteer could not submit a contact report.");
+}
+const volunteerReportRows = await d1(
+  "SELECT branch_id,recipient_user_id,body,target_type,target_id,idempotency_key FROM staff_notification WHERE idempotency_key LIKE ?",
+  ["contact-followup-report:" + volunteerReport.payload.data.id + ":%"],
+);
+if (!volunteerReportRows.some((row) => row.recipient_user_id === admin.userId) ||
+    !volunteerReportRows.some((row) => row.recipient_user_id === reviewer.userId) ||
+    volunteerReportRows.some((row) => [
+      followupVolunteer.userId, worker.userId, teamLeader.userId,
+      otherBranchAdmin.userId, prayerIntercessor.userId,
+    ].includes(row.recipient_user_id)) ||
+    volunteerReportRows.some((row) =>
+      row.branch_id !== branchId || row.target_type !== "contact" ||
+      row.target_id !== volunteerContactId || row.body.includes(volunteerContactId)
+    )) {
+  throw new Error("Follow-up Volunteer report notifications were not recipient-scoped and privacy-safe.");
 }
 console.log("ASSIGNED_CONTACT_REPORT_AND_NOTIFICATION_ACCEPTANCE_PASSED");
 
