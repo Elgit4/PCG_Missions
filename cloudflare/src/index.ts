@@ -2939,7 +2939,7 @@ async function createContactFollowUpReport(
          target_type, target_id, idempotency_key, created_at)
       SELECT ?, ?, ?, 'contact_report_submitted', 'New follow-up report',
              'A follow-up report is available in a contact you are permitted to access. Open PCG Missions to review it.',
-             'contact_followup_report', ?, ?, ?
+             'contact', ?, ?, ?
       WHERE EXISTS (
         SELECT 1
         FROM staff_profile recipient
@@ -3020,16 +3020,16 @@ async function createContactFollowUpReport(
       JOIN staff_push_subscription push ON push.staff_profile_id = recipient.id
       WHERE notification.branch_id = ?
         AND notification.category = 'contact_report_submitted'
-        AND notification.target_type = 'contact_followup_report'
+        AND notification.target_type = 'contact'
         AND notification.target_id = ?
-    `).bind(access.activeBranch.branchId, reportId)
+    `).bind(access.activeBranch.branchId, contactId)
       .all<{ id: string; endpoint: string; p256dh: string; auth_secret: string }>();
     if ((subscriptions.results ?? []).length) {
         const vapid = await ensureWebPushVapidKeys(env.DB, env.BETTER_AUTH_SECRET);
         const pushPayload = {
           title: "New follow-up report",
           body: "A staff member submitted an update for a contact you are permitted to access. Open PCG Missions to review it.",
-          url: "/?view=contacts",
+          url: "/?view=contacts&contact_id=" + encodeURIComponent(contactId),
           tag: "pcg-followup-report-" + reportId,
         };
         const deliveries = await Promise.allSettled((subscriptions.results ?? []).map(async (device) => ({
