@@ -1120,8 +1120,14 @@ test("Admin/Pastor can assign a contact to an active staff member and receives t
   assert.equal(payload.data.team_id, null);
   assert.equal(payload.assignment_id, payload.data.assignment_id);
   assert.equal(fixture.batches.length, 1);
-  assert.equal(fixture.writes, 2);
-  assert.ok(fixture.batches[0].some((statement) => statement.sql.includes("INSERT INTO contact_assignment")));
+  assert.equal(fixture.writes, 5);
+  const assignmentSql = fixture.batches[0].map((statement) => statement.sql);
+  assert.ok(assignmentSql.some((sql) => sql.includes("INSERT INTO contact_assignment")));
+  assert.ok(assignmentSql.some((sql) => sql.includes("INSERT INTO followup_task_event")));
+  assert.ok(assignmentSql.some((sql) => sql.includes("UPDATE followup_task")));
+  assert.ok(assignmentSql.some((sql) => sql.includes("INSERT OR IGNORE INTO staff_notification")));
+  assert.match(assignmentSql[0], /future_assignment\\.starts_at > \\?/);
+  assert.match(assignmentSql[1], /competing_assignment\\.ends_at IS NULL/);
 });
 
 test("Team Leader can assign a contact only within the leader's active team", async (t) => {
@@ -1147,7 +1153,11 @@ test("Team Leader can assign a contact only within the leader's active team", as
   assert.equal(response.status, 201);
   assert.equal(payload.data.team_id, OWN_TEAM_ID);
   assert.equal(fixture.batches.length, 1);
-  assert.equal(fixture.writes, 2);
+  assert.equal(fixture.writes, 4);
+  const handoffSql = fixture.batches[0].map((statement) => statement.sql);
+  assert.ok(handoffSql.some((sql) => sql.includes("INSERT INTO contact_assignment")));
+  assert.ok(handoffSql.some((sql) => sql.includes("INSERT INTO followup_task_event")));
+  assert.ok(handoffSql.some((sql) => sql.includes("UPDATE followup_task")));
 });
 
 test("Team Leader cannot assign a contact to a different branch team", async (t) => {
