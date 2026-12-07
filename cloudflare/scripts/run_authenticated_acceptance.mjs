@@ -679,7 +679,7 @@ const unassignedReportAttempt = await api(workerCookie, "/api/v1/contacts/" + co
   interaction_type: "call",
   outcome_code: "connected",
   report_body: "This unassigned report attempt must be rejected before a supervisor assigns the contact.",
-});
+}, "qa-unassigned-report-" + runId);
 if (![403, 404].includes(unassignedReportAttempt.status)) {
   throw new Error("Contact creator could submit a report before an explicit assignment: " +
     unassignedReportAttempt.status + " " + JSON.stringify(unassignedReportAttempt.payload));
@@ -714,18 +714,38 @@ const assignedContactRead = await api(workerCookie, "/api/v1/contacts/" + contac
 if (assignedContactRead.status !== 200) {
   throw new Error("Assigned follow-up worker could not read the contact after explicit assignment.");
 }
-const firstFollowUpReport = await api(workerCookie, "/api/v1/contacts/" + contactId + "/reports", "POST", {
+const firstFollowUpReportInput = {
   interaction_type: "visit",
   outcome_code: "follow_up_required",
   report_body: "Visited the contact, discussed next steps and agreed to continue the follow-up.",
   next_action: "Call to confirm the next meeting",
   next_action_at: endsAt,
-});
+};
+const firstFollowUpReportIdempotencyKey = "qa-contact-report-" + runId;
+const firstFollowUpReport = await api(
+  workerCookie,
+  "/api/v1/contacts/" + contactId + "/reports",
+  "POST",
+  firstFollowUpReportInput,
+  firstFollowUpReportIdempotencyKey,
+);
 if (firstFollowUpReport.status !== 201 || !firstFollowUpReport.payload?.data?.id) {
   throw new Error("Assigned Field Worker could not submit a follow-up report: " +
     firstFollowUpReport.status + " " + JSON.stringify(firstFollowUpReport.payload));
 }
 const firstFollowUpReportId = firstFollowUpReport.payload.data.id;
+const retriedFollowUpReport = await api(
+  workerCookie,
+  "/api/v1/contacts/" + contactId + "/reports",
+  "POST",
+  firstFollowUpReportInput,
+  firstFollowUpReportIdempotencyKey,
+);
+if (retriedFollowUpReport.status !== 200 ||
+    retriedFollowUpReport.payload?.idempotent_replay !== true ||
+    retriedFollowUpReport.payload?.data?.id !== firstFollowUpReportId) {
+  throw new Error("A repeated identical report submission did not return the original report safely.");
+}
 const adminReportHistory = await api(adminCookie, "/api/v1/contacts/" + contactId + "/reports");
 const coordinatorReportHistory = await api(reviewerCookie, "/api/v1/contacts/" + contactId + "/reports");
 const workerReportHistory = await api(workerCookie, "/api/v1/contacts/" + contactId + "/reports");
@@ -742,7 +762,9 @@ const reportNotifications = await Promise.all([
 for (const [index, result] of reportNotifications.entries()) {
   if (result.status !== 200) throw new Error("A report notification recipient inbox could not be read.");
   const matching = result.payload?.data?.notifications?.filter((item) =>
-    item.title === "New follow-up report" && item.body.includes("submitted a follow-up update")
+    item.category === "contact_report_submitted" &&
+    item.target_type === "contact_followup_report" &&
+    item.target_id === firstFollowUpReportId
   ) ?? [];
   if (index < 2 && matching.length === 0) {
     throw new Error("A permitted reviewer did not receive a generic follow-up report notification.");
@@ -760,7 +782,7 @@ if (!reportNotificationRows.some((row) => row.recipient_user_id === admin.userId
     reportNotificationRows.some((row) => row.recipient_user_id === worker.userId) ||
     reportNotificationRows.some((row) =>
       row.body.includes("Visited the contact") || row.body.includes(contactId) ||
-      row.target_type !== null || row.target_id !== null
+      row.target_type !== "contact_followup_report" || row.target_id !== firstFollowUpReportId
     )) {
   throw new Error("Follow-up report notifications were not recipient-scoped, author-excluded and privacy-safe.");
 }
@@ -989,7 +1011,7 @@ const volunteerFollowUpReport = await api(followupVolunteerCookie, "/api/v1/cont
   outcome_code: "connected",
   report_body: "The assigned volunteer made contact and confirmed the next practical step.",
   next_action: "Complete the agreed follow-up visit",
-});
+}, "qa-volunteer-report-" + runId);
 if (volunteerFollowUpReport.status !== 201 || !volunteerFollowUpReport.payload?.data?.id) {
   throw new Error("Newly assigned Follow-up Volunteer could not submit a report for the contact.");
 }
