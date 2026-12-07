@@ -278,6 +278,22 @@ describe('contact record responsive layout', () => {
   });
 });
 
+describe("follow-up assignment target eligibility", () => {
+  it("limits task assignee choices to roles that can read and execute follow-up work", () => {
+    const helperStart = workspace.indexOf("const FOLLOWUP_TASK_ELIGIBLE_ROLE_CODES");
+    const helperEnd = workspace.indexOf("function WorkspaceSkeleton", helperStart);
+    const eligibilityHelper = workspace.slice(helperStart, helperEnd);
+    expect(eligibilityHelper).toContain('"admin_pastor"');
+    expect(eligibilityHelper).toContain('"coordinator"');
+    expect(eligibilityHelper).toContain('"team_leader"');
+    expect(eligibilityHelper).toContain('"field_worker"');
+    expect(eligibilityHelper).toContain('"follow_up_volunteer"');
+    expect(eligibilityHelper).not.toContain('"prayer_intercessor"');
+    expect(workspace).toContain("staffMembers.filter(isEligibleFollowupTaskStaff)");
+    expect(workspace).toContain("isEligibleFollowupTaskStaff(member)");
+  });
+});
+
 describe("Contacts and follow-up visual hierarchy", () => {
   const workspacePolish = readFileSync(new URL("../workspace-layout-polish.css", import.meta.url), "utf8");
 
