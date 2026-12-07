@@ -1176,6 +1176,7 @@ class AuthorizationQueryTests(unittest.TestCase):
             team_id, team_id, self.NOW, self.NOW,
             resource_type, record_id, record_id, self.NOW, self.NOW,
             resource_type, record_id, record_id, self.NOW, self.NOW,
+            self.NOW, self.NOW, self.NOW, self.NOW,
             resource_type, record_id, resource_type, record_id,
             self.NOW, self.NOW, resource_type, record_id, actor_profile,
         )
@@ -1220,6 +1221,24 @@ class AuthorizationQueryTests(unittest.TestCase):
         self.assertIsNone(
             self.query_and_bind("followup", "contacts.read", "contact", "authz-task-only-contact"),
             "task assignment must not grant the full contact profile",
+        )
+
+    def test_previous_followup_assignee_loses_task_access_after_contact_handoff(self):
+        self.db.execute(
+            "UPDATE contact_assignment SET ends_at = ? WHERE id = 'authz-followup-contact-assignment'",
+            ("2026-01-15T11:59:00.000Z",),
+        )
+        self.db.execute(
+            """INSERT INTO contact_assignment
+               (id, contact_id, branch_id, assignee_user_id, assigned_by, starts_at, reason, created_at)
+               VALUES ('authz-followup-handoff', 'authz-followup-contact', 'authz-branch',
+                       'authz-user-field', 'authz-user-admin', ?,
+                       'Supervisor transferred the contact to the Field Worker', ?)""",
+            (self.NOW, self.NOW),
+        )
+        self.assertIsNone(
+            self.query_and_bind("followup", "contacts.contact_details.read", "followup_task", "authz-followup-task"),
+            "the previous task assignee must lose access after the contact owner changes",
         )
 
     def test_assignment_overview_attributes_followup_workload_to_task_assignee(self):
