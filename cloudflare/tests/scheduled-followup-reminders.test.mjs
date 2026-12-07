@@ -105,8 +105,12 @@ test("creates generic recipient-scoped reminders with a due-time and assignee id
   assert.match(insert.sql, /team_read_grant\.scope_mode = 'team'/);
   assert.match(insert.sql, /ft\.due_at = \?/);
   assert.match(insert.sql, /a\.branch_id = ft\.branch_id/);
-  assert.match(insert.sql, /followup_grant\.scope_mode IN \('branch', 'team', 'assigned'\)/);
-  assert.match(insert.sql, /followup_read\.code = 'followup\.read'/);
+  assert.match(insert.sql, /followup_read_grant\.scope_mode IN \('branch', 'team', 'assigned'\)/);
+  assert.match(insert.sql, /followup_update_grant\.scope_mode = followup_read_grant\.scope_mode/);
+  assert.match(insert.sql, /followup_update\.code = 'followup\.update'/);
+  assert.match(insert.sql, /team_update_grant\.scope_mode = team_read_grant\.scope_mode/);
+  assert.match(insert.sql, /FROM contact_assignment current_owner/);
+  assert.match(insert.sql, /contact_assignment_audit current_owner_audit/);
   assert.equal(insert.values[1], task.branch_id);
   assert.equal(insert.values[2], task.recipient_user_id);
   assert.equal(insert.values[3], task.id);
