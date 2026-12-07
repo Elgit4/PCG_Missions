@@ -457,6 +457,15 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
               actor_name: "Coordinator",
             };
           }
+          if (this.sql.includes("FROM contact_note n") && this.sql.includes("SELECT n.id, n.body")) {
+            return {
+              id: this.values[0],
+              body: "Arranged a follow-up call.",
+              created_at: "2026-12-07T12:01:00.000Z",
+              updated_at: "2026-12-07T12:01:00.000Z",
+              author_name: "Coordinator",
+            };
+          }
           if (this.sql.includes("SELECT id, hex(request_digest) AS digest_hex") && this.sql.includes("FROM followup_task")) {
             return null;
           }
@@ -1117,6 +1126,35 @@ test("Coordinator contact note and interaction history identify the recording st
   assert.equal(interactionsPayload.data[0].actor_name, "Coordinator");
 });
 
+test("Coordinator creates a contact note and receives the author name for the activity timeline", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator", [["contacts.note.create", "branch"]]);
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/notes",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ body: "Arranged a follow-up call." }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 201);
+  assert.equal(payload.data.author_name, "Coordinator");
+  assert.equal(payload.data.body, "Arranged a follow-up call.");
+  assert.ok(fixture.calls.some((call) =>
+    call.kind === "run" && call.sql.includes("INSERT INTO contact_note")
+  ));
+});
+
 test("Coordinator can record a scoped contact interaction through the D1 Worker", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
@@ -1146,6 +1184,7 @@ test("Coordinator can record a scoped contact interaction through the D1 Worker"
   assert.equal(response.status, 201);
   assert.equal(payload.data.interaction_type, "call");
   assert.equal(payload.data.outcome_code, "answered");
+  assert.equal(payload.data.actor_name, "Coordinator");
   assert.ok(fixture.calls.some((call) =>
     call.kind === "run" && call.sql.includes("INSERT INTO contact_interaction")
   ));
