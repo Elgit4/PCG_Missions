@@ -1184,9 +1184,9 @@ if (teamLeaderStaffAssign.status !== 201) {
   throw new Error("Team Leader could not hand off a contact to an active member of their team: " + teamLeaderStaffAssign.status + " " + JSON.stringify(teamLeaderStaffAssign.payload));
 }
 await new Promise((resolve) => setTimeout(resolve, 1250));
-const volunteerReportHistory = await api(followupVolunteerCookie, "/api/v1/contacts/" + contactId + "/reports");
-if (volunteerReportHistory.status !== 200 ||
-    !volunteerReportHistory.payload?.data?.some((report) => report.id === firstFollowUpReportId)) {
+const volunteerReportHistoryAfterHandoff = await api(followupVolunteerCookie, "/api/v1/contacts/" + contactId + "/reports");
+if (volunteerReportHistoryAfterHandoff.status !== 200 ||
+    !volunteerReportHistoryAfterHandoff.payload?.data?.some((report) => report.id === firstFollowUpReportId)) {
   throw new Error("New Follow-up Volunteer could not read report history after contact responsibility was handed off.");
 }
 const previousWorkerReportHistory = await api(workerCookie, "/api/v1/contacts/" + contactId + "/reports");
