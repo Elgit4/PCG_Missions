@@ -2890,12 +2890,26 @@ async function createContactFollowupReport(
   const assignmentPredicate = scope === "assigned"
     ? "ca.assignee_user_id = ?"
     : scope === "team"
-      ? "ca.team_id = ?"
+      ? `(ca.team_id = ? OR EXISTS (
+          SELECT 1
+          FROM followup_task ft
+          JOIN staff_profile task_assignee ON task_assignee.auth_user_id = ft.assignee_user_id
+            AND task_assignee.account_status = 'active'
+            AND task_assignee.deactivated_at IS NULL
+          JOIN staff_team_membership member ON member.staff_profile_id = task_assignee.id
+            AND member.team_id = ? AND member.branch_id = ft.branch_id
+          JOIN team member_team ON member_team.id = member.team_id
+            AND member_team.branch_id = member.branch_id AND member_team.is_active = 1
+          WHERE ft.contact_id = ca.contact_id AND ft.branch_id = ca.branch_id
+            AND ft.status IN ('open','in_progress')
+            AND member.revoked_at IS NULL AND member.starts_at <= ?
+            AND (member.ends_at IS NULL OR member.ends_at > ?)
+        ))`
       : "1 = 1";
   const assignmentValues = scope === "assigned"
     ? [access.staff.userId]
     : scope === "team" && resource.teamId
-      ? [resource.teamId]
+      ? [resource.teamId, resource.teamId, now, now]
       : [];
   if (scope === "team" && !resource.teamId) {
     return json(403, { ok: false, error: { code: "CONTACT_FOLLOWUP_REPORT_ASSIGNMENT_REQUIRED" } }, requestId, origin);
