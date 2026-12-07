@@ -2490,6 +2490,7 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
     return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
   });
   const fixture = authorizedDirectoryEnv("coordinator");
+  let recipientScopeChecks = 0;
   const originalPrepare = fixture.env.DB.prepare.bind(fixture.env.DB);
   fixture.env.DB.prepare = (sql) => {
     const statement = originalPrepare(sql);
@@ -2513,7 +2514,12 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
           authored_by_me: 1,
         };
       }
-      if (sql.includes("SELECT 1 AS visible FROM contact c")) return { visible: 1 };
+      if (sql.includes("SELECT 1 AS visible FROM contact c")) {
+        recipientScopeChecks += 1;
+        // A Team Leader scope for a different team must not hide a valid
+        // direct-assignment scope held by the same staff account.
+        return recipientScopeChecks === 1 ? null : { visible: 1 };
+      }
       return originalFirst(...args);
     };
     statement.all = async (...args) => {
@@ -2521,7 +2527,11 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
         return { results: [{
           auth_user_id: "10000000-0000-4000-8000-000000000003",
           staff_profile_id: OTHER_STAFF_ID,
-          scope_mode: "branch",
+          scope_mode: "team",
+        }, {
+          auth_user_id: "10000000-0000-4000-8000-000000000003",
+          staff_profile_id: OTHER_STAFF_ID,
+          scope_mode: "assigned",
         }] };
       }
       return originalAll(...args);
@@ -2552,6 +2562,7 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
   assert.equal(response.status, 201);
   assert.equal(payload.data.contact_id, CONTACT_ID);
   assert.equal(payload.data.author_name, "Test Staff");
+  assert.equal(recipientScopeChecks, 2, "every granted scope must be tested for a matching current contact assignment");
   const reportAndNoticeBatch = fixture.batches.find((batch) =>
     batch.some((statement) => statement.sql.includes("INSERT INTO contact_followup_report")) &&
     batch.some((statement) => statement.sql.includes("INSERT OR IGNORE INTO staff_notification"))
