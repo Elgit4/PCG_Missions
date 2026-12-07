@@ -148,7 +148,7 @@ CREATE TABLE staff_notification (
   title TEXT NOT NULL CHECK (length(trim(title)) BETWEEN 2 AND 160),
   body TEXT NOT NULL CHECK (length(trim(body)) BETWEEN 1 AND 500),
   target_type TEXT CHECK (target_type IS NULL OR target_type IN (
-    'followup_task','event','ministry_report','contact_followup_report'
+    'followup_task','event','ministry_report','contact','contact_followup_report'
   )),
   target_id TEXT,
   idempotency_key TEXT NOT NULL UNIQUE CHECK (length(idempotency_key) BETWEEN 8 AND 240),
