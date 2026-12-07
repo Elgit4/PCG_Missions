@@ -43,7 +43,7 @@ class BetterAuthMigrationTests(unittest.TestCase):
         db.close()
 
 
-    def test_schema_53_forward_migrations_preserve_production_sandbox_denial(self):
+    def test_schema_54_forward_migrations_preserve_production_sandbox_denial_and_add_immutable_reports(self):
         db = sqlite3.connect(":memory:")
         db.execute("PRAGMA foreign_keys = ON")
         for migration in sorted(MIGRATIONS.glob("*.sql")):
@@ -53,7 +53,7 @@ class BetterAuthMigrationTests(unittest.TestCase):
             db.executescript(migration.read_text(encoding="utf-8"))
         self.assertEqual(
             db.execute("SELECT schema_version,environment FROM app_meta WHERE id=1").fetchone(),
-            (53, "production"),
+            (54, "production"),
         )
         self.assertEqual(
             db.execute(
@@ -65,6 +65,23 @@ class BetterAuthMigrationTests(unittest.TestCase):
             "The migration must not grant the sandbox test capability in production.",
         )
         self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+        self.assertIsNotNone(db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='contact_followup_report'"
+        ).fetchone())
+        self.assertEqual(
+            db.execute("SELECT COUNT(*) FROM pragma_table_info('contact_followup_report')").fetchone()[0],
+            10,
+        )
+        self.assertIsNotNone(db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name='contact_followup_report_no_update'"
+        ).fetchone())
+        self.assertIsNotNone(db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name='contact_followup_report_no_delete'"
+        ).fetchone())
+        report_sql = db.execute(
+            "SELECT sql FROM sqlite_schema WHERE type='table' AND name='contact_followup_report'"
+        ).fetchone()[0]
+        self.assertIn("20 AND 4000", report_sql)
         db.close()
 
 
