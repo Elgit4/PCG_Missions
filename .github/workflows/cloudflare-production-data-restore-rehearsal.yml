@@ -248,7 +248,7 @@ jobs:
              Number(row.latest_migration_id)!==54||Number(row.migration_id_sum)!==1485) {
             throw new Error("The migrated production-data clone did not reach the exact schema-54 migration ledger.");
           }
-          console.log("Production-data clone migrated from the live production schema to schema 53 with a consistent 53-entry ledger.");
+          console.log("Production-data clone migrated from the live production schema to schema 54 with a consistent 54-entry ledger.");
           NODE
 
       - name: Preflight owner-directed deletion on the migrated production-data clone
