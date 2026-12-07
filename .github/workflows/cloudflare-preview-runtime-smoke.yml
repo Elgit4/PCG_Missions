@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           health="$(curl --retry 3 --retry-delay 2 --retry-all-errors --fail --silent --show-error "$WORKER_URL/health")"
           printf '%s\n' "$health"
-          node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==53 || p.auth_configuration!=="ready") process.exit(1)' "$health"
+          node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==54 || p.auth_configuration!=="ready") process.exit(1)' "$health"
 
       - name: Verify published Pages preview and same-origin API health
         shell: bash
@@ -69,4 +69,4 @@ jobs:
             -D /tmp/pcg-preview-preflight.headers)"
           test "$status" = "204"
           grep -iq "^access-control-allow-origin: $PAGES_URL" /tmp/pcg-preview-preflight.headers
-          echo "Cloudflare preview Pages/Worker pairing, schema 53 health, same-origin proxy, anonymous denials, provider gate, session endpoint and trusted-origin CORS passed."
+          echo "Cloudflare preview Pages/Worker pairing, schema 54 health, same-origin proxy, anonymous denials, provider gate, session endpoint and trusted-origin CORS passed."
