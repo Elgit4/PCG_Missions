@@ -863,7 +863,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertTrue(all(count > 0 for count in actual_counts.values()))
         self.assertEqual(
             self.db.execute("SELECT COUNT(*) FROM capability WHERE is_active = 1").fetchone()[0],
-            71,
+            72,
         )
 
         admin = self.grants("admin_pastor")
