@@ -2589,6 +2589,62 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
   assert.equal(noticeStatement.values.includes(CONTACT_ID), false);
 });
 
+test("an identical follow-up report retry returns the original report without another D1 write", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator");
+  const originalPrepare = fixture.env.DB.prepare.bind(fixture.env.DB);
+  fixture.env.DB.prepare = (sql) => {
+    const statement = originalPrepare(sql);
+    const originalFirst = statement.first.bind(statement);
+    statement.first = async (...args) => {
+      if (sql.includes("WHERE r.idempotency_key=?")) {
+        return {
+          id: "90000000-0000-4000-8000-000000000099",
+          contact_id: CONTACT_ID,
+          author_user_id: AUTH_USER_ID,
+          interaction_type: "visit",
+          outcome_code: "follow_up_required",
+          report_body: "Visited the contact and agreed on a second meeting.",
+          next_action: "Call to confirm the meeting",
+          next_action_at: "2026-12-10T09:00:00.000Z",
+          created_at: "2026-12-07T12:00:00.000Z",
+          author_name: "Test Staff",
+        };
+      }
+      return originalFirst(...args);
+    };
+    return statement;
+  };
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/reports",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "report-route-idempotency-1",
+      },
+      body: JSON.stringify({
+        interaction_type: "visit",
+        outcome_code: "follow_up_required",
+        report_body: "Visited the contact and agreed on a second meeting.",
+        next_action: "Call to confirm the meeting",
+        next_action_at: "2026-12-10T09:00:00.000Z",
+      }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(payload.idempotent_replay, true);
+  assert.equal(payload.data.id, "90000000-0000-4000-8000-000000000099");
+  assert.equal(fixture.batches.length, 0, "a retried report must not append a second report or notifications");
+});
+
 test("a broad contact reader cannot submit a follow-up report unless the contact is currently assigned to them", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
