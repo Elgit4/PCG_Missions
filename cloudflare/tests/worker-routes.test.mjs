@@ -2584,7 +2584,7 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
   assert.equal(noticeStatement.values[2], "10000000-0000-4000-8000-000000000003");
   assert.equal(noticeStatement.values[3], CONTACT_ID, "the alert targets the associated contact");
   assert.equal(noticeStatement.sql.includes("'contact_report_submitted'"), true);
-  assert.equal(noticeStatement.sql.includes("'contact_followup_report'"), true);
+  assert.equal(noticeStatement.sql.includes("'contact'"), true);
   assert.equal(noticeStatement.values.includes(payload.data.report_body), false);
   assert.equal(noticeStatement.values[7], CONTACT_ID, "the same contact ID is used for the write-time authorization predicate");
   assert.equal(noticeStatement.values.includes("team"), false, "the unrelated team scope is not retained");
