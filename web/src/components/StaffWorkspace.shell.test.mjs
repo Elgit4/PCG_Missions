@@ -145,6 +145,12 @@ describe('contact responsibility and follow-up workload presentation', () => {
     expect(workspace).toContain('"Team · " + task.team_name');
     expect(workspace).toContain('task.completed_at');
   });
+
+  it('prioritizes urgent tasks before lower-priority tasks and uses human-readable labels', () => {
+    expect(workspace).toContain('const priorityOrder = a.priority - b.priority');
+    expect(workspace).toContain('function priorityLabel(priority: number)');
+    expect(workspace).toContain('{1: "Urgent"');
+  });
 });
 
 it('replaces staff deactivation/reactivation controls with an irreversible delete confirmation', () => {
