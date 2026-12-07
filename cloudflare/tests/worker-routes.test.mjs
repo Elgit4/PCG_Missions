@@ -2587,8 +2587,8 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
   assert.equal(noticeStatement.sql.includes("'contact'"), true);
   assert.equal(noticeStatement.values.includes(payload.data.report_body), false);
   assert.equal(noticeStatement.values[7], CONTACT_ID, "the same contact ID is used for the write-time authorization predicate");
-  assert.equal(noticeStatement.values.includes("team"), true);
-  assert.equal(noticeStatement.values.includes("assigned"), true);
+  assert.equal(noticeStatement.values.includes("team"), false, "the unrelated team scope is not retained");
+  assert.equal(noticeStatement.values.includes("assigned"), true, "the valid direct assignment scope remains eligible");
 });
 
 test("an identical follow-up report retry returns the original report without another D1 write", async (t) => {
