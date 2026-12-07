@@ -54,7 +54,7 @@ test("does not write when there are no due assigned follow-up tasks", async () =
   assert.match(DB.prepared[0].sql, /ft\.status IN \('open', 'in_progress'\)/);
   assert.match(DB.prepared[0].sql, /datetime\(ft\.due_at\) <= datetime\(\?\)/);
   assert.match(DB.prepared[0].sql, /recipient\.account_status = 'active'/);
-  assert.match(DB.prepared[0].sql, /followup_grant\.scope_mode IN \\('branch', 'team', 'assigned'\\)/);
+  assert.match(DB.prepared[0].sql, /followup_grant\.scope_mode IN \('branch', 'team', 'assigned'\)/);
   assert.match(DB.prepared[0].sql, /followup_read\.code = 'followup\.read'/);
   assert.match(DB.prepared[0].sql, /a\.revoked_at IS NULL/);
   assert.doesNotMatch(DB.prepared[0].sql, /contact_assignment/);
@@ -98,7 +98,7 @@ test("creates generic recipient-scoped reminders with a due-time and assignee id
   assert.match(insert.sql, /team_read_grant\.scope_mode = 'team'/);
   assert.match(insert.sql, /ft\.due_at = \?/);
   assert.match(insert.sql, /a\.branch_id = ft\.branch_id/);
-  assert.match(insert.sql, /followup_grant\.scope_mode IN \\('branch', 'team', 'assigned'\\)/);
+  assert.match(insert.sql, /followup_grant\.scope_mode IN \('branch', 'team', 'assigned'\)/);
   assert.match(insert.sql, /followup_read\.code = 'followup\.read'/);
   assert.equal(insert.values[1], task.branch_id);
   assert.equal(insert.values[2], task.recipient_user_id);
