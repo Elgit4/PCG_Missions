@@ -92,6 +92,27 @@ test("creates generic recipient-scoped reminders with a due-time and assignee id
   assert.equal(insert.values[9], task.due_at);
 });
 
+test("sends a team-assigned reminder to each active team member once", async () => {
+  const task = {
+    id: "team-task-123",
+    branch_id: "branch-123",
+    due_at: "2026-11-24T11:45:00.000Z",
+  };
+  const DB = createDatabase([
+    { ...task, recipient_user_id: "team-member-1" },
+    { ...task, recipient_user_id: "team-member-2" },
+  ]);
+  const result = await processDueFollowupReminders({ DB }, scheduledAt);
+
+  assert.deepEqual(result, { due_tasks_found: 1, notifications_created: 2 });
+  assert.equal(DB.batches, 1);
+  assert.equal(DB.prepared.length, 3);
+  assert.equal(DB.prepared[1].values[2], "team-member-1");
+  assert.equal(DB.prepared[2].values[2], "team-member-2");
+  assert.equal(DB.prepared[1].values[4], "followup-due:team-task-123:2026-11-24T11:45:00.000Z:team-member-1");
+  assert.equal(DB.prepared[2].values[4], "followup-due:team-task-123:2026-11-24T11:45:00.000Z:team-member-2");
+});
+
 test("rejects an invalid scheduled timestamp before querying D1", async () => {
   const DB = createDatabase([]);
   await assert.rejects(
