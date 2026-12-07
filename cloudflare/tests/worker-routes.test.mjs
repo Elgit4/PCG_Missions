@@ -444,7 +444,8 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
               scoped_total: 1,
             };
           }
-          if (this.sql.includes("FROM contact_interaction") && this.sql.includes("SELECT id, interaction_type")) {
+          if (this.sql.includes("FROM contact_interaction") &&
+              (this.sql.includes("SELECT id, interaction_type") || this.sql.includes("SELECT i.id, i.interaction_type"))) {
             return {
               id: this.values[0],
               interaction_type: "call",
@@ -453,6 +454,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
               summary: "Spoke with visitor",
               next_action_at: null,
               created_at: "2026-11-21T12:00:01.000Z",
+              actor_name: "Coordinator",
             };
           }
           if (this.sql.includes("SELECT id, hex(request_digest) AS digest_hex") && this.sql.includes("FROM followup_task")) {
