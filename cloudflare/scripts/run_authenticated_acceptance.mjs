@@ -910,10 +910,12 @@ const fieldWorkerAfterHandoff = await api(workerCookie, "/api/v1/contacts?limit=
 if (fieldWorkerAfterHandoff.status !== 200 || fieldWorkerAfterHandoff.payload?.data?.some((contact) => contact.id === contactId)) {
   throw new Error("Previous Field Worker retained contact access after responsibility was transferred.");
 }
+// The contact handoff base transfers open tasks to the new contact owner.
+ // Keep this regression check strict: the former owner must no longer see the task.
 const fieldWorkerTasksAfterHandoff = await api(workerCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=all");
 if (fieldWorkerTasksAfterHandoff.status !== 200 ||
     fieldWorkerTasksAfterHandoff.payload?.data?.some((task) => task.id === followupTaskId)) {
-  throw new Error("Previous Field Worker retained follow-up task access after contact responsibility was transferred.");
+  throw new Error("Previous Field Worker retained follow-up task access after the contact handoff.");
 }
 const prayerContactBoundary = await api(prayerIntercessorCookie, "/api/v1/contacts?limit=50&offset=0");
 if (prayerContactBoundary.status !== 403) {
