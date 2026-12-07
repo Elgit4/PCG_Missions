@@ -2939,7 +2939,7 @@ async function createContactFollowUpReport(
          target_type, target_id, idempotency_key, created_at)
       SELECT ?, ?, ?, 'contact_report_submitted', 'New follow-up report',
              'A follow-up report is available in a contact you are permitted to access. Open PCG Missions to review it.',
-             'contact', ?, ?, ?
+             'contact_followup_report', ?, ?, ?
       WHERE EXISTS (
         SELECT 1
         FROM staff_profile recipient
