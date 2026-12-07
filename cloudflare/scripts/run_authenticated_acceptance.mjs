@@ -975,9 +975,16 @@ if (volunteerReportHistory.status !== 200 ||
     !volunteerReportHistory.payload?.data?.some((report) => report.id === volunteerReport.payload.data.id)) {
   throw new Error("The assigned Follow-up Volunteer could not read the report they submitted.");
 }
+const volunteerReportNotificationKeys = [
+  admin, reviewer, followupVolunteer, worker, teamLeader, otherBranchAdmin, prayerIntercessor,
+].map((recipient) =>
+  "contact-followup-report:" + volunteerReport.payload.data.id + ":" + recipient.userId
+);
 const volunteerReportRows = await d1(
-  "SELECT branch_id,recipient_user_id,body,target_type,target_id,idempotency_key FROM staff_notification WHERE idempotency_key LIKE ?",
-  ["contact-followup-report:" + volunteerReport.payload.data.id + ":%"],
+  "SELECT branch_id,recipient_user_id,body,target_type,target_id,idempotency_key " +
+    "FROM staff_notification WHERE idempotency_key IN (" +
+    volunteerReportNotificationKeys.map(() => "?").join(",") + ")",
+  volunteerReportNotificationKeys,
 );
 if (!volunteerReportRows.some((row) => row.recipient_user_id === admin.userId) ||
     !volunteerReportRows.some((row) => row.recipient_user_id === reviewer.userId) ||
