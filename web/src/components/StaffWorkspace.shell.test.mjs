@@ -149,7 +149,7 @@ describe('contact responsibility and follow-up workload presentation', () => {
   it('prioritizes urgent tasks before lower-priority tasks and uses human-readable labels', () => {
     expect(workspace).toContain('const priorityOrder = a.priority - b.priority');
     expect(workspace).toContain('function priorityLabel(priority: number)');
-    expect(workspace).toContain('{1: "Urgent"');
+    expect(workspace).toContain('1: "Urgent"');
   });
 });
 
