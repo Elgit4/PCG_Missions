@@ -119,6 +119,23 @@ describe("OverviewDashboard", () => {
     expect(empty).toContain("You have no open follow-up tasks in the loaded records");
   });
 
+  it("ranks urgent follow-up work ahead of lower-priority items and labels priority clearly", () => {
+    const html = renderToStaticMarkup(createElement(OverviewDashboard, {
+      ...baseProps,
+      contacts: [
+        { id: "low-contact", branch_id: "branch-1", first_name: "Low", last_name: "Priority" },
+        { id: "urgent-contact", branch_id: "branch-1", first_name: "Urgent", last_name: "Priority" },
+      ],
+      tasks: [
+        { id: "low-task", branch_id: "branch-1", contact_id: "low-contact", priority: 5, due_at: "2026-12-10T10:00:00.000Z", task_note: null, status: "open" },
+        { id: "urgent-task", branch_id: "branch-1", contact_id: "urgent-contact", priority: 1, due_at: "2026-12-10T10:00:00.000Z", task_note: null, status: "open" },
+      ],
+    }));
+    expect(html.indexOf("Urgent Priority")).toBeLessThan(html.indexOf("Low Priority"));
+    expect(html).toContain("Urgent priority");
+    expect(html).toContain("Minimal priority");
+  });
+
   it("does not reveal contact names in task previews when contact access is not granted", () => {
     const html = renderToStaticMarkup(createElement(OverviewDashboard, {
       ...baseProps,
