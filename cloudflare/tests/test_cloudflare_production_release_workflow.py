@@ -44,7 +44,7 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
 
     def test_preview_and_production_health_gates_require_schema_54(self):
         self.assertIn("schema_version!==54", self.preview)
-        self.assertIn("schema_version!==53", self.production)
+        self.assertIn("schema_version!==54", self.production)
         self.assertIn("Number(row.schema_version) !== 54", self.production)
         self.assertIn("Number(row.migration_count) !== 54", self.production)
 
