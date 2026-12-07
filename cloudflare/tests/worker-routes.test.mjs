@@ -2582,14 +2582,11 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
   assert.equal(reportStatement.values[1], "90000000-0000-4000-8000-000000000098");
   assert.equal(reportStatement.values[8], "report-route-idempotency-1");
   assert.equal(noticeStatement.values[2], "10000000-0000-4000-8000-000000000003");
-  assert.equal(noticeStatement.values[3], reportStatement.values[0]);
+  assert.equal(noticeStatement.values[3], CONTACT_ID, "the alert targets the associated contact");
   assert.equal(noticeStatement.sql.includes("'contact_report_submitted'"), true);
-  assert.equal(noticeStatement.sql.includes("'contact_followup_report'"), true);
-  // The contact ID is used only by the SQL authorization predicate (index 7);
-  // it must not be one of the values written into the notification row.
-  assert.equal(noticeStatement.values.slice(0, 6).includes(payload.data.report_body), false);
-  assert.equal(noticeStatement.values.slice(0, 6).includes(CONTACT_ID), false);
-  assert.equal(noticeStatement.values[7], CONTACT_ID);
+  assert.equal(noticeStatement.sql.includes("'contact'"), true);
+  assert.equal(noticeStatement.values.includes(payload.data.report_body), false);
+  assert.equal(noticeStatement.values[7], CONTACT_ID, "the same contact ID is used for the write-time authorization predicate");
 });
 
 test("an identical follow-up report retry returns the original report without another D1 write", async (t) => {
