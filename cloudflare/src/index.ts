@@ -3640,16 +3640,14 @@ async function reassignFollowupTask(
       SELECT sp.auth_user_id
       FROM staff_profile sp
       WHERE sp.id = ? AND sp.account_status = 'active'
-        AND EXISTS (
-          SELECT 1 FROM staff_role_assignment ra
-          JOIN role r ON r.id = ra.role_id AND r.is_active = 1
-          WHERE ra.staff_profile_id = sp.id AND ra.branch_id = ?
-            AND ra.revoked_at IS NULL AND ra.starts_at <= ?
-            AND (ra.ends_at IS NULL OR ra.ends_at > ?)
-        )
+        AND sp.deactivated_at IS NULL
+        AND ${followupStaffTargetEligibilitySql("sp", "?")}
       LIMIT 1
-    `).bind(assigneeProfileId, context.activeBranch.branchId, now, now).first<{ auth_user_id: string }>();
-    if (!target) return json(400, { ok: false, error: { code: "FOLLOWUP_ASSIGNEE_NOT_ACTIVE" } }, requestId, origin);
+    `).bind(assigneeProfileId, context.activeBranch.branchId, now, now, now, now)
+      .first<{ auth_user_id: string }>();
+    if (!target) {
+      return json(403, { ok: false, error: { code: "FOLLOWUP_ASSIGNEE_NOT_ELIGIBLE" } }, requestId, origin);
+    }
     if (assignScope === "team") {
       const member = await env.DB.prepare(`
         SELECT 1 FROM staff_team_membership tm
@@ -3662,10 +3660,18 @@ async function reassignFollowupTask(
     }
     nextAssignee = target.auth_user_id;
   } else {
-    const targetTeam = await env.DB.prepare(
-      "SELECT id FROM team WHERE id = ? AND branch_id = ? AND is_active = 1 LIMIT 1",
-    ).bind(requestedTeamId, context.activeBranch.branchId).first<{ id: string }>();
-    if (!targetTeam) return json(400, { ok: false, error: { code: "FOLLOWUP_TEAM_NOT_ACTIVE" } }, requestId, origin);
+    const targetTeam = await env.DB.prepare(`
+      SELECT target_team.id
+      FROM team target_team
+      WHERE target_team.id = ? AND target_team.branch_id = ?
+        AND target_team.is_active = 1
+        AND ${followupTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
+      LIMIT 1
+    `).bind(requestedTeamId, context.activeBranch.branchId, now, now, now, now, now, now)
+      .first<{ id: string }>();
+    if (!targetTeam) {
+      return json(409, { ok: false, error: { code: "FOLLOWUP_TEAM_NO_ELIGIBLE_LEADER" } }, requestId, origin);
+    }
     if (assignScope === "team" && targetTeam.id !== teamId) {
       return json(403, { ok: false, error: { code: "FOLLOWUP_TEAM_OUTSIDE_SCOPE" } }, requestId, origin);
     }
@@ -3682,11 +3688,9 @@ async function reassignFollowupTask(
   const targetPredicate = nextAssignee !== null
     ? `EXISTS (
         SELECT 1 FROM staff_profile target
-        JOIN staff_role_assignment ra ON ra.staff_profile_id = target.id
-        JOIN role r ON r.id = ra.role_id AND r.is_active = 1
         WHERE target.auth_user_id = ? AND target.account_status = 'active'
-          AND ra.branch_id = ft.branch_id AND ra.revoked_at IS NULL
-          AND ra.starts_at <= ? AND (ra.ends_at IS NULL OR ra.ends_at > ?)
+          AND target.deactivated_at IS NULL
+          AND ${followupStaffTargetEligibilitySql("target", "ft.branch_id")}
           ${access.decision.scopeMode === "team" ? `AND EXISTS (
             SELECT 1 FROM staff_team_membership tm
             WHERE tm.staff_profile_id = target.id AND tm.team_id = ?
@@ -3698,12 +3702,17 @@ async function reassignFollowupTask(
         SELECT 1 FROM team target_team
         WHERE target_team.id = ? AND target_team.branch_id = ft.branch_id
           AND target_team.is_active = 1
+          AND ${followupTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
           ${access.decision.scopeMode === "team" ? "AND target_team.id = ?" : ""}
       )`;
 
   const targetValues = nextAssignee !== null
-    ? access.decision.scopeMode === "team" ? [nextAssignee, now, now, teamId, now, now] : [nextAssignee, now, now]
-    : access.decision.scopeMode === "team" ? [nextTeam, teamId] : [nextTeam];
+    ? access.decision.scopeMode === "team"
+      ? [nextAssignee, now, now, now, now, teamId, now, now]
+      : [nextAssignee, now, now, now, now]
+    : access.decision.scopeMode === "team"
+      ? [nextTeam, now, now, now, now, now, now, teamId]
+      : [nextTeam, now, now, now, now, now, now];
   const eventId = crypto.randomUUID();
   const details = JSON.stringify({
     previous_assignee_user_id: task.assignee_user_id,
