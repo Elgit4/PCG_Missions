@@ -392,6 +392,7 @@ export interface ContactUpdateInput {
 export interface ContactNote {
   id: string;
   body: string;
+  author_name?: string | null;
   created_at: string;
   updated_at?: string;
 }
@@ -403,7 +404,20 @@ export interface ContactInteraction {
   outcome_code: string | null;
   summary: string | null;
   next_action_at: string | null;
+  actor_name?: string | null;
   created_at: string;
+}
+
+export interface ContactAssignmentHistoryRecord {
+  id: string;
+  assignment_id: string;
+  action: "assigned" | "ended";
+  reason: string;
+  created_at: string;
+  actor_name: string | null;
+  assignee_type: "staff" | "team";
+  assignee_name: string | null;
+  team_name: string | null;
 }
 
 export interface ContactNoteCreateInput {
@@ -603,6 +617,7 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
   if (functionName === "staff-operations") {
     if (suffix === "/contacts" && (verb === "GET" || verb === "POST")) return "/api/v1/contacts";
     if (/^\/contacts\/[^/]+$/.test(suffix) && (verb === "GET" || verb === "PATCH")) return "/api/v1" + suffix;
+    if (/^\/contacts\/[^/]+\/assignment-history$/.test(suffix) && verb === "GET") return "/api/v1" + suffix;
     if (/^\/contacts\/[^/]+\/interactions$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
     if (/^\/contacts\/[^/]+\/notes$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
     if (/^\/contacts\/[^/]+\/assign$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
@@ -785,6 +800,13 @@ export class CmiApiClient {
     });
   }
 
+  listContactAssignmentHistory(branchId: string, contactId: string) {
+    return this.request<ContactAssignmentHistoryRecord[]>(
+      "staff-operations",
+      `/contacts/${encodeURIComponent(contactId)}/assignment-history`,
+      { query: { branch_id: branchId } },
+    );
+  }
   listContactNotes(branchId: string, contactId: string) {
     return this.request<ContactNote[]>(
       "staff-operations",
