@@ -297,8 +297,7 @@ const staffAccountEmail = "pcg-account-create-" + runId + "@example.test";
 const staffAccountReason = "Authenticated acceptance verifies valid staff account provisioning.";
 const staffAccountCreate = await api(adminCookie, "/api/v1/staff/accounts", "POST", {
   branch_id: branchId,
-  full_name: "PCG QA Provisioned Worker",
-  email: staffAccountEmail,
+  full_name: "PCG QA Provisioned Worker",  email: staffAccountEmail,
   role_code: "field_worker",
   reason: staffAccountReason,
 });
@@ -597,8 +596,7 @@ if (elevationState?.status !== "applied" ||
 
 const secondAdminAssignment = (await d1(
   "SELECT a.id FROM staff_role_assignment a JOIN role r ON r.id=a.role_id WHERE a.staff_profile_id=? AND a.branch_id=? AND r.code='admin_pastor' AND a.revoked_at IS NULL",
-  [secondAdmin.profileId, branchId],
-))[0];
+  [secondAdmin.profileId, branchId],))[0];
 if (!secondAdminAssignment?.id) throw new Error("Second synthetic Admin/Pastor assignment was not found for revocation acceptance.");
 const adminRevocationRequest = await api(adminCookie, "/api/v1/staff/role-revocations", "POST", {
   assignment_id: secondAdminAssignment.id,
@@ -897,8 +895,7 @@ if (crossTeamContactAssign.status !== 403 || crossTeamContactAssign.payload?.err
 const teamLeaderStaffAssign = await api(teamLeaderCookie, `/api/v1/contacts/${contactId}/assign`, "POST", {
   assignee_profile_id: followupVolunteer.profileId,
   reason: "Team Leader hands this visitor to the assigned Follow-up Volunteer.",
-});
-if (teamLeaderStaffAssign.status !== 201) {
+});if (teamLeaderStaffAssign.status !== 201) {
   throw new Error("Team Leader could not hand off a contact to an active member of their team: " + teamLeaderStaffAssign.status + " " + JSON.stringify(teamLeaderStaffAssign.payload));
 }
 await new Promise((resolve) => setTimeout(resolve, 1250));
@@ -920,28 +917,52 @@ const transferredReminderTask = (await d1(
   "SELECT assignee_user_id, team_id, status FROM followup_task WHERE id=? AND branch_id=?",
   [scheduledReminderTaskId, branchId],
 ))[0];
+const teamHandoffEvent = (await d1(
+  "SELECT actor_user_id, event_type, details FROM followup_task_event WHERE task_id=? AND event_type='reassigned' AND actor_user_id=? ORDER BY created_at ASC LIMIT 1",
+  [scheduledReminderTaskId, admin.userId],
+))[0];
 const handoffEvent = (await d1(
-  "SELECT actor_user_id, event_type, details FROM followup_task_event WHERE task_id=? AND event_type='reassigned' ORDER BY created_at DESC LIMIT 1",
-  [scheduledReminderTaskId],
+  "SELECT actor_user_id, event_type, details FROM followup_task_event WHERE task_id=? AND event_type='reassigned' AND actor_user_id=? ORDER BY created_at DESC LIMIT 1",
+  [scheduledReminderTaskId, teamLeader.userId],
 ))[0];
 const handoffNotification = (await d1(
   "SELECT recipient_user_id, category, target_type, target_id, idempotency_key FROM staff_notification WHERE branch_id=? AND recipient_user_id=? AND category='followup_assigned' AND target_type='followup_task' AND target_id=? AND idempotency_key LIKE 'contact-assignment:%' LIMIT 1",
   [branchId, followupVolunteer.userId, scheduledReminderTaskId],
 ))[0];
+let teamHandoffDetails = null;
 let handoffDetails = null;
+try { teamHandoffDetails = teamHandoffEvent ? JSON.parse(teamHandoffEvent.details) : null; } catch { teamHandoffDetails = null; }
 try { handoffDetails = handoffEvent ? JSON.parse(handoffEvent.details) : null; } catch { handoffDetails = null; }
-if (volunteerTasksAfterContactHandoff.status !== 200 ||
-    !volunteerTasksAfterContactHandoff.payload?.data?.some((task) => task.id === scheduledReminderTaskId) ||
-    transferredReminderTask?.assignee_user_id !== followupVolunteer.userId ||
-    transferredReminderTask?.team_id !== null ||
-    transferredReminderTask?.status !== "open" ||
-    handoffEvent?.actor_user_id !== teamLeader.userId ||
-    handoffEvent?.event_type !== "reassigned" ||
-    handoffDetails?.previous_assignee_user_id !== worker.userId ||
-    handoffDetails?.assignee_profile_id !== followupVolunteer.profileId ||
-    handoffDetails?.source !== "contact_assignment_handoff" ||
-    handoffNotification?.recipient_user_id !== followupVolunteer.userId ||
-    handoffNotification?.target_id !== scheduledReminderTaskId) {
+// The task moves in two legitimate stages: Field Worker -> team, then team ->
+// Follow-up Volunteer. The second immutable event must therefore name the
+// previous team, not the original individual assignee.
+const handoffAcceptanceState = {
+  taskListStatus: volunteerTasksAfterContactHandoff.status,
+  taskVisibleToRecipient: volunteerTasksAfterContactHandoff.payload?.data?.some((task) => task.id === scheduledReminderTaskId) === true,
+  taskAssigneeMatches: transferredReminderTask?.assignee_user_id === followupVolunteer.userId,
+  taskTeamCleared: transferredReminderTask?.team_id === null,
+  taskRemainsOpen: transferredReminderTask?.status === "open",
+  firstHandoffActorMatches: teamHandoffEvent?.actor_user_id === admin.userId,
+  firstHandoffPreviousAssigneeMatches: teamHandoffDetails?.previous_assignee_user_id === worker.userId,
+  firstHandoffTeamMatches: teamHandoffDetails?.team_id === teamId,
+  secondHandoffActorMatches: handoffEvent?.actor_user_id === teamLeader.userId,
+  secondHandoffPreviousTeamMatches: handoffDetails?.previous_team_id === teamId,
+  secondHandoffHasNoPreviousIndividualAssignee: handoffDetails?.previous_assignee_user_id === null,
+  secondHandoffProfileMatches: handoffDetails?.assignee_profile_id === followupVolunteer.profileId,
+  secondHandoffSourceMatches: handoffDetails?.source === "contact_assignment_handoff",
+  notificationRecipientMatches: handoffNotification?.recipient_user_id === followupVolunteer.userId,
+  notificationTargetMatches: handoffNotification?.target_id === scheduledReminderTaskId,
+};
+if (Object.values(handoffAcceptanceState).some((value) => value !== true)) {
+  console.error("CONTACT_HANDOFF_ACCEPTANCE_STATE", JSON.stringify({
+    checks: handoffAcceptanceState,
+    task: transferredReminderTask ?? null,
+    teamHandoffEvent: teamHandoffEvent ?? null,
+    teamHandoffDetails,
+    handoffEvent: handoffEvent ?? null,
+    handoffDetails,
+    notification: handoffNotification ?? null,
+  }));
   throw new Error("Active follow-up work, its audit event, or its recipient notification was not transferred with the contact owner.");
 }
 const prayerContactBoundary = await api(prayerIntercessorCookie, "/api/v1/contacts?limit=50&offset=0");
@@ -1197,8 +1218,7 @@ if (crossRolePrayerRead.status !== 403) {
   throw new Error("Field Worker unexpectedly read an assigned prayer narrative.");
 }
 const prayerAssignmentState = (await d1(
-  "SELECT intercessor_user_id,revoked_at FROM prayer_assignment WHERE id=?",
-  [prayerShare.payload.assignment_id],
+  "SELECT intercessor_user_id,revoked_at FROM prayer_assignment WHERE id=?",  [prayerShare.payload.assignment_id],
 ))[0];
 const prayerAuditCount = (await d1(
   "SELECT COUNT(*) AS count FROM prayer_access_audit WHERE prayer_request_id=? AND actor_user_id=?",
@@ -1497,8 +1517,7 @@ if (scheduledReminderRows.length !== 3 || workerReminderRows.length !== 2 ||
 }
 console.log("SCHEDULED_FOLLOWUP_REMINDER_IDEMPOTENCY_RESCHEDULE_AND_REASSIGNMENT_PASSED");
 
-const inbox = await api(workerCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50");
-if (inbox.status !== 200) throw new Error("Worker notification inbox failed: " + inbox.status + " " + JSON.stringify(inbox.payload));
+const inbox = await api(workerCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50");if (inbox.status !== 200) throw new Error("Worker notification inbox failed: " + inbox.status + " " + JSON.stringify(inbox.payload));
 const workerNotifications = inbox.payload?.data?.notifications ?? [];
 const followupNotification = workerNotifications.find((notice) => notice.target_id === followupTaskId);
 if (!followupNotification) throw new Error("Follow-up assignment notification was not present in the assigned worker inbox");
@@ -1797,8 +1816,7 @@ const memberRevoke = await api(
   "/api/v1/teams/" + managedTeamId + "/members/" + managedMembershipId + "/revoke?branch_id=" + branchId,
   "POST",
 );
-if (memberRevoke.status !== 200) throw new Error("Team membership revocation failed.");
-const membershipAudit = await d1(
+if (memberRevoke.status !== 200) throw new Error("Team membership revocation failed.");const membershipAudit = await d1(
   "SELECT action FROM team_management_audit WHERE target_id=? ORDER BY created_at",
   [managedMembershipId],
 );
