@@ -1738,7 +1738,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             self.db.execute(
                 "SELECT category,target_type,target_id FROM staff_notification WHERE id='report-notification'"
             ).fetchone(),
-            ("contact_report_submitted", "contact_followup_report", "report-direct-1"),
+            ("contact_report_submitted", "contact", "report-direct-contact"),
         )
 
         # Reusing an idempotency key for a second persisted report is rejected
