@@ -2552,17 +2552,18 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
   assert.equal(response.status, 201);
   assert.equal(payload.data.contact_id, CONTACT_ID);
   assert.equal(payload.data.author_name, "Test Staff");
-  assert.ok(fixture.calls.some((call) =>
-    call.kind === "run" && call.sql.includes("INSERT INTO contact_followup_report")
-  ));
-  const noticeBatch = fixture.batches.find((batch) =>
+  const reportAndNoticeBatch = fixture.batches.find((batch) =>
+    batch.some((statement) => statement.sql.includes("INSERT INTO contact_followup_report")) &&
     batch.some((statement) => statement.sql.includes("INSERT OR IGNORE INTO staff_notification"))
   );
-  assert.ok(noticeBatch, "the permitted recipient should receive a database-backed notification");
-  assert.equal(noticeBatch.length, 1);
-  assert.equal(noticeBatch[0].values[2], "10000000-0000-4000-8000-000000000003");
-  assert.equal(noticeBatch[0].values.includes(payload.data.report_body), false);
-  assert.equal(noticeBatch[0].values.includes(CONTACT_ID), false);
+  assert.ok(reportAndNoticeBatch, "report and durable recipient notification must be committed in one D1 batch");
+  assert.equal(reportAndNoticeBatch.length, 2);
+  const noticeStatement = reportAndNoticeBatch.find((statement) =>
+    statement.sql.includes("INSERT OR IGNORE INTO staff_notification")
+  );
+  assert.equal(noticeStatement.values[2], "10000000-0000-4000-8000-000000000003");
+  assert.equal(noticeStatement.values.includes(payload.data.report_body), false);
+  assert.equal(noticeStatement.values.includes(CONTACT_ID), false);
 });
 
 test("a broad contact reader cannot submit a follow-up report unless the contact is currently assigned to them", async (t) => {
