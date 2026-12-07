@@ -274,7 +274,8 @@ export function ContactDetailDialog({
   const createFollowupReport = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!canCreateFollowupReport || !contact.current_assignment || savingFollowupReport) return;
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const rawNextAction = String(form.get("next_action_at") ?? "");
     const parsedNextAction = rawNextAction ? new Date(rawNextAction) : null;
     if (parsedNextAction && Number.isNaN(parsedNextAction.getTime())) {
@@ -310,7 +311,7 @@ export function ContactDetailDialog({
       followupReportRequest.current = null;
       setShowFollowupReportForm(false);
       setNotice("Follow-up report submitted. Staff with permission have been notified.");
-      event.currentTarget.reset();
+      formElement.reset();
     } catch (error) {
       if (error instanceof CmiApiError && error.status === 401) onSessionExpired();
       setActionError(error instanceof CmiApiError && error.status === 409
