@@ -55,7 +55,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             self.db.execute(
                 "SELECT schema_version, environment FROM app_meta WHERE id = 1"
             ).fetchone(),
-            (53, "non-production"),
+            (54, "non-production"),
         )
         self.assertEqual(
             self.role_codes(),
