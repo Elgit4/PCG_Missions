@@ -132,6 +132,19 @@ describe('contact responsibility and follow-up workload presentation', () => {
     expect(workspace).toContain('tasks currently loaded in your access scope');
     expect(styles).toContain('.cmi-followup-summary');
   });
+
+  it('loads all task states before applying the local follow-up filters', () => {
+    expect(workspace).toContain('status: "all"');
+    expect(workspace).toContain('["completed", "Completed"]');
+    expect(apiClient).toContain('status?: "all" | FollowUpTask["status"]');
+  });
+
+  it('shows each task contact and the responsible staff member or team', () => {
+    expect(workspace).toContain('task.preferred_name?.trim()');
+    expect(workspace).toContain('"Assigned to " + task.assignee_name');
+    expect(workspace).toContain('"Team · " + task.team_name');
+    expect(workspace).toContain('task.completed_at');
+  });
 });
 
 it('replaces staff deactivation/reactivation controls with an irreversible delete confirmation', () => {
