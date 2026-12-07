@@ -70,7 +70,7 @@ class BetterAuthMigrationTests(unittest.TestCase):
         ).fetchone())
         self.assertEqual(
             db.execute("SELECT COUNT(*) FROM pragma_table_info('contact_followup_report')").fetchone()[0],
-            10,
+            12,
         )
         auth_trigger = db.execute(
             "SELECT sql FROM sqlite_schema WHERE type='trigger' AND name='contact_followup_report_authorize_insert'"
