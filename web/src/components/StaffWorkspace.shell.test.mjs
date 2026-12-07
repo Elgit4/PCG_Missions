@@ -261,6 +261,28 @@ describe('mobile More menu account actions', () => {
 });
 
 
+describe("contact assignment target eligibility", () => {
+  it("keeps direct contact owners limited to staff with branch or assigned contacts.read access", () => {
+    expect(contactDetail).toContain('CONTACT_ASSIGNABLE_DIRECT_ROLE_CODES');
+    expect(contactDetail).toContain('"admin_pastor", "coordinator", "field_worker", "follow_up_volunteer"');
+    expect(contactDetail).toContain('function isEligibleContactAssignee(member: StaffDirectoryEntry)');
+    const helperStart = contactDetail.indexOf('function isEligibleContactAssignee');
+    const helperEnd = contactDetail.indexOf('function teamHasEligibleContactLeader', helperStart);
+    const directHelper = contactDetail.slice(helperStart, helperEnd);
+    expect(directHelper).toContain('isEligibleContactAssignee');
+    expect(directHelper).not.toContain('"team_leader"');
+    expect(directHelper).not.toContain('"prayer_intercessor"');
+  });
+
+  it("keeps Team Leader responsibility on eligible team targets rather than direct staff ownership", () => {
+    expect(contactDetail).toContain('function teamHasEligibleContactLeader');
+    expect(contactDetail).toContain('membership.membership_role === "leader"');
+    expect(contactDetail).toContain('role.code === "team_leader"');
+    expect(contactDetail).toContain('teams.filter((team) => teamHasEligibleContactLeader(team, staffMembers))');
+    expect(contactDetail).toContain('staffMembers.filter((member) => isEligibleContactAssignee(member))');
+  });
+});
+
 describe('contact record responsive layout', () => {
   it('keeps contact fields in readable horizontal label/value rows on phones', () => {
     expect(mobileUsabilityStyles).toContain('.cmi-content .cmi-table tbody tr');
