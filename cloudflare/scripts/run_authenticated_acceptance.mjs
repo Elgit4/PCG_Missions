@@ -915,7 +915,7 @@ if (fieldWorkerAfterHandoff.status !== 200 || fieldWorkerAfterHandoff.payload?.d
 const fieldWorkerTasksAfterHandoff = await api(workerCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=all");
 if (fieldWorkerTasksAfterHandoff.status !== 200 ||
     fieldWorkerTasksAfterHandoff.payload?.data?.some((task) => task.id === followupTaskId)) {
-  throw new Error("Previous Field Worker retained follow-up task access after the contact handoff.");
+  throw new Error("The previous contact owner must lose follow-up task visibility after the contact handoff.");
 }
 const volunteerTasksAfterContactHandoff = await api(followupVolunteerCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=all");
 const transferredReminderTask = (await d1(
