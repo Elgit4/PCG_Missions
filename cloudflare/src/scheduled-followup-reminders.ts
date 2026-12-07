@@ -25,8 +25,9 @@ const MAX_REMINDERS_PER_INVOCATION = 50;
 /**
  * Create one private in-app reminder per currently responsible staff member
  * for each due follow-up task. A direct task assignment targets one staff member;
- * a team assignment targets every active member of that team who still has an
- * active role in the branch. Contact ownership is deliberately not consulted:
+ * a team assignment targets active Team Leaders with the team-scoped follow-up
+ * read capability, so every notification recipient can open and act on the task.
+ * Contact ownership is deliberately not consulted:
  * the task's current assignment is the source of responsibility.
  *
  * The idempotency key includes the task, exact due instant and recipient. A
@@ -62,6 +63,7 @@ export async function processDueFollowupReminders(
       JOIN staff_team_membership tm
         ON tm.team_id = assigned_team.id
         AND tm.branch_id = ft.branch_id
+        AND tm.membership_role = 'leader'
         AND tm.revoked_at IS NULL
         AND datetime(tm.starts_at) <= datetime(?)
         AND (tm.ends_at IS NULL OR datetime(tm.ends_at) > datetime(?))
@@ -70,6 +72,21 @@ export async function processDueFollowupReminders(
         AND member.account_status = 'active'
         AND member.deactivated_at IS NULL
       WHERE ft.team_id IS NOT NULL
+        AND EXISTS (
+          SELECT 1
+          FROM staff_role_assignment team_leader_role
+          JOIN role team_leader ON team_leader.id = team_leader_role.role_id
+            AND team_leader.code = 'team_leader' AND team_leader.is_active = 1
+          JOIN role_capability team_read_grant ON team_read_grant.role_id = team_leader.id
+            AND team_read_grant.scope_mode = 'team'
+          JOIN capability followup_read ON followup_read.id = team_read_grant.capability_id
+            AND followup_read.code = 'followup.read' AND followup_read.is_active = 1
+          WHERE team_leader_role.staff_profile_id = member.id
+            AND team_leader_role.branch_id = ft.branch_id
+            AND team_leader_role.revoked_at IS NULL
+            AND datetime(team_leader_role.starts_at) <= datetime(?)
+            AND (team_leader_role.ends_at IS NULL OR datetime(team_leader_role.ends_at) > datetime(?))
+        )
     )
     SELECT tr.id, tr.branch_id, tr.recipient_user_id, tr.due_at
     FROM task_recipients tr
@@ -100,7 +117,7 @@ export async function processDueFollowupReminders(
       )
     ORDER BY datetime(tr.due_at) ASC, tr.id ASC, tr.recipient_user_id ASC
     LIMIT ${MAX_REMINDERS_PER_INVOCATION}
-  `).bind(now, now, now, now, now).all<DueFollowupRecipient>();
+  `).bind(now, now, now, now, now, now, now).all<DueFollowupRecipient>();
 
   const recipients = due.results ?? [];
   if (recipients.length === 0) {
@@ -151,8 +168,24 @@ export async function processDueFollowupReminders(
                   AND assigned_team.branch_id = ft.branch_id
                   AND assigned_team.is_active = 1
                   AND tm.staff_profile_id = recipient.id
+                  AND tm.membership_role = 'leader'
                   AND tm.revoked_at IS NULL
                   AND datetime(tm.starts_at) <= datetime(?)
+                  AND EXISTS (
+                    SELECT 1
+                    FROM staff_role_assignment team_leader_role
+                    JOIN role team_leader ON team_leader.id = team_leader_role.role_id
+                      AND team_leader.code = 'team_leader' AND team_leader.is_active = 1
+                    JOIN role_capability team_read_grant ON team_read_grant.role_id = team_leader.id
+                      AND team_read_grant.scope_mode = 'team'
+                    JOIN capability followup_read ON followup_read.id = team_read_grant.capability_id
+                      AND followup_read.code = 'followup.read' AND followup_read.is_active = 1
+                    WHERE team_leader_role.staff_profile_id = recipient.id
+                      AND team_leader_role.branch_id = ft.branch_id
+                      AND team_leader_role.revoked_at IS NULL
+                      AND datetime(team_leader_role.starts_at) <= datetime(?)
+                      AND (team_leader_role.ends_at IS NULL OR datetime(team_leader_role.ends_at) > datetime(?))
+                  )
                   AND (tm.ends_at IS NULL OR datetime(tm.ends_at) > datetime(?))
               )
             )
