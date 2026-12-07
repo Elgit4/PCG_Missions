@@ -776,12 +776,16 @@ for (const [index, result] of reportNotifications.entries()) {
     throw new Error("An author, unrelated team member or other-branch user received a report notification.");
   }
 }
+const reportNotificationKeys = [
+  admin, reviewer, worker, teamLeader, followupVolunteer, prayerIntercessor, otherBranchAdmin,
+].map((recipient) =>
+  "contact-followup-report:" + firstFollowUpReportId + ":" + recipient.userId
+);
 const reportNotificationRows = await d1(
-  "SELECT branch_id,recipient_user_id,title,body,target_type,target_id,idempotency_key FROM staff_notification WHERE substr(idempotency_key, 1, length(?)) = ?",
-  [
-    "contact-followup-report:" + firstFollowUpReportId + ":",
-    "contact-followup-report:" + firstFollowUpReportId + ":",
-  ],
+  "SELECT branch_id,recipient_user_id,title,body,target_type,target_id,idempotency_key " +
+    "FROM staff_notification WHERE idempotency_key IN (" +
+    reportNotificationKeys.map(() => "?").join(",") + ")",
+  reportNotificationKeys,
 );
 if (!reportNotificationRows.some((row) => row.recipient_user_id === admin.userId) ||
     !reportNotificationRows.some((row) => row.recipient_user_id === reviewer.userId) ||
