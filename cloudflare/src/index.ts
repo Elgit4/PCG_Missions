@@ -2528,28 +2528,34 @@ async function assignContact(
       SELECT sp.auth_user_id
       FROM staff_profile sp
       WHERE sp.id = ? AND sp.account_status = 'active'
-        AND EXISTS (
-          SELECT 1 FROM staff_role_assignment ra
-          JOIN role r ON r.id = ra.role_id AND r.is_active = 1
-          WHERE ra.staff_profile_id = sp.id
-            AND ra.branch_id = ?
-            AND ra.revoked_at IS NULL
-            AND ra.starts_at <= ?
-            AND (ra.ends_at IS NULL OR ra.ends_at > ?)
-        )
+        AND sp.deactivated_at IS NULL
+        AND ${contactStaffTargetEligibilitySql("sp", "?")}
         ${teamTargetPredicate}
       LIMIT 1
     `).bind(
-      assigneeProfileId, access.activeBranch.branchId, now, now,
+      assigneeProfileId, access.activeBranch.branchId, now, now, now, now,
       ...(scope === "team" ? [resource.teamId, access.activeBranch.branchId, now, now] : []),
     ).first<{ auth_user_id: string }>();
-    if (!target) return json(403, { ok: false, error: { code: scope === "team" ? "ASSIGNEE_OUTSIDE_TEAM" : "ASSIGNEE_NOT_ACTIVE_IN_BRANCH" } }, requestId, origin);
+    if (!target) {
+      return json(403, {
+        ok: false,
+        error: { code: scope === "team" ? "ASSIGNEE_OUTSIDE_TEAM" : "ASSIGNEE_NOT_ELIGIBLE_FOR_CONTACTS" },
+      }, requestId, origin);
+    }
     assigneeUserId = target.auth_user_id;
   } else {
-    const targetTeam = await env.DB.prepare(
-      "SELECT id FROM team WHERE id = ? AND branch_id = ? AND is_active = 1 LIMIT 1",
-    ).bind(teamId, access.activeBranch.branchId).first<{ id: string }>();
-    if (!targetTeam) return json(400, { ok: false, error: { code: "TEAM_NOT_ACTIVE_IN_BRANCH" } }, requestId, origin);
+    const targetTeam = await env.DB.prepare(`
+      SELECT target_team.id
+      FROM team target_team
+      WHERE target_team.id = ? AND target_team.branch_id = ?
+        AND target_team.is_active = 1
+        AND ${contactTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
+      LIMIT 1
+    `).bind(teamId, access.activeBranch.branchId, now, now, now, now, now, now)
+      .first<{ id: string }>();
+    if (!targetTeam) {
+      return json(409, { ok: false, error: { code: "TEAM_NO_ELIGIBLE_CONTACT_OWNER" } }, requestId, origin);
+    }
     if (scope === "team" && targetTeam.id !== resource.teamId) {
       return json(403, { ok: false, error: { code: "TEAM_OUTSIDE_SCOPE" } }, requestId, origin);
     }
@@ -2566,6 +2572,38 @@ async function assignContact(
   if (future) {
     return json(409, { ok: false, error: { code: "FUTURE_ASSIGNMENT_EXISTS" } }, requestId, origin);
   }
+
+  const assignmentTargetPredicate = assigneeUserId !== null
+    ? `EXISTS (
+        SELECT 1 FROM staff_profile target
+        WHERE target.auth_user_id = ?
+          AND target.account_status = 'active'
+          AND target.deactivated_at IS NULL
+          AND ${contactStaffTargetEligibilitySql("target", "c.branch_id")}
+          ${scope === "team" ? `AND EXISTS (
+            SELECT 1 FROM staff_team_membership target_member
+            WHERE target_member.staff_profile_id = target.id
+              AND target_member.team_id = ?
+              AND target_member.branch_id = c.branch_id
+              AND target_member.revoked_at IS NULL
+              AND target_member.starts_at <= ?
+              AND (target_member.ends_at IS NULL OR target_member.ends_at > ?)
+          )` : ""}
+      )`
+    : `EXISTS (
+        SELECT 1 FROM team target_team
+        WHERE target_team.id = ? AND target_team.branch_id = c.branch_id
+          AND target_team.is_active = 1
+          AND ${contactTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
+          ${scope === "team" ? "AND target_team.id = ?" : ""}
+      )`;
+  const assignmentTargetValues = assigneeUserId !== null
+    ? scope === "team"
+      ? [assigneeUserId, now, now, now, now, resource.teamId, now, now]
+      : [assigneeUserId, now, now, now, now]
+    : scope === "team"
+      ? [selectedTeamId, now, now, now, now, now, now, resource.teamId]
+      : [selectedTeamId, now, now, now, now, now, now];
 
   const transitionAt = new Date(Date.now() + 1000).toISOString();
   const assignmentId = crypto.randomUUID();
@@ -2596,10 +2634,11 @@ async function assignContact(
         FROM contact c
         WHERE c.id = ? AND c.branch_id = ? AND c.contact_status = 'active'
           AND (${contactPredicate.sql})
+          AND (${assignmentTargetPredicate})
       `).bind(
         assignmentId, assigneeUserId, selectedTeamId, access.staff.userId,
         transitionAt, reason, transitionAt, contactId, access.activeBranch.branchId,
-        ...contactPredicate.values,
+        ...contactPredicate.values, ...assignmentTargetValues,
       ),
     ]);
     batchSummary = {
