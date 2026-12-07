@@ -3138,27 +3138,7 @@ function contactStaffTargetEligibilitySql(profileAlias: string, branchExpression
       AND target_assignment.revoked_at IS NULL
       AND target_assignment.starts_at <= ?
       AND (target_assignment.ends_at IS NULL OR target_assignment.ends_at > ?)
-      AND (
-        target_read_grant.scope_mode IN ('branch', 'assigned')
-        OR (
-          target_read_grant.scope_mode = 'team'
-          AND target_role.code = 'team_leader'
-          AND EXISTS (
-            SELECT 1
-            FROM staff_team_membership eligible_contact_leader
-            JOIN team eligible_contact_team
-              ON eligible_contact_team.id = eligible_contact_leader.team_id
-              AND eligible_contact_team.branch_id = eligible_contact_leader.branch_id
-              AND eligible_contact_team.is_active = 1
-            WHERE eligible_contact_leader.staff_profile_id = ${profileAlias}.id
-              AND eligible_contact_leader.branch_id = target_assignment.branch_id
-              AND eligible_contact_leader.membership_role = 'leader'
-              AND eligible_contact_leader.revoked_at IS NULL
-              AND eligible_contact_leader.starts_at <= ?
-              AND (eligible_contact_leader.ends_at IS NULL OR eligible_contact_leader.ends_at > ?)
-          )
-        )
-      )
+      AND target_read_grant.scope_mode IN ('branch', 'assigned')
   )`;
 }
 
