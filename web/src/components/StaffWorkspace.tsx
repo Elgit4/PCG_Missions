@@ -38,6 +38,15 @@ function messageFor(error: unknown): string {
 function displayName(contact: ContactRecord): string {
   return contact.preferred_name?.trim() || [contact.first_name, contact.last_name].filter(Boolean).join(" ");
 }
+
+const FOLLOWUP_TASK_ELIGIBLE_ROLE_CODES = new Set([
+  "admin_pastor", "coordinator", "team_leader", "field_worker", "follow_up_volunteer",
+]);
+
+function isEligibleFollowupTaskStaff(member: StaffDirectoryEntry): boolean {
+  return member.account_status === "active" &&
+    member.roles.some((role) => FOLLOWUP_TASK_ELIGIBLE_ROLE_CODES.has(role.code));
+}
 function formatDate(value: string | null, timeZone: string): string {
   if (!value) return "No due date";
   const date = new Date(value);
@@ -964,7 +973,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       assignment = { assignee_user_id: session.user.id };
     } else if (selectedTarget.startsWith("staff:") && canAssignFollowUpToStaff) {
       const profileId = selectedTarget.slice("staff:".length);
-      const target = staffMembers.find((member) => member.id === profileId && member.account_status === "active" && member.roles.length > 0);
+      const target = staffMembers.find((member) => member.id === profileId && isEligibleFollowupTaskStaff(member));
       if (!target) { setActionError("Choose an active staff member in the current assignment scope."); return; }
       assignment = { assignee_profile_id: profileId };
     } else if (selectedTarget.startsWith("team:") && canAssignFollowUp) {
@@ -1015,7 +1024,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     const [targetType, targetId] = target.split(":", 2);
     const reason = String(form.get("reason") ?? "").trim();
     const validStaffTarget = targetType === "staff" && canAssignFollowUpToStaff &&
-      staffMembers.some((member) => member.id === targetId && member.account_status === "active" && member.roles.length > 0);
+      staffMembers.some((member) => member.id === targetId && isEligibleFollowupTaskStaff(member));
     const validTeamTarget = targetType === "team" &&
       teams.some((team) => team.id === targetId && team.is_active);
     if ((!validStaffTarget && !validTeamTarget) || reason.length < 10 || reason.length > 500) {
@@ -1445,7 +1454,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               </div>
               {canAssignFollowUp && <label>Assign responsibility<select name="task_assignment_target" defaultValue={canSelfAssignTask ? "self" : teams.find((team) => team.is_active) ? `team:${teams.find((team) => team.is_active)!.id}` : ""} required>
                 {canSelfAssignTask && <option value="self">Keep responsibility with me</option>}
-                {canAssignFollowUpToStaff && <optgroup label="Staff members">{staffMembers.filter((member) => member.account_status === "active" && member.roles.length > 0).map((member) => <option key={`staff:${member.id}`} value={`staff:${member.id}`}>{member.full_name} · {member.roles.map((role) => role.name).join(", ")}</option>)}</optgroup>}
+                {canAssignFollowUpToStaff && <optgroup label="Staff members">{staffMembers.filter(isEligibleFollowupTaskStaff).map((member) => <option key={`staff:${member.id}`} value={`staff:${member.id}`}>{member.full_name} · {member.roles.map((role) => role.name).join(", ")}</option>)}</optgroup>}
                 <optgroup label="Teams">{teams.filter((team) => team.is_active).map((team) => <option key={`team:${team.id}`} value={`team:${team.id}`}>{team.name}</option>)}</optgroup>
               </select></label>}
               {!canAssignFollowUp && <p className="cmi-field-wide cmi-scope-note">This task will be assigned to you within your current access scope.</p>}
@@ -1491,7 +1500,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                 {canAssignFollowUp && (task.status === "open" || task.status === "in_progress") && <div className="cmi-task-handoff">
                   <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setReassigningTaskId((current) => current === task.id ? null : task.id)} aria-expanded={reassigningTaskId === task.id}> {reassigningTaskId === task.id ? "Close handoff" : "Reassign"}</button>
                   {reassigningTaskId === task.id && <form className="cmi-form-grid" onSubmit={(event) => void reassignTask(task, event)}>
-                    <label>New responsible staff member or team<select name="target" required defaultValue=""><option value="">Choose active staff or team</option>{canAssignFollowUpToStaff && staffMembers.some((member) => member.account_status === "active" && member.roles.length > 0) && <optgroup label="Staff">{staffMembers.filter((member) => member.account_status === "active" && member.roles.length > 0).map((member) => <option key={member.id} value={`staff:${member.id}`}>{member.full_name} · {member.roles.map((role) => role.name).join(", ")}</option>)}</optgroup>}{teams.some((team) => team.is_active) && <optgroup label="Teams">{teams.filter((team) => team.is_active).map((team) => <option key={team.id} value={`team:${team.id}`}>{team.name}</option>)}</optgroup>}</select></label>
+                    <label>New responsible staff member or team<select name="target" required defaultValue=""><option value="">Choose active staff or team</option>{canAssignFollowUpToStaff && staffMembers.some((member) => member.account_status === "active" && member.roles.length > 0) && <optgroup label="Staff">{staffMembers.filter(isEligibleFollowupTaskStaff).map((member) => <option key={member.id} value={`staff:${member.id}`}>{member.full_name} · {member.roles.map((role) => role.name).join(", ")}</option>)}</optgroup>}{teams.some((team) => team.is_active) && <optgroup label="Teams">{teams.filter((team) => team.is_active).map((team) => <option key={team.id} value={`team:${team.id}`}>{team.name}</option>)}</optgroup>}</select></label>
                     <label>Reason for handoff<textarea name="reason" required minLength={10} maxLength={500} rows={2} placeholder="Record why responsibility is changing (10–500 characters)." /></label>
                     <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => setReassigningTaskId(null)}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={savingReassignmentId === task.id || (!staffMembers.some((member) => member.account_status === "active" && member.roles.length > 0) && !teams.some((team) => team.is_active))}>{savingReassignmentId === task.id ? "Transferring…" : "Confirm handoff"}</button></div>
                   </form>}
