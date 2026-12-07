@@ -1490,7 +1490,8 @@ const scheduledReminderRows = await d1(
 const teamLeaderReminderInbox = await api(teamLeaderCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50");
 const teamLeaderTeamReminderNotification = (teamLeaderReminderInbox.payload?.data?.notifications ?? []).find((notice) =>
   notice.target_id === teamReminderTaskId && notice.category === "system");
-const volunteerTeamReminderNotification = (volunteerInbox.payload?.data?.notifications ?? []).find((notice) =>
+const volunteerTeamReminderInbox = await api(followupVolunteerCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50");
+const volunteerTeamReminderNotification = (volunteerTeamReminderInbox.payload?.data?.notifications ?? []).find((notice) =>
   notice.target_id === teamReminderTaskId && notice.category === "system");
 const workerReminderRows = scheduledReminderRows.filter((row) => row.recipient_user_id === worker.userId);
 const volunteerReminderRows = scheduledReminderRows.filter((row) => row.recipient_user_id === followupVolunteer.userId);
