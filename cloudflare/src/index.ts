@@ -2358,12 +2358,17 @@ async function getContact(
     };
   }
 
+  const canWriteFollowUpReport = await isCurrentContactAssignee(
+    env, contactId, access.activeBranch.branchId, access.staff.userId, access.staff.profileId, now,
+  );
+
   return json(200, {
     ok: true,
     data: {
       ...row,
       identity_redacted: !includeDetails,
       current_assignment: currentAssignment,
+      can_write_followup_report: canWriteFollowUpReport,
     },
   }, requestId, origin);
 }
