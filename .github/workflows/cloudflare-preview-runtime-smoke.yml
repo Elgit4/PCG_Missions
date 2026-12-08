@@ -1,11 +1,13 @@
 name: PCG Missions Cloudflare Preview Runtime Smoke
 
 on:
-  push:
+  workflow_run:
+    workflows:
+      - PCG Missions Cloudflare Auth Preview Release
+    types:
+      - completed
     branches:
       - main
-    paths:
-      - ".github/workflows/cloudflare-preview-runtime-smoke.yml"
   workflow_dispatch:
 
 permissions:
@@ -17,6 +19,7 @@ concurrency:
 
 jobs:
   verify-preview-runtime:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
