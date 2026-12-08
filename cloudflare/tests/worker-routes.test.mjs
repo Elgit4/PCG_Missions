@@ -379,7 +379,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
           if (this.sql.includes("SELECT sra.id FROM staff_role_assignment")) return { id: "active-role-assignment" };
           if (this.sql.includes("SELECT target_team.id") &&
               this.sql.includes("FROM team target_team") &&
-              this.sql.includes("target_read_capability.code = 'contacts.read'")) {
+              this.sql.includes("target_contact_read_capability.code = 'contacts.read'")) {
             return contactTeamTargetEligible ? { id: this.values[0] } : null;
           }
           if (this.sql.includes("SELECT target_team.id") &&
@@ -2067,7 +2067,7 @@ test("Coordinator can assign a contact to a team with an eligible Team Leader", 
     statement.sql.includes("INSERT INTO contact_assignment")
   );
   assert.ok(insert);
-  assert.ok(insert.sql.includes("target_read_capability.code = 'contacts.read'"));
+  assert.ok(insert.sql.includes("target_contact_read_capability.code = 'contacts.read'"));
 });
 
 test("Coordinator cannot assign a contact to active staff without scoped contacts.read access", async (t) => {
@@ -2141,7 +2141,7 @@ test("Coordinator cannot assign a contact to a team without an eligible active T
   assert.equal(payload.error.code, "TEAM_NO_ELIGIBLE_CONTACT_OWNER");
   const teamLookup = fixture.calls.find((call) =>
     call.kind === "first" && call.sql.includes("SELECT target_team.id") &&
-    call.sql.includes("target_read_capability.code = 'contacts.read'")
+    call.sql.includes("target_contact_read_capability.code = 'contacts.read'")
   );
   assert.ok(teamLookup);
   assert.equal(fixture.batches.length, 0);
