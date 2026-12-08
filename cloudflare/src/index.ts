@@ -2584,6 +2584,47 @@ async function assignContact(
     selectedTeamId = eligibleTargetTeam.id;
   }
 
+  // Open operational work follows the contact's explicit responsibility. Reject a
+  // handoff to a target who cannot read and update the work they would inherit.
+  const activeFollowupWork = await env.DB.prepare(`
+    SELECT COUNT(*) AS count
+    FROM followup_task
+    WHERE contact_id = ? AND branch_id = ? AND status IN ('open', 'in_progress')
+  `).bind(contactId, access.activeBranch.branchId).first<{ count: number }>();
+  if (Number(activeFollowupWork?.count ?? 0) > 0) {
+    let canReceiveFollowupWork = false;
+    if (assigneeUserId !== null) {
+      const eligibleAssignee = await env.DB.prepare(`
+        SELECT target_staff.id
+        FROM staff_profile target_staff
+        WHERE target_staff.auth_user_id = ?
+          AND target_staff.account_status = 'active'
+          AND target_staff.deactivated_at IS NULL
+          AND ${followupStaffTargetEligibilitySql("target_staff", "?")}
+        LIMIT 1
+      `).bind(assigneeUserId, access.activeBranch.branchId, now, now, now, now)
+        .first<{ id: string }>();
+      canReceiveFollowupWork = !!eligibleAssignee;
+    } else if (selectedTeamId !== null) {
+      const eligibleTeam = await env.DB.prepare(`
+        SELECT target_team.id
+        FROM team target_team
+        WHERE target_team.id = ? AND target_team.branch_id = ?
+          AND target_team.is_active = 1
+          AND ${followupTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
+        LIMIT 1
+      `).bind(selectedTeamId, access.activeBranch.branchId, now, now, now, now)
+        .first<{ id: string }>();
+      canReceiveFollowupWork = !!eligibleTeam;
+    }
+    if (!canReceiveFollowupWork) {
+      return json(409, {
+        ok: false,
+        error: { code: "CONTACT_HANDOFF_TARGET_CANNOT_RECEIVE_OPEN_FOLLOWUP_WORK" },
+      }, requestId, origin);
+    }
+  }
+
   const future = await env.DB.prepare(`
     SELECT id FROM contact_assignment
     WHERE contact_id = ? AND branch_id = ?
@@ -2595,6 +2636,7 @@ async function assignContact(
     return json(409, { ok: false, error: { code: "FUTURE_ASSIGNMENT_EXISTS" } }, requestId, origin);
   }
 
+  const mustPreserveOpenFollowupAccess = Number(activeFollowupWork?.count ?? 0) > 0;
   const assignmentTargetPredicate = assigneeUserId !== null
     ? `EXISTS (
         SELECT 1 FROM staff_profile target
@@ -2611,6 +2653,9 @@ async function assignContact(
               AND target_member.starts_at <= ?
               AND (target_member.ends_at IS NULL OR target_member.ends_at > ?)
           )` : ""}
+          ${mustPreserveOpenFollowupAccess
+            ? `AND ${followupStaffTargetEligibilitySql("target", "c.branch_id")}`
+            : ""}
       )`
     : `EXISTS (
         SELECT 1 FROM team target_team
@@ -2618,14 +2663,27 @@ async function assignContact(
           AND target_team.is_active = 1
           AND ${contactTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
           ${scope === "team" ? "AND target_team.id = ?" : ""}
+          ${mustPreserveOpenFollowupAccess
+            ? `AND ${followupTeamTargetEligibilitySql("target_team", "target_team.branch_id")}`
+            : ""}
       )`;
   const assignmentTargetValues = assigneeUserId !== null
-    ? scope === "team"
-      ? [assigneeUserId, now, now, resource.teamId, now, now]
-      : [assigneeUserId, now, now]
-    : scope === "team"
-      ? [selectedTeamId, now, now, now, now, resource.teamId]
-      : [selectedTeamId, now, now, now, now];
+    ? [
+        ...(
+          scope === "team"
+            ? [assigneeUserId, now, now, resource.teamId, now, now]
+            : [assigneeUserId, now, now]
+        ),
+        ...(mustPreserveOpenFollowupAccess ? [now, now, now, now] : []),
+      ]
+    : [
+        ...(
+          scope === "team"
+            ? [selectedTeamId, now, now, now, now, resource.teamId]
+            : [selectedTeamId, now, now, now, now]
+        ),
+        ...(mustPreserveOpenFollowupAccess ? [now, now, now, now] : []),
+      ];
 
   const transitionAt = new Date(Date.now() + 1000).toISOString();
   const assignmentId = crypto.randomUUID();
@@ -2752,6 +2810,15 @@ async function assignContact(
         access.activeBranch.branchId, assigneeUserId, transitionAt,
         access.staff.userId, transitionAt, assignmentId,
       ));
+    } else if (selectedTeamId !== null && Number(activeFollowupWork?.count ?? 0) > 0) {
+      assignmentStatements.push(contactHandoffTeamFollowupNotificationStatement(env, {
+        contactId,
+        branchId: access.activeBranch.branchId,
+        teamId: selectedTeamId,
+        assignmentId,
+        actorUserId: access.staff.userId,
+        timestamp: transitionAt,
+      }));
     }
     const results = await env.DB.batch(assignmentStatements);
     batchSummary = {
@@ -3740,6 +3807,9 @@ function followupStaffTargetEligibilitySql(profileAlias: string, branchExpressio
 }
 
 function followupTeamTargetEligibilitySql(teamAlias: string, branchExpression: string): string {
+  // Team-owned tasks must be readable and actionable by the people who receive
+  // them. "Assigned" scope only grants access to individually assigned tasks,
+  // so it is not a valid basis for choosing a team owner.
   return `EXISTS (
     SELECT 1
     FROM staff_team_membership target_team_leader_membership
@@ -3753,8 +3823,236 @@ function followupTeamTargetEligibilitySql(teamAlias: string, branchExpression: s
       AND target_team_leader_membership.revoked_at IS NULL
       AND target_team_leader_membership.starts_at <= ?
       AND (target_team_leader_membership.ends_at IS NULL OR target_team_leader_membership.ends_at > ?)
-      AND ${followupStaffTargetEligibilitySql("target_team_leader", branchExpression)}
+      AND EXISTS (
+        SELECT 1
+        FROM staff_role_assignment target_assignment
+        JOIN role target_role
+          ON target_role.id = target_assignment.role_id
+          AND target_role.is_active = 1
+        JOIN role_capability target_read_grant
+          ON target_read_grant.role_id = target_role.id
+        JOIN capability target_read_capability
+          ON target_read_capability.id = target_read_grant.capability_id
+          AND target_read_capability.code = 'followup.read'
+          AND target_read_capability.is_active = 1
+        JOIN role_capability target_update_grant
+          ON target_update_grant.role_id = target_role.id
+          AND target_update_grant.scope_mode = target_read_grant.scope_mode
+        JOIN capability target_update_capability
+          ON target_update_capability.id = target_update_grant.capability_id
+          AND target_update_capability.code = 'followup.update'
+          AND target_update_capability.is_active = 1
+        WHERE target_assignment.staff_profile_id = target_team_leader.id
+          AND target_assignment.branch_id = ${branchExpression}
+          AND target_assignment.revoked_at IS NULL
+          AND target_assignment.starts_at <= ?
+          AND (target_assignment.ends_at IS NULL OR target_assignment.ends_at > ?)
+          AND (
+            target_read_grant.scope_mode = 'branch'
+            OR (target_read_grant.scope_mode = 'team' AND target_role.code = 'team_leader')
+          )
+      )
   )`;
+}
+
+interface TeamFollowupNotificationInput {
+  taskId: string;
+  branchId: string;
+  teamId: string;
+  timestamp: string;
+  idempotencyPrefix: string;
+  title: string;
+  body: string;
+}
+
+/**
+ * Notify each currently eligible team leader when an open task is assigned to
+ * their team. Team members are deliberately excluded: only the leader role
+ * with a matching followup.read + followup.update scope can act on team work.
+ * The notification contains no contact name, notes, or other visitor data.
+ */
+function followupTeamAssignmentNotificationStatement(
+  env: Env,
+  input: TeamFollowupNotificationInput,
+): D1PreparedStatement {
+  return env.DB.prepare(`
+    INSERT OR IGNORE INTO staff_notification
+      (id, branch_id, recipient_user_id, category, title, body,
+       target_type, target_id, idempotency_key, created_at)
+    SELECT lower(hex(randomblob(16))), ft.branch_id, eligible_leader.auth_user_id,
+           'followup_assigned', ?, ?, 'followup_task', ft.id,
+           ? || ':' || eligible_leader.auth_user_id, ?
+    FROM followup_task ft
+    JOIN team assigned_team
+      ON assigned_team.id = ft.team_id
+      AND assigned_team.branch_id = ft.branch_id
+      AND assigned_team.is_active = 1
+    JOIN (
+      SELECT DISTINCT leader.id, leader.auth_user_id, membership.team_id, membership.branch_id
+      FROM staff_team_membership membership
+      JOIN staff_profile leader
+        ON leader.id = membership.staff_profile_id
+        AND leader.account_status = 'active'
+        AND leader.deactivated_at IS NULL
+      WHERE membership.membership_role = 'leader'
+        AND membership.revoked_at IS NULL
+        AND membership.starts_at <= ?
+        AND (membership.ends_at IS NULL OR membership.ends_at > ?)
+        AND EXISTS (
+          SELECT 1
+          FROM staff_role_assignment role_assignment
+          JOIN role active_role
+            ON active_role.id = role_assignment.role_id
+            AND active_role.is_active = 1
+          JOIN role_capability read_grant
+            ON read_grant.role_id = active_role.id
+          JOIN capability read_capability
+            ON read_capability.id = read_grant.capability_id
+            AND read_capability.code = 'followup.read'
+            AND read_capability.is_active = 1
+          JOIN role_capability update_grant
+            ON update_grant.role_id = active_role.id
+            AND update_grant.scope_mode = read_grant.scope_mode
+          JOIN capability update_capability
+            ON update_capability.id = update_grant.capability_id
+            AND update_capability.code = 'followup.update'
+            AND update_capability.is_active = 1
+          WHERE role_assignment.staff_profile_id = leader.id
+            AND role_assignment.branch_id = membership.branch_id
+            AND role_assignment.revoked_at IS NULL
+            AND role_assignment.starts_at <= ?
+            AND (role_assignment.ends_at IS NULL OR role_assignment.ends_at > ?)
+            AND (
+              read_grant.scope_mode = 'branch'
+              OR (read_grant.scope_mode = 'team' AND active_role.code = 'team_leader')
+            )
+        )
+    ) eligible_leader
+      ON eligible_leader.team_id = ft.team_id
+      AND eligible_leader.branch_id = ft.branch_id
+    WHERE ft.id = ?
+      AND ft.branch_id = ?
+      AND ft.team_id = ?
+      AND ft.assignee_user_id IS NULL
+      AND ft.status IN ('open', 'in_progress')
+      AND ft.updated_at = ?
+  `).bind(
+    input.title,
+    input.body,
+    input.idempotencyPrefix,
+    input.timestamp,
+    input.timestamp,
+    input.timestamp,
+    input.timestamp,
+    input.timestamp,
+    input.taskId,
+    input.branchId,
+    input.teamId,
+    input.timestamp,
+  );
+}
+
+function contactHandoffTeamFollowupNotificationStatement(
+  env: Env,
+  input: {
+    contactId: string;
+    branchId: string;
+    teamId: string;
+    assignmentId: string;
+    actorUserId: string;
+    timestamp: string;
+  },
+): D1PreparedStatement {
+  return env.DB.prepare(`
+    INSERT OR IGNORE INTO staff_notification
+      (id, branch_id, recipient_user_id, category, title, body,
+       target_type, target_id, idempotency_key, created_at)
+    SELECT lower(hex(randomblob(16))), ft.branch_id, eligible_leader.auth_user_id,
+           'followup_assigned', 'Follow-up task assigned to your team',
+           'An open follow-up task has moved to your team with the contact assignment.',
+           'followup_task', ft.id,
+           ? || ':' || ft.id || ':team:' || eligible_leader.auth_user_id, ?
+    FROM followup_task ft
+    JOIN (
+      SELECT DISTINCT leader.id, leader.auth_user_id, membership.team_id, membership.branch_id
+      FROM staff_team_membership membership
+      JOIN staff_profile leader
+        ON leader.id = membership.staff_profile_id
+        AND leader.account_status = 'active'
+        AND leader.deactivated_at IS NULL
+      WHERE membership.membership_role = 'leader'
+        AND membership.revoked_at IS NULL
+        AND membership.starts_at <= ?
+        AND (membership.ends_at IS NULL OR membership.ends_at > ?)
+        AND EXISTS (
+          SELECT 1
+          FROM staff_role_assignment role_assignment
+          JOIN role active_role
+            ON active_role.id = role_assignment.role_id
+            AND active_role.is_active = 1
+          JOIN role_capability read_grant
+            ON read_grant.role_id = active_role.id
+          JOIN capability read_capability
+            ON read_capability.id = read_grant.capability_id
+            AND read_capability.code = 'followup.read'
+            AND read_capability.is_active = 1
+          JOIN role_capability update_grant
+            ON update_grant.role_id = active_role.id
+            AND update_grant.scope_mode = read_grant.scope_mode
+          JOIN capability update_capability
+            ON update_capability.id = update_grant.capability_id
+            AND update_capability.code = 'followup.update'
+            AND update_capability.is_active = 1
+          WHERE role_assignment.staff_profile_id = leader.id
+            AND role_assignment.branch_id = membership.branch_id
+            AND role_assignment.revoked_at IS NULL
+            AND role_assignment.starts_at <= ?
+            AND (role_assignment.ends_at IS NULL OR role_assignment.ends_at > ?)
+            AND (
+              read_grant.scope_mode = 'branch'
+              OR (read_grant.scope_mode = 'team' AND active_role.code = 'team_leader')
+            )
+        )
+    ) eligible_leader
+      ON eligible_leader.team_id = ft.team_id
+      AND eligible_leader.branch_id = ft.branch_id
+    WHERE ft.contact_id = ?
+      AND ft.branch_id = ?
+      AND ft.team_id = ?
+      AND ft.assignee_user_id IS NULL
+      AND ft.status IN ('open', 'in_progress')
+      AND ft.updated_at = ?
+      AND EXISTS (
+        SELECT 1
+        FROM followup_task_event handoff_event
+        WHERE handoff_event.task_id = ft.id
+          AND handoff_event.actor_user_id = ?
+          AND handoff_event.event_type = 'reassigned'
+          AND handoff_event.created_at = ?
+          AND json_extract(handoff_event.details, '$.source') = 'contact_assignment_handoff'
+      )
+      AND EXISTS (
+        SELECT 1
+        FROM contact_assignment new_assignment
+        WHERE new_assignment.id = ?
+          AND new_assignment.contact_id = ft.contact_id
+          AND new_assignment.branch_id = ft.branch_id
+      )
+  `).bind(
+    `contact-assignment:${input.assignmentId}:task`,
+    input.timestamp,
+    input.timestamp,
+    input.timestamp,
+    input.timestamp,
+    input.timestamp,
+    input.contactId,
+    input.branchId,
+    input.teamId,
+    input.timestamp,
+    input.actorUserId,
+    input.timestamp,
+    input.assignmentId,
+  );
 }
 
 function contactStaffTargetEligibilitySql(profileAlias: string, branchExpression: string): string {
@@ -3951,7 +4249,7 @@ async function createFollowupTask(
         AND target_team.is_active = 1
         AND ${followupTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
       LIMIT 1
-    `).bind(requestedTeamId, context.activeBranch.branchId, now, now, now, now, now, now)
+    `).bind(requestedTeamId, context.activeBranch.branchId, now, now, now, now)
       .first<{ id: string }>();
     if (!targetTeam) {
       return json(409, { ok: false, error: { code: "FOLLOWUP_TEAM_NO_ELIGIBLE_LEADER" } }, requestId, origin);
@@ -4043,8 +4341,8 @@ async function createFollowupTask(
       ? [assigneeUserId, now, now, now, now, teamIdForScope, now, now]
       : [assigneeUserId, now, now, now, now]
     : assignScope === "team"
-      ? [teamId, now, now, now, now, now, now, teamIdForScope]
-      : [teamId, now, now, now, now, now, now];
+      ? [teamId, now, now, now, now, teamIdForScope]
+      : [teamId, now, now, now, now];
   const listScopeTeamId = teamId ?? teamIdForScope;
   const listPredicate = listId === null
     ? "1 = 1"
@@ -4108,6 +4406,7 @@ async function createFollowupTask(
         now,
       ),
     ];
+    let teamNotificationStatementIndex: number | null = null;
     if (assigneeUserId !== null) {
       statements.push(env.DB.prepare(`
         INSERT OR IGNORE INTO staff_notification
@@ -4120,11 +4419,24 @@ async function createFollowupTask(
         taskId, `followup-task:${taskId}:assigned:${assigneeUserId}`, now,
         taskId, context.activeBranch.branchId,
       ));
+    } else if (teamId !== null) {
+      teamNotificationStatementIndex = statements.length;
+      statements.push(followupTeamAssignmentNotificationStatement(env, {
+        taskId,
+        branchId: context.activeBranch.branchId,
+        teamId,
+        timestamp: now,
+        idempotencyPrefix: `followup-task:${taskId}:team-assigned`,
+        title: "New team follow-up task",
+        body: "A follow-up task has been assigned to your team. Open Follow-up to review it.",
+      }));
     }
     const results = await env.DB.batch(statements);
     if (results.some((result) => !result.success) ||
         results.slice(0, 2).some((result) => (result.meta?.changes ?? 0) !== 1) ||
-        (assigneeUserId !== null && (results[2]?.meta?.changes ?? 0) !== 1)) {
+        (assigneeUserId !== null && (results[2]?.meta?.changes ?? 0) !== 1) ||
+        (teamNotificationStatementIndex !== null &&
+          (results[teamNotificationStatementIndex]?.meta?.changes ?? 0) < 1)) {
       throw new Error("FOLLOWUP_TASK_CREATE_FAILED");
     }
   } catch {
@@ -4407,7 +4719,7 @@ async function reassignFollowupTask(
         AND target_team.is_active = 1
         AND ${followupTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
       LIMIT 1
-    `).bind(requestedTeamId, context.activeBranch.branchId, now, now, now, now, now, now)
+    `).bind(requestedTeamId, context.activeBranch.branchId, now, now, now, now)
       .first<{ id: string }>();
     if (!targetTeam) {
       return json(409, { ok: false, error: { code: "FOLLOWUP_TEAM_NO_ELIGIBLE_LEADER" } }, requestId, origin);
@@ -4451,8 +4763,8 @@ async function reassignFollowupTask(
       ? [nextAssignee, now, now, now, now, teamId, now, now]
       : [nextAssignee, now, now, now, now]
     : access.decision.scopeMode === "team"
-      ? [nextTeam, now, now, now, now, now, now, teamId]
-      : [nextTeam, now, now, now, now, now, now];
+      ? [nextTeam, now, now, now, now, teamId]
+      : [nextTeam, now, now, now, now];
   const eventId = crypto.randomUUID();
   const details = JSON.stringify({
     previous_assignee_user_id: task.assignee_user_id,
@@ -4469,6 +4781,7 @@ async function reassignFollowupTask(
     notificationSuccess: null as boolean | null,
     notificationChanges: -1,
   };
+  let teamNotificationStatementIndex: number | null = null;
   try {
     const statements: D1PreparedStatement[] = [
       env.DB.prepare(`
@@ -4521,6 +4834,17 @@ async function reassignFollowupTask(
         taskId, `followup-task:${taskId}:assignment:${eventId}`, now,
         taskId, context.activeBranch.branchId, nextAssignee,
       ));
+    } else if (nextTeam !== null) {
+      teamNotificationStatementIndex = statements.length;
+      statements.push(followupTeamAssignmentNotificationStatement(env, {
+        taskId,
+        branchId: context.activeBranch.branchId,
+        teamId: nextTeam,
+        timestamp: now,
+        idempotencyPrefix: `followup-task:${taskId}:assignment:${eventId}:team`,
+        title: "Follow-up task reassigned to your team",
+        body: "A follow-up task has been assigned to your team. Open Follow-up to review it.",
+      }));
     }
     const results = await env.DB.batch(statements);
     batchSummary = {
@@ -4534,7 +4858,8 @@ async function reassignFollowupTask(
     if (results.some((result) => !result.success) ||
         (results[0]?.meta?.changes ?? 0) < 1 ||
         batchSummary.eventChanges !== 1 ||
-        (nextAssignee !== null && batchSummary.notificationChanges !== 1)) {
+        (nextAssignee !== null && batchSummary.notificationChanges !== 1) ||
+        (teamNotificationStatementIndex !== null && batchSummary.notificationChanges < 1)) {
       return json(409, { ok: false, error: { code: "FOLLOWUP_TASK_CHANGED" } }, requestId, origin);
     }
   } catch (error) {
@@ -4720,7 +5045,7 @@ async function listTeamOperationsCollection(
           )
         ORDER BY t.is_active DESC, t.name ASC
       `).bind(
-        now, now, now, now, now, now, now, now, now, now,
+        now, now, now, now, now, now, now, now,
         branchId, branchRead ? 1 : 0, branchRead ? 1 : 0, context.staff.profileId, now, now,
       ).all<Record<string, unknown>>();
       const membershipsResult = await env.DB.prepare(`

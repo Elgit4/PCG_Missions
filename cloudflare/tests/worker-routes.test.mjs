@@ -356,6 +356,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
   const batches = [];
   const resetRequest = { id: "90000000-0000-4000-8000-000000000002", target_profile_id: COVERED_STAFF_ID, branch_id: BRANCH_ID, status: "pending", expires_at: "2099-01-01T00:00:00.000Z", auth_user_id: "10000000-0000-4000-8000-000000000002", email: "reset-target@example.test" };
   let followupTaskStatus = "open";
+  let activeFollowupWorkCount = 0;
   let followupTaskAssigneeUserId = AUTH_USER_ID;
   let followupTargetEligible = true;
   let followupTeamTargetEligible = true;
@@ -420,6 +421,9 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
           if (this.sql.includes("SELECT id FROM contact") && this.sql.includes("WHERE id = ? AND branch_id = ?")) {
             return this.values[0] === CONTACT_ID && this.values[1] === BRANCH_ID ? { id: CONTACT_ID } : null;
           }
+          if (this.sql.includes("SELECT COUNT(*) AS count") && this.sql.includes("FROM followup_task")) {
+            return { count: activeFollowupWorkCount };
+          }
           if (this.sql.includes("SELECT ca.team_id") && this.sql.includes("FROM contact_assignment ca")) {
             return roleCode === "team_leader" ? { team_id: OWN_TEAM_ID } : null;
           }
@@ -430,6 +434,9 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
           }
           if (this.sql.includes("SELECT sp.id AS profile_id, sp.auth_user_id") && this.sql.includes("FROM staff_profile sp")) {
             return followupTargetEligible ? { profile_id: STAFF_PROFILE_ID, auth_user_id: AUTH_USER_ID } : null;
+          }
+          if (this.sql.includes("SELECT target_staff.id") && this.sql.includes("followup.read")) {
+            return followupTargetEligible ? { id: STAFF_PROFILE_ID } : null;
           }
           if (this.sql.includes("SELECT sp.auth_user_id") &&
               this.sql.includes("FROM staff_profile sp") &&
@@ -605,8 +612,9 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
             }] };
           }
           if (this.sql.includes("FROM team t")) {
-            // Ten SELECT-expression timestamps now precede the team filter bindings.
-            const branchRead = this.values[11] === 1;
+            // Eight SELECT-expression timestamps precede the team filter bindings:
+            // four contact-leader eligibility checks and four follow-up-leader checks.
+            const branchRead = this.values[9] === 1;
             return { results: branchRead ? teamRows : teamRows.filter((team) => team.id === OWN_TEAM_ID) };
           }
           if (this.sql.includes("FROM staff_team_membership stm")) {
@@ -681,6 +689,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
     batches,
     get writes() { return writes; },
     setFollowupTaskAssigneeUserId(value) { followupTaskAssigneeUserId = value; },
+    setActiveFollowupWorkCount(value) { activeFollowupWorkCount = value; },
     setFollowupTargetEligible(value) { followupTargetEligible = value; },
     setFollowupTeamTargetEligible(value) { followupTeamTargetEligible = value; },
     setContactTargetEligible(value) { contactTargetEligible = value; },
@@ -1301,6 +1310,7 @@ test("Team Leader can assign a contact only within the leader's active team", as
     return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
   });
   const fixture = authorizedDirectoryEnv("team_leader", [["contacts.assign", "team"]]);
+  fixture.setActiveFollowupWorkCount(1);
   const response = await worker.fetch(new Request(`https://worker.example/api/v1/contacts/${CONTACT_ID}/assign`, {
     method: "POST",
     headers: {
@@ -1317,11 +1327,20 @@ test("Team Leader can assign a contact only within the leader's active team", as
   assert.equal(response.status, 201);
   assert.equal(payload.data.team_id, OWN_TEAM_ID);
   assert.equal(fixture.batches.length, 1);
-  assert.equal(fixture.writes, 4);
+  assert.equal(fixture.writes, 5);
   const handoffSql = fixture.batches[0].map((statement) => statement.sql);
   assert.ok(handoffSql.some((sql) => sql.includes("INSERT INTO contact_assignment")));
   assert.ok(handoffSql.some((sql) => sql.includes("INSERT INTO followup_task_event")));
   assert.ok(handoffSql.some((sql) => sql.includes("UPDATE followup_task")));
+  const assignmentWriteSql = handoffSql.find((sql) => sql.includes("INSERT INTO contact_assignment"));
+  assert.ok(assignmentWriteSql);
+  assert.match(assignmentWriteSql, /followup\.read/);
+  assert.match(assignmentWriteSql, /followup\.update/);
+  assert.match(assignmentWriteSql, /target_team_leader_membership/);
+  assert.ok(handoffSql.some((sql) =>
+    sql.includes("INSERT OR IGNORE INTO staff_notification") &&
+    sql.includes("'An open follow-up task has moved to your team with the contact assignment.'")
+  ));
 });
 
 test("Team Leader cannot assign a contact to a different branch team", async (t) => {
@@ -2018,7 +2037,10 @@ test("Coordinator can assign a contact directly to an eligible branch-scoped fie
   const fixture = authorizedDirectoryEnv("coordinator", [
     ["contacts.assign", "branch"],
     ["contacts.read", "branch"],
+    ["followup.read", "branch"],
+    ["followup.update", "branch"],
   ]);
+  fixture.setActiveFollowupWorkCount(1);
   const response = await worker.fetch(new Request(
     "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/assign",
     {
@@ -2043,6 +2065,8 @@ test("Coordinator can assign a contact directly to an eligible branch-scoped fie
   );
   assert.ok(insert);
   assert.ok(insert.sql.includes("target_read_capability.code = 'contacts.read'"));
+  assert.ok(insert.sql.includes("target_read_capability.code = 'followup.read'"));
+  assert.ok(insert.sql.includes("target_update_capability.code = 'followup.update'"));
 });
 
 test("Coordinator can assign a contact to a team with an eligible Team Leader", async (t) => {
@@ -3256,6 +3280,6 @@ test("team directory exposes capability-derived eligible-owner flags without dis
   assert.ok(contactEligibility.includes("target_contact_leader_membership.team_id = ${teamAlias}.id"));
   assert.ok(handler.includes("has_eligible_contact_leader: Boolean(team.has_eligible_contact_leader)"));
   assert.ok(handler.includes("has_eligible_followup_leader: Boolean(team.has_eligible_followup_leader)"));
-  assert.ok(handler.includes("now, now, now, now, now, now, now, now, now, now,"));
+  assert.ok(handler.includes("now, now, now, now, now, now, now, now,"));
   assert.ok(handler.includes("branchId, branchRead ? 1 : 0, branchRead ? 1 : 0"));
 });
