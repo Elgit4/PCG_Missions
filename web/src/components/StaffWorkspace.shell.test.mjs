@@ -351,6 +351,15 @@ describe("follow-up assignment target eligibility", () => {
     expect(workspace).toContain("staffMembers.filter(isEligibleFollowupTaskStaff)");
     expect(workspace).toContain("isEligibleFollowupTaskStaff(member)");
   });
+
+  it("only offers follow-up teams with a server-verified eligible leader", () => {
+    expect(workspace).toContain("function isEligibleFollowupTaskTeam(team: TeamRecord)");
+    expect(workspace).toContain("team.has_eligible_followup_leader === true");
+    expect(workspace).toContain("teams.filter(isEligibleFollowupTaskTeam)");
+    expect(workspace).toContain("isEligibleFollowupTaskTeam(team)");
+    expect(workspace).not.toContain("teams.filter((team) => team.is_active)");
+    expect(contactDetail).toContain("team.has_eligible_contact_leader === true");
+  });
 });
 
 describe("Contacts and follow-up visual hierarchy", () => {

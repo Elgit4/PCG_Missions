@@ -3226,3 +3226,16 @@ test("Prayer Intercessor cannot read or submit visitor follow-up reports", async
     assert.equal(fixture.batches.length, 0);
   }
 });
+
+
+test("team directory exposes capability-derived eligible-owner flags without disclosing staff identity", () => {
+  const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  const start = source.indexOf("async function listTeamOperationsCollection(");
+  const end = source.indexOf("\nfunction isPlainObject(", start);
+  const handler = source.slice(start, end);
+  assert.match(handler, /contactTeamTargetEligibilitySql\("t", "t\\.branch_id"\)/);
+  assert.match(handler, /followupTeamTargetEligibilitySql\("t", "t\\.branch_id"\)/);
+  assert.match(handler, /has_eligible_contact_leader: Boolean\(team\.has_eligible_contact_leader\)/);
+  assert.match(handler, /has_eligible_followup_leader: Boolean\(team\.has_eligible_followup_leader\)/);
+  assert.match(handler, /\.bind\(\s*now, now, now, now, now, now, now, now, now, now,\s*branchId/);
+});

@@ -4657,7 +4657,9 @@ async function listTeamOperationsCollection(
   try {
 
       const teamsResult = await env.DB.prepare(`
-        SELECT t.id, t.branch_id, t.name, t.description, t.is_active, t.created_at, t.updated_at
+        SELECT t.id, t.branch_id, t.name, t.description, t.is_active, t.created_at, t.updated_at,
+               CASE WHEN ${contactTeamTargetEligibilitySql("t", "t.branch_id")} THEN 1 ELSE 0 END AS has_eligible_contact_leader,
+               CASE WHEN ${followupTeamTargetEligibilitySql("t", "t.branch_id")} THEN 1 ELSE 0 END AS has_eligible_followup_leader
         FROM team t
         WHERE t.branch_id = ?
           AND (? = 1 OR t.is_active = 1)
@@ -4676,8 +4678,10 @@ async function listTeamOperationsCollection(
             )
           )
         ORDER BY t.is_active DESC, t.name ASC
-      `).bind(branchId, branchRead ? 1 : 0, branchRead ? 1 : 0, context.staff.profileId, now, now)
-        .all<Record<string, unknown>>();
+      `).bind(
+        now, now, now, now, now, now, now, now, now, now,
+        branchId, branchRead ? 1 : 0, branchRead ? 1 : 0, context.staff.profileId, now, now,
+      ).all<Record<string, unknown>>();
       const membershipsResult = await env.DB.prepare(`
         SELECT stm.id, stm.team_id, stm.staff_profile_id, stm.membership_role,
                stm.starts_at, stm.ends_at, stm.created_at
@@ -4734,6 +4738,8 @@ async function listTeamOperationsCollection(
         return {
           ...team,
           is_active: Boolean(team.is_active),
+          has_eligible_contact_leader: Boolean(team.has_eligible_contact_leader),
+          has_eligible_followup_leader: Boolean(team.has_eligible_followup_leader),
           member_count: teamMembers.length,
           members: includeStaffNames ? teamMembers.map((membership) => ({
             ...membership,
