@@ -4781,6 +4781,7 @@ async function reassignFollowupTask(
     notificationSuccess: null as boolean | null,
     notificationChanges: -1,
   };
+  let teamNotificationStatementIndex: number | null = null;
   try {
     const statements: D1PreparedStatement[] = [
       env.DB.prepare(`
@@ -4834,6 +4835,7 @@ async function reassignFollowupTask(
         taskId, context.activeBranch.branchId, nextAssignee,
       ));
     } else if (nextTeam !== null) {
+      teamNotificationStatementIndex = statements.length;
       statements.push(followupTeamAssignmentNotificationStatement(env, {
         taskId,
         branchId: context.activeBranch.branchId,
@@ -4856,7 +4858,8 @@ async function reassignFollowupTask(
     if (results.some((result) => !result.success) ||
         (results[0]?.meta?.changes ?? 0) < 1 ||
         batchSummary.eventChanges !== 1 ||
-        (nextAssignee !== null && batchSummary.notificationChanges !== 1)) {
+        (nextAssignee !== null && batchSummary.notificationChanges !== 1) ||
+        (teamNotificationStatementIndex !== null && batchSummary.notificationChanges < 1)) {
       return json(409, { ok: false, error: { code: "FOLLOWUP_TASK_CHANGED" } }, requestId, origin);
     }
   } catch (error) {
