@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { hash } from "bcryptjs";
 import { processDueFollowupReminders } from "../src/scheduled-followup-reminders.ts";
 import { runDirectAttendanceAcceptance } from "./event-attendance-acceptance.mjs";
@@ -7,6 +8,9 @@ import { runDirectAttendanceAcceptance } from "./event-attendance-acceptance.mjs
 const databaseId = process.env.DB_ID;
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+const localD1Mode = process.env.PCG_D1_MODE === "local";
+const databaseName = process.env.DB_NAME || "pcg-missions-local-acceptance";
+const localPersistTo = process.env.PCG_D1_PERSIST_TO || ".wrangler/acceptance-state";
 const workerUrl = (process.env.WORKER_URL || "http://127.0.0.1:8787").replace(/\/$/, "");
 const origin = "http://localhost:8787";
 const runId = process.env.GITHUB_RUN_ID || "local";
@@ -38,8 +42,11 @@ const fetchWithTimeout = async (url, init = {}) => {
   }
 };
 
-if (!databaseId || !accountId || !apiToken) {
+if (!localD1Mode && (!databaseId || !accountId || !apiToken)) {
   throw new Error("Missing Cloudflare D1 acceptance credentials");
+}
+if (localD1Mode && !databaseName) {
+  throw new Error("Missing local D1 acceptance database name");
 }
 
 function sqlLiteral(value) {
@@ -60,6 +67,57 @@ function bindSql(sql, params) {
 }
 
 async function d1(sql, params = []) {
+  const statement = bindSql(sql, params);
+  if (localD1Mode) {
+    let output;
+    try {
+      output = execFileSync(
+        "npx",
+        [
+          "wrangler",
+          "d1",
+          "execute",
+          databaseName,
+          "--local",
+          "--json",
+          "--yes",
+          "--persist-to",
+          localPersistTo,
+          "--config",
+          "wrangler.restore-rehearsal.toml",
+          "--command",
+          statement,
+        ],
+        {
+          encoding: "utf8",
+          maxBuffer: 16 * 1024 * 1024,
+          stdio: ["ignore", "pipe", "pipe"],
+          shell: process.platform === "win32",
+        },
+      );
+    } catch (error) {
+      const details = [
+        error?.stderr?.toString?.(),
+        error?.stdout?.toString?.(),
+        error instanceof Error ? error.message : "Unknown error",
+      ].filter(Boolean).join("\n").slice(0, 1200);
+      throw new Error(`Local D1 acceptance query failed: ${details}`);
+    }
+
+    let payload;
+    try {
+      payload = JSON.parse(output);
+    } catch {
+      throw new Error("Local D1 acceptance query returned invalid JSON.");
+    }
+    const statements = Array.isArray(payload) ? payload : [payload];
+    const failed = statements.find((item) => item?.success === false);
+    if (failed) {
+      throw new Error(`Local D1 acceptance query failed: ${JSON.stringify(failed).slice(0, 600)}`);
+    }
+    return statements.flatMap((item) => Array.isArray(item?.results) ? item.results : []);
+  }
+
   const response = await fetchWithTimeout(
     `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`,
     {
@@ -68,7 +126,7 @@ async function d1(sql, params = []) {
         Authorization: `Bearer ${apiToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ sql: bindSql(sql, params) }),
+      body: JSON.stringify({ sql: statement }),
     },
   );
   const payload = await response.json().catch(() => null);
@@ -297,8 +355,7 @@ const staffAccountEmail = "pcg-account-create-" + runId + "@example.test";
 const staffAccountReason = "Authenticated acceptance verifies valid staff account provisioning.";
 const staffAccountCreate = await api(adminCookie, "/api/v1/staff/accounts", "POST", {
   branch_id: branchId,
-  full_name: "PCG QA Provisioned Worker",
-  email: staffAccountEmail,
+  full_name: "PCG QA Provisioned Worker",  email: staffAccountEmail,
   role_code: "field_worker",
   reason: staffAccountReason,
 });
@@ -597,8 +654,7 @@ if (elevationState?.status !== "applied" ||
 
 const secondAdminAssignment = (await d1(
   "SELECT a.id FROM staff_role_assignment a JOIN role r ON r.id=a.role_id WHERE a.staff_profile_id=? AND a.branch_id=? AND r.code='admin_pastor' AND a.revoked_at IS NULL",
-  [secondAdmin.profileId, branchId],
-))[0];
+  [secondAdmin.profileId, branchId],))[0];
 if (!secondAdminAssignment?.id) throw new Error("Second synthetic Admin/Pastor assignment was not found for revocation acceptance.");
 const adminRevocationRequest = await api(adminCookie, "/api/v1/staff/role-revocations", "POST", {
   assignment_id: secondAdminAssignment.id,
@@ -897,8 +953,7 @@ if (crossTeamContactAssign.status !== 403 || crossTeamContactAssign.payload?.err
 const teamLeaderStaffAssign = await api(teamLeaderCookie, `/api/v1/contacts/${contactId}/assign`, "POST", {
   assignee_profile_id: followupVolunteer.profileId,
   reason: "Team Leader hands this visitor to the assigned Follow-up Volunteer.",
-});
-if (teamLeaderStaffAssign.status !== 201) {
+});if (teamLeaderStaffAssign.status !== 201) {
   throw new Error("Team Leader could not hand off a contact to an active member of their team: " + teamLeaderStaffAssign.status + " " + JSON.stringify(teamLeaderStaffAssign.payload));
 }
 await new Promise((resolve) => setTimeout(resolve, 1250));
@@ -914,6 +969,59 @@ const fieldWorkerTasksAfterHandoff = await api(workerCookie, "/api/v1/followup/t
 if (fieldWorkerTasksAfterHandoff.status !== 200 ||
     fieldWorkerTasksAfterHandoff.payload?.data?.some((task) => task.id === followupTaskId)) {
   throw new Error("Previous Field Worker retained follow-up task access after contact responsibility was transferred.");
+}
+const volunteerTasksAfterContactHandoff = await api(followupVolunteerCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=all");
+const transferredReminderTask = (await d1(
+  "SELECT assignee_user_id, team_id, status FROM followup_task WHERE id=? AND branch_id=?",
+  [scheduledReminderTaskId, branchId],
+))[0];
+const teamHandoffEvent = (await d1(
+  "SELECT actor_user_id, event_type, details FROM followup_task_event WHERE task_id=? AND event_type='reassigned' AND actor_user_id=? ORDER BY created_at ASC LIMIT 1",
+  [scheduledReminderTaskId, admin.userId],
+))[0];
+const handoffEvent = (await d1(
+  "SELECT actor_user_id, event_type, details FROM followup_task_event WHERE task_id=? AND event_type='reassigned' AND actor_user_id=? ORDER BY created_at DESC LIMIT 1",
+  [scheduledReminderTaskId, teamLeader.userId],
+))[0];
+const handoffNotification = (await d1(
+  "SELECT recipient_user_id, category, target_type, target_id, idempotency_key FROM staff_notification WHERE branch_id=? AND recipient_user_id=? AND category='followup_assigned' AND target_type='followup_task' AND target_id=? AND idempotency_key LIKE 'contact-assignment:%' LIMIT 1",
+  [branchId, followupVolunteer.userId, scheduledReminderTaskId],
+))[0];
+let teamHandoffDetails = null;
+let handoffDetails = null;
+try { teamHandoffDetails = teamHandoffEvent ? JSON.parse(teamHandoffEvent.details) : null; } catch { teamHandoffDetails = null; }
+try { handoffDetails = handoffEvent ? JSON.parse(handoffEvent.details) : null; } catch { handoffDetails = null; }
+// The task moves in two legitimate stages: Field Worker -> team, then team ->
+// Follow-up Volunteer. The second immutable event must therefore name the
+// previous team, not the original individual assignee.
+const handoffAcceptanceState = {
+  taskListStatus: volunteerTasksAfterContactHandoff.status === 200,
+  taskVisibleToRecipient: volunteerTasksAfterContactHandoff.payload?.data?.some((task) => task.id === scheduledReminderTaskId) === true,
+  taskAssigneeMatches: transferredReminderTask?.assignee_user_id === followupVolunteer.userId,
+  taskTeamCleared: transferredReminderTask?.team_id === null,
+  taskRemainsOpen: transferredReminderTask?.status === "open",
+  firstHandoffActorMatches: teamHandoffEvent?.actor_user_id === admin.userId,
+  firstHandoffPreviousAssigneeMatches: teamHandoffDetails?.previous_assignee_user_id === worker.userId,
+  firstHandoffTeamMatches: teamHandoffDetails?.team_id === teamId,
+  secondHandoffActorMatches: handoffEvent?.actor_user_id === teamLeader.userId,
+  secondHandoffPreviousTeamMatches: handoffDetails?.previous_team_id === teamId,
+  secondHandoffHasNoPreviousIndividualAssignee: handoffDetails?.previous_assignee_user_id === null,
+  secondHandoffProfileMatches: handoffDetails?.assignee_profile_id === followupVolunteer.profileId,
+  secondHandoffSourceMatches: handoffDetails?.source === "contact_assignment_handoff",
+  notificationRecipientMatches: handoffNotification?.recipient_user_id === followupVolunteer.userId,
+  notificationTargetMatches: handoffNotification?.target_id === scheduledReminderTaskId,
+};
+if (Object.values(handoffAcceptanceState).some((value) => value !== true)) {
+  console.error("CONTACT_HANDOFF_ACCEPTANCE_STATE", JSON.stringify({
+    checks: handoffAcceptanceState,
+    task: transferredReminderTask ?? null,
+    teamHandoffEvent: teamHandoffEvent ?? null,
+    teamHandoffDetails,
+    handoffEvent: handoffEvent ?? null,
+    handoffDetails,
+    notification: handoffNotification ?? null,
+  }));
+  throw new Error("Active follow-up work, its audit event, or its recipient notification was not transferred with the contact owner.");
 }
 const prayerContactBoundary = await api(prayerIntercessorCookie, "/api/v1/contacts?limit=50&offset=0");
 if (prayerContactBoundary.status !== 403) {
@@ -1168,8 +1276,7 @@ if (crossRolePrayerRead.status !== 403) {
   throw new Error("Field Worker unexpectedly read an assigned prayer narrative.");
 }
 const prayerAssignmentState = (await d1(
-  "SELECT intercessor_user_id,revoked_at FROM prayer_assignment WHERE id=?",
-  [prayerShare.payload.assignment_id],
+  "SELECT intercessor_user_id,revoked_at FROM prayer_assignment WHERE id=?",  [prayerShare.payload.assignment_id],
 ))[0];
 const prayerAuditCount = (await d1(
   "SELECT COUNT(*) AS count FROM prayer_access_audit WHERE prayer_request_id=? AND actor_user_id=?",
@@ -1307,25 +1414,13 @@ if (reminderContactAssignment.status !== 201) {
   throw new Error("Admin/Pastor could not explicitly assign the contact to the follow-up volunteer.");
 }
 await new Promise((resolve) => setTimeout(resolve, 1100));
-const reminderReassignment = await api(
-  adminCookie,
-  "/api/v1/followup/tasks/" + scheduledReminderTaskId + "/assign",
-  "POST",
-  {
-    assignee_profile_id: followupVolunteer.profileId,
-    reason: "Synthetic acceptance verifies due reminders follow the current assignee.",
-  },
-);
-if (reminderReassignment.status !== 200) {
-  throw new Error("Admin/Pastor could not reassign the scheduled reminder fixture: " + reminderReassignment.status + " " + JSON.stringify(reminderReassignment.payload));
-}
 const scheduledReminderAfterReassignment = await processDueFollowupReminders(
   { DB: scheduledReminderDb },
   Date.now(),
 );
 if (scheduledReminderAfterReassignment.due_tasks_found !== 1 ||
     scheduledReminderAfterReassignment.notifications_created !== 1) {
-  throw new Error("Reassigning a due task did not create one reminder for the new assignee: " + JSON.stringify(scheduledReminderAfterReassignment));
+  throw new Error("Transferred due task did not create exactly one reminder for its current assignee: " + JSON.stringify(scheduledReminderAfterReassignment));
 }
 
 const reminderControlContactCapture = await api(workerCookie, "/api/v1/contacts", "POST", {
@@ -1468,8 +1563,7 @@ if (scheduledReminderRows.length !== 3 || workerReminderRows.length !== 2 ||
 }
 console.log("SCHEDULED_FOLLOWUP_REMINDER_IDEMPOTENCY_RESCHEDULE_AND_REASSIGNMENT_PASSED");
 
-const inbox = await api(workerCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50");
-if (inbox.status !== 200) throw new Error("Worker notification inbox failed: " + inbox.status + " " + JSON.stringify(inbox.payload));
+const inbox = await api(workerCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50");if (inbox.status !== 200) throw new Error("Worker notification inbox failed: " + inbox.status + " " + JSON.stringify(inbox.payload));
 const workerNotifications = inbox.payload?.data?.notifications ?? [];
 const followupNotification = workerNotifications.find((notice) => notice.target_id === followupTaskId);
 if (!followupNotification) throw new Error("Follow-up assignment notification was not present in the assigned worker inbox");
@@ -1768,8 +1862,7 @@ const memberRevoke = await api(
   "/api/v1/teams/" + managedTeamId + "/members/" + managedMembershipId + "/revoke?branch_id=" + branchId,
   "POST",
 );
-if (memberRevoke.status !== 200) throw new Error("Team membership revocation failed.");
-const membershipAudit = await d1(
+if (memberRevoke.status !== 200) throw new Error("Team membership revocation failed.");const membershipAudit = await d1(
   "SELECT action FROM team_management_audit WHERE target_id=? ORDER BY created_at",
   [managedMembershipId],
 );
@@ -1919,4 +2012,6 @@ if (failed.length) throw new Error(`Authenticated API acceptance failed: ${faile
 
 console.log("AUTHENTICATED_API_ACCEPTANCE_PASSED");
 console.log(JSON.stringify(checks));
-console.log("Synthetic QA identities and records remain only in the temporary D1 database and will be removed by the workflow's Time Travel restore.");
+console.log(localD1Mode
+  ? "Synthetic QA identities and records are held in this CI run's isolated local D1 database."
+  : "Synthetic QA identities and records remain only in the temporary D1 database and will be removed by the workflow's Time Travel restore.");
