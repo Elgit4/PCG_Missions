@@ -38,6 +38,7 @@ workers_dev = true
 
 [env.preview.vars]
 APP_ENV = "non-production"
+SMS_LIVE_ENABLED = "false"
 APP_ALLOWED_ORIGINS = "https://*.pcg-missions.pages.dev,https://pcg-missions-api-preview.pcg-missions-nonprod.workers.dev"
 BETTER_AUTH_URL = "https://pcg-missions-api-preview.pcg-missions-nonprod.workers.dev"
 BETTER_AUTH_TRUSTED_ORIGINS = "https://*.pcg-missions.pages.dev,https://pcg-missions-api-preview.pcg-missions-nonprod.workers.dev"
@@ -58,6 +59,7 @@ workers_dev = true
 
 [env.production.vars]
 APP_ENV = "production"
+SMS_LIVE_ENABLED = "false"
 APP_ALLOWED_ORIGINS = "https://pcg-missions.pages.dev"
 BETTER_AUTH_URL = "https://pcg-missions-api-production.pcg-missions-nonprod.workers.dev"
 BETTER_AUTH_TRUSTED_ORIGINS = "https://pcg-missions.pages.dev,https://pcg-missions-api-production.pcg-missions-nonprod.workers.dev"

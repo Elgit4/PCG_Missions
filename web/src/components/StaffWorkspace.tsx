@@ -27,8 +27,11 @@ const OverviewDashboard = lazy(async () => ({
 const SmsSandboxWorkspace = lazy(async () => ({
   default: (await import("./SmsSandboxWorkspace")).SmsSandboxWorkspace,
 }));
+const SmsLiveWorkspace = lazy(async () => ({
+  default: (await import("./SmsLiveWorkspace")).SmsLiveWorkspace,
+}));
 
-type Page = "Overview" | "Contacts" | "Follow-up" | "Events" | "Teams" | "Prayer" | "Staff" | "Access requests" | "SMS sandbox";
+type Page = "Overview" | "Contacts" | "Follow-up" | "Events" | "Teams" | "Prayer" | "Staff" | "Access requests" | "SMS sandbox" | "SMS";
 type TaskStatusFilter = "all" | "open" | "in_progress" | "completed" | "cancelled" | "overdue" | "today" | "upcoming";
 interface StaffWorkspaceProps { api: CmiApiClient; session: StaffSession; onSignOut: () => Promise<void>; installAction?: ReactNode }
 
@@ -114,6 +117,7 @@ function navigationIcon(item: Page, size = 18) {
     case "Teams": return <Network size={size} strokeWidth={1.9} />;
     case "Prayer": return <HandHeart size={size} strokeWidth={1.9} />;
     case "SMS sandbox": return <MessageSquareText size={size} strokeWidth={1.9} />;
+    case "SMS": return <MessageSquareText size={size} strokeWidth={1.9} />;
     case "Staff": return <Users size={size} strokeWidth={1.9} />;
     case "Access requests": return <KeyRound size={size} strokeWidth={1.9} />;
   }
@@ -330,6 +334,9 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const canUpdateTasks = hasCapability(session, "followup.task.update.scoped", branchId);
   const canManagePasswordResets = hasCapability(session, "staff.password_reset.manage", branchId);
   const canTestSmsSandbox = hasCapability(session, "sms.sandbox.test", branchId);
+  const canSendSmsLive = hasCapability(session, "sms.live.send", branchId);
+  const canManageSmsConsent = hasCapability(session, "sms.consent.manage", branchId);
+  const canUseSmsLive = canSendSmsLive || canManageSmsConsent;
   const canReadStaffDirectory = hasCapability(session, "staff.directory.read", branchId);
   const canReadTeams = hasCapability(session, "team.read", branchId);
   const canAssignFollowUp = hasCapability(session, "followup.assign", branchId) && (canReadStaffDirectory || canReadTeams);
@@ -390,11 +397,12 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     if (canReadStaffDirectory) pages.push("Staff");
     if (canManagePasswordResets) pages.push("Access requests");
     if (canTestSmsSandbox) pages.push("SMS sandbox");
+    if (canUseSmsLive) pages.push("SMS");
     return pages;
-  }, [session, branchId, canCreateContacts, canManagePasswordResets, canReadStaffDirectory, canTestSmsSandbox]);
+  }, [session, branchId, canCreateContacts, canManagePasswordResets, canReadStaffDirectory, canTestSmsSandbox, canUseSmsLive]);
   const navigationSections = [
     { label: "WORKSPACE", items: availablePages.filter((item) => ["Overview", "Contacts", "Follow-up"].includes(item)) },
-    { label: "MINISTRY", items: availablePages.filter((item) => ["Events", "Prayer", "SMS sandbox"].includes(item)) },
+    { label: "MINISTRY", items: availablePages.filter((item) => ["Events", "Prayer", "SMS sandbox", "SMS"].includes(item)) },
     { label: "ADMINISTRATION", items: availablePages.filter((item) => ["Teams", "Staff", "Access requests"].includes(item)) },
   ].filter((section) => section.items.length > 0);
   const filteredNavigationSections = navigationSections
@@ -1667,6 +1675,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
           {page === "Prayer" && availablePages.includes("Prayer") && <PrayerRequestsWorkspace key={branchId + ":prayer"} branchId={branchId} timeZone={branchTimeZone} api={api} onSessionExpired={expireSession} />}
           {page === "Events" && availablePages.includes("Events") && <OperationsWorkspace key={branchId + ":events"} branchId={branchId} timeZone={branchTimeZone} api={api} session={session} onSessionExpired={expireSession} />}
           {page === "SMS sandbox" && availablePages.includes("SMS sandbox") && <SmsSandboxWorkspace key={branchId + ":sms-sandbox"} branchId={branchId} api={api} onSessionExpired={expireSession} />}
+          {page === "SMS" && availablePages.includes("SMS") && <SmsLiveWorkspace key={branchId + ":sms-live"} branchId={branchId} api={api} onSessionExpired={expireSession} canSend={canSendSmsLive} canManageConsent={canManageSmsConsent} />}
           {!canReadContacts && !canCreateContacts && page === "Contacts" && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>Contact access is not granted</h3><p>Your assigned role does not have permission to read contacts in your current scope.</p></div>}
           {!canReadTasks && page === "Follow-up" && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>Follow-up access is not granted</h3><p>Your assigned role does not have permission to read follow-up tasks in your current scope.</p></div>}
           {!availablePages.includes(page) && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>This section is unavailable</h3><p>Your session does not contain an active permission for this section.</p></div>}

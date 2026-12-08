@@ -320,6 +320,10 @@ export interface SmsSandboxDeliveryRecord {
   delivery_status: string | null;
   delivery_updated_at: string | null;
 }
+export interface SmsLiveSendResult { accepted: true; provider: "Arkesel"; mode: "live"; sender: string; provider_message_id: string; recipient_masked: string; message: string }
+export interface SmsConsentMutationResult { contact_id: string; sms_consent_status: "opted_in" | "opted_out"; recorded_at: string }
+export interface SmsLiveStatusResult { live_enabled: boolean; sender_id_configured: boolean; api_key_configured: boolean; api_key_accepted: boolean; sender_id_approved: boolean; callback_secret_configured: boolean }
+export interface SmsLiveHistoryRecord { id: string; contact_id: string; recipient_masked: string; submitted_at: string; provider_message_id: string; delivery_status: string | null; delivery_updated_at: string | null }
 
 export interface ContactCurrentAssignment {
   assignee_type: "staff" | "team";
@@ -358,6 +362,7 @@ export interface ContactRecord {
   age_range?: string | null;
   preferred_language?: string | null;
   contact_status: string;
+  sms_consent_status?: "unknown" | "opted_in" | "opted_out";
   identity_redacted?: boolean;
   current_assignment?: ContactCurrentAssignment | null;
   current_followup_assignment?: ContactCurrentFollowUpAssignment | null;
@@ -565,6 +570,14 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
     if (suffix === "/provider-check" && verb === "GET") return "/api/v1/sms/provider-check";
     if (suffix === "/sandbox-test" && verb === "POST") return "/api/v1/sms/sandbox-test";
     if (suffix === "/sandbox-deliveries" && verb === "GET") return "/api/v1/sms/sandbox-deliveries";
+    return null;
+  }
+  if (functionName === "sms-live") {
+    if (suffix === "/status" && verb === "GET") return "/api/v1/sms/live-status";
+    if (suffix === "/history" && verb === "GET") return "/api/v1/sms/live-history";
+    if (suffix === "/send" && verb === "POST") return "/api/v1/sms/live-send";
+    const consentMatch = suffix.match(/^\/contacts\/([^/]+)\/consent$/);
+    if (consentMatch && verb === "PATCH") return `/api/v1/contacts/${consentMatch[1]}/sms-consent`;
     return null;
   }
 
@@ -776,6 +789,24 @@ export class CmiApiClient {
       branchId,
       query: { limit },
     });
+  }
+
+  getSmsLiveStatus(branchId: string) {
+    return this.request<SmsLiveStatusResult>("sms-live", "/status", { method: "GET", branchId });
+  }
+  listSmsLiveHistory(branchId: string, limit = 10) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new TypeError("Live SMS history limit must be between 1 and 20.");
+    return this.request<SmsLiveHistoryRecord[]>("sms-live", "/history", { method: "GET", branchId, query: { limit } });
+  }
+  sendSmsLive(branchId: string, contactId: string, message: string, idempotencyKey: string) {
+    const normalizedMessage = message.trim();
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(contactId) || !normalizedMessage || Array.from(normalizedMessage).length > 320) throw new TypeError("Choose a contact and enter a message of 1–320 characters.");
+    if (!/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) throw new TypeError("A valid SMS request key is required.");
+    return this.request<SmsLiveSendResult>("sms-live", "/send", { method: "POST", branchId, idempotencyKey, body: { contact_id: contactId, message: normalizedMessage } });
+  }
+  recordSmsConsent(branchId: string, contactId: string, input: { status: "opted_in" | "opted_out"; source: "verbal" | "written" | "digital" | "import_verified" | "contact_request"; evidence_reference?: string }) {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(contactId)) throw new TypeError("A valid contact is required.");
+    return this.request<SmsConsentMutationResult>("sms-live", `/contacts/${encodeURIComponent(contactId)}/consent`, { method: "PATCH", branchId, body: input });
   }
 
   listContacts(branchId: string, options: { limit?: number; offset?: number; search?: string } = {}) {

@@ -20,7 +20,7 @@ class BetterAuthMigrationTests(unittest.TestCase):
                       VALUES (?,?,?,?,?,?,?,'supabase')
                     """, (user_id, "Staff " + str(index), "staff" + str(index) + "@example.test", 1, None, 1, 1))
                 db.commit()
-        self.assertEqual(db.execute("SELECT schema_version FROM app_meta WHERE id=1").fetchone()[0], 54)
+        self.assertEqual(db.execute("SELECT schema_version FROM app_meta WHERE id=1").fetchone()[0], 55)
         self.assertEqual(db.execute("SELECT environment FROM app_meta WHERE id=1").fetchone()[0], "non-production")
         expected_grants = [["admin_pastor","report.review.scoped","branch"],["coordinator","report.review.scoped","branch"],["team_leader","report.review.scoped","team"],["field_worker","report.submit.scoped","self"],["follow_up_volunteer","report.submit.scoped","self"],["admin_pastor","event.closeout.submit","branch"],["admin_pastor","event.closeout.review","branch"],["coordinator","event.closeout.review","branch"]]
         actual_grants = db.execute("""
@@ -43,7 +43,7 @@ class BetterAuthMigrationTests(unittest.TestCase):
         db.close()
 
 
-    def test_schema_54_forward_migrations_preserve_production_sandbox_denial_and_add_immutable_reports(self):
+    def test_schema_55_forward_migrations_preserve_sandbox_denial_and_add_immutable_sms_controls(self):
         db = sqlite3.connect(":memory:")
         db.execute("PRAGMA foreign_keys = ON")
         for migration in sorted(MIGRATIONS.glob("*.sql")):
@@ -53,7 +53,7 @@ class BetterAuthMigrationTests(unittest.TestCase):
             db.executescript(migration.read_text(encoding="utf-8"))
         self.assertEqual(
             db.execute("SELECT schema_version,environment FROM app_meta WHERE id=1").fetchone(),
-            (54, "production"),
+            (55, "production"),
         )
         self.assertEqual(
             db.execute(
@@ -89,6 +89,14 @@ class BetterAuthMigrationTests(unittest.TestCase):
             "SELECT sql FROM sqlite_schema WHERE type='table' AND name='contact_followup_report'"
         ).fetchone()[0]
         self.assertIn("20 AND 4000", report_sql)
+        for capability in ("sms.live.send", "sms.consent.manage"):
+            grants = db.execute(
+                """SELECT r.code FROM role_capability rc JOIN role r ON r.id=rc.role_id
+                   JOIN capability c ON c.id=rc.capability_id WHERE c.code=? AND rc.scope_mode='branch'
+                   ORDER BY r.code""", (capability,),
+            ).fetchall()
+            self.assertEqual(grants, [("admin_pastor",), ("coordinator",)])
+        self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
         db.close()
 
 
