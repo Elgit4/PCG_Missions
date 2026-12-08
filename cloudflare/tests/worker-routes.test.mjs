@@ -1331,8 +1331,8 @@ test("Team Leader can assign a contact only within the leader's active team", as
   assert.ok(handoffSql.some((sql) => sql.includes("UPDATE followup_task")));
   const assignmentWriteSql = handoffSql.find((sql) => sql.includes("INSERT INTO contact_assignment"));
   assert.ok(assignmentWriteSql);
-  assert.match(assignmentWriteSql, /followup\\.read/);
-  assert.match(assignmentWriteSql, /followup\\.update/);
+  assert.match(assignmentWriteSql, /followup\.read/);
+  assert.match(assignmentWriteSql, /followup\.update/);
   assert.match(assignmentWriteSql, /target_team_leader_membership/);
   assert.ok(handoffSql.some((sql) =>
     sql.includes("INSERT OR IGNORE INTO staff_notification") &&
