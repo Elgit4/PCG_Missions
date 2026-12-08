@@ -1317,11 +1317,15 @@ test("Team Leader can assign a contact only within the leader's active team", as
   assert.equal(response.status, 201);
   assert.equal(payload.data.team_id, OWN_TEAM_ID);
   assert.equal(fixture.batches.length, 1);
-  assert.equal(fixture.writes, 4);
+  assert.equal(fixture.writes, 5);
   const handoffSql = fixture.batches[0].map((statement) => statement.sql);
   assert.ok(handoffSql.some((sql) => sql.includes("INSERT INTO contact_assignment")));
   assert.ok(handoffSql.some((sql) => sql.includes("INSERT INTO followup_task_event")));
   assert.ok(handoffSql.some((sql) => sql.includes("UPDATE followup_task")));
+  assert.ok(handoffSql.some((sql) =>
+    sql.includes("INSERT OR IGNORE INTO staff_notification") &&
+    sql.includes("'An open follow-up task has moved to your team with the contact assignment.'")
+  ));
 });
 
 test("Team Leader cannot assign a contact to a different branch team", async (t) => {
