@@ -1237,6 +1237,8 @@ class AuthorizationQueryTests(unittest.TestCase):
                        'Supervisor transferred the contact to the Field Worker', ?)""",
             (handoff_at, handoff_at),
         )
+        # Observe the state after the new assignment's effective timestamp. The
+        # task still points to the old user here to assert a fail-closed boundary.
         self.NOW = "2026-01-15T12:00:02.000Z"
         self.assertIsNone(
             self.query_and_bind("followup", "contacts.contact_details.read", "followup_task", "authz-followup-task"),

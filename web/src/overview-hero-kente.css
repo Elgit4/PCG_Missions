@@ -3,14 +3,14 @@
 :root {
   --cmi-overview-banner-base: #173B2F;
   --cmi-overview-banner-edge: #D7AD4B;
-  --cmi-overview-banner-art: url("/patterns/pcg-overview-kente-banner.svg");
+  --cmi-overview-banner-art: url("/patterns/pcg-overview-kente-banner.svg?v=1");
   --cmi-overview-banner-shadow: 0 2px 0 #D7AD4B, 0 5px 10px rgba(18, 36, 28, .12);
 }
 
 html[data-theme="dark"] {
   --cmi-overview-banner-base: #111713;
   --cmi-overview-banner-edge: #B49A67;
-  --cmi-overview-banner-art: url("/patterns/pcg-overview-kente-banner-dark.svg");
+  --cmi-overview-banner-art: url("/patterns/pcg-overview-kente-banner-dark.svg?v=1");
   --cmi-overview-banner-shadow: 0 2px 0 #A98F5D, 0 4px 9px rgba(0, 0, 0, .28);
 }
 

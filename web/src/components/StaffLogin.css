@@ -33,7 +33,7 @@ html[data-theme="dark"] .pcg-auth{--auth-bg:#080d13;--auth-surface:#111a24;--aut
   z-index: -1;
   content: "";
   pointer-events: none;
-  background-image: url("/patterns/pcg-ghana-kente.svg");
+  background-image: url("/patterns/pcg-ghana-kente.svg?v=1");
   background-repeat: repeat;
   background-position: center;
   background-size: 240px 240px;
@@ -41,7 +41,7 @@ html[data-theme="dark"] .pcg-auth{--auth-bg:#080d13;--auth-surface:#111a24;--aut
 }
 
 html[data-theme="dark"] .pcg-auth::before {
-  background-image: url("/patterns/pcg-ghana-kente-dark.svg");
+  background-image: url("/patterns/pcg-ghana-kente-dark.svg?v=1");
   opacity: .76;
 }
 
