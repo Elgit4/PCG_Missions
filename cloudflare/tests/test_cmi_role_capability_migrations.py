@@ -50,12 +50,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
 
-    def test_full_migration_chain_reaches_schema_54(self):
+    def test_full_migration_chain_reaches_schema_55(self):
         self.assertEqual(
             self.db.execute(
                 "SELECT schema_version, environment FROM app_meta WHERE id = 1"
             ).fetchone(),
-            (54, "non-production"),
+            (55, "non-production"),
         )
         self.assertEqual(
             self.role_codes(),
@@ -866,7 +866,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         # Ministry Reports capability and does not revive those retired grants.
         self.assertEqual(
             self.db.execute("SELECT COUNT(*) FROM capability WHERE is_active = 1").fetchone()[0],
-            71,
+            73,
         )
         retired_standalone_capabilities = (
             "announcement.create.scoped", "announcement.publish.scoped", "announcement.read.scoped",
@@ -1764,3 +1764,13 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    
+    def test_live_sms_capabilities_are_not_granted_in_non_production(self):
+        grants = self.db.execute(
+            """SELECT c.code, r.code FROM role_capability rc
+               JOIN capability c ON c.id=rc.capability_id
+               JOIN role r ON r.id=rc.role_id
+               WHERE c.code IN ('sms.live.send','sms.consent.manage')"""
+        ).fetchall()
+        self.assertEqual(grants, [])
