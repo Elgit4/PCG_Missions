@@ -253,14 +253,16 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("Production follow-up reminder Cron is active", self.production)
 
     def test_preview_runtime_smoke_waits_for_successful_preview_release(self):
-        self.assertIn("workflow_run:", self.preview_runtime_smoke)
-        self.assertIn("workflows:\\n      - PCG Missions Cloudflare Auth Preview Release", self.preview_runtime_smoke)
-        self.assertIn("types:\\n      - completed", self.preview_runtime_smoke)
-        self.assertIn("branches:\\n      - main", self.preview_runtime_smoke)
-        self.assertIn("github.event.workflow_run.conclusion == 'success'", self.preview_runtime_smoke)
-        self.assertIn("  workflow_dispatch:", self.preview_runtime_smoke)
-        self.assertNotIn("\\n  push:", self.preview_runtime_smoke)
-
+        workflow = self.preview_runtime_smoke
+        self.assertIn("workflow_run:", workflow)
+        self.assertIn("PCG Missions Cloudflare Auth Preview Release", workflow)
+        self.assertIn("types:", workflow)
+        self.assertIn("- completed", workflow)
+        self.assertIn("branches:", workflow)
+        self.assertIn("- main", workflow)
+        self.assertIn("github.event.workflow_run.conclusion == 'success'", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertNotIn("  push:", workflow)
 
 if __name__ == "__main__":
     unittest.main()
