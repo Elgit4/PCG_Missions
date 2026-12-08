@@ -48,3 +48,43 @@ test("follow-up creation and reassignment retain their existing notification pro
   assert.match(worker, /followup-task:\$\{taskId\}:assignment:/);
   assert.match(worker, /INSERT OR IGNORE INTO staff_notification/);
 });
+
+test("team-owned follow-up tasks notify only eligible active leaders on create, reassignment and contact handoff", () => {
+  const eligibilityStart = worker.indexOf("function followupTeamTargetEligibilitySql");
+  const eligibilityEnd = worker.indexOf("interface TeamFollowupNotificationInput", eligibilityStart);
+  assert.ok(eligibilityStart >= 0 && eligibilityEnd > eligibilityStart);
+  const eligibility = worker.slice(eligibilityStart, eligibilityEnd);
+  assert.match(eligibility, /membership_role = 'leader'/);
+  assert.match(eligibility, /followup\.read/);
+  assert.match(eligibility, /followup\.update/);
+  assert.match(eligibility, /target_read_grant\.scope_mode = 'branch'/);
+  assert.match(eligibility, /target_read_grant\.scope_mode = 'team'/);
+  assert.doesNotMatch(eligibility, /scope_mode = 'assigned'/);
+
+  const notificationStart = worker.indexOf("function followupTeamAssignmentNotificationStatement");
+  const notificationEnd = worker.indexOf("function contactHandoffTeamFollowupNotificationStatement", notificationStart);
+  assert.ok(notificationStart >= 0 && notificationEnd > notificationStart);
+  const notification = worker.slice(notificationStart, notificationEnd);
+  assert.match(notification, /INSERT OR IGNORE INTO staff_notification/);
+  assert.match(notification, /membership_role = 'leader'/);
+  assert.match(notification, /followup\.read/);
+  assert.match(notification, /followup\.update/);
+  assert.match(notification, /target_type, target_id/);
+  assert.match(notification, /\? \|\| ':' \|\| eligible_leader\.auth_user_id/);
+  assert.match(notification, /ft\.assignee_user_id IS NULL/);
+  assert.match(notification, /ft\.status IN \('open', 'in_progress'\)/);
+  assert.doesNotMatch(notification, /first_name|last_name|task_note/);
+
+  const contactHandoffStart = notificationEnd;
+  const contactHandoffEnd = worker.indexOf("function contactStaffTargetEligibilitySql", contactHandoffStart);
+  assert.ok(contactHandoffEnd > contactHandoffStart);
+  const contactHandoff = worker.slice(contactHandoffStart, contactHandoffEnd);
+  assert.match(contactHandoff, /contact_assignment_handoff/);
+  assert.match(contactHandoff, /contact-assignment:/);
+  assert.match(contactHandoff, /followup\.read/);
+  assert.match(contactHandoff, /followup\.update/);
+
+  assert.match(worker, /followupTeamAssignmentNotificationStatement\(env, \{/);
+  assert.match(worker, /contactHandoffTeamFollowupNotificationStatement\(env, \{/);
+  assert.match(worker, /CONTACT_HANDOFF_TARGET_CANNOT_RECEIVE_OPEN_FOLLOWUP_WORK/);
+});
