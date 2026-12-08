@@ -5025,7 +5025,7 @@ async function listTeamOperationsCollection(
           )
         ORDER BY t.is_active DESC, t.name ASC
       `).bind(
-        now, now, now, now, now, now, now, now, now, now,
+        now, now, now, now, now, now, now, now,
         branchId, branchRead ? 1 : 0, branchRead ? 1 : 0, context.staff.profileId, now, now,
       ).all<Record<string, unknown>>();
       const membershipsResult = await env.DB.prepare(`
