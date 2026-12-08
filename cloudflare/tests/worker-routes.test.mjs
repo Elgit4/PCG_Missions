@@ -605,8 +605,9 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
             }] };
           }
           if (this.sql.includes("FROM team t")) {
-            // Ten SELECT-expression timestamps now precede the team filter bindings.
-            const branchRead = this.values[11] === 1;
+            // Eight SELECT-expression timestamps precede the team filter bindings:
+            // four contact-leader eligibility checks and four follow-up-leader checks.
+            const branchRead = this.values[9] === 1;
             return { results: branchRead ? teamRows : teamRows.filter((team) => team.id === OWN_TEAM_ID) };
           }
           if (this.sql.includes("FROM staff_team_membership stm")) {
@@ -1317,7 +1318,7 @@ test("Team Leader can assign a contact only within the leader's active team", as
   assert.equal(response.status, 201);
   assert.equal(payload.data.team_id, OWN_TEAM_ID);
   assert.equal(fixture.batches.length, 1);
-  assert.equal(fixture.writes, 5);
+  assert.equal(fixture.writes, 4);
   const handoffSql = fixture.batches[0].map((statement) => statement.sql);
   assert.ok(handoffSql.some((sql) => sql.includes("INSERT INTO contact_assignment")));
   assert.ok(handoffSql.some((sql) => sql.includes("INSERT INTO followup_task_event")));
@@ -3265,6 +3266,6 @@ test("team directory exposes capability-derived eligible-owner flags without dis
   assert.ok(contactEligibility.includes("target_contact_leader_membership.team_id = ${teamAlias}.id"));
   assert.ok(handler.includes("has_eligible_contact_leader: Boolean(team.has_eligible_contact_leader)"));
   assert.ok(handler.includes("has_eligible_followup_leader: Boolean(team.has_eligible_followup_leader)"));
-  assert.ok(handler.includes("now, now, now, now, now, now, now, now, now, now,"));
+  assert.ok(handler.includes("now, now, now, now, now, now, now, now,"));
   assert.ok(handler.includes("branchId, branchRead ? 1 : 0, branchRead ? 1 : 0"));
 });
