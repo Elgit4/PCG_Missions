@@ -1343,8 +1343,8 @@ const handoffNotification = (await d1(
 const teamHandoffNotificationRows = await d1(
   "SELECT branch_id,recipient_user_id,body,target_type,target_id,idempotency_key FROM staff_notification " +
     "WHERE branch_id=? AND target_id=? AND category='followup_assigned' " +
-    "AND idempotency_key LIKE 'contact-assignment:%:task:%:team:%' ORDER BY recipient_user_id",
-  [branchId, scheduledReminderTaskId],
+    "AND instr(idempotency_key, 'contact-assignment:' || ? || ':task:' || ? || ':team:') = 1 ORDER BY recipient_user_id",
+  [branchId, scheduledReminderTaskId, adminTeamAssign.payload.data.assignment_id, scheduledReminderTaskId],
 );
 let teamHandoffDetails = null;
 let handoffDetails = null;
@@ -1407,7 +1407,7 @@ const teamTaskId = volunteerTask.payload?.data?.id;
 const teamTaskInitialNotificationRows = await d1(
   "SELECT branch_id,recipient_user_id,body,target_type,target_id,idempotency_key FROM staff_notification " +
     "WHERE branch_id=? AND target_id=? AND category='followup_assigned' " +
-    "AND idempotency_key LIKE 'followup-task:' || ? || ':team-assigned:%' ORDER BY recipient_user_id",
+    "AND instr(idempotency_key, 'followup-task:' || ? || ':team-assigned:') = 1 ORDER BY recipient_user_id",
   [branchId, teamTaskId, teamTaskId],
 );
 if (teamTaskInitialNotificationRows.length !== 1 ||
@@ -1497,7 +1497,8 @@ if (teamTaskReturnedToTeam.status !== 200) {
 const teamTaskReassignmentNotificationRows = await d1(
   "SELECT branch_id,recipient_user_id,body,target_type,target_id,idempotency_key FROM staff_notification " +
     "WHERE branch_id=? AND target_id=? AND category='followup_assigned' " +
-    "AND idempotency_key LIKE 'followup-task:' || ? || ':assignment:%:team:%' ORDER BY recipient_user_id",
+    "AND instr(idempotency_key, 'followup-task:' || ? || ':assignment:') = 1 " +
+    "AND instr(idempotency_key, ':team:') > 0 ORDER BY recipient_user_id",
   [branchId, teamTaskId, teamTaskId],
 );
 if (teamTaskReassignmentNotificationRows.length !== 1 ||
