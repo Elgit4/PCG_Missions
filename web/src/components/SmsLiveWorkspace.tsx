@@ -13,7 +13,10 @@ interface Props {
 
 function maskedPhone(value?: string | null): string {
   if (!value) return "number hidden";
-  return value.replace(/^(\+233\d{3})\d{4}(\d{2})$/, "$1••••$2");
+  const digits = value.replace(/\D/g, "");
+  if (digits.length < 7) return "number hidden";
+  const countryPrefix = value.startsWith("+") ? "+" : "";
+  return `${countryPrefix}${"•".repeat(Math.max(6, digits.length - 4))}${digits.slice(-4)}`;
 }
 
 export function SmsLiveWorkspace({ branchId, api, onSessionExpired, canSend, canManageConsent }: Props) {
