@@ -1762,10 +1762,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         )
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
-if __name__ == "__main__":
-    unittest.main()
 
-    
     def test_live_sms_capabilities_are_not_granted_in_non_production(self):
         grants = self.db.execute(
             """SELECT c.code, r.code FROM role_capability rc
@@ -1774,3 +1771,6 @@ if __name__ == "__main__":
                WHERE c.code IN ('sms.live.send','sms.consent.manage')"""
         ).fetchall()
         self.assertEqual(grants, [])
+
+if __name__ == "__main__":
+    unittest.main()
