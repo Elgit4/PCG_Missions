@@ -1223,6 +1223,28 @@ class AuthorizationQueryTests(unittest.TestCase):
             "task assignment must not grant the full contact profile",
         )
 
+    def test_previous_followup_assignee_loses_task_access_after_contact_handoff(self):
+        handoff_at = "2026-01-15T12:00:01.000Z"
+        self.db.execute(
+            "UPDATE contact_assignment SET ends_at = ?, ended_by = ? WHERE id = 'authz-followup-contact-assignment'",
+            (handoff_at, "authz-user-admin"),
+        )
+        self.db.execute(
+            """INSERT INTO contact_assignment
+               (id, contact_id, branch_id, assignee_user_id, assigned_by, starts_at, reason, created_at)
+               VALUES ('authz-followup-handoff', 'authz-followup-contact', 'authz-branch',
+                       'authz-user-field', 'authz-user-admin', ?,
+                       'Supervisor transferred the contact to the Field Worker', ?)""",
+            (handoff_at, handoff_at),
+        )
+        # Observe the state after the new assignment's effective timestamp. The
+        # task still points to the old user here to assert a fail-closed boundary.
+        self.NOW = "2026-01-15T12:00:02.000Z"
+        self.assertIsNone(
+            self.query_and_bind("followup", "contacts.contact_details.read", "followup_task", "authz-followup-task"),
+            "the previous task assignee must lose access after the contact owner changes",
+        )
+
     def test_assignment_overview_attributes_followup_workload_to_task_assignee(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "index.ts").read_text(encoding="utf-8")
         start = source.index("async function listContactAssignmentSummary(")
