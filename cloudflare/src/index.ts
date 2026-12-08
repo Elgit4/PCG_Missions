@@ -2358,12 +2358,17 @@ async function getContact(
     };
   }
 
+  const canWriteFollowUpReport = await isCurrentContactAssignee(
+    env, contactId, access.activeBranch.branchId, access.staff.userId, access.staff.profileId, now,
+  );
+
   return json(200, {
     ok: true,
     data: {
       ...row,
       identity_redacted: !includeDetails,
       current_assignment: currentAssignment,
+      can_write_followup_report: canWriteFollowUpReport,
     },
   }, requestId, origin);
 }
@@ -2793,6 +2798,418 @@ async function listContactAssignmentHistory(
 }
 
 
+async function isCurrentContactAssignee(
+  env: Env, contactId: string, branchId: string, userId: string, profileId: string, now: string,
+): Promise<boolean> {
+  const row = await env.DB.prepare(`
+    SELECT
+      EXISTS (
+        SELECT 1 FROM contact_assignment ca
+        WHERE ca.contact_id = ? AND ca.branch_id = ? AND ca.assignee_user_id = ?
+          AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+          AND ca.reason <> 'Auto-assigned to the capturing staff member'
+          AND NOT EXISTS (
+            SELECT 1 FROM contact_assignment_audit caa
+            WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+              AND caa.reason = 'Auto-assigned to the capturing staff member'
+          )
+      ) AS direct_contact_assignment,
+      EXISTS (
+        SELECT 1 FROM contact_assignment ca
+        JOIN staff_team_membership tm ON tm.team_id = ca.team_id AND tm.branch_id = ca.branch_id
+        JOIN team t ON t.id = tm.team_id AND t.branch_id = tm.branch_id AND t.is_active = 1
+        JOIN staff_role_assignment role_assignment
+          ON role_assignment.staff_profile_id = tm.staff_profile_id
+         AND role_assignment.branch_id = ca.branch_id
+        JOIN role active_role
+          ON active_role.id = role_assignment.role_id
+         AND active_role.code = 'team_leader' AND active_role.is_active = 1
+        WHERE ca.contact_id = ? AND ca.branch_id = ? AND ca.team_id IS NOT NULL
+          AND tm.staff_profile_id = ? AND tm.membership_role = 'leader' AND tm.revoked_at IS NULL
+          AND tm.starts_at <= ? AND (tm.ends_at IS NULL OR tm.ends_at > ?)
+          AND role_assignment.revoked_at IS NULL
+          AND role_assignment.starts_at <= ? AND (role_assignment.ends_at IS NULL OR role_assignment.ends_at > ?)
+          AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+          AND ca.reason <> 'Auto-assigned to the capturing staff member'
+          AND NOT EXISTS (
+            SELECT 1 FROM contact_assignment_audit caa
+            WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+              AND caa.reason = 'Auto-assigned to the capturing staff member'
+          )
+      ) AS team_contact_assignment
+  `).bind(
+    contactId, branchId, userId, now, now,
+    contactId, branchId, profileId, now, now, now, now, now, now,
+  ).first<{ direct_contact_assignment: number; team_contact_assignment: number }>();
+  return !!row && (
+    Number(row.direct_contact_assignment) === 1 ||
+    Number(row.team_contact_assignment) === 1
+  );
+}
+
+async function listContactFollowUpReports(
+  request: Request, env: Env, contactId: string, requestId: string, origin?: string,
+): Promise<Response> {
+  const resource = await contactResourceContext(request, env, contactId);
+  if (!resource.ok) return resource.response;
+  const access = await authorizeRequestCapability(request, env, "contacts.read", {
+    type: "contact", recordId: contactId, teamId: resource.teamId,
+  });
+  if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  const now = new Date().toISOString();
+  const predicate = contactScopePredicate(
+    access.decision.scopeMode as ContactScopeMode, "c", access.staff.userId,
+    access.activeBranch.branchId, now, true,
+  );
+  const rows = await env.DB.prepare(`
+    SELECT r.id, r.contact_id, r.interaction_type, r.outcome_code, r.report_body,
+           r.next_action, r.next_action_at, r.created_at,
+           author.full_name AS author_name,
+           CASE WHEN r.author_user_id = ? THEN 1 ELSE 0 END AS authored_by_me
+    FROM contact_followup_report r
+    JOIN contact c ON c.id = r.contact_id AND c.branch_id = r.branch_id
+    JOIN staff_profile author ON author.auth_user_id = r.author_user_id
+    WHERE r.contact_id = ? AND r.branch_id = ?
+      AND c.contact_status <> 'merged'
+      AND (${predicate.sql})
+    ORDER BY r.created_at DESC, r.id DESC
+    LIMIT 100
+  `).bind(
+    access.staff.userId, contactId, access.activeBranch.branchId, ...predicate.values,
+  ).all();
+  return json(200, { ok: true, data: rows.results ?? [] }, requestId, origin);
+}
+
+async function createContactFollowUpReport(
+  request: Request, env: Env, contactId: string, requestId: string, origin?: string,
+): Promise<Response> {
+  const resource = await contactResourceContext(request, env, contactId);
+  if (!resource.ok) return resource.response;
+  const access = await authorizeRequestCapability(request, env, "contacts.interaction.create", {
+    type: "contact", recordId: contactId, teamId: resource.teamId,
+  });
+  if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  const body = await readJsonBody(request, 8192);
+  if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
+  const payload = body.value as {
+    interaction_type?: unknown; outcome_code?: unknown; report_body?: unknown;
+    next_action?: unknown; next_action_at?: unknown;
+  };
+  const allowed = new Set(["interaction_type","outcome_code","report_body","next_action","next_action_at"]);
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+      Object.keys(payload).some((key) => !allowed.has(key))) {
+    return json(400, { ok: false, error: { code: "INVALID_FOLLOWUP_REPORT_BODY" } }, requestId, origin);
+  }
+  const interactionType = typeof payload.interaction_type === "string" ? payload.interaction_type : "";
+  const outcome = typeof payload.outcome_code === "string" ? payload.outcome_code : "";
+  const reportBody = typeof payload.report_body === "string" ? payload.report_body.trim() : "";
+  const nextAction = typeof payload.next_action === "string" ? payload.next_action.trim() || null : null;
+  const nextActionAt = payload.next_action_at === undefined || payload.next_action_at === null || payload.next_action_at === ""
+    ? null : parseIsoTimestamp(payload.next_action_at, "");
+  if (
+    !["call","visit","message","meeting","other"].includes(interactionType) ||
+    !["connected","no_answer","follow_up_required","visit_completed","not_interested","other"].includes(outcome) ||
+    reportBody.length < 20 || reportBody.length > 4000 ||
+    (payload.next_action !== undefined && payload.next_action !== null && typeof payload.next_action !== "string") ||
+    (nextAction !== null && nextAction.length > 500) ||
+    (payload.next_action_at !== undefined && payload.next_action_at !== null && payload.next_action_at !== "" && !nextActionAt)
+  ) {
+    return json(400, { ok: false, error: { code: "INVALID_FOLLOWUP_REPORT_DETAILS" } }, requestId, origin);
+  }
+
+  const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() ?? "";
+  if (!/^[A-Za-z0-9:_-]{8,240}$/.test(idempotencyKey)) {
+    return json(400, { ok: false, error: { code: "IDEMPOTENCY_KEY_REQUIRED" } }, requestId, origin);
+  }
+
+  const now = new Date().toISOString();
+  const assigned = await isCurrentContactAssignee(
+    env, contactId, access.activeBranch.branchId, access.staff.userId, access.staff.profileId, now,
+  );
+  if (!assigned) {
+    return json(403, { ok: false, error: { code: "CONTACT_NOT_CURRENTLY_ASSIGNED_TO_YOU" } }, requestId, origin);
+  }
+
+  const existing = await env.DB.prepare(
+    "SELECT r.id, r.contact_id, r.author_user_id, r.interaction_type, r.outcome_code, " +
+    "r.report_body, r.next_action, r.next_action_at, r.created_at, author.full_name AS author_name " +
+    "FROM contact_followup_report r JOIN staff_profile author ON author.auth_user_id=r.author_user_id " +
+    "WHERE r.idempotency_key=? LIMIT 1"
+  ).bind(idempotencyKey).first<{
+    id: string; contact_id: string; author_user_id: string; interaction_type: string;
+    outcome_code: string; report_body: string; next_action: string | null;
+    next_action_at: string | null; created_at: string; author_name: string;
+  }>();
+  if (existing) {
+    const sameRequest = existing.contact_id === contactId &&
+      existing.author_user_id === access.staff.userId &&
+      existing.interaction_type === interactionType &&
+      existing.outcome_code === outcome &&
+      existing.report_body === reportBody &&
+      existing.next_action === nextAction &&
+      existing.next_action_at === nextActionAt;
+    if (!sameRequest) {
+      return json(409, { ok: false, error: { code: "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD" } }, requestId, origin);
+    }
+    return json(200, { ok: true, data: { ...existing, authored_by_me: 1 }, idempotent_replay: true }, requestId, origin);
+  }
+
+  const currentAssignment = await env.DB.prepare(
+    "SELECT ca.id FROM contact_assignment ca " +
+    "WHERE ca.contact_id=? AND ca.branch_id=? " +
+    "AND ca.starts_at<=? AND (ca.ends_at IS NULL OR ca.ends_at>?) " +
+    "AND ca.reason<>'Auto-assigned to the capturing staff member' " +
+    "AND NOT EXISTS (SELECT 1 FROM contact_assignment_audit caa " +
+    "  WHERE caa.assignment_id=ca.id AND caa.action='assigned' " +
+    "  AND caa.reason='Auto-assigned to the capturing staff member') " +
+    "AND (ca.assignee_user_id=? OR (ca.team_id=? AND EXISTS (" +
+    "  SELECT 1 FROM staff_team_membership leader " +
+    "  JOIN team active_team ON active_team.id=leader.team_id " +
+    "    AND active_team.branch_id=leader.branch_id AND active_team.is_active=1 " +
+    "  WHERE leader.staff_profile_id=? AND leader.team_id=ca.team_id " +
+    "    AND leader.branch_id=ca.branch_id AND leader.membership_role='leader' " +
+    "    AND leader.revoked_at IS NULL AND leader.starts_at<=? " +
+    "    AND (leader.ends_at IS NULL OR leader.ends_at>?)" +
+    "))) ORDER BY ca.starts_at DESC,ca.id DESC LIMIT 1"
+  ).bind(
+    contactId, access.activeBranch.branchId, now, now,
+    access.staff.userId, resource.teamId ?? "", access.staff.profileId, now, now,
+  ).first<{ id: string }>();
+  if (!currentAssignment) {
+    return json(403, { ok: false, error: { code: "CONTACT_NOT_CURRENTLY_ASSIGNED_TO_YOU" } }, requestId, origin);
+  }
+
+  const reportId = crypto.randomUUID();
+  const predicate = contactScopePredicate(
+    access.decision.scopeMode as ContactScopeMode, "c", access.staff.userId,
+    access.activeBranch.branchId, now, true,
+  );
+
+  // Resolve every recipient before writing. A recipient must have an active
+  // contacts.read grant and pass the current record-level contact predicate.
+  // Failure to resolve recipients aborts the submission instead of silently
+  // saving a report without its required durable inbox notifications.
+  let visibleRecipients: Array<{
+    userId: string;
+    profileId: string;
+    scopeModes: ContactScopeMode[];
+  }> = [];
+  try {
+    const candidates = await env.DB.prepare(`
+      SELECT DISTINCT sp.auth_user_id, sp.id AS staff_profile_id, rc.scope_mode
+      FROM staff_profile sp
+      JOIN staff_role_assignment sra
+        ON sra.staff_profile_id = sp.id AND sra.branch_id = ?
+      JOIN role r ON r.id = sra.role_id AND r.is_active = 1
+      JOIN role_capability rc ON rc.role_id = r.id
+      JOIN capability c ON c.id = rc.capability_id AND c.code = 'contacts.read' AND c.is_active = 1
+      JOIN branch b ON b.id = sra.branch_id AND b.is_active = 1
+      WHERE sp.account_status = 'active' AND sp.deactivated_at IS NULL
+        AND sra.revoked_at IS NULL AND sra.starts_at <= ?
+        AND (sra.ends_at IS NULL OR sra.ends_at > ?)
+    `).bind(access.activeBranch.branchId, now, now).all<{
+      auth_user_id: string; staff_profile_id: string; scope_mode: string;
+    }>();
+    const byUser = new Map<string, { profileId: string; scopes: string[] }>();
+    for (const candidate of candidates.results ?? []) {
+      if (candidate.auth_user_id === access.staff.userId) continue;
+      const existing = byUser.get(candidate.auth_user_id) ?? { profileId: candidate.staff_profile_id, scopes: [] };
+      existing.scopes.push(candidate.scope_mode);
+      byUser.set(candidate.auth_user_id, existing);
+    }
+    visibleRecipients = (await Promise.all([...byUser.entries()].map(async ([userId, candidate]) => {
+      // A person can have more than one legitimate route to this record. Keep
+      // every currently valid scope so a stale/revoked grant cannot suppress
+      // another valid route during the notification write.
+      const scopes = [...new Set(candidate.scopes)]
+        .filter((scope): scope is ContactScopeMode =>
+          scope === "branch" || scope === "team" || scope === "assigned");
+      const visibleScopes: ContactScopeMode[] = [];
+      for (const scope of scopes) {
+        const recipientPredicate = contactScopePredicate(
+          scope, "c", userId, access.activeBranch.branchId, now, true,
+        );
+        const visible = await env.DB.prepare(`
+          SELECT 1 AS visible FROM contact c
+          WHERE c.id = ? AND c.branch_id = ? AND c.contact_status <> 'merged'
+            AND (${recipientPredicate.sql}) LIMIT 1
+        `).bind(contactId, access.activeBranch.branchId, ...recipientPredicate.values)
+          .first<{ visible: number }>();
+        if (visible) visibleScopes.push(scope);
+      }
+      return visibleScopes.length
+        ? { userId, profileId: candidate.profileId, scopeModes: visibleScopes }
+        : null;
+    }))).filter((recipient): recipient is {
+      userId: string; profileId: string; scopeModes: ContactScopeMode[];
+    } => recipient !== null);
+  } catch {
+    console.warn("contact_followup_report_recipient_resolution_failed", {
+      request_id: requestId, branch_id: access.activeBranch.branchId,
+    });
+    return json(503, { ok: false, error: { code: "FOLLOWUP_REPORT_RECIPIENTS_UNAVAILABLE" } }, requestId, origin);
+  }
+
+  // The report and every durable recipient notification commit in one D1
+  // batch. The schema-54 INSERT trigger independently rechecks assignment at
+  // the actual write boundary, closing the authorization time-of-check gap.
+  const insertStatement = env.DB.prepare(`
+    INSERT INTO contact_followup_report
+      (id, contact_id, branch_id, assignment_id, author_user_id, interaction_type, outcome_code,
+       report_body, next_action, next_action_at, idempotency_key, created_at)
+    SELECT ?, c.id, c.branch_id, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    FROM contact c
+    WHERE c.id = ? AND c.branch_id = ? AND c.contact_status <> 'merged'
+      AND (${predicate.sql})
+  `).bind(
+    reportId, currentAssignment.id, access.staff.userId, interactionType, outcome, reportBody,
+    nextAction, nextActionAt, idempotencyKey, now, contactId, access.activeBranch.branchId,
+    ...predicate.values,
+  );
+  const notificationStatements = visibleRecipients.map((recipient) => {
+    const currentScopes = recipient.scopeModes.map((scopeMode) => ({
+      scopeMode,
+      predicate: contactScopePredicate(
+        scopeMode,
+        "c",
+        recipient.userId,
+        access.activeBranch.branchId,
+        now,
+        true,
+      ),
+    }));
+    const currentScopeSql = currentScopes.map(({ scopeMode, predicate }) =>
+      `(grant_row.scope_mode = ? AND (${predicate.sql}))`
+    ).join(" OR ");
+    const currentScopeValues = currentScopes.flatMap(({ scopeMode, predicate }) =>
+      [scopeMode, ...predicate.values]
+    );
+    return env.DB.prepare(`
+      INSERT OR IGNORE INTO staff_notification
+        (id, branch_id, recipient_user_id, category, title, body,
+         target_type, target_id, idempotency_key, created_at)
+      SELECT ?, ?, ?, 'contact_report_submitted', 'New follow-up report',
+             'A follow-up report is available in a contact you are permitted to access. Open PCG Missions to review it.',
+             'contact', ?, ?, ?
+      WHERE EXISTS (
+        SELECT 1
+        FROM staff_profile recipient
+        JOIN staff_role_assignment role_assignment
+          ON role_assignment.staff_profile_id = recipient.id
+         AND role_assignment.branch_id = ?
+        JOIN role active_role ON active_role.id = role_assignment.role_id AND active_role.is_active = 1
+        JOIN role_capability grant_row ON grant_row.role_id = active_role.id
+        JOIN capability read_capability
+          ON read_capability.id = grant_row.capability_id
+         AND read_capability.code = 'contacts.read'
+         AND read_capability.is_active = 1
+        JOIN contact c
+          ON c.id = ? AND c.branch_id = ? AND c.contact_status <> 'merged'
+        WHERE recipient.id = ? AND recipient.auth_user_id = ?
+          AND recipient.account_status = 'active'
+          AND recipient.deactivated_at IS NULL
+          AND recipient.deleted_at IS NULL
+          AND role_assignment.revoked_at IS NULL
+          AND role_assignment.starts_at <= ?
+          AND (role_assignment.ends_at IS NULL OR role_assignment.ends_at > ?)
+          AND (${currentScopeSql})
+      )
+    `).bind(
+      crypto.randomUUID(),
+      access.activeBranch.branchId,
+      recipient.userId,
+      contactId,
+      `contact-followup-report:${reportId}:${recipient.userId}`,
+      now,
+      access.activeBranch.branchId,
+      contactId,
+      access.activeBranch.branchId,
+      recipient.profileId,
+      recipient.userId,
+      now,
+      now,
+      ...currentScopeValues,
+    );
+  });
+  let batchResults: Array<{ success: boolean; meta?: { changes?: number } }>;
+  try {
+    batchResults = await env.DB.batch([insertStatement, ...notificationStatements]);
+  } catch (error) {
+    const diagnostic = error instanceof Error ? error.message : "";
+    if (diagnostic.includes("CONTACT_FOLLOWUP_REPORT_NOT_AUTHORIZED")) {
+      return json(403, { ok: false, error: { code: "CONTACT_NOT_CURRENTLY_ASSIGNED_TO_YOU" } }, requestId, origin);
+    }
+    console.warn("contact_followup_report_commit_failed", {
+      request_id: requestId, branch_id: access.activeBranch.branchId,
+      error_name: error instanceof Error ? error.name : typeof error,
+    });
+    return json(409, { ok: false, error: { code: "CONTACT_FOLLOWUP_REPORT_COMMIT_FAILED" } }, requestId, origin);
+  }
+  if (batchResults.length !== notificationStatements.length + 1 ||
+      batchResults.some((result) => !result.success) ||
+      (batchResults[0]?.meta?.changes ?? 0) !== 1) {
+    return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND_OR_NOT_ACCESSIBLE" } }, requestId, origin);
+  }
+
+  const created = await env.DB.prepare(`
+    SELECT r.id, r.contact_id, r.interaction_type, r.outcome_code, r.report_body,
+           r.next_action, r.next_action_at, r.created_at, author.full_name AS author_name,
+           1 AS authored_by_me
+    FROM contact_followup_report r
+    JOIN staff_profile author ON author.auth_user_id = r.author_user_id
+    WHERE r.id = ? AND r.contact_id = ? AND r.branch_id = ? LIMIT 1
+  `).bind(reportId, contactId, access.activeBranch.branchId).first<Record<string, unknown>>();
+  if (!created) return json(500, { ok: false, error: { code: "CONTACT_FOLLOWUP_REPORT_READBACK_FAILED" } }, requestId, origin);
+
+  // Native browser/OS delivery is secondary to durable inbox rows. Only
+  // opted-in subscriptions receive push; message contents remain generic.
+  try {
+    const subscriptions = await env.DB.prepare(`
+      SELECT DISTINCT push.id, push.endpoint, push.p256dh, push.auth_secret
+      FROM staff_notification notification
+      JOIN staff_profile recipient ON recipient.auth_user_id = notification.recipient_user_id
+      JOIN staff_push_subscription push ON push.staff_profile_id = recipient.id
+      WHERE notification.branch_id = ?
+        AND notification.category = 'contact_report_submitted'
+        AND notification.target_type = 'contact'
+        AND notification.target_id = ?
+        AND substr(notification.idempotency_key, 1, length(?)) = ?
+    `).bind(
+      access.activeBranch.branchId,
+      contactId,
+      `contact-followup-report:${reportId}:`,
+      `contact-followup-report:${reportId}:`,
+    )
+      .all<{ id: string; endpoint: string; p256dh: string; auth_secret: string }>();
+    if ((subscriptions.results ?? []).length) {
+        const vapid = await ensureWebPushVapidKeys(env.DB, env.BETTER_AUTH_SECRET);
+        const pushPayload = {
+          title: "New follow-up report",
+          body: "A staff member submitted an update for a contact you are permitted to access. Open PCG Missions to review it.",
+          url: "/?view=contacts&contact_id=" + encodeURIComponent(contactId),
+          tag: "pcg-followup-report-" + reportId,
+        };
+        const deliveries = await Promise.allSettled((subscriptions.results ?? []).map(async (device) => ({
+          id: device.id,
+          status: await sendWebPushNotification(device, pushPayload, vapid),
+        })));
+        for (const delivery of deliveries) {
+          if (delivery.status === "fulfilled" &&
+              (delivery.value.status === 404 || delivery.value.status === 410)) {
+            await env.DB.prepare("DELETE FROM staff_push_subscription WHERE id = ?")
+              .bind(delivery.value.id).run().catch(() => undefined);
+          }
+        }
+      }
+  } catch {
+    console.warn("contact_followup_report_web_push_failed", {
+      request_id: requestId, branch_id: access.activeBranch.branchId, report_id: reportId,
+    });
+  }
+
+  return json(201, { ok: true, data: created }, requestId, origin);
+}
+
 async function listContactInteractions(
   request: Request,
   env: Env,
@@ -2920,6 +3337,7 @@ async function createContactInteraction(
   if (!created) return json(500, { ok: false, error: { code: "CONTACT_INTERACTION_READBACK_FAILED" } }, requestId, origin);
   return json(201, { ok: true, data: created }, requestId, origin);
 }
+
 
 
 async function listContactNotes(
@@ -6708,6 +7126,15 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
       return assignContact(request, env, contactId, requestId, origin);
     }
 
+    const contactReportsMatch = url.pathname.match(/^\/api\/v1\/contacts\/([^/]+)\/reports$/);
+    if (contactReportsMatch && (request.method === "GET" || request.method === "POST")) {
+      let contactId: string;
+      try { contactId = decodeURIComponent(contactReportsMatch[1]); }
+      catch { return json(400, { ok: false, error: { code: "INVALID_CONTACT_ID" } }, requestId, origin); }
+      if (request.method === "GET") return listContactFollowUpReports(request, env, contactId, requestId, origin);
+      return createContactFollowUpReport(request, env, contactId, requestId, origin);
+    }
+
     const interactionMatch = url.pathname.match(/^\/api\/v1\/contacts\/([^/]+)\/interactions$/);
     if (interactionMatch && (request.method === "GET" || request.method === "POST")) {
       let contactId: string;
@@ -6716,6 +7143,7 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
       if (request.method === "GET") return listContactInteractions(request, env, contactId, requestId, origin);
       return createContactInteraction(request, env, contactId, requestId, origin);
     }
+
 
     if (url.pathname === "/api/v1/auth/password-reset-requests" && request.method === "POST") {
       return requestStaffPasswordReset(request, env, requestId, origin);

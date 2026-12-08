@@ -19,6 +19,7 @@
 | Guide | [PCG Missions Staff and Visitor Guide](CMI_FOLLOW_UP_APP_GUIDE.md) | User instructions for retained workflows |
 | Runtime | [Cloudflare Runtime README](../cloudflare/README.md) | Environment separation, release workflows and operations |
 | Status | [Cloudflare Migration Status](../cloudflare/MIGRATION_STATUS.md) | Dated deployment and migration evidence |
+| Reports | [Assigned-contact Follow-up Reports](54_ASSIGNED_CONTACT_FOLLOWUP_REPORTS.md) | Report workflow, access and device notifications |
 | — | [Repository Audit Report](REPOSITORY_AUDIT_REPORT.md) | Repository consistency, verification limits and release gates |
 
 ## Retained product areas

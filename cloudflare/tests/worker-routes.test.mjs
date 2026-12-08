@@ -2620,3 +2620,251 @@ test("overview assignment summary attributes follow-up counts to the actual task
   assert.match(handler, /LEFT JOIN task_progress tasks/);
   assert.doesNotMatch(handler, /FROM contact_owners owners\s+LEFT JOIN followup_task ft/);
 });
+
+
+test("Coordinator can submit an assigned-contact follow-up report and notify only currently permitted readers", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator");
+  let recipientScopeChecks = 0;
+  const originalPrepare = fixture.env.DB.prepare.bind(fixture.env.DB);
+  fixture.env.DB.prepare = (sql) => {
+    const statement = originalPrepare(sql);
+    const originalFirst = statement.first.bind(statement);
+    const originalAll = statement.all.bind(statement);
+    statement.first = async (...args) => {
+      if (sql.includes("AS direct_contact_assignment")) {
+        return { direct_contact_assignment: 1, team_contact_assignment: 0 };
+      }
+      if (sql.includes("SELECT ca.id FROM contact_assignment ca")) {
+        return { id: "90000000-0000-4000-8000-000000000098" };
+      }
+      if (sql.includes("FROM contact_followup_report r") && sql.includes("WHERE r.id = ?")) {
+        return {
+          id: statement.values[0],
+          contact_id: CONTACT_ID,
+          interaction_type: "visit",
+          outcome_code: "follow_up_required",
+          report_body: "Visited the contact and agreed on a second meeting.",
+          next_action: "Call to confirm the meeting",
+          next_action_at: "2026-12-10T09:00:00.000Z",
+          created_at: "2026-12-07T12:00:00.000Z",
+          author_name: "Test Staff",
+          authored_by_me: 1,
+        };
+      }
+      if (sql.includes("SELECT 1 AS visible FROM contact c")) {
+        recipientScopeChecks += 1;
+        // A Team Leader scope for a different team must not hide a valid
+        // direct-assignment scope held by the same staff account.
+        return recipientScopeChecks === 1 ? null : { visible: 1 };
+      }
+      return originalFirst(...args);
+    };
+    statement.all = async (...args) => {
+      if (sql.includes("SELECT DISTINCT sp.auth_user_id, sp.id AS staff_profile_id, rc.scope_mode")) {
+        return { results: [{
+          auth_user_id: "10000000-0000-4000-8000-000000000003",
+          staff_profile_id: OTHER_STAFF_ID,
+          scope_mode: "team",
+        }, {
+          auth_user_id: "10000000-0000-4000-8000-000000000003",
+          staff_profile_id: OTHER_STAFF_ID,
+          scope_mode: "assigned",
+        }] };
+      }
+      return originalAll(...args);
+    };
+    return statement;
+  };
+
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/reports",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "report-route-idempotency-1",
+      },
+      body: JSON.stringify({
+        interaction_type: "visit",
+        outcome_code: "follow_up_required",
+        report_body: "Visited the contact and agreed on a second meeting.",
+        next_action: "Call to confirm the meeting",
+        next_action_at: "2026-12-10T09:00:00.000Z",
+      }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 201);
+  assert.equal(payload.data.contact_id, CONTACT_ID);
+  assert.equal(payload.data.author_name, "Test Staff");
+  assert.equal(recipientScopeChecks, 2, "every granted scope must be tested for a matching current contact assignment");
+  const reportAndNoticeBatch = fixture.batches.find((batch) =>
+    batch.some((statement) => statement.sql.includes("INSERT INTO contact_followup_report")) &&
+    batch.some((statement) => statement.sql.includes("INSERT OR IGNORE INTO staff_notification"))
+  );
+  assert.ok(reportAndNoticeBatch, "report and durable recipient notification must be committed in one D1 batch");
+  assert.equal(reportAndNoticeBatch.length, 2);
+  const reportStatement = reportAndNoticeBatch.find((statement) =>
+    statement.sql.includes("INSERT INTO contact_followup_report")
+  );
+  const noticeStatement = reportAndNoticeBatch.find((statement) =>
+    statement.sql.includes("INSERT OR IGNORE INTO staff_notification")
+  );
+  assert.equal(reportStatement.values[1], "90000000-0000-4000-8000-000000000098");
+  assert.equal(reportStatement.values[8], "report-route-idempotency-1");
+  assert.equal(noticeStatement.values[2], "10000000-0000-4000-8000-000000000003");
+  assert.equal(noticeStatement.values[3], CONTACT_ID, "the alert targets the associated contact");
+  assert.equal(noticeStatement.sql.includes("'contact_report_submitted'"), true);
+  assert.equal(noticeStatement.sql.includes("'contact'"), true);
+  assert.equal(noticeStatement.values.includes(payload.data.report_body), false);
+  assert.equal(noticeStatement.values[7], CONTACT_ID, "the same contact ID is used for the write-time authorization predicate");
+  assert.equal(noticeStatement.values.includes("team"), false, "the unrelated team scope is not retained");
+  assert.equal(noticeStatement.values.includes("assigned"), true, "the valid direct assignment scope remains eligible");
+  const pushSubscriptionQuery = fixture.calls.find((call) =>
+    call.kind === "all" && call.sql.includes("SELECT DISTINCT push.id, push.endpoint")
+  );
+  assert.ok(pushSubscriptionQuery, "the report must resolve opted-in device subscriptions");
+  assert.ok(
+    pushSubscriptionQuery.sql.includes("substr(notification.idempotency_key, 1, length(?)) = ?"),
+    "push delivery must be limited to notifications created for this report",
+  );
+  assert.ok(
+    pushSubscriptionQuery.values.includes(`contact-followup-report:${payload.data.id}:`),
+    "the push query must use this report's notification key prefix",
+  );
+});
+
+test("an identical follow-up report retry returns the original report without another D1 write", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator");
+  const originalPrepare = fixture.env.DB.prepare.bind(fixture.env.DB);
+  fixture.env.DB.prepare = (sql) => {
+    const statement = originalPrepare(sql);
+    const originalFirst = statement.first.bind(statement);
+    statement.first = async (...args) => {
+      if (sql.includes("AS direct_contact_assignment")) {
+        return { direct_contact_assignment: 1, team_contact_assignment: 0 };
+      }
+      if (sql.includes("WHERE r.idempotency_key=?")) {
+        return {
+          id: "90000000-0000-4000-8000-000000000099",
+          contact_id: CONTACT_ID,
+          author_user_id: AUTH_USER_ID,
+          interaction_type: "visit",
+          outcome_code: "follow_up_required",
+          report_body: "Visited the contact and agreed on a second meeting.",
+          next_action: "Call to confirm the meeting",
+          next_action_at: "2026-12-10T09:00:00.000Z",
+          created_at: "2026-12-07T12:00:00.000Z",
+          author_name: "Test Staff",
+        };
+      }
+      return originalFirst(...args);
+    };
+    return statement;
+  };
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/reports",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "report-route-idempotency-1",
+      },
+      body: JSON.stringify({
+        interaction_type: "visit",
+        outcome_code: "follow_up_required",
+        report_body: "Visited the contact and agreed on a second meeting.",
+        next_action: "Call to confirm the meeting",
+        next_action_at: "2026-12-10T09:00:00.000Z",
+      }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(payload.idempotent_replay, true);
+  assert.equal(payload.data.id, "90000000-0000-4000-8000-000000000099");
+  assert.equal(fixture.batches.length, 0, "a retried report must not append a second report or notifications");
+});
+
+test("a broad contact reader cannot submit a follow-up report unless the contact is currently assigned to them", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator");
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/reports",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "broad-reader-report-denial",
+      },
+      body: JSON.stringify({
+        interaction_type: "call",
+        outcome_code: "connected",
+        report_body: "This update must not be saved without current assignment.",
+      }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "CONTACT_NOT_CURRENTLY_ASSIGNED_TO_YOU");
+  assert.equal(fixture.calls.some((call) =>
+    call.kind === "run" && call.sql.includes("INSERT INTO contact_followup_report")
+  ), false);
+  assert.equal(fixture.batches.length, 0);
+});
+
+test("Prayer Intercessor cannot read or submit visitor follow-up reports", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  for (const method of ["GET", "POST"]) {
+    const fixture = authorizedDirectoryEnv("prayer_intercessor");
+    const response = await worker.fetch(new Request(
+      "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/reports",
+      {
+        method,
+        headers: {
+          Cookie: "better-auth.session_token=verified-test-token",
+          "X-Branch-Id": BRANCH_ID,
+          "Content-Type": "application/json",
+        },
+        body: method === "POST" ? JSON.stringify({
+          interaction_type: "call",
+          outcome_code: "connected",
+          report_body: "This prayer-role account cannot submit visitor reports.",
+        }) : undefined,
+      },
+    ), fixture.env);
+    const payload = await response.json();
+
+    assert.equal(response.status, 403);
+    assert.equal(payload.error.code, "CAPABILITY_DENIED");
+    assert.equal(fixture.calls.some((call) => call.sql.includes("contact_followup_report")), false);
+    assert.equal(fixture.writes, 0);
+    assert.equal(fixture.batches.length, 0);
+  }
+});
