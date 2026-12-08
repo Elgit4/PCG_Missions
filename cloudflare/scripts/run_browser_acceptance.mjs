@@ -36,7 +36,7 @@ async function d1(sql, params = []) {
   });
   if (index !== params.length) throw new Error("Local D1 parameter count mismatch.");
   const output = execFileSync("npx", [
-    "wrangler", "d1", "execute", databaseName, "--local", "--json",
+    "wrangler", "d1", "execute", databaseName, "--local", "--json", "--yes",
     "--persist-to", persistTo, "--config", wranglerConfig, "--command", statement,
   ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 10 * 1024 * 1024 });
   const payload = JSON.parse(output);
