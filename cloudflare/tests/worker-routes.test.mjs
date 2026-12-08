@@ -356,6 +356,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
   const batches = [];
   const resetRequest = { id: "90000000-0000-4000-8000-000000000002", target_profile_id: COVERED_STAFF_ID, branch_id: BRANCH_ID, status: "pending", expires_at: "2099-01-01T00:00:00.000Z", auth_user_id: "10000000-0000-4000-8000-000000000002", email: "reset-target@example.test" };
   let followupTaskStatus = "open";
+  let activeFollowupWorkCount = 0;
   let followupTaskAssigneeUserId = AUTH_USER_ID;
   let followupTargetEligible = true;
   let followupTeamTargetEligible = true;
@@ -419,6 +420,9 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
           }
           if (this.sql.includes("SELECT id FROM contact") && this.sql.includes("WHERE id = ? AND branch_id = ?")) {
             return this.values[0] === CONTACT_ID && this.values[1] === BRANCH_ID ? { id: CONTACT_ID } : null;
+          }
+          if (this.sql.includes("SELECT COUNT(*) AS count") && this.sql.includes("FROM followup_task")) {
+            return { count: activeFollowupWorkCount };
           }
           if (this.sql.includes("SELECT ca.team_id") && this.sql.includes("FROM contact_assignment ca")) {
             return roleCode === "team_leader" ? { team_id: OWN_TEAM_ID } : null;
@@ -682,6 +686,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
     batches,
     get writes() { return writes; },
     setFollowupTaskAssigneeUserId(value) { followupTaskAssigneeUserId = value; },
+    setActiveFollowupWorkCount(value) { activeFollowupWorkCount = value; },
     setFollowupTargetEligible(value) { followupTargetEligible = value; },
     setFollowupTeamTargetEligible(value) { followupTeamTargetEligible = value; },
     setContactTargetEligible(value) { contactTargetEligible = value; },
@@ -1302,6 +1307,7 @@ test("Team Leader can assign a contact only within the leader's active team", as
     return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
   });
   const fixture = authorizedDirectoryEnv("team_leader", [["contacts.assign", "team"]]);
+  fixture.setActiveFollowupWorkCount(1);
   const response = await worker.fetch(new Request(`https://worker.example/api/v1/contacts/${CONTACT_ID}/assign`, {
     method: "POST",
     headers: {
