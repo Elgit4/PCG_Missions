@@ -3232,12 +3232,12 @@ test("Prayer Intercessor cannot read or submit visitor follow-up reports", async
 test("team directory exposes capability-derived eligible-owner flags without disclosing staff identity", () => {
   const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
   const start = source.indexOf("async function listTeamOperationsCollection(");
-  const end = source.indexOf("\\nfunction isPlainObject(", start);
+  const end = source.indexOf("\nfunction isPlainObject(", start);
   const handler = source.slice(start, end);
   assert.ok(handler.includes('contactTeamTargetEligibilitySql("t", "t.branch_id")'));
   assert.ok(handler.includes('followupTeamTargetEligibilitySql("t", "t.branch_id")'));
   const contactEligibilityStart = source.indexOf("function contactTeamTargetEligibilitySql(");
-  const contactEligibilityEnd = source.indexOf("\\nasync function createFollowUpTask(", contactEligibilityStart);
+  const contactEligibilityEnd = source.indexOf("\nasync function createFollowupTask(", contactEligibilityStart);
   assert.ok(contactEligibilityEnd > contactEligibilityStart);
   const contactEligibility = source.slice(contactEligibilityStart, contactEligibilityEnd);
   assert.ok(contactEligibility.includes("target_contact_read_grant.scope_mode = 'team'"));
@@ -3245,5 +3245,6 @@ test("team directory exposes capability-derived eligible-owner flags without dis
   assert.ok(contactEligibility.includes("target_contact_leader_membership.team_id = ${teamAlias}.id"));
   assert.ok(handler.includes("has_eligible_contact_leader: Boolean(team.has_eligible_contact_leader)"));
   assert.ok(handler.includes("has_eligible_followup_leader: Boolean(team.has_eligible_followup_leader)"));
-  assert.match(handler, /\\.bind\\(\\s*now, now, now, now, now, now, now, now, now, now,\\s*branchId/);
+  assert.ok(handler.includes("now, now, now, now, now, now, now, now, now, now,"));
+  assert.ok(handler.includes("branchId, branchRead ? 1 : 0, branchRead ? 1 : 0"));
 });
