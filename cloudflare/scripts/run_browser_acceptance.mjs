@@ -1,15 +1,16 @@
 import { chromium } from "playwright";
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 
 // Browser acceptance covers the staff workspace and public visitor experience.
 const credentialsPath = process.env.PCG_BROWSER_CREDENTIALS_PATH;
 const baseUrl = process.env.PCG_BROWSER_BASE_URL || "http://localhost:8788";
-const databaseId = process.env.DB_ID;
-const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+const databaseName = process.env.DB_NAME || "pcg-missions-local-acceptance";
+const persistTo = process.env.PCG_D1_PERSIST_TO || ".wrangler/acceptance-state";
+const wranglerConfig = process.env.PCG_WRANGLER_CONFIG || "wrangler.restore-rehearsal.toml";
 
-if (!credentialsPath || !databaseId || !accountId || !apiToken) {
-  throw new Error("Browser acceptance requires the temporary credentials file and isolated D1 access.");
+if (!credentialsPath || process.env.PCG_D1_MODE !== "local") {
+  throw new Error("Browser acceptance requires its temporary credentials file and isolated local D1 mode.");
 }
 
 const credentials = JSON.parse(readFileSync(credentialsPath, "utf8"));
@@ -17,24 +18,32 @@ if (!credentials.email || !credentials.password || !credentials.userId) {
   throw new Error("The temporary browser credentials file is incomplete.");
 }
 
-async function d1(sql, params = []) {
-  const response = await fetch(
-    "https://api.cloudflare.com/client/v4/accounts/" + accountId + "/d1/database/" + databaseId + "/query",
-    {
-      method: "POST",
-      headers: {
-        authorization: "Bearer " + apiToken,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ sql, params: params.map((value) => String(value)) }),
-      signal: AbortSignal.timeout(20_000),
-    },
-  );
-  const payload = await response.json().catch(() => null);
-  if (!response.ok || payload?.success !== true) {
-    throw new Error("Temporary D1 browser-acceptance query failed: " + response.status + " " + JSON.stringify(payload));
+function sqlLiteral(value) {
+  if (value === null || value === undefined) return "NULL";
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new Error("Non-finite D1 parameter.");
+    return String(value);
   }
-  return payload.result?.[0]?.results ?? [];
+  if (typeof value === "boolean") return value ? "1" : "0";
+  return "'" + String(value).replace(/'/g, "''") + "'";
+}
+
+async function d1(sql, params = []) {
+  let index = 0;
+  const statement = sql.replace(/\?/g, () => {
+    if (index >= params.length) throw new Error("Local D1 parameter count mismatch.");
+    return sqlLiteral(params[index++]);
+  });
+  if (index !== params.length) throw new Error("Local D1 parameter count mismatch.");
+  const output = execFileSync("npx", [
+    "wrangler", "d1", "execute", databaseName, "--local", "--json",
+    "--persist-to", persistTo, "--config", wranglerConfig, "--command", statement,
+  ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 10 * 1024 * 1024 });
+  const payload = JSON.parse(output);
+  if (!Array.isArray(payload) || payload[0]?.success !== true) {
+    throw new Error("Temporary local D1 browser-acceptance query failed: " + output.slice(0, 1000));
+  }
+  return payload[0].results ?? [];
 }
 
 function assert(condition, message) {
