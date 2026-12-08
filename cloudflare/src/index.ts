@@ -2533,32 +2533,52 @@ async function assignContact(
       SELECT sp.auth_user_id
       FROM staff_profile sp
       WHERE sp.id = ? AND sp.account_status = 'active'
-        AND EXISTS (
-          SELECT 1 FROM staff_role_assignment ra
-          JOIN role r ON r.id = ra.role_id AND r.is_active = 1
-          WHERE ra.staff_profile_id = sp.id
-            AND ra.branch_id = ?
-            AND ra.revoked_at IS NULL
-            AND ra.starts_at <= ?
-            AND (ra.ends_at IS NULL OR ra.ends_at > ?)
-        )
+        AND sp.deactivated_at IS NULL
+        AND ${contactStaffTargetEligibilitySql("sp", "?")}
         ${teamTargetPredicate}
       LIMIT 1
     `).bind(
       assigneeProfileId, access.activeBranch.branchId, now, now,
       ...(scope === "team" ? [resource.teamId, access.activeBranch.branchId, now, now] : []),
     ).first<{ auth_user_id: string }>();
-    if (!target) return json(403, { ok: false, error: { code: scope === "team" ? "ASSIGNEE_OUTSIDE_TEAM" : "ASSIGNEE_NOT_ACTIVE_IN_BRANCH" } }, requestId, origin);
+    if (!target) {
+      return json(403, {
+        ok: false,
+        error: { code: scope === "team" ? "ASSIGNEE_OUTSIDE_TEAM" : "ASSIGNEE_NOT_ELIGIBLE_FOR_CONTACTS" },
+      }, requestId, origin);
+    }
     assigneeUserId = target.auth_user_id;
   } else {
-    const targetTeam = await env.DB.prepare(
-      "SELECT id FROM team WHERE id = ? AND branch_id = ? AND is_active = 1 LIMIT 1",
-    ).bind(teamId, access.activeBranch.branchId).first<{ id: string }>();
-    if (!targetTeam) return json(400, { ok: false, error: { code: "TEAM_NOT_ACTIVE_IN_BRANCH" } }, requestId, origin);
+    const targetTeam = await env.DB.prepare(`
+      SELECT target_team.id
+      FROM team target_team
+      WHERE target_team.id = ? AND target_team.branch_id = ?
+        AND target_team.is_active = 1
+      LIMIT 1
+    `).bind(teamId, access.activeBranch.branchId)
+      .first<{ id: string }>();
+    if (!targetTeam) {
+      return json(409, { ok: false, error: { code: "TEAM_NOT_AVAILABLE" } }, requestId, origin);
+    }
+    // Enforce the actor's team boundary before checking target-team eligibility.
+    // This keeps out-of-scope attempts consistently forbidden without leaking
+    // whether another team currently has an eligible contact owner.
     if (scope === "team" && targetTeam.id !== resource.teamId) {
       return json(403, { ok: false, error: { code: "TEAM_OUTSIDE_SCOPE" } }, requestId, origin);
     }
-    selectedTeamId = targetTeam.id;
+    const eligibleTargetTeam = await env.DB.prepare(`
+      SELECT target_team.id
+      FROM team target_team
+      WHERE target_team.id = ? AND target_team.branch_id = ?
+        AND target_team.is_active = 1
+        AND ${contactTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
+      LIMIT 1
+    `).bind(teamId, access.activeBranch.branchId, now, now, now, now)
+      .first<{ id: string }>();
+    if (!eligibleTargetTeam) {
+      return json(409, { ok: false, error: { code: "TEAM_NO_ELIGIBLE_CONTACT_OWNER" } }, requestId, origin);
+    }
+    selectedTeamId = eligibleTargetTeam.id;
   }
 
   const future = await env.DB.prepare(`
@@ -2571,6 +2591,38 @@ async function assignContact(
   if (future) {
     return json(409, { ok: false, error: { code: "FUTURE_ASSIGNMENT_EXISTS" } }, requestId, origin);
   }
+
+  const assignmentTargetPredicate = assigneeUserId !== null
+    ? `EXISTS (
+        SELECT 1 FROM staff_profile target
+        WHERE target.auth_user_id = ?
+          AND target.account_status = 'active'
+          AND target.deactivated_at IS NULL
+          AND ${contactStaffTargetEligibilitySql("target", "c.branch_id")}
+          ${scope === "team" ? `AND EXISTS (
+            SELECT 1 FROM staff_team_membership target_member
+            WHERE target_member.staff_profile_id = target.id
+              AND target_member.team_id = ?
+              AND target_member.branch_id = c.branch_id
+              AND target_member.revoked_at IS NULL
+              AND target_member.starts_at <= ?
+              AND (target_member.ends_at IS NULL OR target_member.ends_at > ?)
+          )` : ""}
+      )`
+    : `EXISTS (
+        SELECT 1 FROM team target_team
+        WHERE target_team.id = ? AND target_team.branch_id = c.branch_id
+          AND target_team.is_active = 1
+          AND ${contactTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
+          ${scope === "team" ? "AND target_team.id = ?" : ""}
+      )`;
+  const assignmentTargetValues = assigneeUserId !== null
+    ? scope === "team"
+      ? [assigneeUserId, now, now, resource.teamId, now, now]
+      : [assigneeUserId, now, now]
+    : scope === "team"
+      ? [selectedTeamId, now, now, now, now, resource.teamId]
+      : [selectedTeamId, now, now, now, now];
 
   const transitionAt = new Date(Date.now() + 1000).toISOString();
   const assignmentId = crypto.randomUUID();
@@ -2589,6 +2641,7 @@ async function assignContact(
               AND c.branch_id = contact_assignment.branch_id
               AND c.contact_status = 'active'
               AND (${contactPredicate.sql})
+              AND (${assignmentTargetPredicate})
               AND NOT EXISTS (
                 SELECT 1 FROM contact_assignment future_assignment
                 WHERE future_assignment.contact_id = c.id
@@ -2600,7 +2653,7 @@ async function assignContact(
       `).bind(
         transitionAt, access.staff.userId, reason,
         contactId, access.activeBranch.branchId, now, transitionAt,
-        ...contactPredicate.values, now, now,
+        ...contactPredicate.values, ...assignmentTargetValues, now, now,
       ),
       env.DB.prepare(`
         INSERT INTO contact_assignment
@@ -2609,6 +2662,7 @@ async function assignContact(
         FROM contact c
         WHERE c.id = ? AND c.branch_id = ? AND c.contact_status = 'active'
           AND (${contactPredicate.sql})
+          AND (${assignmentTargetPredicate})
           AND NOT EXISTS (
             SELECT 1 FROM contact_assignment competing_assignment
             WHERE competing_assignment.contact_id = c.id
@@ -2618,7 +2672,7 @@ async function assignContact(
       `).bind(
         assignmentId, assigneeUserId, selectedTeamId, access.staff.userId,
         transitionAt, reason, transitionAt, contactId, access.activeBranch.branchId,
-        ...contactPredicate.values, transitionAt,
+        ...contactPredicate.values, ...assignmentTargetValues, transitionAt,
       ),
       // Record immutable reassignment events using the old task owner before
       // moving open work to the new contact owner/team.
@@ -3633,6 +3687,137 @@ async function listFollowupTasks(
   return json(200, { ok: true, data: rows.results ?? [] }, requestId, origin);
 }
 
+function followupStaffTargetEligibilitySql(profileAlias: string, branchExpression: string): string {
+  return `EXISTS (
+    SELECT 1
+    FROM staff_role_assignment target_assignment
+    JOIN role target_role
+      ON target_role.id = target_assignment.role_id
+      AND target_role.is_active = 1
+    JOIN role_capability target_read_grant
+      ON target_read_grant.role_id = target_role.id
+    JOIN capability target_read_capability
+      ON target_read_capability.id = target_read_grant.capability_id
+      AND target_read_capability.code = 'followup.read'
+      AND target_read_capability.is_active = 1
+    JOIN role_capability target_update_grant
+      ON target_update_grant.role_id = target_role.id
+      AND target_update_grant.scope_mode = target_read_grant.scope_mode
+    JOIN capability target_update_capability
+      ON target_update_capability.id = target_update_grant.capability_id
+      AND target_update_capability.code = 'followup.update'
+      AND target_update_capability.is_active = 1
+    WHERE target_assignment.staff_profile_id = ${profileAlias}.id
+      AND target_assignment.branch_id = ${branchExpression}
+      AND target_assignment.revoked_at IS NULL
+      AND target_assignment.starts_at <= ?
+      AND (target_assignment.ends_at IS NULL OR target_assignment.ends_at > ?)
+      AND (
+        target_read_grant.scope_mode IN ('branch', 'assigned')
+        OR (
+          target_read_grant.scope_mode = 'team'
+          AND target_role.code = 'team_leader'
+          AND EXISTS (
+            SELECT 1
+            FROM staff_team_membership eligible_team_leader
+            JOIN team eligible_team
+              ON eligible_team.id = eligible_team_leader.team_id
+              AND eligible_team.branch_id = eligible_team_leader.branch_id
+              AND eligible_team.is_active = 1
+            WHERE eligible_team_leader.staff_profile_id = ${profileAlias}.id
+              AND eligible_team_leader.branch_id = target_assignment.branch_id
+              AND eligible_team_leader.membership_role = 'leader'
+              AND eligible_team_leader.revoked_at IS NULL
+              AND eligible_team_leader.starts_at <= ?
+              AND (eligible_team_leader.ends_at IS NULL OR eligible_team_leader.ends_at > ?)
+          )
+        )
+      )
+  )`;
+}
+
+function followupTeamTargetEligibilitySql(teamAlias: string, branchExpression: string): string {
+  return `EXISTS (
+    SELECT 1
+    FROM staff_team_membership target_team_leader_membership
+    JOIN staff_profile target_team_leader
+      ON target_team_leader.id = target_team_leader_membership.staff_profile_id
+      AND target_team_leader.account_status = 'active'
+      AND target_team_leader.deactivated_at IS NULL
+    WHERE target_team_leader_membership.team_id = ${teamAlias}.id
+      AND target_team_leader_membership.branch_id = ${branchExpression}
+      AND target_team_leader_membership.membership_role = 'leader'
+      AND target_team_leader_membership.revoked_at IS NULL
+      AND target_team_leader_membership.starts_at <= ?
+      AND (target_team_leader_membership.ends_at IS NULL OR target_team_leader_membership.ends_at > ?)
+      AND ${followupStaffTargetEligibilitySql("target_team_leader", branchExpression)}
+  )`;
+}
+
+function contactStaffTargetEligibilitySql(profileAlias: string, branchExpression: string): string {
+  return `EXISTS (
+    SELECT 1
+    FROM staff_role_assignment target_assignment
+    JOIN role target_role
+      ON target_role.id = target_assignment.role_id
+      AND target_role.is_active = 1
+    JOIN role_capability target_read_grant
+      ON target_read_grant.role_id = target_role.id
+    JOIN capability target_read_capability
+      ON target_read_capability.id = target_read_grant.capability_id
+      AND target_read_capability.code = 'contacts.read'
+      AND target_read_capability.is_active = 1
+    WHERE target_assignment.staff_profile_id = ${profileAlias}.id
+      AND target_assignment.branch_id = ${branchExpression}
+      AND target_assignment.revoked_at IS NULL
+      AND target_assignment.starts_at <= ?
+      AND (target_assignment.ends_at IS NULL OR target_assignment.ends_at > ?)
+      AND target_read_grant.scope_mode IN ('branch', 'assigned')
+  )`;
+}
+
+function contactTeamTargetEligibilitySql(teamAlias: string, branchExpression: string): string {
+  return `EXISTS (
+    SELECT 1
+    FROM staff_team_membership target_contact_leader_membership
+    JOIN staff_profile target_contact_leader
+      ON target_contact_leader.id = target_contact_leader_membership.staff_profile_id
+      AND target_contact_leader.account_status = 'active'
+      AND target_contact_leader.deactivated_at IS NULL
+    WHERE target_contact_leader_membership.team_id = ${teamAlias}.id
+      AND target_contact_leader_membership.branch_id = ${branchExpression}
+      AND target_contact_leader_membership.membership_role = 'leader'
+      AND target_contact_leader_membership.revoked_at IS NULL
+      AND target_contact_leader_membership.starts_at <= ?
+      AND (target_contact_leader_membership.ends_at IS NULL OR target_contact_leader_membership.ends_at > ?)
+      AND EXISTS (
+        SELECT 1
+        FROM staff_role_assignment target_contact_role_assignment
+        JOIN role target_contact_role
+          ON target_contact_role.id = target_contact_role_assignment.role_id
+          AND target_contact_role.is_active = 1
+        JOIN role_capability target_contact_read_grant
+          ON target_contact_read_grant.role_id = target_contact_role.id
+        JOIN capability target_contact_read_capability
+          ON target_contact_read_capability.id = target_contact_read_grant.capability_id
+          AND target_contact_read_capability.code = 'contacts.read'
+          AND target_contact_read_capability.is_active = 1
+        WHERE target_contact_role_assignment.staff_profile_id = target_contact_leader.id
+          AND target_contact_role_assignment.branch_id = ${branchExpression}
+          AND target_contact_role_assignment.revoked_at IS NULL
+          AND target_contact_role_assignment.starts_at <= ?
+          AND (target_contact_role_assignment.ends_at IS NULL OR target_contact_role_assignment.ends_at > ?)
+          AND (
+            target_contact_read_grant.scope_mode IN ('branch', 'assigned')
+            OR (
+              target_contact_read_grant.scope_mode = 'team'
+              AND target_contact_role.code = 'team_leader'
+            )
+          )
+      )
+  )`;
+}
+
 async function createFollowupTask(
   request: Request,
   env: Env,
@@ -3737,17 +3922,13 @@ async function createFollowupTask(
       SELECT sp.id AS profile_id, sp.auth_user_id
       FROM staff_profile sp
       WHERE ${assigneeLookup} AND sp.account_status = 'active'
-        AND EXISTS (
-          SELECT 1 FROM staff_role_assignment ra
-          JOIN role r ON r.id = ra.role_id AND r.is_active = 1
-          WHERE ra.staff_profile_id = sp.id AND ra.branch_id = ?
-            AND ra.revoked_at IS NULL AND ra.starts_at <= ?
-            AND (ra.ends_at IS NULL OR ra.ends_at > ?)
-        )
+        AND ${followupStaffTargetEligibilitySql("sp", "?")}
       LIMIT 1
-    `).bind(assigneeLookupValue, context.activeBranch.branchId, now, now)
+    `).bind(assigneeLookupValue, context.activeBranch.branchId, now, now, now, now)
       .first<{ profile_id: string; auth_user_id: string }>();
-    if (!target) return json(400, { ok: false, error: { code: "FOLLOWUP_ASSIGNEE_NOT_ACTIVE" } }, requestId, origin);
+    if (!target) {
+      return json(403, { ok: false, error: { code: "FOLLOWUP_ASSIGNEE_NOT_ELIGIBLE" } }, requestId, origin);
+    }
     assigneeUserId = target.auth_user_id;
     if (assignScope === "team") {
       const member = await env.DB.prepare(`
@@ -3760,10 +3941,18 @@ async function createFollowupTask(
       if (!member) return json(403, { ok: false, error: { code: "FOLLOWUP_ASSIGNEE_OUTSIDE_TEAM" } }, requestId, origin);
     }
   } else {
-    const targetTeam = await env.DB.prepare(
-      "SELECT id FROM team WHERE id = ? AND branch_id = ? AND is_active = 1 LIMIT 1",
-    ).bind(requestedTeamId, context.activeBranch.branchId).first<{ id: string }>();
-    if (!targetTeam) return json(400, { ok: false, error: { code: "FOLLOWUP_TEAM_NOT_ACTIVE" } }, requestId, origin);
+    const targetTeam = await env.DB.prepare(`
+      SELECT target_team.id
+      FROM team target_team
+      WHERE target_team.id = ? AND target_team.branch_id = ?
+        AND target_team.is_active = 1
+        AND ${followupTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
+      LIMIT 1
+    `).bind(requestedTeamId, context.activeBranch.branchId, now, now, now, now, now, now)
+      .first<{ id: string }>();
+    if (!targetTeam) {
+      return json(409, { ok: false, error: { code: "FOLLOWUP_TEAM_NO_ELIGIBLE_LEADER" } }, requestId, origin);
+    }
     teamId = targetTeam.id;
     if (assignScope === "team" && teamId !== teamIdForScope) {
       return json(403, { ok: false, error: { code: "FOLLOWUP_TEAM_OUTSIDE_SCOPE" } }, requestId, origin);
@@ -3825,14 +4014,10 @@ async function createFollowupTask(
   const targetPredicate = assigneeUserId !== null
     ? `EXISTS (
         SELECT 1 FROM staff_profile target
-        JOIN staff_role_assignment target_assignment ON target_assignment.staff_profile_id = target.id
-        JOIN role target_role ON target_role.id = target_assignment.role_id AND target_role.is_active = 1
         WHERE target.auth_user_id = ?
           AND target.account_status = 'active'
-          AND target_assignment.branch_id = c.branch_id
-          AND target_assignment.revoked_at IS NULL
-          AND target_assignment.starts_at <= ?
-          AND (target_assignment.ends_at IS NULL OR target_assignment.ends_at > ?)
+          AND target.deactivated_at IS NULL
+          AND ${followupStaffTargetEligibilitySql("target", "c.branch_id")}
           ${assignScope === "team" ? `AND EXISTS (
             SELECT 1 FROM staff_team_membership target_member
             WHERE target_member.staff_profile_id = target.id
@@ -3847,11 +4032,16 @@ async function createFollowupTask(
         SELECT 1 FROM team target_team
         WHERE target_team.id = ? AND target_team.branch_id = c.branch_id
           AND target_team.is_active = 1
+          AND ${followupTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
           ${assignScope === "team" ? "AND target_team.id = ?" : ""}
       )`;
   const targetValues = assigneeUserId !== null
-    ? assignScope === "team" ? [assigneeUserId, now, now, teamIdForScope, now, now] : [assigneeUserId, now, now]
-    : assignScope === "team" ? [teamId, teamIdForScope] : [teamId];
+    ? assignScope === "team"
+      ? [assigneeUserId, now, now, now, now, teamIdForScope, now, now]
+      : [assigneeUserId, now, now, now, now]
+    : assignScope === "team"
+      ? [teamId, now, now, now, now, now, now, teamIdForScope]
+      : [teamId, now, now, now, now, now, now];
   const listScopeTeamId = teamId ?? teamIdForScope;
   const listPredicate = listId === null
     ? "1 = 1"
@@ -4184,19 +4374,17 @@ async function reassignFollowupTask(
   const assignScope = access.decision.scopeMode;
   if (assigneeProfileId) {
     const target = await env.DB.prepare(`
-      SELECT sp.auth_user_id
+      SELECT sp.id AS profile_id, sp.auth_user_id
       FROM staff_profile sp
       WHERE sp.id = ? AND sp.account_status = 'active'
-        AND EXISTS (
-          SELECT 1 FROM staff_role_assignment ra
-          JOIN role r ON r.id = ra.role_id AND r.is_active = 1
-          WHERE ra.staff_profile_id = sp.id AND ra.branch_id = ?
-            AND ra.revoked_at IS NULL AND ra.starts_at <= ?
-            AND (ra.ends_at IS NULL OR ra.ends_at > ?)
-        )
+        AND sp.deactivated_at IS NULL
+        AND ${followupStaffTargetEligibilitySql("sp", "?")}
       LIMIT 1
-    `).bind(assigneeProfileId, context.activeBranch.branchId, now, now).first<{ auth_user_id: string }>();
-    if (!target) return json(400, { ok: false, error: { code: "FOLLOWUP_ASSIGNEE_NOT_ACTIVE" } }, requestId, origin);
+    `).bind(assigneeProfileId, context.activeBranch.branchId, now, now, now, now)
+      .first<{ profile_id: string; auth_user_id: string }>();
+    if (!target) {
+      return json(403, { ok: false, error: { code: "FOLLOWUP_ASSIGNEE_NOT_ELIGIBLE" } }, requestId, origin);
+    }
     if (assignScope === "team") {
       const member = await env.DB.prepare(`
         SELECT 1 FROM staff_team_membership tm
@@ -4209,10 +4397,18 @@ async function reassignFollowupTask(
     }
     nextAssignee = target.auth_user_id;
   } else {
-    const targetTeam = await env.DB.prepare(
-      "SELECT id FROM team WHERE id = ? AND branch_id = ? AND is_active = 1 LIMIT 1",
-    ).bind(requestedTeamId, context.activeBranch.branchId).first<{ id: string }>();
-    if (!targetTeam) return json(400, { ok: false, error: { code: "FOLLOWUP_TEAM_NOT_ACTIVE" } }, requestId, origin);
+    const targetTeam = await env.DB.prepare(`
+      SELECT target_team.id
+      FROM team target_team
+      WHERE target_team.id = ? AND target_team.branch_id = ?
+        AND target_team.is_active = 1
+        AND ${followupTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
+      LIMIT 1
+    `).bind(requestedTeamId, context.activeBranch.branchId, now, now, now, now, now, now)
+      .first<{ id: string }>();
+    if (!targetTeam) {
+      return json(409, { ok: false, error: { code: "FOLLOWUP_TEAM_NO_ELIGIBLE_LEADER" } }, requestId, origin);
+    }
     if (assignScope === "team" && targetTeam.id !== teamId) {
       return json(403, { ok: false, error: { code: "FOLLOWUP_TEAM_OUTSIDE_SCOPE" } }, requestId, origin);
     }
@@ -4229,11 +4425,9 @@ async function reassignFollowupTask(
   const targetPredicate = nextAssignee !== null
     ? `EXISTS (
         SELECT 1 FROM staff_profile target
-        JOIN staff_role_assignment ra ON ra.staff_profile_id = target.id
-        JOIN role r ON r.id = ra.role_id AND r.is_active = 1
         WHERE target.auth_user_id = ? AND target.account_status = 'active'
-          AND ra.branch_id = ft.branch_id AND ra.revoked_at IS NULL
-          AND ra.starts_at <= ? AND (ra.ends_at IS NULL OR ra.ends_at > ?)
+          AND target.deactivated_at IS NULL
+          AND ${followupStaffTargetEligibilitySql("target", "ft.branch_id")}
           ${access.decision.scopeMode === "team" ? `AND EXISTS (
             SELECT 1 FROM staff_team_membership tm
             WHERE tm.staff_profile_id = target.id AND tm.team_id = ?
@@ -4245,12 +4439,17 @@ async function reassignFollowupTask(
         SELECT 1 FROM team target_team
         WHERE target_team.id = ? AND target_team.branch_id = ft.branch_id
           AND target_team.is_active = 1
+          AND ${followupTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
           ${access.decision.scopeMode === "team" ? "AND target_team.id = ?" : ""}
       )`;
 
   const targetValues = nextAssignee !== null
-    ? access.decision.scopeMode === "team" ? [nextAssignee, now, now, teamId, now, now] : [nextAssignee, now, now]
-    : access.decision.scopeMode === "team" ? [nextTeam, teamId] : [nextTeam];
+    ? access.decision.scopeMode === "team"
+      ? [nextAssignee, now, now, now, now, teamId, now, now]
+      : [nextAssignee, now, now, now, now]
+    : access.decision.scopeMode === "team"
+      ? [nextTeam, now, now, now, now, now, now, teamId]
+      : [nextTeam, now, now, now, now, now, now];
   const eventId = crypto.randomUUID();
   const details = JSON.stringify({
     previous_assignee_user_id: task.assignee_user_id,
@@ -4496,7 +4695,9 @@ async function listTeamOperationsCollection(
   try {
 
       const teamsResult = await env.DB.prepare(`
-        SELECT t.id, t.branch_id, t.name, t.description, t.is_active, t.created_at, t.updated_at
+        SELECT t.id, t.branch_id, t.name, t.description, t.is_active, t.created_at, t.updated_at,
+               CASE WHEN ${contactTeamTargetEligibilitySql("t", "t.branch_id")} THEN 1 ELSE 0 END AS has_eligible_contact_leader,
+               CASE WHEN ${followupTeamTargetEligibilitySql("t", "t.branch_id")} THEN 1 ELSE 0 END AS has_eligible_followup_leader
         FROM team t
         WHERE t.branch_id = ?
           AND (? = 1 OR t.is_active = 1)
@@ -4515,8 +4716,10 @@ async function listTeamOperationsCollection(
             )
           )
         ORDER BY t.is_active DESC, t.name ASC
-      `).bind(branchId, branchRead ? 1 : 0, branchRead ? 1 : 0, context.staff.profileId, now, now)
-        .all<Record<string, unknown>>();
+      `).bind(
+        now, now, now, now, now, now, now, now, now, now,
+        branchId, branchRead ? 1 : 0, branchRead ? 1 : 0, context.staff.profileId, now, now,
+      ).all<Record<string, unknown>>();
       const membershipsResult = await env.DB.prepare(`
         SELECT stm.id, stm.team_id, stm.staff_profile_id, stm.membership_role,
                stm.starts_at, stm.ends_at, stm.created_at
@@ -4573,6 +4776,8 @@ async function listTeamOperationsCollection(
         return {
           ...team,
           is_active: Boolean(team.is_active),
+          has_eligible_contact_leader: Boolean(team.has_eligible_contact_leader),
+          has_eligible_followup_leader: Boolean(team.has_eligible_followup_leader),
           member_count: teamMembers.length,
           members: includeStaffNames ? teamMembers.map((membership) => ({
             ...membership,

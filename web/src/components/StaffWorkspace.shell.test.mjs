@@ -298,6 +298,27 @@ describe('mobile More menu account actions', () => {
 });
 
 
+describe("contact assignment target eligibility", () => {
+  it("keeps direct contact owners limited to staff with branch or assigned contacts.read access", () => {
+    expect(contactDetail).toContain('CONTACT_ASSIGNABLE_DIRECT_ROLE_CODES');
+    expect(contactDetail).toContain('"admin_pastor", "coordinator", "field_worker", "follow_up_volunteer"');
+    expect(contactDetail).toContain('function isEligibleContactAssignee(member: StaffDirectoryEntry)');
+    const helperStart = contactDetail.indexOf('function isEligibleContactAssignee');
+    const helperEnd = contactDetail.indexOf('function teamHasEligibleContactLeader', helperStart);
+    const directHelper = contactDetail.slice(helperStart, helperEnd);
+    expect(directHelper).toContain('isEligibleContactAssignee');
+    expect(directHelper).not.toContain('"team_leader"');
+    expect(directHelper).not.toContain('"prayer_intercessor"');
+  });
+
+  it("keeps Team Leader responsibility on eligible team targets rather than direct staff ownership", () => {
+    expect(contactDetail).toContain('function teamHasEligibleContactLeader');
+    expect(contactDetail).toContain('team.has_eligible_contact_leader === true');
+    expect(contactDetail).toContain('teams.filter((team) => teamHasEligibleContactLeader(team))');
+    expect(contactDetail).toContain('staffMembers.filter((member) => isEligibleContactAssignee(member))');
+  });
+});
+
 describe('contact record responsive layout', () => {
   it('keeps contact fields in readable horizontal label/value rows on phones', () => {
     expect(mobileUsabilityStyles).toContain('.cmi-content .cmi-table tbody tr');
@@ -312,6 +333,31 @@ describe('contact record responsive layout', () => {
     expect(mobileUsabilityStyles).toContain('flex-wrap: wrap');
     expect(mobileUsabilityStyles).toContain('max-width: 180px');
     expect(mobileUsabilityStyles).toContain('@media (max-width: 360px)');
+  });
+});
+
+describe("follow-up assignment target eligibility", () => {
+  it("limits task assignee choices to roles that can read and execute follow-up work", () => {
+    const helperStart = workspace.indexOf("const FOLLOWUP_TASK_ELIGIBLE_ROLE_CODES");
+    const helperEnd = workspace.indexOf("function WorkspaceSkeleton", helperStart);
+    const eligibilityHelper = workspace.slice(helperStart, helperEnd);
+    expect(eligibilityHelper).toContain('"admin_pastor"');
+    expect(eligibilityHelper).toContain('"coordinator"');
+    expect(eligibilityHelper).toContain('"team_leader"');
+    expect(eligibilityHelper).toContain('"field_worker"');
+    expect(eligibilityHelper).toContain('"follow_up_volunteer"');
+    expect(eligibilityHelper).not.toContain('"prayer_intercessor"');
+    expect(workspace).toContain("staffMembers.filter(isEligibleFollowupTaskStaff)");
+    expect(workspace).toContain("isEligibleFollowupTaskStaff(member)");
+  });
+
+  it("only offers follow-up teams with a server-verified eligible leader", () => {
+    expect(workspace).toContain("function isEligibleFollowupTaskTeam(team: TeamRecord)");
+    expect(workspace).toContain("team.has_eligible_followup_leader === true");
+    expect(workspace).toContain("teams.filter(isEligibleFollowupTaskTeam)");
+    expect(workspace).toContain("isEligibleFollowupTaskTeam(team)");
+    expect(workspace).not.toContain("teams.filter((team) => team.is_active)");
+    expect(contactDetail).toContain("team.has_eligible_contact_leader === true");
   });
 });
 

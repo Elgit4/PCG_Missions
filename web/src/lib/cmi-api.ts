@@ -273,6 +273,8 @@ export interface TeamRecord {
   name: string;
   description: string | null;
   is_active: boolean;
+  has_eligible_contact_leader?: boolean;
+  has_eligible_followup_leader?: boolean;
   created_at: string;
   updated_at: string;
   members: TeamMemberRecord[];

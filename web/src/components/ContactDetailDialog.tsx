@@ -83,6 +83,25 @@ function interactionLabel(value: ContactInteraction["interaction_type"]): string
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
+const CONTACT_ASSIGNABLE_DIRECT_ROLE_CODES = new Set([
+  "admin_pastor", "coordinator", "field_worker", "follow_up_volunteer",
+]);
+
+function isEligibleContactAssignee(member: StaffDirectoryEntry): boolean {
+  const now = Date.now();
+  return member.account_status === "active" && member.roles.some((role) => {
+    const startsAt = Date.parse(role.starts_at);
+    const endsAt = role.ends_at ? Date.parse(role.ends_at) : Number.POSITIVE_INFINITY;
+    return CONTACT_ASSIGNABLE_DIRECT_ROLE_CODES.has(role.code) &&
+      Number.isFinite(startsAt) && startsAt <= now &&
+      (!role.ends_at || (Number.isFinite(endsAt) && endsAt > now));
+  });
+}
+
+function teamHasEligibleContactLeader(team: TeamRecord): boolean {
+  return team.is_active && team.has_eligible_contact_leader === true;
+}
+
 export function ContactDetailDialog({
   open,
   onOpenChange,
@@ -509,13 +528,13 @@ export function ContactDetailDialog({
                 <label htmlFor="cmi-contact-assignee">Assign to staff member or team</label>
                 <select id="cmi-contact-assignee" value={assignmentTarget} onChange={(event) => setAssignmentTarget(event.target.value)} required>
                   <option value="">Choose an active staff member or team</option>
-                  {staffMembers.some((member) => member.account_status === "active" && member.roles.length > 0) && <optgroup label="Staff">
-                    {staffMembers.filter((member) => member.account_status === "active" && member.roles.length > 0).map((member) =>
+                  {staffMembers.some((member) => isEligibleContactAssignee(member)) && <optgroup label="Staff">
+                    {staffMembers.filter((member) => isEligibleContactAssignee(member)).map((member) =>
                       <option key={member.id} value={`staff:${member.id}`}>{member.full_name} · {member.roles.map((role) => role.name).join(", ")}</option>
                     )}
                   </optgroup>}
-                  {teams.some((team) => team.is_active) && <optgroup label="Teams">
-                    {teams.filter((team) => team.is_active).map((team) =>
+                  {teams.some((team) => teamHasEligibleContactLeader(team)) && <optgroup label="Teams">
+                    {teams.filter((team) => teamHasEligibleContactLeader(team)).map((team) =>
                       <option key={team.id} value={`team:${team.id}`}>{team.name}</option>
                     )}
                   </optgroup>}
@@ -524,7 +543,7 @@ export function ContactDetailDialog({
                 <textarea id="cmi-contact-assignment-reason" value={assignmentReason} onChange={(event) => setAssignmentReason(event.target.value)} minLength={10} maxLength={500} rows={2} required placeholder="Record why this staff member is taking responsibility (10–500 characters)." />
                 <div className="cmi-detail-form-footer">
                   <small>Only staff with an active role in this branch can be assigned. The server rechecks branch access and records the change in the assignment history.</small>
-                  <button type="submit" className="cmi-button cmi-button-primary" disabled={!assignmentTarget || assignmentReason.trim().length < 10 || savingAssignment || (staffMembers.length === 0 && teams.length === 0)}>
+                  <button type="submit" className="cmi-button cmi-button-primary" disabled={!assignmentTarget || assignmentReason.trim().length < 10 || savingAssignment || (!staffMembers.some((member) => isEligibleContactAssignee(member)) && !teams.some((team) => teamHasEligibleContactLeader(team)))}>
                     {savingAssignment ? "Assigning…" : "Assign contact"}
                   </button>
                 </div>
