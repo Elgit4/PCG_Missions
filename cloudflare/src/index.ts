@@ -2793,7 +2793,7 @@ async function assignContact(
         access.activeBranch.branchId, assigneeUserId, transitionAt,
         access.staff.userId, transitionAt, assignmentId,
       ));
-    } else if (selectedTeamId !== null) {
+    } else if (selectedTeamId !== null && Number(activeFollowupWork?.count ?? 0) > 0) {
       assignmentStatements.push(contactHandoffTeamFollowupNotificationStatement(env, {
         contactId,
         branchId: access.activeBranch.branchId,
