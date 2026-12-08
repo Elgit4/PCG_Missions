@@ -435,6 +435,9 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
           if (this.sql.includes("SELECT sp.id AS profile_id, sp.auth_user_id") && this.sql.includes("FROM staff_profile sp")) {
             return followupTargetEligible ? { profile_id: STAFF_PROFILE_ID, auth_user_id: AUTH_USER_ID } : null;
           }
+          if (this.sql.includes("SELECT target_staff.id") && this.sql.includes("followup.read")) {
+            return followupTargetEligible ? { id: STAFF_PROFILE_ID } : null;
+          }
           if (this.sql.includes("SELECT sp.auth_user_id") &&
               this.sql.includes("FROM staff_profile sp") &&
               this.sql.includes("target_read_capability.code = 'contacts.read'")) {
@@ -2034,7 +2037,10 @@ test("Coordinator can assign a contact directly to an eligible branch-scoped fie
   const fixture = authorizedDirectoryEnv("coordinator", [
     ["contacts.assign", "branch"],
     ["contacts.read", "branch"],
+    ["followup.read", "branch"],
+    ["followup.update", "branch"],
   ]);
+  fixture.setActiveFollowupWorkCount(1);
   const response = await worker.fetch(new Request(
     "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/assign",
     {
@@ -2209,6 +2215,9 @@ test("Coordinator contact assignment inserts revalidate contact read permissions
   assert.ok(insert);
   assert.ok(insert.sql.includes("target_read_capability.code = 'contacts.read'"));
   assert.ok(insert.sql.includes("target_read_grant.scope_mode IN ('branch', 'assigned')"));
+  assert.ok(insert.sql.includes("target_read_capability.code = 'followup.read'") ||
+    insert.sql.includes("target_read_capability.code = 'followup.read'"));
+  assert.ok(insert.sql.includes("target_update_capability.code = 'followup.update'"));
 });
 
 test("Admin/Pastor can read branch-wide contact assignment progress when all required grants are present", async () => {
