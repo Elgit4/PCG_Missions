@@ -12,6 +12,7 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
     def setUpClass(cls):
         cls.production = (WORKFLOWS / "cloudflare-production-worker-deploy.yml").read_text(encoding="utf-8")
         cls.preview = (WORKFLOWS / "cloudflare-preview-deploy.yml").read_text(encoding="utf-8")
+        cls.preview_runtime_smoke = (WORKFLOWS / "cloudflare-preview-runtime-smoke.yml").read_text(encoding="utf-8")
         cls.restore = (WORKFLOWS / "cloudflare-d1-restore-rehearsal.yml").read_text(encoding="utf-8")
         cls.restore_trigger = (WORKFLOWS / "cloudflare-d1-restore-rehearsal-trigger.yml").read_text(encoding="utf-8")
         cls.production_data_restore = (WORKFLOWS / "cloudflare-production-data-restore-rehearsal.yml").read_text(encoding="utf-8")
@@ -250,6 +251,15 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("/workers/scripts/pcg-missions-api-production/schedules", self.production)
         self.assertIn('actual[0] !== "*/15 * * * *"', self.production)
         self.assertIn("Production follow-up reminder Cron is active", self.production)
+
+    def test_preview_runtime_smoke_waits_for_successful_preview_release(self):
+        self.assertIn("workflow_run:", self.preview_runtime_smoke)
+        self.assertIn("workflows:\\n      - PCG Missions Cloudflare Auth Preview Release", self.preview_runtime_smoke)
+        self.assertIn("types:\\n      - completed", self.preview_runtime_smoke)
+        self.assertIn("branches:\\n      - main", self.preview_runtime_smoke)
+        self.assertIn("github.event.workflow_run.conclusion == 'success'", self.preview_runtime_smoke)
+        self.assertIn("  workflow_dispatch:", self.preview_runtime_smoke)
+        self.assertNotIn("\\n  push:", self.preview_runtime_smoke)
 
 
 if __name__ == "__main__":
