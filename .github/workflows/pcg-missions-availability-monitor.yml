@@ -2,7 +2,8 @@ name: PCG Missions Production Availability Monitor
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    # Keep 15-minute cadence but avoid the top-of-hour scheduler peak.
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -19,6 +20,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
+      - name: Record schedule trigger metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Workflow event: ${GITHUB_EVENT_NAME}"
+          echo "Scheduled cron: ${{ github.event.schedule || 'manual dispatch' }}"
+          echo "Runner start UTC: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          echo "Run ID: ${GITHUB_RUN_ID}"
       - name: Check public Pages document and security headers
         shell: bash
         run: |
