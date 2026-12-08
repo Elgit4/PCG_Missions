@@ -111,6 +111,7 @@ jobs:
           npm test
           npm run build
 
+      # The post-release cloudflare-preview-runtime-smoke.yml verifies the same schema target through Worker and Pages.
       - name: Apply forward-only schema 55 to the isolated EU preview D1
         shell: bash
         run: |
