@@ -160,7 +160,11 @@ function WorkspaceSkeleton({ page }: { page: Page }) {
 export function StaffWorkspace({ api, session, onSignOut, installAction }: StaffWorkspaceProps) {
   const branchId = session.branches[0]?.id ?? "";
   const [page, setPage] = useState<Page>(() => {
-    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "access-requests") return "Access requests";
+    if (typeof window !== "undefined") {
+      const requestedView = new URLSearchParams(window.location.search).get("view");
+      if (requestedView === "access-requests") return "Access requests";
+      if (requestedView === "contacts" && hasCapability(session, "contacts.read", branchId)) return "Contacts";
+    }
     return "Overview";
   });
   const [contacts, setContacts] = useState<ContactRecord[]>([]);
@@ -169,6 +173,9 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const [recentContactsTotal, setRecentContactsTotal] = useState(0);
   const [assignmentProgress, setAssignmentProgress] = useState<ContactAssignmentSummary[]>([]);
   const [selectedContact, setSelectedContact] = useState<ContactRecord | null>(null);
+  const [requestedContactId] = useState(() => typeof window !== "undefined"
+    ? new URLSearchParams(window.location.search).get("contact_id")?.trim() ?? ""
+    : "");
   const [tasks, setTasks] = useState<FollowUpTask[]>([]);
   const [taskStatusFilter, setTaskStatusFilter] = useState<TaskStatusFilter>("all");
   const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
@@ -229,6 +236,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const mobileSidebarTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileSidebarRef = useRef<HTMLElement>(null);
   const contactRequestRef = useRef<{ fingerprint: string; id: string } | null>(null);
+  const contactDeepLinkStarted = useRef(false);
   const taskRequestRef = useRef<{ fingerprint: string; id: string } | null>(null);
   const paginationVersion = useRef(0);
   const taskMutationInFlight = useRef(false);
@@ -416,6 +424,37 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     }
     setActionError(messageFor(error));
   }, [expireSession]);
+
+  // Native Web Push opens the authenticated Contacts view with a contact ID.
+  // Re-resolve the record through the Worker rather than trusting any cached
+  // notification payload or exposing contact details in the URL. The ref keeps
+  // React Strict Mode's development effect replay from cancelling the first
+  // request after the query string has been cleaned.
+  useEffect(() => {
+    if (!requestedContactId || contactDeepLinkStarted.current) return;
+    contactDeepLinkStarted.current = true;
+
+    const params = new URLSearchParams(window.location.search);
+    params.delete("contact_id");
+    const remainingQuery = params.toString();
+    const cleanUrl = window.location.pathname +
+      (remainingQuery ? "?" + remainingQuery : "") +
+      window.location.hash;
+    window.history.replaceState(window.history.state, "", cleanUrl);
+
+    if (!canReadContacts) {
+      setActionError("This contact is no longer available within your current access scope.");
+      return;
+    }
+
+    setPage("Contacts");
+    void api.getContact(branchId, requestedContactId).then((result) => {
+      setSelectedContact(result.data);
+    }).catch((error: unknown) => {
+      if (error instanceof CmiApiError && error.status === 401) expireSession();
+      else setActionError(messageFor(error));
+    });
+  }, [api, branchId, canReadContacts, expireSession, requestedContactId]);
 
   useEffect(() => {
     let current = true;
@@ -1242,7 +1281,18 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
           </div>
           <div className="cmi-topbar-actions">
             <StaffNotificationCenter api={api} branchId={branchId} onSessionExpired={expireSession}
-              onOpenContacts={() => { if (availablePages.includes("Contacts")) setPage("Contacts"); }}
+              onOpenContacts={(contactId) => {
+                if (!availablePages.includes("Contacts")) return;
+                setPage("Contacts");
+                if (contactId) {
+                  void api.getContact(branchId, contactId).then((result) => {
+                    setSelectedContact(result.data);
+                  }).catch((error) => {
+                    if (error instanceof CmiApiError && error.status === 401) expireSession();
+                    else setActionError(messageFor(error));
+                  });
+                }
+              }}
               onNavigate={(target) => {
                 const destination = target === "followup_task" ? "Follow-up" : target === "event" ? "Events" : null;
                 if (destination && availablePages.includes(destination)) setPage(destination);

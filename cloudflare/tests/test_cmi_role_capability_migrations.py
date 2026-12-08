@@ -50,12 +50,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
 
-    def test_full_migration_chain_reaches_schema_53(self):
+    def test_full_migration_chain_reaches_schema_54(self):
         self.assertEqual(
             self.db.execute(
                 "SELECT schema_version, environment FROM app_meta WHERE id = 1"
             ).fetchone(),
-            (53, "non-production"),
+            (54, "non-production"),
         )
         self.assertEqual(
             self.role_codes(),
@@ -861,10 +861,26 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         }
         self.assertEqual(set(actual_counts), self.role_codes())
         self.assertTrue(all(count > 0 for count in actual_counts.values()))
+        # Schema 52 retires removed standalone product grants. The retained
+        # schema-54 contact-report capability is deliberately not a general
+        # Ministry Reports capability and does not revive those retired grants.
         self.assertEqual(
             self.db.execute("SELECT COUNT(*) FROM capability WHERE is_active = 1").fetchone()[0],
             71,
         )
+        retired_standalone_capabilities = (
+            "announcement.create.scoped", "announcement.publish.scoped", "announcement.read.scoped",
+            "announcements.manage", "announcements.read", "area.manage", "area.read",
+            "calendar.manage.scoped", "calendar.read.scoped", "calendar.manage", "calendar.read",
+            "content.manage.draft", "content.publish", "content.manage", "event.registration.manage.scoped",
+            "report.export.scoped", "report.read.scoped", "report.review.scoped", "report.submit.scoped",
+        )
+        active_retired = self.db.execute(
+            "SELECT code FROM capability WHERE is_active = 1 AND code IN (" +
+            ",".join("?" for _ in retired_standalone_capabilities) + ")",
+            retired_standalone_capabilities,
+        ).fetchall()
+        self.assertEqual(active_retired, [])
 
         admin = self.grants("admin_pastor")
         coordinator = self.grants("coordinator")
@@ -1296,7 +1312,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            53,
+            54,
         )
 
     def test_worker_authorization_query_enforces_team_leader_membership_for_directory_read(self):
@@ -1405,7 +1421,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            53,
+            54,
         )
 
     
@@ -1489,7 +1505,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         isolated.execute("PRAGMA foreign_keys = ON")
         try:
             for migration_file in sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql")):
-                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql", "0050_arkesel_sandbox_sms_test.sql", "0051_arkesel_signed_delivery_callbacks.sql", "0052_retire_removed_module_capabilities.sql"}:
+                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql", "0050_arkesel_sandbox_sms_test.sql", "0051_arkesel_signed_delivery_callbacks.sql", "0052_retire_removed_module_capabilities.sql", "0054_contact_followup_reports.sql"}:
                     continue
                 isolated.executescript(migration_file.read_text(encoding="utf-8"))
             isolated.execute("UPDATE app_meta SET schema_version = 38 WHERE id = 1")
@@ -1504,6 +1520,247 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         finally:
             isolated.close()
 
+
+
+    def test_followup_reports_require_current_direct_or_team_assignment_and_are_immutable(self):
+        now = "2026-12-07T12:00:00.000Z"
+        started = "2026-12-07T11:00:00.000Z"
+        self.db.execute(
+            """INSERT INTO church (id,name,created_at,updated_at)
+               VALUES ('report-church','Report Test Church',?,?)""",
+            (started, started),
+        )
+        self.db.execute(
+            """INSERT INTO branch (id,church_id,name,timezone,created_at,updated_at)
+               VALUES ('branch-1','report-church','Main Branch','Africa/Accra',?,?)""",
+            (started, started),
+        )
+        self.db.execute(
+            'INSERT INTO "user" (id,name,email,emailVerified,image,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?)',
+            ("user-1", "Assigned Staff", "assigned-report@example.test", 1, None, 1, 1),
+        )
+        self.db.execute(
+            """INSERT INTO staff_profile
+               (id,auth_user_id,full_name,account_status,created_at,updated_at)
+               VALUES ('staff-1','user-1','Assigned Staff','active',?,?)""",
+            (started, started),
+        )
+        # The assignment insert trigger requires an active, authorized actor.
+        # Use an Admin/Pastor test identity to create the explicit assignment;
+        # the report author remains the assigned staff identity.
+        self.db.execute(
+            """INSERT INTO staff_role_assignment
+               (id,staff_profile_id,role_id,branch_id,assigned_by,starts_at,reason,created_at)
+               VALUES ('report-staff-role','staff-1',
+                       (SELECT id FROM role WHERE code='admin_pastor'),
+                       'branch-1','staff-1',?,'Report test administrator role',?)""",
+            (started, started),
+        )
+        self.db.execute(
+            """INSERT INTO team (id,branch_id,name,created_at,updated_at)
+               VALUES ('team-1','branch-1','Follow-up Team',?,?)""",
+            (started, started),
+        )
+        self.db.execute(
+            'INSERT INTO "user" (id,name,email,emailVerified,image,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?)',
+            ("user-team-leader", "Team Leader", "team-leader-report@example.test", 1, None, 1, 1),
+        )
+        self.db.execute(
+            """INSERT INTO staff_profile
+               (id,auth_user_id,full_name,account_status,created_at,updated_at)
+               VALUES ('staff-team-leader','user-team-leader','Team Leader','active',?,?)""",
+            (started, started),
+        )
+        team_leader_role_id = self.db.execute(
+            "SELECT id FROM role WHERE code='team_leader'"
+        ).fetchone()[0]
+        self.db.execute(
+            "UPDATE data_migration_control SET is_active=1 WHERE import_key='supabase_core_identity'"
+        )
+        self.db.execute(
+            """INSERT INTO staff_role_assignment
+               (id,staff_profile_id,role_id,branch_id,assigned_by,starts_at,ends_at,revoked_at,reason,created_at)
+               VALUES ('report-team-leader-role','staff-team-leader',?,'branch-1','staff-1',?,NULL,NULL,
+                       'Controlled team-leader migration test',?)""",
+            (team_leader_role_id, started, started),
+        )
+        self.db.execute(
+            "UPDATE data_migration_control SET is_active=0 WHERE import_key='supabase_core_identity'"
+        )
+        self.db.execute(
+            """INSERT INTO contact
+               (id, branch_id, first_name, created_at, updated_at)
+               VALUES ('report-direct-contact','branch-1','Direct Contact',?,?)""",
+            (started, started),
+        )
+        self.db.execute(
+            """INSERT INTO contact_assignment
+               (id,contact_id,branch_id,assignee_user_id,team_id,assigned_by,
+                starts_at,ends_at,reason,created_at)
+               VALUES ('report-direct-assignment','report-direct-contact','branch-1',
+                       'user-1',NULL,'user-1',?,NULL,'Assigned by ministry leader',?)""",
+            (started, started),
+        )
+        direct_report = (
+            "report-direct-1", "report-direct-contact", "branch-1", "report-direct-assignment", "user-1",
+            "call", "connected",
+            "Spoke with the contact and agreed on a follow-up visit.",
+            "Arrange a visit", "2026-12-09T10:00:00.000Z", "report-direct-idempotency-1", now,
+        )
+        self.db.execute(
+            """INSERT INTO contact_followup_report
+               (id,contact_id,branch_id,assignment_id,author_user_id,interaction_type,outcome_code,
+                report_body,next_action,next_action_at,idempotency_key,created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            direct_report,
+        )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "CONTACT_FOLLOWUP_REPORT_IMMUTABLE"):
+            self.db.execute(
+                "UPDATE contact_followup_report SET report_body='Tampered report content' WHERE id='report-direct-1'"
+            )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "CONTACT_FOLLOWUP_REPORT_IMMUTABLE"):
+            self.db.execute("DELETE FROM contact_followup_report WHERE id='report-direct-1'")
+
+        # The same author may report on a contact assigned to a team they
+        # currently belong to, not only contacts assigned to them individually.
+        self.db.execute(
+            """INSERT INTO contact
+               (id, branch_id, first_name, created_at, updated_at)
+               VALUES ('report-team-contact','branch-1','Team Contact',?,?)""",
+            (started, started),
+        )
+        self.db.execute(
+            """INSERT INTO staff_team_membership
+               (id,staff_profile_id,team_id,branch_id,membership_role,starts_at,
+                ends_at,revoked_at,created_by,created_at)
+               VALUES ('report-team-membership','staff-team-leader','team-1','branch-1',
+                       'leader',?,NULL,NULL,'staff-1',?)""",
+            (started, started),
+        )
+        self.db.execute(
+            """INSERT INTO contact_assignment
+               (id,contact_id,branch_id,assignee_user_id,team_id,assigned_by,
+                starts_at,ends_at,reason,created_at)
+               VALUES ('report-team-assignment','report-team-contact','branch-1',
+                       NULL,'team-1','user-1',?,NULL,'Assigned to follow-up team',?)""",
+            (started, started),
+        )
+        self.db.execute(
+            """INSERT INTO contact_followup_report
+               (id,contact_id,branch_id,assignment_id,author_user_id,interaction_type,outcome_code,
+                report_body,next_action,next_action_at,idempotency_key,created_at)
+               VALUES ('report-team-1','report-team-contact','branch-1','report-team-assignment','user-team-leader',
+                       'visit','visit_completed',
+                       'Visited with the assigned team and recorded the result.',
+                       NULL,NULL,'report-team-idempotency-1',?)""",
+            (now,),
+        )
+
+        # An ordinary team member is not automatically the responsible
+        # report author for a team-owned contact; the Team Leader is.
+        self.db.execute(
+            'INSERT INTO "user" (id,name,email,emailVerified,image,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?)',
+            ("user-team-member", "Team Member", "team-member@example.test", 1, None, 1, 1),
+        )
+        self.db.execute(
+            """INSERT INTO staff_profile
+               (id,auth_user_id,full_name,account_status,created_at,updated_at)
+               VALUES ('staff-team-member','user-team-member','Team Member','active',?,?)""",
+            (started, started),
+        )
+        field_worker_role_id = self.db.execute(
+            "SELECT id FROM role WHERE code='field_worker'"
+        ).fetchone()[0]
+        self.db.execute(
+            "UPDATE data_migration_control SET is_active=1 WHERE import_key='supabase_core_identity'"
+        )
+        self.db.execute(
+            """INSERT INTO staff_role_assignment
+               (id,staff_profile_id,role_id,branch_id,assigned_by,starts_at,ends_at,revoked_at,reason,created_at)
+               VALUES ('report-team-member-role','staff-team-member',?,'branch-1','staff-1',?,NULL,NULL,
+                       'Controlled Field Worker migration test',?)""",
+            (field_worker_role_id, started, started),
+        )
+        self.db.execute(
+            "UPDATE data_migration_control SET is_active=0 WHERE import_key='supabase_core_identity'"
+        )
+        self.db.execute(
+            """INSERT INTO staff_team_membership
+               (id,staff_profile_id,team_id,branch_id,membership_role,starts_at,
+                ends_at,revoked_at,created_by,created_at)
+               VALUES ('report-team-member-membership','staff-team-member','team-1','branch-1',
+                       'member',?,NULL,NULL,'staff-1',?)""",
+            (started, started),
+        )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "CONTACT_FOLLOWUP_REPORT_NOT_AUTHORIZED"):
+            self.db.execute(
+                """INSERT INTO contact_followup_report
+                   (id,contact_id,branch_id,assignment_id,author_user_id,interaction_type,outcome_code,
+                    report_body,idempotency_key,created_at)
+                   VALUES ('report-team-member-denied','report-team-contact','branch-1','report-team-assignment','user-team-member',
+                           'visit','visit_completed','A non-leader team member cannot submit this report.',
+                           'report-team-member-idempotency',?)""",
+                (now,),
+            )
+
+        # A valid staff profile with no current contact/team assignment cannot
+        # write a report, even if it knows the contact and report identifiers.
+        self.db.execute(
+            'INSERT INTO "user" (id,name,email,createdAt,updatedAt) VALUES (?,?,?,?,?)',
+            ("user-outsider", "Unassigned Staff", "unassigned@example.test", 1, 1),
+        )
+        self.db.execute(
+            """INSERT INTO staff_profile
+               (id,auth_user_id,full_name,account_status,created_at,updated_at)
+               VALUES ('staff-outsider','user-outsider','Unassigned Staff','active',?,?)""",
+            (started, started),
+        )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "CONTACT_FOLLOWUP_REPORT_NOT_AUTHORIZED"):
+            self.db.execute(
+                """INSERT INTO contact_followup_report
+                   (id,contact_id,branch_id,assignment_id,author_user_id,interaction_type,outcome_code,
+                    report_body,idempotency_key,created_at)
+                   VALUES ('report-denied-1','report-direct-contact','branch-1','report-direct-assignment','user-outsider',
+                           'call','connected','This unassigned user must not write a report.',
+                           'report-outsider-idempotency',?)""",
+                (now,),
+            )
+
+        # The new notification category and typed report target are supported
+        # without widening the notification payload to include report content.
+        self.db.execute(
+            """INSERT INTO staff_notification
+               (id,branch_id,recipient_user_id,category,title,body,target_type,target_id,idempotency_key,created_at)
+               VALUES ('report-notification','branch-1','user-1','contact_report_submitted',
+                       'New follow-up report','A report is available for your authorised workspace.',
+                       'contact','report-direct-contact','report-notification-idem',?)""",
+            (now,),
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT category,target_type,target_id FROM staff_notification WHERE id='report-notification'"
+            ).fetchone(),
+            ("contact_report_submitted", "contact", "report-direct-contact"),
+        )
+
+        # Reusing an idempotency key for a second persisted report is rejected
+        # by the unique index even when the caller supplies a fresh report ID.
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "UNIQUE constraint failed"):
+            self.db.execute(
+                """INSERT INTO contact_followup_report
+                   (id,contact_id,branch_id,assignment_id,author_user_id,interaction_type,outcome_code,
+                    report_body,idempotency_key,created_at)
+                   VALUES ('report-duplicate-idem','report-direct-contact','branch-1',
+                           'report-direct-assignment','user-1','call','connected',
+                           'A duplicate idempotency key must be rejected.','report-direct-idempotency-1',?)""",
+                (now,),
+            )
+
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM contact_followup_report").fetchone()[0],
+            2,
+        )
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,7 +8,7 @@ interface Props {
   api: CmiApiClient;
   branchId: string;
   onNavigate: (target: Target) => void;
-  onOpenContacts: () => void;
+  onOpenContacts: (contactId?: string) => void;
   onSessionExpired: () => void;
 }
 function relativeTime(value: string) {
@@ -55,15 +55,22 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
       const result = await api.listStaffNotifications(branchId, 30);
       if (version !== requestVersion.current) return;
       const notifications = result.data.notifications;
-      if (notificationsPrimed.current && document.visibilityState === "visible") {
-        const freshContactAlert = notifications.find((item) =>
-          item.title === "New contact added" && !seenNotificationIds.current.has(item.id)
-        );
-        if (freshContactAlert) setLiveAlert(freshContactAlert);
+      if (!notificationsPrimed.current) {
+        // Seed existing inbox entries so old unread items do not appear as fresh pop-ups.
+        for (const item of notifications) seenNotificationIds.current.add(item.id);
+      } else if (document.visibilityState === "visible") {
+        // Show one newly arrived item per poll. Additional arrivals remain queued
+        // as unseen IDs and are surfaced on subsequent refreshes.
+        const freshAlert = notifications.find((item) => !seenNotificationIds.current.has(item.id));
+        if (freshAlert) {
+          setLiveAlert(freshAlert);
+          seenNotificationIds.current.add(freshAlert.id);
+        }
       }
-      for (const item of notifications) seenNotificationIds.current.add(item.id);
       if (seenNotificationIds.current.size > 100) {
-        seenNotificationIds.current = new Set(notifications.map((item) => item.id));
+        seenNotificationIds.current = new Set([
+          ...notifications.map((item) => item.id).filter((id) => seenNotificationIds.current.has(id)),
+        ]);
       }
       notificationsPrimed.current = true;
       setItems(notifications);
@@ -233,8 +240,11 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
       if (activeBranchId.current === branchId) setSavingId(null);
     }
     setOpen(false);
-    if (item.target_type) onNavigate(item.target_type);
-    else if (item.title === "New contact added") onOpenContacts();
+    if (item.category === "contact_report_submitted" && item.target_type === "contact" && item.target_id) {
+      onOpenContacts(item.target_id);
+    } else if (item.target_type === "contact_followup_report") onOpenContacts();
+    else if (item.target_type) onNavigate(item.target_type);
+    else if (item.title === "New contact added" || item.title === "New follow-up report") onOpenContacts();
   };
 
   return (

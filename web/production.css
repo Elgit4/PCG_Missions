@@ -4801,3 +4801,56 @@ html, body, #root { max-width: 100%; overflow-x: clip; }
   font-weight: 780;
   font-variant-numeric: tabular-nums;
 }
+
+
+/* Assigned-contact reports: compact, readable history and mobile-safe submission. */
+.cmi-followup-reports > .cmi-detail-form {
+  margin: 12px 0 4px;
+  padding: 14px;
+  border: 1px solid var(--cmi-border);
+  border-radius: 13px;
+  background: var(--cmi-surface-raised);
+}
+.cmi-followup-reports > .cmi-detail-form .cmi-detail-form-footer {
+  align-items: flex-start;
+  gap: 12px;
+}
+.cmi-followup-reports > .cmi-detail-form .cmi-detail-form-footer > small {
+  max-width: 680px;
+  color: var(--cmi-muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.cmi-followup-reports .cmi-followup-report-item > div:last-child > p {
+  margin: 7px 0 0;
+  color: var(--cmi-text);
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.cmi-followup-reports .cmi-followup-report-item > div:last-child > strong {
+  display: block;
+  text-transform: capitalize;
+}
+.cmi-followup-reports .cmi-detail-header-actions {
+  align-items: center;
+}
+@media (max-width: 640px) {
+  .cmi-followup-reports > .cmi-detail-form {
+    padding: 10px;
+  }
+  .cmi-followup-reports > .cmi-detail-form .cmi-detail-form-footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .cmi-followup-reports > .cmi-detail-form .cmi-detail-form-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cmi-followup-reports > .cmi-detail-form .cmi-detail-form-actions > button {
+    min-width: 0;
+    justify-content: center;
+  }
+}

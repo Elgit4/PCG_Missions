@@ -127,6 +127,41 @@ describe("Cloudflare Worker API client", () => {
     expect(init.credentials).toBe("include");
   });
 
+  it("routes assigned-contact reports to the Worker with stable idempotency and branch scope", async () => {
+    const fetcher = vi.fn(async () => response({
+      id: "report-1",
+      contact_id: "contact-1",
+      author_user_id: "staff-user-1",
+      author_name: "Assigned Worker",
+      interaction_type: "visit",
+      outcome_code: "follow_up_required",
+      report_body: "Visited the contact and agreed on the next step.",
+      next_action: "Confirm the meeting",
+      next_action_at: null,
+      created_at: "2026-12-07T12:00:00.000Z",
+    }, 201));
+    const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
+    const input = {
+      interaction_type: "visit" as const,
+      outcome_code: "follow_up_required" as const,
+      report_body: "Visited the contact and agreed on the next step.",
+      next_action: "Confirm the meeting",
+      next_action_at: null,
+    };
+    const result = await api.createContactFollowUpReport(
+      "branch-1", "contact-1", input, "contact-report-idempotency-1",
+    );
+    expect(result.data.id).toBe("report-1");
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const parsed = new URL(url);
+    expect(parsed.pathname).toBe("/api/v1/contacts/contact-1/reports");
+    expect(parsed.searchParams.get("branch_id")).toBe("branch-1");
+    expect(new Headers(init.headers).get("Idempotency-Key")).toBe("contact-report-idempotency-1");
+    expect(new Headers(init.headers).get("X-Branch-Id")).toBe("branch-1");
+    expect(JSON.parse(String(init.body))).toEqual(input);
+    expect(init.credentials).toBe("include");
+  });
+
   it("assigns a contact through the branch-scoped Worker route with a required reason", async () => {
     const fetcher = vi.fn(async () => response({
       assignment_id: "assignment-1",

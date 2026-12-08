@@ -231,11 +231,11 @@ export interface AssignedPrayerInbox {
 export interface StaffNotificationRecord {
   id: string;
   // Preserve older notification rows; Reports is not an active workspace or navigation target.
-  category: "followup_assigned" | "event_assigned" | "report_reviewed" | "system";
+  category: "followup_assigned" | "event_assigned" | "report_reviewed" | "contact_report_submitted" | "system";
   title: string;
   body: string;
   // Historical ministry_report targets remain representable but resolve to no staff page.
-  target_type: "followup_task" | "event" | "ministry_report" | null;
+  target_type: "followup_task" | "event" | "ministry_report" | "contact" | "contact_followup_report" | null;
   target_id: string | null;
   created_at: string;
   read_at: string | null;
@@ -359,6 +359,7 @@ export interface ContactRecord {
   identity_redacted?: boolean;
   current_assignment?: ContactCurrentAssignment | null;
   current_followup_assignment?: ContactCurrentFollowUpAssignment | null;
+  can_write_followup_report?: boolean;
   created_at?: string;
   updated_at?: string;
 }
@@ -423,6 +424,29 @@ export interface ContactAssignmentHistoryRecord {
 export interface ContactNoteCreateInput {
   body: string;
 }
+
+export interface ContactFollowUpReport {
+  id: string;
+  contact_id: string;
+  interaction_type: "call" | "visit" | "message" | "meeting" | "other";
+  outcome_code: "connected" | "no_answer" | "follow_up_required" | "visit_completed" | "not_interested" | "other";
+  report_body: string;
+  next_action: string | null;
+  next_action_at: string | null;
+  created_at: string;
+  author_name: string;
+  authored_by_me: number;
+}
+
+export interface ContactFollowUpReportCreateInput {
+  interaction_type: ContactFollowUpReport["interaction_type"];
+  outcome_code: ContactFollowUpReport["outcome_code"];
+  report_body: string;
+  next_action?: string | null;
+  next_action_at?: string | null;
+}
+
+
 
 export interface ContactInteractionCreateInput {
   interaction_type: ContactInteraction["interaction_type"];
@@ -625,6 +649,7 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
     if (/^\/contacts\/[^/]+$/.test(suffix) && (verb === "GET" || verb === "PATCH")) return "/api/v1" + suffix;
     if (/^\/contacts\/[^/]+\/assignment-history$/.test(suffix) && verb === "GET") return "/api/v1" + suffix;
     if (/^\/contacts\/[^/]+\/interactions$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
+    if (/^\/contacts\/[^/]+\/reports$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
     if (/^\/contacts\/[^/]+\/notes$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
     if (/^\/contacts\/[^/]+\/assign$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     if (suffix === "/staff" && verb === "GET") return "/api/v1/staff";
@@ -843,6 +868,29 @@ export class CmiApiClient {
       "staff-operations",
       `/contacts/${encodeURIComponent(contactId)}/interactions`,
       { method: "POST", query: { branch_id: branchId }, body: input },
+    );
+  }
+
+  listContactFollowUpReports(branchId: string, contactId: string) {
+    return this.request<ContactFollowUpReport[]>(
+      "staff-operations",
+      `/contacts/${encodeURIComponent(contactId)}/reports`,
+      { query: { branch_id: branchId } },
+    );
+  }
+  createContactFollowUpReport(
+    branchId: string,
+    contactId: string,
+    input: ContactFollowUpReportCreateInput,
+    idempotencyKey: string,
+  ) {
+    if (!/^[A-Za-z0-9:_-]{8,240}$/.test(idempotencyKey)) {
+      throw new TypeError("A valid report idempotency key is required.");
+    }
+    return this.request<ContactFollowUpReport>(
+      "staff-operations",
+      `/contacts/${encodeURIComponent(contactId)}/reports`,
+      { method: "POST", query: { branch_id: branchId }, body: input, idempotencyKey },
     );
   }
 
