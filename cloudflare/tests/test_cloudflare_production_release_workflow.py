@@ -276,6 +276,9 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
     def test_preview_runtime_smoke_tracks_schema_55_on_worker_and_pages(self):
         workflow = self.preview_runtime_smoke
         self.assertEqual(workflow.count("p.schema_version!==55"), 2)
+        self.assertIn("Apply forward-only schema 55 to the isolated EU preview D1", self.preview)
+        self.assertIn("schema_version!==55", self.preview)
+        self.assertIn("cloudflare-preview-runtime-smoke.yml", self.preview)
         self.assertIn("schema 55 health", workflow)
         self.assertNotIn("schema_version!==54", workflow)
         self.assertNotIn("schema 54 health", workflow)
