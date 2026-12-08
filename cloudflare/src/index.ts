@@ -2636,8 +2636,7 @@ async function assignContact(
     return json(409, { ok: false, error: { code: "FUTURE_ASSIGNMENT_EXISTS" } }, requestId, origin);
   }
 
-  const mustPreserveOpenFollowupAccess =
-    selectedTeamId !== null && Number(activeFollowupWork?.count ?? 0) > 0;
+  const mustPreserveOpenFollowupAccess = Number(activeFollowupWork?.count ?? 0) > 0;
   const assignmentTargetPredicate = assigneeUserId !== null
     ? `EXISTS (
         SELECT 1 FROM staff_profile target
@@ -2654,6 +2653,9 @@ async function assignContact(
               AND target_member.starts_at <= ?
               AND (target_member.ends_at IS NULL OR target_member.ends_at > ?)
           )` : ""}
+          ${mustPreserveOpenFollowupAccess
+            ? `AND ${followupStaffTargetEligibilitySql("target", "c.branch_id")}`
+            : ""}
       )`
     : `EXISTS (
         SELECT 1 FROM team target_team
@@ -2666,9 +2668,14 @@ async function assignContact(
             : ""}
       )`;
   const assignmentTargetValues = assigneeUserId !== null
-    ? scope === "team"
-      ? [assigneeUserId, now, now, resource.teamId, now, now]
-      : [assigneeUserId, now, now]
+    ? [
+        ...(
+          scope === "team"
+            ? [assigneeUserId, now, now, resource.teamId, now, now]
+            : [assigneeUserId, now, now]
+        ),
+        ...(mustPreserveOpenFollowupAccess ? [now, now, now, now] : []),
+      ]
     : [
         ...(
           scope === "team"
