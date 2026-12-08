@@ -2065,6 +2065,8 @@ test("Coordinator can assign a contact directly to an eligible branch-scoped fie
   );
   assert.ok(insert);
   assert.ok(insert.sql.includes("target_read_capability.code = 'contacts.read'"));
+  assert.ok(insert.sql.includes("target_read_capability.code = 'followup.read'"));
+  assert.ok(insert.sql.includes("target_update_capability.code = 'followup.update'"));
 });
 
 test("Coordinator can assign a contact to a team with an eligible Team Leader", async (t) => {
@@ -2215,9 +2217,6 @@ test("Coordinator contact assignment inserts revalidate contact read permissions
   assert.ok(insert);
   assert.ok(insert.sql.includes("target_read_capability.code = 'contacts.read'"));
   assert.ok(insert.sql.includes("target_read_grant.scope_mode IN ('branch', 'assigned')"));
-  assert.ok(insert.sql.includes("target_read_capability.code = 'followup.read'") ||
-    insert.sql.includes("target_read_capability.code = 'followup.read'"));
-  assert.ok(insert.sql.includes("target_update_capability.code = 'followup.update'"));
 });
 
 test("Admin/Pastor can read branch-wide contact assignment progress when all required grants are present", async () => {
