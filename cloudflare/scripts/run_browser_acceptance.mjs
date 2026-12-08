@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import { readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { createBrowserAcceptanceD1 } from "./browser_acceptance_d1.mjs";
 
 // Browser acceptance covers the staff workspace and public visitor experience.
 const credentialsPath = process.env.PCG_BROWSER_CREDENTIALS_PATH;
@@ -8,9 +8,10 @@ const baseUrl = process.env.PCG_BROWSER_BASE_URL || "http://localhost:8788";
 const databaseName = process.env.DB_NAME || "pcg-missions-local-acceptance";
 const persistTo = process.env.PCG_D1_PERSIST_TO || ".wrangler/acceptance-state";
 const wranglerConfig = process.env.PCG_WRANGLER_CONFIG || "wrangler.restore-rehearsal.toml";
+const d1Mode = process.env.PCG_D1_MODE || "local";
 
-if (!credentialsPath || process.env.PCG_D1_MODE !== "local") {
-  throw new Error("Browser acceptance requires its temporary credentials file and isolated local D1 mode.");
+if (!credentialsPath) {
+  throw new Error("Browser acceptance requires its temporary credentials file.");
 }
 
 const credentials = JSON.parse(readFileSync(credentialsPath, "utf8"));
@@ -18,33 +19,12 @@ if (!credentials.email || !credentials.password || !credentials.userId) {
   throw new Error("The temporary browser credentials file is incomplete.");
 }
 
-function sqlLiteral(value) {
-  if (value === null || value === undefined) return "NULL";
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new Error("Non-finite D1 parameter.");
-    return String(value);
-  }
-  if (typeof value === "boolean") return value ? "1" : "0";
-  return "'" + String(value).replace(/'/g, "''") + "'";
-}
-
-async function d1(sql, params = []) {
-  let index = 0;
-  const statement = sql.replace(/\?/g, () => {
-    if (index >= params.length) throw new Error("Local D1 parameter count mismatch.");
-    return sqlLiteral(params[index++]);
-  });
-  if (index !== params.length) throw new Error("Local D1 parameter count mismatch.");
-  const output = execFileSync("npx", [
-    "wrangler", "d1", "execute", databaseName, "--local", "--json", "--yes",
-    "--persist-to", persistTo, "--config", wranglerConfig, "--command", statement,
-  ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 10 * 1024 * 1024 });
-  const payload = JSON.parse(output);
-  if (!Array.isArray(payload) || payload[0]?.success !== true) {
-    throw new Error("Temporary local D1 browser-acceptance query failed: " + output.slice(0, 1000));
-  }
-  return payload[0].results ?? [];
-}
+const d1 = createBrowserAcceptanceD1({
+  mode: d1Mode,
+  databaseName,
+  persistTo,
+  wranglerConfig,
+});
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
