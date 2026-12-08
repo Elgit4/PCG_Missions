@@ -252,7 +252,7 @@ jobs:
               if (Number(source[key]) !== Number(clone[key])) throw new Error("Production-data clone SMS row count differs for " + key + ".");
             }
             console.log("Production-data clone preserved all SMS consent, send-audit, rate-limit and delivery-callback row counts.");
-            NODE
+          NODE
           else
             echo "Production source is pre-schema-55; SMS tables will be created and validated by the forward migration chain on the clone."
           fi
