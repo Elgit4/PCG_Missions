@@ -380,7 +380,8 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
           if (this.sql.includes("SELECT target_team.id") &&
               this.sql.includes("FROM team target_team") &&
               this.sql.includes("target_team.is_active = 1") &&
-              !this.sql.includes("target_contact_read_capability.code = 'contacts.read'")) {
+              !this.sql.includes("target_contact_read_capability.code = 'contacts.read'") &&
+              !this.sql.includes("target_read_capability.code = 'followup.read'")) {
             return teamRows.some((team) =>
               team.id === this.values[0] &&
               team.branch_id === this.values[1] &&
