@@ -4324,8 +4324,8 @@ async function createFollowupTask(
       ? [assigneeUserId, now, now, now, now, teamIdForScope, now, now]
       : [assigneeUserId, now, now, now, now]
     : assignScope === "team"
-      ? [teamId, now, now, now, now, now, now, teamIdForScope]
-      : [teamId, now, now, now, now, now, now];
+      ? [teamId, now, now, now, now, teamIdForScope]
+      : [teamId, now, now, now, now];
   const listScopeTeamId = teamId ?? teamIdForScope;
   const listPredicate = listId === null
     ? "1 = 1"
