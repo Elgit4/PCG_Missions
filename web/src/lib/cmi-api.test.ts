@@ -90,14 +90,39 @@ describe("Cloudflare Worker API client", () => {
     const fetcher = vi.fn(async () => response([]));
     const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
 
-    await api.listFollowUpTasks("branch-1", { limit: 50, offset: 0 });
+    await api.listFollowUpTasks("branch-1", { limit: 50, offset: 0, status: "all" });
 
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     const parsed = new URL(url);
     expect(parsed.pathname).toBe("/api/v1/followup/tasks");
     expect(parsed.searchParams.get("limit")).toBe("50");
     expect(parsed.searchParams.get("offset")).toBe("0");
-    expect([...parsed.searchParams.keys()]).toEqual(["limit", "offset"]);
+    expect(parsed.searchParams.get("status")).toBe("all");
+    expect([...parsed.searchParams.keys()]).toEqual(["limit", "offset", "status"]);
+    expect(new Headers(init.headers).get("X-Branch-Id")).toBe("branch-1");
+    expect(init.credentials).toBe("include");
+  });
+
+  it("reads scoped contact assignment history from the Cloudflare Worker", async () => {
+    const fetcher = vi.fn(async () => response([{
+      id: "audit-1",
+      assignment_id: "assignment-1",
+      action: "assigned",
+      reason: "Missions leader routed this visitor to a field worker.",
+      created_at: "2026-12-07T12:00:00.000Z",
+      actor_name: "Coordinator",
+      assignee_type: "staff",
+      assignee_name: "Field Worker",
+      team_name: null,
+    }]));
+    const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
+    const result = await api.listContactAssignmentHistory("branch-1", "contact-1");
+
+    expect(result.data[0].actor_name).toBe("Coordinator");
+    expect(result.data[0].assignee_name).toBe("Field Worker");
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new URL(url).pathname).toBe("/api/v1/contacts/contact-1/assignment-history");
+    expect(new URL(url).searchParams.get("branch_id")).toBe("branch-1");
     expect(new Headers(init.headers).get("X-Branch-Id")).toBe("branch-1");
     expect(init.credentials).toBe("include");
   });
