@@ -4702,7 +4702,7 @@ async function reassignFollowupTask(
         AND target_team.is_active = 1
         AND ${followupTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
       LIMIT 1
-    `).bind(requestedTeamId, context.activeBranch.branchId, now, now, now, now, now, now)
+    `).bind(requestedTeamId, context.activeBranch.branchId, now, now, now, now)
       .first<{ id: string }>();
     if (!targetTeam) {
       return json(409, { ok: false, error: { code: "FOLLOWUP_TEAM_NO_ELIGIBLE_LEADER" } }, requestId, origin);
