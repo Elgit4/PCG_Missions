@@ -2730,6 +2730,69 @@ async function assignContact(
   }, requestId, origin);
 }
 
+async function listContactAssignmentHistory(
+  request: Request,
+  env: Env,
+  contactId: string,
+  requestId: string,
+  origin?: string,
+): Promise<Response> {
+  const resource = await contactResourceContext(request, env, contactId);
+  if (!resource.ok) return resource.response;
+  const access = await authorizeRequestCapability(request, env, "contacts.read", {
+    type: "contact", recordId: contactId, teamId: resource.teamId,
+  });
+  if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+
+  const now = new Date().toISOString();
+  const predicate = contactScopePredicate(
+    access.decision.scopeMode as ContactScopeMode,
+    "c",
+    access.staff.userId,
+    access.activeBranch.branchId,
+    now,
+    true,
+  );
+  const rows = await env.DB.prepare(`
+    SELECT audit.id, audit.assignment_id, audit.action, audit.reason, audit.created_at,
+           actor.full_name AS actor_name,
+           CASE WHEN assignment.team_id IS NOT NULL THEN 'team' ELSE 'staff' END AS assignee_type,
+           assigned_staff.full_name AS assignee_name,
+           assigned_team.name AS team_name
+    FROM contact_assignment_audit audit
+    JOIN contact_assignment assignment
+      ON assignment.id = audit.assignment_id
+      AND assignment.contact_id = audit.contact_id
+      AND assignment.branch_id = audit.branch_id
+    JOIN contact c ON c.id = audit.contact_id AND c.branch_id = audit.branch_id
+    LEFT JOIN staff_profile actor ON actor.auth_user_id = audit.actor_user_id
+    LEFT JOIN staff_profile assigned_staff ON assigned_staff.auth_user_id = assignment.assignee_user_id
+    LEFT JOIN team assigned_team ON assigned_team.id = assignment.team_id
+      AND assigned_team.branch_id = assignment.branch_id
+    WHERE audit.contact_id = ? AND audit.branch_id = ?
+      AND c.contact_status <> 'merged'
+      AND (${predicate.sql})
+    ORDER BY audit.created_at DESC, audit.id DESC
+    LIMIT 100
+  `).bind(
+    contactId,
+    access.activeBranch.branchId,
+    ...predicate.values,
+  ).all<{
+    id: string;
+    assignment_id: string;
+    action: "assigned" | "ended" | "ended_early";
+    reason: string;
+    created_at: string;
+    actor_name: string | null;
+    assignee_type: "staff" | "team";
+    assignee_name: string | null;
+    team_name: string | null;
+  }>();
+  return json(200, { ok: true, data: rows.results ?? [] }, requestId, origin);
+}
+
+
 async function listContactInteractions(
   request: Request,
   env: Env,
@@ -2755,9 +2818,11 @@ async function listContactInteractions(
   );
   const rows = await env.DB.prepare(`
     SELECT i.id, i.interaction_type, i.occurred_at, i.outcome_code,
-           i.summary, i.next_action_at, i.created_at
+           i.summary, i.next_action_at, i.created_at,
+           actor.full_name AS actor_name
     FROM contact_interaction i
     JOIN contact c ON c.id = i.contact_id AND c.branch_id = i.branch_id
+    JOIN staff_profile actor ON actor.auth_user_id = i.actor_user_id
     WHERE i.contact_id = ? AND i.branch_id = ?
       AND c.contact_status <> 'merged'
       AND (${predicate.sql})
@@ -2775,6 +2840,7 @@ async function listContactInteractions(
     summary: string | null;
     next_action_at: string | null;
     created_at: string;
+    actor_name: string;
   }>();
 
   return json(200, { ok: true, data: rows.results ?? [] }, requestId, origin);
@@ -2840,14 +2906,16 @@ async function createContactInteraction(
     return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND_OR_NOT_ACCESSIBLE" } }, requestId, origin);
   }
   const created = await env.DB.prepare(`
-    SELECT id, interaction_type, occurred_at, outcome_code, summary, next_action_at, created_at
-    FROM contact_interaction
-    WHERE id = ? AND contact_id = ? AND branch_id = ?
+    SELECT i.id, i.interaction_type, i.occurred_at, i.outcome_code,
+           i.summary, i.next_action_at, i.created_at, actor.full_name AS actor_name
+    FROM contact_interaction i
+    JOIN staff_profile actor ON actor.auth_user_id = i.actor_user_id
+    WHERE i.id = ? AND i.contact_id = ? AND i.branch_id = ?
     LIMIT 1
   `).bind(interactionId, contactId, access.activeBranch.branchId).first<{
     id: string; interaction_type: "call" | "visit" | "message" | "meeting" | "other";
     occurred_at: string; outcome_code: string | null; summary: string | null;
-    next_action_at: string | null; created_at: string;
+    next_action_at: string | null; created_at: string; actor_name: string;
   }>();
   if (!created) return json(500, { ok: false, error: { code: "CONTACT_INTERACTION_READBACK_FAILED" } }, requestId, origin);
   return json(201, { ok: true, data: created }, requestId, origin);
@@ -2916,7 +2984,9 @@ async function listContactNotes(
     id: string; author_user_id: string; author_name: string; body: string;
     visibility: string; team_id: string | null; created_at: string; updated_at: string;
   }>();
-  const notes = (rows.results ?? []).map(({ id, body, created_at, updated_at }) => ({ id, body, created_at, updated_at }));
+  const notes = (rows.results ?? []).map(({ id, body, author_name, created_at, updated_at }) => ({
+    id, body, author_name, created_at, updated_at,
+  }));
   return json(200, { ok: true, data: notes }, requestId, origin);
 }
 
@@ -2976,7 +3046,17 @@ async function createContactNote(
   if (!result.success || (result.meta?.changes ?? 0) !== 1) {
     return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND" } }, requestId, origin);
   }
-  return json(201, { ok: true, data: { id: noteId, body: noteBody, created_at: now, updated_at: now } }, requestId, origin);
+  const created = await env.DB.prepare(`
+    SELECT n.id, n.body, n.created_at, n.updated_at, author.full_name AS author_name
+    FROM contact_note n
+    JOIN staff_profile author ON author.auth_user_id = n.author_user_id
+    WHERE n.id = ? AND n.contact_id = ? AND n.branch_id = ?
+    LIMIT 1
+  `).bind(noteId, contactId, access.activeBranch.branchId).first<{
+    id: string; body: string; created_at: string; updated_at: string; author_name: string;
+  }>();
+  if (!created) return json(500, { ok: false, error: { code: "CONTACT_NOTE_READBACK_FAILED" } }, requestId, origin);
+  return json(201, { ok: true, data: created }, requestId, origin);
 }
 
 
@@ -6595,6 +6675,14 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
     if (url.pathname === "/api/v1/contacts" && request.method === "POST") {
       return createContact(request, env, requestId, origin);
     }
+    const contactAssignmentHistoryMatch = url.pathname.match(/^\/api\/v1\/contacts\/([^/]+)\/assignment-history$/);
+    if (contactAssignmentHistoryMatch && request.method === "GET") {
+      let contactId: string;
+      try { contactId = decodeURIComponent(contactAssignmentHistoryMatch[1]); }
+      catch { return json(400, { ok: false, error: { code: "INVALID_CONTACT_ID" } }, requestId, origin); }
+      return listContactAssignmentHistory(request, env, contactId, requestId, origin);
+    }
+
     const contactNotesMatch = url.pathname.match(/^\/api\/v1\/contacts\/([^/]+)\/notes$/);
     if (contactNotesMatch) {
       let contactId: string;

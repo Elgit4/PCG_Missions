@@ -912,6 +912,18 @@ if (adminTeamAssign.status !== 201 || adminTeamAssign.payload?.data?.team_id !==
   console.log("CONTACT_ASSIGNMENT_FAILURE_STATE", JSON.stringify(assignmentFailureState[0] ?? {}));
   throw new Error("Admin/Pastor could not assign the contact to a branch team: " + adminTeamAssign.status + " " + JSON.stringify(adminTeamAssign.payload));
 }
+const assignmentHistory = await api(adminCookie, `/api/v1/contacts/${contactId}/assignment-history`);
+const adminAssignmentHistoryEntry = assignmentHistory.payload?.data?.find(
+  (entry) => entry.assignment_id === adminTeamAssign.payload?.data?.assignment_id,
+);
+if (assignmentHistory.status !== 200 ||
+    adminAssignmentHistoryEntry?.action !== "assigned" ||
+    !adminAssignmentHistoryEntry.actor_name ||
+    adminAssignmentHistoryEntry.assignee_type !== "team" ||
+    !adminAssignmentHistoryEntry.team_name ||
+    adminAssignmentHistoryEntry.reason !== "Admin routes the captured visitor to the responsible ministry team.") {
+  throw new Error("Contact assignment history did not return the correct actor, team, action and reason.");
+}
 await new Promise((resolve) => setTimeout(resolve, 1250));
 const teamLeaderContacts = await api(teamLeaderCookie, "/api/v1/contacts?limit=50&offset=0");
 if (teamLeaderContacts.status !== 200 || !teamLeaderContacts.payload?.data?.some((contact) => contact.id === contactId)) {
@@ -970,6 +982,14 @@ if (fieldWorkerTasksAfterHandoff.status !== 200 ||
     fieldWorkerTasksAfterHandoff.payload?.data?.some((task) => task.id === followupTaskId)) {
   throw new Error("Previous Field Worker retained follow-up task access after contact responsibility was transferred.");
 }
+const prayerAssignmentHistory = await api(
+  prayerIntercessorCookie,
+  `/api/v1/contacts/${contactId}/assignment-history`,
+);
+if (prayerAssignmentHistory.status !== 403) {
+  throw new Error("Prayer Intercessor unexpectedly received visitor assignment history.");
+}
+// Confirm the new contact owner receives the transferred open task in their own scope.
 const volunteerTasksAfterContactHandoff = await api(followupVolunteerCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=all");
 const transferredReminderTask = (await d1(
   "SELECT assignee_user_id, team_id, status FROM followup_task WHERE id=? AND branch_id=?",

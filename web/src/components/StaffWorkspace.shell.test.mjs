@@ -117,6 +117,24 @@ it('shows the Arkesel sandbox workspace only when the branch capability is prese
   expect(workspace).toContain('SmsSandboxWorkspace');
 });
 
+describe('contact history attribution and assignment provenance', () => {
+  it('loads and presents the contact assignment audit trail', () => {
+    expect(contactDetail).toContain('api.listContactAssignmentHistory(branchId, initialContact.id)');
+    expect(contactDetail).toContain('RESPONSIBILITY HISTORY');
+    expect(contactDetail).toContain('entry.actor_name');
+    expect(contactDetail).toContain('entry.assignee_name');
+    expect(contactDetail).toContain('entry.team_name');
+    expect(contactDetail).toContain('entry.reason');
+    expect(contactDetail).toContain('entry.action === "ended_early" ? "Handoff ended early for "');
+  });
+
+  it('identifies who recorded ordinary contact notes and interactions', () => {
+    expect(contactDetail).toContain('note.author_name');
+    expect(contactDetail).toContain('interaction.actor_name');
+    expect(contactDetail).toContain('Recorded by');
+  });
+});
+
 describe('contact responsibility and follow-up workload presentation', () => {
   it('shows the current contact responsibility supplied by the scoped Worker projection', () => {
     expect(contactDetail).toContain('Current responsibility');
