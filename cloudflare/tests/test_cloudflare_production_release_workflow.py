@@ -272,5 +272,14 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("workflow_dispatch:", workflow)
         self.assertNotIn("  push:", workflow)
 
+
+    def test_preview_runtime_smoke_tracks_schema_55_on_worker_and_pages(self):
+        workflow = self.preview_runtime_smoke
+        self.assertEqual(workflow.count("p.schema_version!==55"), 2)
+        self.assertIn("schema 55 health", workflow)
+        self.assertNotIn("schema_version!==54", workflow)
+        self.assertNotIn("schema 54 health", workflow)
+
+
 if __name__ == "__main__":
     unittest.main()
