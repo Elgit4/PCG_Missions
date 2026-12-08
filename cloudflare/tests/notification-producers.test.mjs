@@ -87,4 +87,11 @@ test("team-owned follow-up tasks notify only eligible active leaders on create, 
   assert.match(worker, /followupTeamAssignmentNotificationStatement\(env, \{/);
   assert.match(worker, /contactHandoffTeamFollowupNotificationStatement\(env, \{/);
   assert.match(worker, /CONTACT_HANDOFF_TARGET_CANNOT_RECEIVE_OPEN_FOLLOWUP_WORK/);
+
+  const reassignmentStart = worker.indexOf("async function reassignFollowupTask");
+  const reassignmentEnd = worker.indexOf("async function listStaffAudit", reassignmentStart);
+  assert.ok(reassignmentStart >= 0 && reassignmentEnd > reassignmentStart);
+  const reassignment = worker.slice(reassignmentStart, reassignmentEnd);
+  assert.match(reassignment, /teamNotificationStatementIndex = statements\.length/);
+  assert.match(reassignment, /teamNotificationStatementIndex !== null && batchSummary\.notificationChanges < 1/);
 });
