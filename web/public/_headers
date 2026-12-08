@@ -19,3 +19,7 @@
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+# Versioned decorative SVGs are immutable and can be reused without revalidation.
+/patterns/*
+  Cache-Control: public, max-age=31536000, immutable
