@@ -452,6 +452,12 @@ export interface FollowUpTask {
   due_at: string | null;
   task_note: string | null;
   status: "open" | "in_progress" | "completed" | "cancelled";
+  first_name?: string | null;
+  last_name?: string | null;
+  preferred_name?: string | null;
+  assignee_name?: string | null;
+  team_name?: string | null;
+  completed_at?: string | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -860,7 +866,7 @@ export class CmiApiClient {
     );
   }
 
-  listFollowUpTasks(branchId: string, options: { limit?: number; offset?: number; status?: FollowUpTask["status"] } = {}) {
+  listFollowUpTasks(branchId: string, options: { limit?: number; offset?: number; status?: "all" | FollowUpTask["status"] } = {}) {
     return this.request<FollowUpTask[]>("staff-operations", "/followup/tasks", {
       branchId,
       query: { limit: options.limit ?? 25, offset: options.offset ?? 0, status: options.status },

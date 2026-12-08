@@ -355,7 +355,8 @@ const staffAccountEmail = "pcg-account-create-" + runId + "@example.test";
 const staffAccountReason = "Authenticated acceptance verifies valid staff account provisioning.";
 const staffAccountCreate = await api(adminCookie, "/api/v1/staff/accounts", "POST", {
   branch_id: branchId,
-  full_name: "PCG QA Provisioned Worker",  email: staffAccountEmail,
+  full_name: "PCG QA Provisioned Worker",
+  email: staffAccountEmail,
   role_code: "field_worker",
   reason: staffAccountReason,
 });
@@ -654,7 +655,8 @@ if (elevationState?.status !== "applied" ||
 
 const secondAdminAssignment = (await d1(
   "SELECT a.id FROM staff_role_assignment a JOIN role r ON r.id=a.role_id WHERE a.staff_profile_id=? AND a.branch_id=? AND r.code='admin_pastor' AND a.revoked_at IS NULL",
-  [secondAdmin.profileId, branchId],))[0];
+  [secondAdmin.profileId, branchId],
+))[0];
 if (!secondAdminAssignment?.id) throw new Error("Second synthetic Admin/Pastor assignment was not found for revocation acceptance.");
 const adminRevocationRequest = await api(adminCookie, "/api/v1/staff/role-revocations", "POST", {
   assignment_id: secondAdminAssignment.id,
@@ -965,7 +967,8 @@ if (crossTeamContactAssign.status !== 403 || crossTeamContactAssign.payload?.err
 const teamLeaderStaffAssign = await api(teamLeaderCookie, `/api/v1/contacts/${contactId}/assign`, "POST", {
   assignee_profile_id: followupVolunteer.profileId,
   reason: "Team Leader hands this visitor to the assigned Follow-up Volunteer.",
-});if (teamLeaderStaffAssign.status !== 201) {
+});
+if (teamLeaderStaffAssign.status !== 201) {
   throw new Error("Team Leader could not hand off a contact to an active member of their team: " + teamLeaderStaffAssign.status + " " + JSON.stringify(teamLeaderStaffAssign.payload));
 }
 await new Promise((resolve) => setTimeout(resolve, 1250));
@@ -977,10 +980,12 @@ const fieldWorkerAfterHandoff = await api(workerCookie, "/api/v1/contacts?limit=
 if (fieldWorkerAfterHandoff.status !== 200 || fieldWorkerAfterHandoff.payload?.data?.some((contact) => contact.id === contactId)) {
   throw new Error("Previous Field Worker retained contact access after responsibility was transferred.");
 }
+// The contact handoff base transfers open tasks to the new contact owner.
+ // Keep this regression check strict: the former owner must no longer see the task.
 const fieldWorkerTasksAfterHandoff = await api(workerCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=all");
 if (fieldWorkerTasksAfterHandoff.status !== 200 ||
     fieldWorkerTasksAfterHandoff.payload?.data?.some((task) => task.id === followupTaskId)) {
-  throw new Error("Previous Field Worker retained follow-up task access after contact responsibility was transferred.");
+  throw new Error("The previous contact owner must lose follow-up task visibility after the contact handoff.");
 }
 const prayerAssignmentHistory = await api(
   prayerIntercessorCookie,
@@ -1296,7 +1301,8 @@ if (crossRolePrayerRead.status !== 403) {
   throw new Error("Field Worker unexpectedly read an assigned prayer narrative.");
 }
 const prayerAssignmentState = (await d1(
-  "SELECT intercessor_user_id,revoked_at FROM prayer_assignment WHERE id=?",  [prayerShare.payload.assignment_id],
+  "SELECT intercessor_user_id,revoked_at FROM prayer_assignment WHERE id=?",
+  [prayerShare.payload.assignment_id],
 ))[0];
 const prayerAuditCount = (await d1(
   "SELECT COUNT(*) AS count FROM prayer_access_audit WHERE prayer_request_id=? AND actor_user_id=?",
@@ -1356,23 +1362,9 @@ const scheduledReminderDb = {
     return results;
   },
 };
-// Earlier handoff coverage transfers this contact to another worker. Restore the
-// contact-level assignment to the reminder task's assignee before asserting that
-// the scheduler emits a reminder; task assignment alone must not bypass contact
-// responsibility.
-const reminderContactOwner = await api(
-  adminCookie,
-  "/api/v1/contacts/" + contactId + "/assign",
-  "POST",
-  {
-    assignee_profile_id: worker.profileId,
-    reason: "Restore explicit contact responsibility to the scheduled reminder assignee.",
-  },
-);
-if (reminderContactOwner.status !== 201) {
-  throw new Error("Could not restore contact assignment to the scheduled reminder assignee: " + reminderContactOwner.status + " " + JSON.stringify(reminderContactOwner.payload));
-}
-await new Promise((resolve) => setTimeout(resolve, 2000));
+// The previous contact handoff moved the active task to the Follow-up Volunteer.
+// The scheduler must follow the transferred task and current contact owner.
+await new Promise((resolve) => setTimeout(resolve, 1250));
 const scheduledReminderFirstRun = await processDueFollowupReminders(
   { DB: scheduledReminderDb },
   Date.now(),
@@ -1389,22 +1381,10 @@ if (scheduledReminderReplay.due_tasks_found !== 0 ||
     scheduledReminderReplay.notifications_created !== 0) {
   throw new Error("Repeated scheduled invocation created or selected a duplicate reminder: " + JSON.stringify(scheduledReminderReplay));
 }
-const reminderContactReassignmentToWorker = await api(
-  adminCookie,
-  "/api/v1/contacts/" + contactId + "/assign",
-  "POST",
-  {
-    assignee_profile_id: worker.profileId,
-    reason: "Explicitly return contact responsibility to the worker for reminder rescheduling.",
-  },
-);
-if (reminderContactReassignmentToWorker.status !== 201) {
-  throw new Error("Admin/Pastor could not explicitly return the contact to the worker before task rescheduling.");
-}
-await new Promise((resolve) => setTimeout(resolve, 1100));
+
 const rescheduledReminderDueAt = new Date(Date.now() - 30_000).toISOString();
 const reminderReschedule = await api(
-  workerCookie,
+  followupVolunteerCookie,
   "/api/v1/followup/tasks/" + scheduledReminderTaskId,
   "PATCH",
   { due_at: rescheduledReminderDueAt },
@@ -1421,27 +1401,105 @@ if (scheduledReminderAfterReschedule.due_tasks_found !== 1 ||
     scheduledReminderAfterReschedule.notifications_created !== 1) {
   throw new Error("Rescheduling a due task did not produce one new idempotent reminder: " + JSON.stringify(scheduledReminderAfterReschedule));
 }
-const reminderContactAssignment = await api(
+
+const reminderContactHandoff = await api(
   adminCookie,
   "/api/v1/contacts/" + contactId + "/assign",
   "POST",
   {
-    assignee_profile_id: followupVolunteer.profileId,
-    reason: "Explicitly transfer visitor follow-up responsibility to the volunteer.",
+    assignee_profile_id: worker.profileId,
+    reason: "Synthetic acceptance transfers contact ownership back to the Field Worker.",
   },
 );
-if (reminderContactAssignment.status !== 201) {
-  throw new Error("Admin/Pastor could not explicitly assign the contact to the follow-up volunteer.");
+if (reminderContactHandoff.status !== 201) {
+  throw new Error("Admin/Pastor could not transfer contact ownership for reminder acceptance: " + reminderContactHandoff.status + " " + JSON.stringify(reminderContactHandoff.payload));
 }
-await new Promise((resolve) => setTimeout(resolve, 1100));
+await new Promise((resolve) => setTimeout(resolve, 1250));
+const workerTasksAfterContactHandoff = await api(workerCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=all");
+if (workerTasksAfterContactHandoff.status !== 200 ||
+    !workerTasksAfterContactHandoff.payload?.data?.some((task) => task.id === scheduledReminderTaskId)) {
+  throw new Error("Field Worker did not receive the active follow-up task after contact ownership handoff.");
+}
+const volunteerTasksAfterReminderOwnerHandoff = await api(followupVolunteerCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=all");
+if (volunteerTasksAfterReminderOwnerHandoff.status !== 200 ||
+    volunteerTasksAfterReminderOwnerHandoff.payload?.data?.some((task) => task.id === scheduledReminderTaskId)) {
+  throw new Error("Previous Follow-up Volunteer retained task access after contact ownership handoff.");
+}
 const scheduledReminderAfterReassignment = await processDueFollowupReminders(
   { DB: scheduledReminderDb },
   Date.now(),
 );
 if (scheduledReminderAfterReassignment.due_tasks_found !== 1 ||
     scheduledReminderAfterReassignment.notifications_created !== 1) {
-  throw new Error("Transferred due task did not create exactly one reminder for its current assignee: " + JSON.stringify(scheduledReminderAfterReassignment));
+  throw new Error("Reassigning a due task did not create one reminder for the new assignee: " + JSON.stringify(scheduledReminderAfterReassignment));
 }
+
+const teamReminderContactCapture = await api(workerCookie, "/api/v1/contacts", "POST", {
+  first_name: "Team Reminder",
+  last_name: "Recipient",
+  preferred_name: null,
+  phone_e164: null,
+  email: null,
+  age_range: null,
+  preferred_language: null,
+  source_metadata: { device_type: "automated-team-reminder-test" },
+}, "qa-team-reminder-contact-" + runId);
+if (teamReminderContactCapture.status !== 201 || !teamReminderContactCapture.payload?.data?.id) {
+  throw new Error("Could not create the team-reminder contact fixture.");
+}
+const teamReminderContactId = teamReminderContactCapture.payload.data.id;
+const teamReminderContactAssignment = await api(
+  adminCookie,
+  "/api/v1/contacts/" + teamReminderContactId + "/assign",
+  "POST",
+  {
+    team_id: teamId,
+    reason: "Assign synthetic reminder contact to the QA follow-up team.",
+  },
+);
+if (teamReminderContactAssignment.status !== 201) {
+  throw new Error("Could not assign team-reminder contact to the QA follow-up team: " + teamReminderContactAssignment.status);
+}
+await new Promise((resolve) => setTimeout(resolve, 1100));
+const teamReminderTaskCreate = await api(teamLeaderCookie, "/api/v1/followup/tasks", "POST", {
+  contact_id: teamReminderContactId,
+  team_id: teamId,
+  priority: 2,
+  due_at: new Date(Date.now() - 10_000).toISOString(),
+  task_note: "Synthetic team-assigned due-reminder acceptance task",
+}, "qa-team-due-reminder-" + runId);
+if (teamReminderTaskCreate.status !== 201 || !teamReminderTaskCreate.payload?.data?.id) {
+  throw new Error("Team Leader could not create the team-assigned reminder task: " + teamReminderTaskCreate.status + " " + JSON.stringify(teamReminderTaskCreate.payload));
+}
+const teamReminderTaskId = teamReminderTaskCreate.payload.data.id;
+const scheduledTeamReminder = await processDueFollowupReminders(
+  { DB: scheduledReminderDb },
+  Date.now(),
+);
+if (scheduledTeamReminder.due_tasks_found !== 1 ||
+    scheduledTeamReminder.notifications_created !== 1) {
+  throw new Error("Team-assigned due reminder was not delivered only to its authorised team leader: " + JSON.stringify(scheduledTeamReminder));
+}
+const teamReminderRows = await d1(
+  "SELECT branch_id,recipient_user_id,category,target_type,target_id,idempotency_key FROM staff_notification WHERE target_type='followup_task' AND target_id=? AND category='system'",
+  [teamReminderTaskId],
+);
+if (teamReminderRows.length !== 1 ||
+    teamReminderRows[0].recipient_user_id !== teamLeader.userId ||
+    teamReminderRows[0].branch_id !== branchId) {
+  throw new Error("Team reminder recipient set included anyone other than the active authorised team leader: " + JSON.stringify(teamReminderRows));
+}
+const teamLeaderTaskList = await api(teamLeaderCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=open");
+if (teamLeaderTaskList.status !== 200 ||
+    !teamLeaderTaskList.payload?.data?.some((task) => task.id === teamReminderTaskId)) {
+  throw new Error("Team reminder recipient could not open the team-assigned task.");
+}
+const volunteerTaskList = await api(followupVolunteerCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=open");
+if (volunteerTaskList.status !== 200 ||
+    volunteerTaskList.payload?.data?.some((task) => task.id === teamReminderTaskId)) {
+  throw new Error("Team-assigned reminder targeted a team member who cannot read that task.");
+}
+console.log("TEAM_ASSIGNED_FOLLOWUP_REMINDER_RECIPIENT_SCOPE_PASSED");
 
 const reminderControlContactCapture = await api(workerCookie, "/api/v1/contacts", "POST", {
   first_name: "Reminder",
@@ -1475,6 +1533,17 @@ if (revokedReminderContactAssignment.status !== 201) {
   throw new Error("Could not assign reminder fixture to the soon-to-be-revoked staff member.");
 }
 await new Promise((resolve) => setTimeout(resolve, 1100));
+const revokedAssigneeTaskCreate = await api(adminCookie, "/api/v1/followup/tasks", "POST", {
+  contact_id: reminderControlContactId,
+  assignee_profile_id: revokedReminderUser.profileId,
+  priority: 2,
+  due_at: new Date(Date.now() - 10_000).toISOString(),
+  task_note: "Synthetic revoked-assignee reminder exclusion fixture",
+}, "qa-revoked-reminder-" + runId);
+if (revokedAssigneeTaskCreate.status !== 201 || !revokedAssigneeTaskCreate.payload?.data?.id) {
+  throw new Error("Could not create the revoked-assignee follow-up fixture before role revocation: " + revokedAssigneeTaskCreate.status + " " + JSON.stringify(revokedAssigneeTaskCreate.payload));
+}
+const revokedAssigneeTaskId = revokedAssigneeTaskCreate.payload.data.id;
 const revokedReminderRoleResult = await api(
   adminCookie,
   "/api/v1/staff/roles/" + revokedReminderRoleId,
@@ -1484,33 +1553,7 @@ const revokedReminderRoleResult = await api(
 if (revokedReminderRoleResult.status !== 200) {
   throw new Error("Could not revoke the reminder fixture role before scheduled processing.");
 }
-const reminderControlAssignment = await api(adminCookie, "/api/v1/contacts/" + reminderControlContactId + "/assign", "POST", {
-  assignee_profile_id: worker.profileId,
-  reason: "Explicit supervisor assignment for reminder acceptance fixtures.",
-});
-if (reminderControlAssignment.status !== 201) {
-  throw new Error("Could not assign the reminder-control contact to the worker.");
-}
-await new Promise((resolve) => setTimeout(resolve, 1100));
 
-const revokedAssigneeTaskCreate = await api(adminCookie, "/api/v1/followup/tasks", "POST", {
-  contact_id: reminderControlContactId,
-  assignee_user_id: worker.userId,
-  priority: 2,
-  due_at: new Date(Date.now() - 10_000).toISOString(),
-  task_note: "Synthetic revoked-assignee reminder exclusion fixture",
-}, "qa-revoked-reminder-" + runId);
-if (revokedAssigneeTaskCreate.status !== 201 || !revokedAssigneeTaskCreate.payload?.data?.id) {
-  throw new Error("Could not create the revoked-assignee follow-up fixture: " + revokedAssigneeTaskCreate.status + " " + JSON.stringify(revokedAssigneeTaskCreate.payload));
-}
-const revokedAssigneeTaskId = revokedAssigneeTaskCreate.payload.data.id;
-// Seed the otherwise-invalid historical assignment directly in disposable D1.
-// This deliberately bypasses the API's assignment guard so the scheduler's
-// own active-role exclusion is tested independently.
-await d1(
-  "UPDATE followup_task SET assignee_user_id=? WHERE id=? AND branch_id=?",
-  [revokedReminderUser.userId, revokedAssigneeTaskId, branchId],
-);
 const scheduledReminderForRevokedAssignee = await processDueFollowupReminders(
   { DB: scheduledReminderDb },
   Date.now(),
@@ -1534,25 +1577,21 @@ if (inactiveReminderContactAssignment.status !== 201) {
   throw new Error("Could not assign reminder fixture to the soon-to-be-inactive staff member.");
 }
 await new Promise((resolve) => setTimeout(resolve, 1100));
-const inactiveReminderAt = new Date().toISOString();
-await d1(
-  "UPDATE staff_profile SET account_status='inactive',deactivated_at=?,account_status_changed_by=?,account_status_changed_branch_id=?,account_status_reason=?,updated_at=? WHERE id=?",
-  [inactiveReminderAt, admin.profileId, branchId, "Synthetic acceptance deactivates this account to verify reminder suppression.", inactiveReminderAt, inactiveReminderUser.profileId],
-);
 const inactiveAssigneeTaskCreate = await api(adminCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: reminderControlContactId,
-  assignee_user_id: worker.userId,
+  assignee_profile_id: inactiveReminderUser.profileId,
   priority: 2,
   due_at: new Date(Date.now() - 10_000).toISOString(),
   task_note: "Synthetic inactive-assignee reminder exclusion fixture",
 }, "qa-inactive-reminder-" + runId);
 if (inactiveAssigneeTaskCreate.status !== 201 || !inactiveAssigneeTaskCreate.payload?.data?.id) {
-  throw new Error("Could not create the inactive-assignee follow-up fixture: " + inactiveAssigneeTaskCreate.status + " " + JSON.stringify(inactiveAssigneeTaskCreate.payload));
+  throw new Error("Could not create the inactive-assignee follow-up fixture before deactivation: " + inactiveAssigneeTaskCreate.status + " " + JSON.stringify(inactiveAssigneeTaskCreate.payload));
 }
 const inactiveAssigneeTaskId = inactiveAssigneeTaskCreate.payload.data.id;
+const inactiveReminderAt = new Date().toISOString();
 await d1(
-  "UPDATE followup_task SET assignee_user_id=? WHERE id=? AND branch_id=?",
-  [inactiveReminderUser.userId, inactiveAssigneeTaskId, branchId],
+  "UPDATE staff_profile SET account_status='inactive',deactivated_at=?,account_status_changed_by=?,account_status_changed_branch_id=?,account_status_reason=?,updated_at=? WHERE id=?",
+  [inactiveReminderAt, admin.profileId, branchId, "Synthetic acceptance deactivates this account to verify reminder suppression.", inactiveReminderAt, inactiveReminderUser.profileId],
 );
 const scheduledReminderForInactiveAssignee = await processDueFollowupReminders(
   { DB: scheduledReminderDb },
@@ -1572,10 +1611,30 @@ const scheduledReminderRows = await d1(
   "SELECT id,branch_id,recipient_user_id,category,target_type,target_id,idempotency_key FROM staff_notification WHERE target_type='followup_task' AND target_id=? AND category='system' ORDER BY created_at,id",
   [scheduledReminderTaskId],
 );
+const teamLeaderReminderInbox = await api(teamLeaderCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50");
+const teamLeaderTeamReminderNotification = (teamLeaderReminderInbox.payload?.data?.notifications ?? []).find((notice) =>
+  notice.target_id === teamReminderTaskId && notice.category === "system");
+const volunteerTeamReminderInbox = await api(followupVolunteerCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50");
+const volunteerTeamReminderNotification = (volunteerTeamReminderInbox.payload?.data?.notifications ?? []).find((notice) =>
+  notice.target_id === teamReminderTaskId && notice.category === "system");
 const workerReminderRows = scheduledReminderRows.filter((row) => row.recipient_user_id === worker.userId);
 const volunteerReminderRows = scheduledReminderRows.filter((row) => row.recipient_user_id === followupVolunteer.userId);
-if (scheduledReminderRows.length !== 3 || workerReminderRows.length !== 2 ||
-    volunteerReminderRows.length !== 1 ||
+const scheduledReminderDebug = {
+  firstRun: scheduledReminderFirstRun,
+  replay: scheduledReminderReplay,
+  afterReschedule: scheduledReminderAfterReschedule,
+  afterContactHandoff: scheduledReminderAfterReassignment,
+  teamReminder: scheduledTeamReminder,
+  revokedAssignee: scheduledReminderForRevokedAssignee,
+  inactiveAssignee: scheduledReminderForInactiveAssignee,
+  rows: scheduledReminderRows,
+  workerRows: workerReminderRows.length,
+  volunteerRows: volunteerReminderRows.length,
+  task: await d1("SELECT assignee_user_id, team_id, due_at, status FROM followup_task WHERE id=?", [scheduledReminderTaskId]),
+};
+console.log("SCHEDULED_REMINDER_ACCEPTANCE_DIAGNOSTICS", JSON.stringify(scheduledReminderDebug));
+if (scheduledReminderRows.length !== 3 || workerReminderRows.length !== 1 ||
+    volunteerReminderRows.length !== 2 ||
     scheduledReminderRows.some((row) => row.branch_id !== branchId ||
       row.target_type !== "followup_task" || row.category !== "system") ||
     new Set(scheduledReminderRows.map((row) => row.idempotency_key)).size !== 3) {
@@ -1583,7 +1642,8 @@ if (scheduledReminderRows.length !== 3 || workerReminderRows.length !== 2 ||
 }
 console.log("SCHEDULED_FOLLOWUP_REMINDER_IDEMPOTENCY_RESCHEDULE_AND_REASSIGNMENT_PASSED");
 
-const inbox = await api(workerCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50");if (inbox.status !== 200) throw new Error("Worker notification inbox failed: " + inbox.status + " " + JSON.stringify(inbox.payload));
+const inbox = await api(workerCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50");
+if (inbox.status !== 200) throw new Error("Worker notification inbox failed: " + inbox.status + " " + JSON.stringify(inbox.payload));
 const workerNotifications = inbox.payload?.data?.notifications ?? [];
 const followupNotification = workerNotifications.find((notice) => notice.target_id === followupTaskId);
 if (!followupNotification) throw new Error("Follow-up assignment notification was not present in the assigned worker inbox");
@@ -1882,7 +1942,8 @@ const memberRevoke = await api(
   "/api/v1/teams/" + managedTeamId + "/members/" + managedMembershipId + "/revoke?branch_id=" + branchId,
   "POST",
 );
-if (memberRevoke.status !== 200) throw new Error("Team membership revocation failed.");const membershipAudit = await d1(
+if (memberRevoke.status !== 200) throw new Error("Team membership revocation failed.");
+const membershipAudit = await d1(
   "SELECT action FROM team_management_audit WHERE target_id=? ORDER BY created_at",
   [managedMembershipId],
 );
@@ -1990,14 +2051,21 @@ const checks = {
     scheduledReminderReplay.notifications_created === 0 &&
     scheduledReminderAfterReschedule.notifications_created === 1 &&
     scheduledReminderAfterReassignment.notifications_created === 1 &&
+    scheduledTeamReminder.notifications_created === 1 &&
+    teamReminderRows.length === 1 &&
+    teamReminderRows[0].recipient_user_id === teamLeader.userId &&
+    Boolean(teamLeaderTeamReminderNotification) &&
+    !volunteerTeamReminderNotification &&
     scheduledReminderForRevokedAssignee.notifications_created === 0 &&
     Number(revokedAssigneeReminderCount) === 0 &&
     scheduledReminderForInactiveAssignee.notifications_created === 0 &&
     Number(inactiveAssigneeReminderCount) === 0 &&
     scheduledReminderRows.length === 3 &&
-    workerReminderRows.length === 2 && volunteerReminderRows.length === 1,
+    workerReminderRows.length === 1 && volunteerReminderRows.length === 2,
   scheduledReminderRecipientScoped: Boolean(scheduledReminderNotification) &&
     Boolean(reassignedReminderNotification) &&
+    Boolean(teamLeaderTeamReminderNotification) &&
+    !volunteerTeamReminderNotification &&
     !(adminInbox.payload?.data?.notifications ?? []).some((notice) =>
       notice.id === scheduledReminderNotification.id || notice.id === reassignedReminderNotification.id),
   notificationInboxRecipientScoped: workerNotifications.some((notice) => notice.id === followupNotification.id) &&

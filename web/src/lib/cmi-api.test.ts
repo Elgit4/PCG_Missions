@@ -90,14 +90,15 @@ describe("Cloudflare Worker API client", () => {
     const fetcher = vi.fn(async () => response([]));
     const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
 
-    await api.listFollowUpTasks("branch-1", { limit: 50, offset: 0 });
+    await api.listFollowUpTasks("branch-1", { limit: 50, offset: 0, status: "all" });
 
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     const parsed = new URL(url);
     expect(parsed.pathname).toBe("/api/v1/followup/tasks");
     expect(parsed.searchParams.get("limit")).toBe("50");
     expect(parsed.searchParams.get("offset")).toBe("0");
-    expect([...parsed.searchParams.keys()]).toEqual(["limit", "offset"]);
+    expect(parsed.searchParams.get("status")).toBe("all");
+    expect([...parsed.searchParams.keys()]).toEqual(["limit", "offset", "status"]);
     expect(new Headers(init.headers).get("X-Branch-Id")).toBe("branch-1");
     expect(init.credentials).toBe("include");
   });

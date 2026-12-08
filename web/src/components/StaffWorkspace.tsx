@@ -46,6 +46,15 @@ function formatDate(value: string | null, timeZone: string): string {
 function statusLabel(status: string): string {
   return status.replaceAll("_", " ").replace(/\b\w/g, (character) => character.toUpperCase());
 }
+function priorityLabel(priority: number): string {
+  return ({
+    1: "Urgent",
+    2: "Normal",
+    3: "Low",
+    4: "Very low",
+    5: "Minimal",
+  } as Record<number, string>)[priority] ?? "Unspecified";
+}
 
 function FeedbackMark({ success = false }: { success?: boolean }) {
   return (
@@ -462,7 +471,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       setRecentContactsTotal(0);
     }
     if (canReadTasks) {
-      requests.push(api.listFollowUpTasks(branchId, { limit: 50, offset: 0 })
+      requests.push(api.listFollowUpTasks(branchId, { limit: 50, offset: 0, status: "all" })
         .then((result) => {
           if (current) {
             setTasks(result.data);
@@ -572,6 +581,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   }).sort((a, b) => {
     const overdueOrder = Number(isOverdue(b)) - Number(isOverdue(a));
     if (overdueOrder) return overdueOrder;
+    const priorityOrder = a.priority - b.priority;
+    if (priorityOrder) return priorityOrder;
     return (a.due_at ? new Date(a.due_at).getTime() : Number.MAX_SAFE_INTEGER) -
       (b.due_at ? new Date(b.due_at).getTime() : Number.MAX_SAFE_INTEGER);
   });
@@ -585,7 +596,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       const [contactResult, recentContactResult, taskResult, resetResult, staffResult, elevationResult, revocationResult, teamResult, assignmentResult] = await Promise.all([
         canReadContacts ? api.listContacts(branchId, { limit: 50, offset: 0, search: debouncedQuery || undefined }) : Promise.resolve(null),
         canReadContacts ? api.listContacts(branchId, { limit: 5, offset: 0 }) : Promise.resolve(null),
-        canReadTasks ? api.listFollowUpTasks(branchId, { limit: 50, offset: 0 }) : Promise.resolve(null),
+        canReadTasks ? api.listFollowUpTasks(branchId, { limit: 50, offset: 0, status: "all" }) : Promise.resolve(null),
         canManagePasswordResets ? api.listStaffPasswordResetRequests(branchId) : Promise.resolve(null),
         canReadStaffDirectory ? api.listStaffDirectory(branchId, { limit: 50, offset: 0 }) : Promise.resolve(null),
         canApproveStaffRoles ? api.listAdminElevationRequests(branchId) : Promise.resolve(null),
@@ -883,7 +894,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     const requestId = ++paginationVersion.current;
     setLoadingMore(true);
     try {
-      const result = await api.listFollowUpTasks(branchId, { limit: 50, offset: tasks.length });
+      const result = await api.listFollowUpTasks(branchId, { limit: 50, offset: tasks.length, status: "all" });
       if (requestId !== paginationVersion.current) return;
       setTasks((current) => [...current, ...result.data]);
       setTasksHasMore(result.data.length === 50);
@@ -1481,8 +1492,20 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
             </div>
             <div className="cmi-task-list">{filteredTasks.map((task) => {
               const contact = contactById.get(task.contact_id);
+              const taskContactName = task.preferred_name?.trim() ||
+                [task.first_name, task.last_name].filter(Boolean).join(" ") ||
+                (contact ? displayName(contact) : "Contact details restricted");
+              const taskOwner = task.team_name
+                ? "Team · " + task.team_name
+                : task.assignee_name
+                  ? "Assigned to " + task.assignee_name
+                  : task.team_id
+                    ? "Team assignment"
+                    : task.assignee_user_id
+                      ? "Assigned staff member"
+                      : "Assignment unavailable";
               return <article className="cmi-task-row" key={task.id}><div className="cmi-task-symbol"><CalendarClock size={18} /></div>
-                <div className="cmi-task-copy"><strong>{contact ? displayName(contact) : "Contact details restricted"}</strong><p>{task.task_note || "No operational note"}</p><small>{formatDate(task.due_at, branchTimeZone)} · Priority {task.priority}</small></div>
+                <div className="cmi-task-copy"><strong>{taskContactName}</strong><p>{task.task_note || "No operational note"}</p><small>{formatDate(task.due_at, branchTimeZone)} · {priorityLabel(task.priority)} priority · {taskOwner}</small>{task.completed_at && <small>Completed {formatDate(task.completed_at, branchTimeZone)}</small>}</div>
                 <span className={`cmi-task-status status-${isOverdue(task) ? "overdue" : task.status}`}>{isOverdue(task) ? "Overdue" : statusLabel(task.status)}</span>
                 {canUpdateTasks && isTaskAssignedToStaff(task, session.user.id, session.staff.id, teams) && (task.status === "open" || task.status === "in_progress") && <div className="cmi-task-actions">
                   {task.status === "open" && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => void updateTaskStatus(task, "in_progress")} disabled={updatingTaskId !== null}>{updatingTaskId === task.id ? "Saving…" : "Start"}</button>}
