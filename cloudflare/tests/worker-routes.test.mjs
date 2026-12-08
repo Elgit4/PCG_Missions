@@ -357,6 +357,10 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
   const resetRequest = { id: "90000000-0000-4000-8000-000000000002", target_profile_id: COVERED_STAFF_ID, branch_id: BRANCH_ID, status: "pending", expires_at: "2099-01-01T00:00:00.000Z", auth_user_id: "10000000-0000-4000-8000-000000000002", email: "reset-target@example.test" };
   let followupTaskStatus = "open";
   let followupTaskAssigneeUserId = AUTH_USER_ID;
+  let followupTargetEligible = true;
+  let followupTeamTargetEligible = true;
+  let contactTargetEligible = true;
+  let contactTeamTargetEligible = true;
   let eventRow = { id: "40000000-0000-4000-8000-000000000001", branch_id: BRANCH_ID, title: "Missions Conference", starts_at: "2026-12-01T09:00:00.000Z", ends_at: "2026-12-01T17:00:00.000Z", status: "draft", visibility: "private", registration_state: "closed", capacity: 100 };
   let eventStaffAssignment = null;
   let eventTeamAssignment = null;
@@ -373,6 +377,16 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
           if (this.sql.includes("SELECT id,branch_id,title,starts_at,ends_at,status") && this.sql.includes("FROM event")) return eventRow;
           if (this.sql.includes("SELECT id,account_status FROM staff_profile")) return { id: STAFF_PROFILE_ID, account_status: "active" };
           if (this.sql.includes("SELECT sra.id FROM staff_role_assignment")) return { id: "active-role-assignment" };
+          if (this.sql.includes("SELECT target_team.id") &&
+              this.sql.includes("FROM team target_team") &&
+              this.sql.includes("target_read_capability.code = 'contacts.read'")) {
+            return contactTeamTargetEligible ? { id: this.values[0] } : null;
+          }
+          if (this.sql.includes("SELECT target_team.id") &&
+              this.sql.includes("FROM team target_team") &&
+              this.sql.includes("target_read_capability.code = 'followup.read'")) {
+            return followupTeamTargetEligible ? { id: this.values[0] } : null;
+          }
           if (this.sql.includes("FROM team WHERE id")) return [OWN_TEAM_ID, OTHER_TEAM_ID].includes(this.values[0]) ? { id: this.values[0] } : null;
           if (this.sql.includes("SELECT id,event_id,branch_id,starts_at,ends_at,revoked_at FROM event_staff_assignment")) return eventStaffAssignment;
           if (this.sql.includes("SELECT id,event_id,branch_id,starts_at,ends_at,revoked_at FROM event_team_assignment")) return eventTeamAssignment;
@@ -404,7 +418,12 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
               : { assignee_user_id: OTHER_STAFF_ID.replace("20000000", "10000000"), team_id: null, starts_at: "2026-11-20T09:00:00.000Z", assignee_name: "Assigned Worker", assignee_status: "active", team_name: null };
           }
           if (this.sql.includes("SELECT sp.id AS profile_id, sp.auth_user_id") && this.sql.includes("FROM staff_profile sp")) {
-            return { profile_id: STAFF_PROFILE_ID, auth_user_id: AUTH_USER_ID };
+            return followupTargetEligible ? { profile_id: STAFF_PROFILE_ID, auth_user_id: AUTH_USER_ID } : null;
+          }
+          if (this.sql.includes("SELECT sp.auth_user_id") &&
+              this.sql.includes("FROM staff_profile sp") &&
+              this.sql.includes("target_read_capability.code = 'contacts.read'")) {
+            return contactTargetEligible ? { auth_user_id: AUTH_USER_ID } : null;
           }
           if (this.sql.includes("SELECT sp.auth_user_id") && this.sql.includes("FROM staff_profile sp")) {
             return { auth_user_id: "10000000-0000-4000-8000-000000000003" };
@@ -650,6 +669,10 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
     batches,
     get writes() { return writes; },
     setFollowupTaskAssigneeUserId(value) { followupTaskAssigneeUserId = value; },
+    setFollowupTargetEligible(value) { followupTargetEligible = value; },
+    setFollowupTeamTargetEligible(value) { followupTeamTargetEligible = value; },
+    setContactTargetEligible(value) { contactTargetEligible = value; },
+    setContactTeamTargetEligible(value) { contactTeamTargetEligible = value; },
     env: {
       DB,
       APP_ENV: "non-production",
@@ -1342,6 +1365,133 @@ test("staff without contacts.assign cannot reassign a contact", async (t) => {
   assert.equal(fixture.writes, 0);
 });
 
+test("Admin/Pastor cannot create a follow-up task assigned to active staff without follow-up read and update access", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("admin_pastor", [
+    ["followup.read", "branch"],
+    ["followup.create", "branch"],
+    ["followup.assign", "branch"],
+    ["followup.update", "branch"],
+  ]);
+  fixture.setFollowupTargetEligible(false);
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/followup/tasks", {
+    method: "POST",
+    headers: {
+      Cookie: "better-auth.session_token=verified-test-token",
+      "X-Branch-Id": BRANCH_ID,
+      "Idempotency-Key": "ineligible-task-target-123",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      contact_id: CONTACT_ID,
+      assignee_profile_id: COVERED_STAFF_ID,
+      priority: 2,
+      task_note: "Follow up with visitor",
+    }),
+  }), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "FOLLOWUP_ASSIGNEE_NOT_ELIGIBLE");
+  const targetLookup = fixture.calls.find((call) =>
+    call.kind === "first" && call.sql.includes("SELECT sp.id AS profile_id, sp.auth_user_id")
+  );
+  assert.ok(targetLookup);
+  assert.match(targetLookup.sql, /target_read_capability.code = 'followup.read'/);
+  assert.match(targetLookup.sql, /target_update_capability.code = 'followup.update'/);
+  assert.match(targetLookup.sql, /target_update_grant.scope_mode = target_read_grant.scope_mode/);
+  assert.equal(fixture.batches.length, 0);
+  assert.equal(fixture.writes, 0);
+});
+
+test("Admin/Pastor cannot create a team follow-up task without an eligible active Team Leader", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("admin_pastor", [
+    ["followup.read", "branch"],
+    ["followup.create", "branch"],
+    ["followup.assign", "branch"],
+    ["followup.update", "branch"],
+  ]);
+  fixture.setFollowupTeamTargetEligible(false);
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/followup/tasks", {
+    method: "POST",
+    headers: {
+      Cookie: "better-auth.session_token=verified-test-token",
+      "X-Branch-Id": BRANCH_ID,
+      "Idempotency-Key": "team-without-leader-task-123",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      contact_id: CONTACT_ID,
+      team_id: OWN_TEAM_ID,
+      priority: 2,
+      task_note: "Follow up with visitor",
+    }),
+  }), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 409);
+  assert.equal(payload.error.code, "FOLLOWUP_TEAM_NO_ELIGIBLE_LEADER");
+  const teamLookup = fixture.calls.find((call) =>
+    call.kind === "first" && call.sql.includes("SELECT target_team.id") && call.sql.includes("FROM team target_team")
+  );
+  assert.ok(teamLookup);
+  assert.match(teamLookup.sql, /target_team_leader_membership.membership_role = 'leader'/);
+  assert.match(teamLookup.sql, /target_read_capability.code = 'followup.read'/);
+  assert.match(teamLookup.sql, /target_update_capability.code = 'followup.update'/);
+  assert.equal(fixture.batches.length, 0);
+  assert.equal(fixture.writes, 0);
+});
+
+test("Admin/Pastor cannot hand off a follow-up task to staff without active follow-up read and update grants", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("admin_pastor", [
+    ["followup.read", "branch"],
+    ["followup.assign", "branch"],
+    ["followup.update", "branch"],
+  ]);
+  fixture.setFollowupTargetEligible(false);
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/followup/tasks/90000000-0000-4000-8000-000000000001/assign",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        assignee_profile_id: COVERED_STAFF_ID,
+        reason: "Transfer this task to an authorised follow-up worker.",
+      }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "FOLLOWUP_ASSIGNEE_NOT_ELIGIBLE");
+  const targetLookup = fixture.calls.find((call) =>
+    call.kind === "first" && call.sql.includes("SELECT sp.id AS profile_id, sp.auth_user_id")
+  );
+  assert.ok(targetLookup);
+  assert.match(targetLookup.sql, /target_read_capability.code = 'followup.read'/);
+  assert.match(targetLookup.sql, /target_update_capability.code = 'followup.update'/);
+  assert.equal(fixture.batches.length, 0);
+  assert.equal(fixture.writes, 0);
+});
+
 test("Admin/Pastor can create an idempotent branch-scoped follow-up task assigned by Auth user ID", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
@@ -1846,6 +1996,192 @@ test("Admin/Pastor role approval queues return the standard data envelope", asyn
   assert.deepEqual(revocationPayload.data, []);
 });
 
+
+test("Coordinator can assign a contact directly to an eligible branch-scoped field worker", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator", [
+    ["contacts.assign", "branch"],
+    ["contacts.read", "branch"],
+  ]);
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/assign",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        assignee_profile_id: COVERED_STAFF_ID,
+        reason: "Transfer visitor follow-up to an authorised field worker.",
+      }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 201);
+  assert.equal(payload.data.assignee_profile_id, COVERED_STAFF_ID);
+  const insert = fixture.batches.flat().find((statement) =>
+    statement.sql.includes("INSERT INTO contact_assignment")
+  );
+  assert.ok(insert);
+  assert.ok(insert.sql.includes("target_read_capability.code = 'contacts.read'"));
+});
+
+test("Coordinator can assign a contact to a team with an eligible Team Leader", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator", [
+    ["contacts.assign", "branch"],
+    ["contacts.read", "branch"],
+  ]);
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/assign",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        team_id: OWN_TEAM_ID,
+        reason: "Route visitor follow-up to a team with an eligible leader.",
+      }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 201);
+  assert.equal(payload.data.team_id, OWN_TEAM_ID);
+  const insert = fixture.batches.flat().find((statement) =>
+    statement.sql.includes("INSERT INTO contact_assignment")
+  );
+  assert.ok(insert);
+  assert.ok(insert.sql.includes("target_read_capability.code = 'contacts.read'"));
+});
+
+test("Coordinator cannot assign a contact to active staff without scoped contacts.read access", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator", [
+    ["contacts.assign", "branch"],
+    ["contacts.read", "branch"],
+  ]);
+  fixture.setContactTargetEligible(false);
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/assign",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        assignee_profile_id: COVERED_STAFF_ID,
+        reason: "Transfer visitor follow-up to an authorised field worker.",
+      }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "ASSIGNEE_NOT_ELIGIBLE_FOR_CONTACTS");
+  const targetLookup = fixture.calls.find((call) =>
+    call.kind === "first" && call.sql.includes("SELECT sp.auth_user_id") &&
+    call.sql.includes("target_read_capability.code = 'contacts.read'")
+  );
+  assert.ok(targetLookup);
+  assert.equal(fixture.batches.length, 0);
+  assert.equal(fixture.writes, 0);
+});
+
+test("Coordinator cannot assign a contact to a team without an eligible active Team Leader", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator", [
+    ["contacts.assign", "branch"],
+    ["contacts.read", "branch"],
+  ]);
+  fixture.setContactTeamTargetEligible(false);
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/assign",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        team_id: OWN_TEAM_ID,
+        reason: "Route visitor follow-up to an authorised team leader.",
+      }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 409);
+  assert.equal(payload.error.code, "TEAM_NO_ELIGIBLE_CONTACT_OWNER");
+  const teamLookup = fixture.calls.find((call) =>
+    call.kind === "first" && call.sql.includes("SELECT target_team.id") &&
+    call.sql.includes("target_read_capability.code = 'contacts.read'")
+  );
+  assert.ok(teamLookup);
+  assert.equal(fixture.batches.length, 0);
+  assert.equal(fixture.writes, 0);
+});
+
+test("Coordinator contact assignment inserts revalidate contact read permissions at the D1 boundary", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator", [
+    ["contacts.assign", "branch"],
+    ["contacts.read", "branch"],
+  ]);
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/assign",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        assignee_profile_id: COVERED_STAFF_ID,
+        reason: "Transfer visitor follow-up to an authorised field worker.",
+      }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 201);
+  const insert = fixture.batches.flat().find((statement) =>
+    statement.sql.includes("INSERT INTO contact_assignment")
+  );
+  assert.ok(insert);
+  assert.ok(insert.sql.includes("target_read_capability.code = 'contacts.read'"));
+  assert.ok(insert.sql.includes("target_read_grant.scope_mode IN ('branch', 'assigned')"));
+});
 
 test("Admin/Pastor can read branch-wide contact assignment progress when all required grants are present", async () => {
   const fixture = authorizedDirectoryEnv("admin_pastor", [
@@ -2608,6 +2944,28 @@ test("follow-up idempotency race returns the complete task response envelope", (
   const end = source.indexOf("\nasync function updateFollowupTask(", start + 20);
   const handler = source.slice(start, end);
   assert.match(handler, /if \(raced && raced\.digest_hex\.toLowerCase\(\) === digestHex\)\s*\{\s*return respondWithTask\(raced\.id, 200, true\);/);
+});
+
+test("task creation and handoff revalidate that direct or team recipients can read and execute follow-up work", () => {
+  const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  const helperStart = source.indexOf("function followupStaffTargetEligibilitySql");
+  const helperEnd = source.indexOf("\nfunction followupTeamTargetEligibilitySql", helperStart);
+  const staffEligibility = source.slice(helperStart, helperEnd);
+  assert.match(staffEligibility, /target_read_capability\.code = 'followup.read'/);
+  assert.match(staffEligibility, /target_update_capability\.code = 'followup.update'/);
+  assert.match(staffEligibility, /target_update_grant\.scope_mode = target_read_grant\.scope_mode/);
+
+  const createStart = source.indexOf("async function createFollowupTask(");
+  const createEnd = source.indexOf("\nasync function updateFollowupTask(", createStart);
+  const createHandler = source.slice(createStart, createEnd);
+  assert.match(createHandler, /followupStaffTargetEligibilitySql\("sp", "\?"\)/);
+  assert.match(createHandler, /followupTeamTargetEligibilitySql\("target_team", "target_team\.branch_id"\)/);
+
+  const handoffStart = source.indexOf("async function reassignFollowupTask(");
+  const handoffEnd = source.indexOf("\nasync function listStaffAudit(", handoffStart);
+  const handoffHandler = source.slice(handoffStart, handoffEnd);
+  assert.match(handoffHandler, /followupStaffTargetEligibilitySql\("sp", "\?"\)/);
+  assert.match(handoffHandler, /followupTeamTargetEligibilitySql\("target_team", "target_team\.branch_id"\)/);
 });
 
 test("overview assignment summary attributes follow-up counts to the actual task assignee", () => {

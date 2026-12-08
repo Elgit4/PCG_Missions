@@ -222,6 +222,8 @@ jobs:
           PCG_BROWSER_CREDENTIALS_PATH: ${{ runner.temp }}/pcg-browser-credentials.json
           PCG_BROWSER_DIAGNOSTICS_PATH: ${{ runner.temp }}/pcg-browser-failure.png
           PCG_BROWSER_BASE_URL: "http://127.0.0.1:8788"
+          PCG_D1_MODE: "remote"
+          PCG_WRANGLER_CONFIG: "wrangler.restore-rehearsal.toml"
         shell: bash
         run: |
           set -euo pipefail
@@ -253,6 +255,11 @@ jobs:
                 exit "$ACCEPTANCE_EXIT"
               fi
 
+              test -s "$PCG_BROWSER_CREDENTIALS_PATH" || {
+                echo "::error title=Browser acceptance credentials missing::The authenticated API rehearsal did not produce its temporary browser credentials file."
+                exit 1
+              }
+              echo "Authenticated API acceptance created temporary browser credentials; browser checks will use the same isolated remote D1 database."
               echo "Building the actual Pages application for browser acceptance."
               (cd ../web && npm ci --no-audit --no-fund && npm run build)
               npm install --no-save --no-audit --no-fund playwright
