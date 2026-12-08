@@ -28,7 +28,7 @@ These steps are intentionally not automated. They can affect the Arkesel account
    ```
 
    Never paste credentials into chat, GitHub, source files, Pages variables or shell command arguments. Do not copy the preview secret into production by assumption.
-4. Apply migration 0054 only through the guarded production release workflow. Existing contacts remain `unknown`; do not bulk-mark them as opted in. Capture and audit consent through the SMS workspace only when evidence exists.
+4. Apply migration 0055 only through the guarded production release workflow. Existing contacts remain `unknown`; do not bulk-mark them as opted in. Capture and audit consent through the SMS workspace only when evidence exists.
 5. Verify the production readiness endpoint and signed callback path with synthetic provider data or a provider-approved non-delivery method. Do not use a visitor's number for a smoke test.
 6. Confirm the branch and staff send limits with the owner. The initial controls are conservative application limits, not a monetary spend cap.
 7. Only after the above checks pass, explicitly approve enabling `SMS_LIVE_ENABLED = "true"` in the production Worker configuration and run the guarded deployment. Keep the flag false until that approval.
