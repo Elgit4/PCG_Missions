@@ -2554,17 +2554,31 @@ async function assignContact(
       FROM team target_team
       WHERE target_team.id = ? AND target_team.branch_id = ?
         AND target_team.is_active = 1
+      LIMIT 1
+    `).bind(teamId, access.activeBranch.branchId)
+      .first<{ id: string }>();
+    if (!targetTeam) {
+      return json(409, { ok: false, error: { code: "TEAM_NOT_AVAILABLE" } }, requestId, origin);
+    }
+    // Enforce the actor's team boundary before checking target-team eligibility.
+    // This keeps out-of-scope attempts consistently forbidden without leaking
+    // whether another team currently has an eligible contact owner.
+    if (scope === "team" && targetTeam.id !== resource.teamId) {
+      return json(403, { ok: false, error: { code: "TEAM_OUTSIDE_SCOPE" } }, requestId, origin);
+    }
+    const eligibleTargetTeam = await env.DB.prepare(`
+      SELECT target_team.id
+      FROM team target_team
+      WHERE target_team.id = ? AND target_team.branch_id = ?
+        AND target_team.is_active = 1
         AND ${contactTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
       LIMIT 1
     `).bind(teamId, access.activeBranch.branchId, now, now, now, now)
       .first<{ id: string }>();
-    if (!targetTeam) {
+    if (!eligibleTargetTeam) {
       return json(409, { ok: false, error: { code: "TEAM_NO_ELIGIBLE_CONTACT_OWNER" } }, requestId, origin);
     }
-    if (scope === "team" && targetTeam.id !== resource.teamId) {
-      return json(403, { ok: false, error: { code: "TEAM_OUTSIDE_SCOPE" } }, requestId, origin);
-    }
-    selectedTeamId = targetTeam.id;
+    selectedTeamId = eligibleTargetTeam.id;
   }
 
   const future = await env.DB.prepare(`
