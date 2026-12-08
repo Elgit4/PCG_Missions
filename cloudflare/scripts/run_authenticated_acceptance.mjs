@@ -1340,6 +1340,12 @@ const handoffNotification = (await d1(
   "SELECT recipient_user_id, category, target_type, target_id, idempotency_key FROM staff_notification WHERE branch_id=? AND recipient_user_id=? AND category='followup_assigned' AND target_type='followup_task' AND target_id=? AND idempotency_key LIKE 'contact-assignment:%' LIMIT 1",
   [branchId, followupVolunteer.userId, scheduledReminderTaskId],
 ))[0];
+const teamHandoffNotificationRows = await d1(
+  "SELECT branch_id,recipient_user_id,body,target_type,target_id,idempotency_key FROM staff_notification " +
+    "WHERE branch_id=? AND target_id=? AND category='followup_assigned' " +
+    "AND idempotency_key LIKE 'contact-assignment:%:task:%:team:%' ORDER BY recipient_user_id",
+  [branchId, scheduledReminderTaskId],
+);
 let teamHandoffDetails = null;
 let handoffDetails = null;
 try { teamHandoffDetails = teamHandoffEvent ? JSON.parse(teamHandoffEvent.details) : null; } catch { teamHandoffDetails = null; }
@@ -1363,6 +1369,13 @@ const handoffAcceptanceState = {
   secondHandoffSourceMatches: handoffDetails?.source === "contact_assignment_handoff",
   notificationRecipientMatches: handoffNotification?.recipient_user_id === followupVolunteer.userId,
   notificationTargetMatches: handoffNotification?.target_id === scheduledReminderTaskId,
+  teamHandoffNotifiedEligibleLeader: teamHandoffNotificationRows.length === 1 &&
+    teamHandoffNotificationRows[0].recipient_user_id === teamLeader.userId &&
+    teamHandoffNotificationRows[0].target_type === "followup_task" &&
+    teamHandoffNotificationRows[0].target_id === scheduledReminderTaskId &&
+    !teamHandoffNotificationRows[0].body.includes(contactId),
+  teamHandoffExcludedOrdinaryMember: !teamHandoffNotificationRows.some((row) =>
+    row.recipient_user_id === followupVolunteer.userId),
 };
 if (Object.values(handoffAcceptanceState).some((value) => value !== true)) {
   console.error("CONTACT_HANDOFF_ACCEPTANCE_STATE", JSON.stringify({
@@ -1391,6 +1404,30 @@ if (volunteerTask.status !== 201) {
   throw new Error("Admin/Pastor could not create a team-assigned follow-up task: " + volunteerTask.status + " " + JSON.stringify(volunteerTask.payload));
 }
 const teamTaskId = volunteerTask.payload?.data?.id;
+const teamTaskInitialNotificationRows = await d1(
+  "SELECT branch_id,recipient_user_id,body,target_type,target_id,idempotency_key FROM staff_notification " +
+    "WHERE branch_id=? AND target_id=? AND category='followup_assigned' " +
+    "AND idempotency_key LIKE 'followup-task:' || ? || ':team-assigned:%' ORDER BY recipient_user_id",
+  [branchId, teamTaskId, teamTaskId],
+);
+if (teamTaskInitialNotificationRows.length !== 1 ||
+    teamTaskInitialNotificationRows[0].recipient_user_id !== teamLeader.userId ||
+    teamTaskInitialNotificationRows[0].target_type !== "followup_task" ||
+    teamTaskInitialNotificationRows[0].target_id !== teamTaskId ||
+    teamTaskInitialNotificationRows[0].body.includes(contactId) ||
+    teamTaskInitialNotificationRows.some((row) => row.recipient_user_id === followupVolunteer.userId)) {
+  throw new Error("A newly team-assigned task did not notify only its eligible Team Leader with privacy-safe content.");
+}
+const teamLeaderTaskInbox = await api(teamLeaderCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50");
+const teamLeaderNewTaskNotice = (teamLeaderTaskInbox.payload?.data?.notifications ?? []).find((notice) =>
+  notice.target_id === teamTaskId && notice.category === "followup_assigned");
+const teamMemberTaskInbox = await api(followupVolunteerCookie, "/api/v1/notifications?branch_id=" + branchId + "&limit=50");
+const teamMemberNewTaskNotice = (teamMemberTaskInbox.payload?.data?.notifications ?? []).find((notice) =>
+  notice.target_id === teamTaskId && notice.category === "followup_assigned");
+if (teamLeaderTaskInbox.status !== 200 || !teamLeaderNewTaskNotice ||
+    teamMemberTaskInbox.status !== 200 || teamMemberNewTaskNotice) {
+  throw new Error("The team task assignment did not appear in the eligible leader's inbox only.");
+}
 const teamLeaderTasks = await api(teamLeaderCookie, "/api/v1/followup/tasks?limit=50&offset=0&status=open");
 if (teamLeaderTasks.status !== 200 || !teamLeaderTasks.payload?.data?.some((task) => task.id === teamTaskId)) {
   throw new Error("Team Leader could not read a task assigned to their active team.");
@@ -1443,6 +1480,42 @@ const volunteerHandoffDenied = await api(followupVolunteerCookie, `/api/v1/follo
 });
 if (volunteerHandoffDenied.status !== 403) {
   throw new Error("Follow-up Volunteer unexpectedly gained the task-assignment capability.");
+}
+const teamTaskReturnedToTeam = await api(
+  teamLeaderCookie,
+  `/api/v1/followup/tasks/${teamTaskId}/assign`,
+  "POST",
+  {
+    team_id: teamId,
+    reason: "The Team Leader returns delegated work to the shared team queue.",
+  },
+);
+if (teamTaskReturnedToTeam.status !== 200) {
+  throw new Error("Team Leader could not return an individually assigned task to the team queue: " +
+    teamTaskReturnedToTeam.status + " " + JSON.stringify(teamTaskReturnedToTeam.payload));
+}
+const teamTaskReassignmentNotificationRows = await d1(
+  "SELECT branch_id,recipient_user_id,body,target_type,target_id,idempotency_key FROM staff_notification " +
+    "WHERE branch_id=? AND target_id=? AND category='followup_assigned' " +
+    "AND idempotency_key LIKE 'followup-task:' || ? || ':assignment:%:team:%' ORDER BY recipient_user_id",
+  [branchId, teamTaskId, teamTaskId],
+);
+if (teamTaskReassignmentNotificationRows.length !== 1 ||
+    teamTaskReassignmentNotificationRows[0].recipient_user_id !== teamLeader.userId ||
+    teamTaskReassignmentNotificationRows[0].target_type !== "followup_task" ||
+    teamTaskReassignmentNotificationRows[0].target_id !== teamTaskId ||
+    teamTaskReassignmentNotificationRows[0].body.includes(contactId) ||
+    teamTaskReassignmentNotificationRows.some((row) => row.recipient_user_id === followupVolunteer.userId)) {
+  throw new Error("Returning a direct task to a team did not notify only its eligible Team Leader.");
+}
+const teamTaskCompletedByLeader = await api(
+  teamLeaderCookie,
+  `/api/v1/followup/tasks/${teamTaskId}`,
+  "PATCH",
+  { status: "completed" },
+);
+if (teamTaskCompletedByLeader.status !== 200 || teamTaskCompletedByLeader.payload?.data?.status !== "completed") {
+  throw new Error("Team Leader could not complete the team-owned follow-up task.");
 }
 const prayerTaskBoundary = await api(prayerIntercessorCookie, "/api/v1/followup/tasks?limit=50&offset=0");
 if (prayerTaskBoundary.status !== 403) {
