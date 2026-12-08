@@ -313,9 +313,8 @@ describe("contact assignment target eligibility", () => {
 
   it("keeps Team Leader responsibility on eligible team targets rather than direct staff ownership", () => {
     expect(contactDetail).toContain('function teamHasEligibleContactLeader');
-    expect(contactDetail).toContain('membership.membership_role === "leader"');
-    expect(contactDetail).toContain('role.code === "team_leader"');
-    expect(contactDetail).toContain('teams.filter((team) => teamHasEligibleContactLeader(team, staffMembers))');
+    expect(contactDetail).toContain('team.has_eligible_contact_leader === true');
+    expect(contactDetail).toContain('teams.filter((team) => teamHasEligibleContactLeader(team))');
     expect(contactDetail).toContain('staffMembers.filter((member) => isEligibleContactAssignee(member))');
   });
 });
