@@ -77,7 +77,7 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertLess(workflow.index("Rehearse the exact owner-directed permanent-deletion SQL on the clone"), workflow.index("Capture clone bookmark, write a controlled probe, restore and recheck"))
 
     def test_production_preflight_accepts_schema_55_as_the_latest_release_candidate(self):
-        self.assertIn("[45, 46, 47, 48, 49, 50, 51, 52, 53, 55]", self.production)
+        self.assertIn("[45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55]", self.production)
 
     def test_live_sms_stays_disabled_and_production_secrets_are_conditionally_required(self):
         config = tomllib.loads((ROOT / "cloudflare" / "wrangler.toml").read_text(encoding="utf-8"))
