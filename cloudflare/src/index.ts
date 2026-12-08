@@ -3776,7 +3776,31 @@ function contactTeamTargetEligibilitySql(teamAlias: string, branchExpression: st
       AND target_contact_leader_membership.revoked_at IS NULL
       AND target_contact_leader_membership.starts_at <= ?
       AND (target_contact_leader_membership.ends_at IS NULL OR target_contact_leader_membership.ends_at > ?)
-      AND ${contactStaffTargetEligibilitySql("target_contact_leader", branchExpression)}
+      AND EXISTS (
+        SELECT 1
+        FROM staff_role_assignment target_contact_role_assignment
+        JOIN role target_contact_role
+          ON target_contact_role.id = target_contact_role_assignment.role_id
+          AND target_contact_role.is_active = 1
+        JOIN role_capability target_contact_read_grant
+          ON target_contact_read_grant.role_id = target_contact_role.id
+        JOIN capability target_contact_read_capability
+          ON target_contact_read_capability.id = target_contact_read_grant.capability_id
+          AND target_contact_read_capability.code = 'contacts.read'
+          AND target_contact_read_capability.is_active = 1
+        WHERE target_contact_role_assignment.staff_profile_id = target_contact_leader.id
+          AND target_contact_role_assignment.branch_id = ${branchExpression}
+          AND target_contact_role_assignment.revoked_at IS NULL
+          AND target_contact_role_assignment.starts_at <= ?
+          AND (target_contact_role_assignment.ends_at IS NULL OR target_contact_role_assignment.ends_at > ?)
+          AND (
+            target_contact_read_grant.scope_mode IN ('branch', 'assigned')
+            OR (
+              target_contact_read_grant.scope_mode = 'team'
+              AND target_contact_role.code = 'team_leader'
+            )
+          )
+      )
   )`;
 }
 

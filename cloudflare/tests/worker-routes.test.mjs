@@ -3236,7 +3236,13 @@ test("team directory exposes capability-derived eligible-owner flags without dis
   const handler = source.slice(start, end);
   assert.match(handler, /contactTeamTargetEligibilitySql\("t", "t\.branch_id"\)/);
   assert.match(handler, /followupTeamTargetEligibilitySql\("t", "t\.branch_id"\)/);
-  assert.match(handler, /has_eligible_contact_leader: Boolean\(team\.has_eligible_contact_leader\)/);
+  const contactEligibilityStart = source.indexOf("function contactTeamTargetEligibilitySql(");
+  const contactEligibilityEnd = source.indexOf("\\nasync function createFollowupTask(", contactEligibilityStart);
+  const contactEligibility = source.slice(contactEligibilityStart, contactEligibilityEnd);
+  assert.match(contactEligibility, /target_contact_read_grant\\.scope_mode = 'team'/);
+  assert.match(contactEligibility, /target_contact_role\\.code = 'team_leader'/);
+  assert.match(contactEligibility, /target_contact_leader_membership\\.team_id = \\$\\{teamAlias\\}\\.id/);
+  assert.match(handler, /has_eligible_contact_leader: Boolean\\(team\\.has_eligible_contact_leader\\)/);
   assert.match(handler, /has_eligible_followup_leader: Boolean\(team\.has_eligible_followup_leader\)/);
   assert.match(handler, /\.bind\(\s*now, now, now, now, now, now, now, now, now, now,\s*branchId/);
 });
