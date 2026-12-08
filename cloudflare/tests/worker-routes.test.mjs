@@ -594,7 +594,8 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
             }] };
           }
           if (this.sql.includes("FROM team t")) {
-            const branchRead = this.values[1] === 1;
+            // Ten SELECT-expression timestamps now precede the team filter bindings.
+            const branchRead = this.values[11] === 1;
             return { results: branchRead ? teamRows : teamRows.filter((team) => team.id === OWN_TEAM_ID) };
           }
           if (this.sql.includes("FROM staff_team_membership stm")) {
@@ -3233,8 +3234,8 @@ test("team directory exposes capability-derived eligible-owner flags without dis
   const start = source.indexOf("async function listTeamOperationsCollection(");
   const end = source.indexOf("\nfunction isPlainObject(", start);
   const handler = source.slice(start, end);
-  assert.match(handler, /contactTeamTargetEligibilitySql\("t", "t\\.branch_id"\)/);
-  assert.match(handler, /followupTeamTargetEligibilitySql\("t", "t\\.branch_id"\)/);
+  assert.match(handler, /contactTeamTargetEligibilitySql\("t", "t\.branch_id"\)/);
+  assert.match(handler, /followupTeamTargetEligibilitySql\("t", "t\.branch_id"\)/);
   assert.match(handler, /has_eligible_contact_leader: Boolean\(team\.has_eligible_contact_leader\)/);
   assert.match(handler, /has_eligible_followup_leader: Boolean\(team\.has_eligible_followup_leader\)/);
   assert.match(handler, /\.bind\(\s*now, now, now, now, now, now, now, now, now, now,\s*branchId/);
