@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { CmiApiError } from "../lib/cmi-api";
 import { formatApplicationError } from "../lib/error-messages";
+import { parseDateTimeLocalInTimeZone } from "../lib/time";
 import type {
   ContactAssignmentHistoryRecord,
   ContactInteraction,
@@ -335,11 +336,11 @@ export function ContactDetailDialog({
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const rawNextAction = String(form.get("next_action_at") ?? "");
-    const nextActionDate = rawNextAction ? new Date(rawNextAction) : null;
+    const nextActionDate = rawNextAction ? parseDateTimeLocalInTimeZone(rawNextAction, timeZone) : null;
     const nextAction = String(form.get("next_action") ?? "").trim();
     const outcomeCode = String(form.get("outcome_code") ?? "other") as ContactFollowUpReportCreateInput["outcome_code"];
-    if (nextActionDate && Number.isNaN(nextActionDate.getTime())) {
-      setActionError("Enter a valid next-action date and time.");
+    if (rawNextAction && !nextActionDate) {
+      setActionError("Enter a valid date and time in the branch timezone shown below. This local time does not depend on your device timezone.");
       return;
     }
     if (Boolean(nextAction) !== Boolean(nextActionDate)) {
@@ -601,7 +602,8 @@ export function ContactDetailDialog({
                 <div className="cmi-detail-form-grid">
                   <label>Type<select name="interaction_type" defaultValue="call"><option value="call">Call</option><option value="visit">Visit</option><option value="message">Message</option><option value="meeting">Meeting</option><option value="other">Other</option></select></label>
                   <label>Outcome<select name="outcome_code" defaultValue=""><option value="">Not specified</option><option value="answered">Answered</option><option value="no_answer">No answer</option><option value="follow_up_required">Follow-up required</option><option value="visit_completed">Visit completed</option><option value="not_interested">Not interested</option></select></label>
-                  <label className="cmi-detail-form-wide">Next action date <span>Optional</span><input type="datetime-local" name="next_action_at" /></label>
+                  <label className="cmi-detail-form-wide">Next action date <span>Optional</span><input type="datetime-local" name="next_action_at" aria-label={`Next action due in ${timeZone}`} />
+                      <small>Times are interpreted in the branch timezone: {timeZone}.</small></label>
                   <label className="cmi-detail-form-wide">Summary <span>Ordinary operational details only</span><textarea name="summary" rows={3} maxLength={1000} placeholder="What happened and what is the next practical step?" /></label>
                 </div>
                 <div className="cmi-detail-form-footer">
