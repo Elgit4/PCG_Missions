@@ -3208,11 +3208,21 @@ async function createContactFollowUpReport(
               WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
                 AND caa.reason = 'Auto-assigned to the capturing staff member'
             )
+            AND (
+              ca.team_id IS NULL OR EXISTS (
+                SELECT 1 FROM team target_team
+                WHERE target_team.id = ca.team_id
+                  AND target_team.branch_id = ca.branch_id
+                  AND target_team.is_active = 1
+                  AND ${followupTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
+              )
+            )
             AND (${predicate.sql})
         `).bind(
           followupTaskId, currentAssignment.assignee_user_id, currentAssignment.team_id,
           nextActionAt, nextAction, access.staff.userId, now, now,
           contactId, access.activeBranch.branchId, currentAssignment.id, now, now,
+          now, now, now, now,
           ...predicate.values,
         ),
         env.DB.prepare(`
