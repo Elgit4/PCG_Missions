@@ -3354,7 +3354,6 @@ async function createContactFollowUpReport(
     ));
   }
   const reportStatementIndex = taskStatements.length;
-  const notificationStartIndex = statements.length;
   statements.push(...notificationStatements);
   if (followupTaskId && currentAssignment.team_id) {
     statements.push(followupTeamAssignmentNotificationStatement(env, {
