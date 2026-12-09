@@ -2987,8 +2987,12 @@ async function listContactFollowUpReports(
   );
   const rows = await env.DB.prepare(`
     SELECT r.id, r.contact_id, r.interaction_type, r.outcome_code, r.report_body,
-           r.next_action, r.next_action_at, r.created_at,
-           author.full_name AS author_name,
+           r.next_action, r.next_action_at,
+           (SELECT task_event.task_id FROM followup_task_event task_event
+            WHERE task_event.event_type = 'created'
+              AND json_extract(task_event.details, '$.source_report_id') = r.id
+            LIMIT 1) AS followup_task_id,
+           r.created_at, author.full_name AS author_name,
            CASE WHEN r.author_user_id = ? THEN 1 ELSE 0 END AS authored_by_me
     FROM contact_followup_report r
     JOIN contact c ON c.id = r.contact_id AND c.branch_id = r.branch_id
@@ -3036,7 +3040,9 @@ async function createContactFollowUpReport(
     reportBody.length < 20 || reportBody.length > 4000 ||
     (payload.next_action !== undefined && payload.next_action !== null && typeof payload.next_action !== "string") ||
     (nextAction !== null && nextAction.length > 500) ||
-    (payload.next_action_at !== undefined && payload.next_action_at !== null && payload.next_action_at !== "" && !nextActionAt)
+    (payload.next_action_at !== undefined && payload.next_action_at !== null && payload.next_action_at !== "" && !nextActionAt) ||
+    ((nextAction === null) !== (nextActionAt === null)) ||
+    ((outcome === "no_answer" || outcome === "follow_up_required") && nextAction === null)
   ) {
     return json(400, { ok: false, error: { code: "INVALID_FOLLOWUP_REPORT_DETAILS" } }, requestId, origin);
   }
@@ -3056,7 +3062,10 @@ async function createContactFollowUpReport(
 
   const existing = await env.DB.prepare(
     "SELECT r.id, r.contact_id, r.author_user_id, r.interaction_type, r.outcome_code, " +
-    "r.report_body, r.next_action, r.next_action_at, r.created_at, author.full_name AS author_name " +
+    "r.report_body, r.next_action, r.next_action_at, " +
+    "(SELECT task_event.task_id FROM followup_task_event task_event " +
+    " WHERE task_event.event_type='created' AND json_extract(task_event.details, '$.source_report_id')=r.id LIMIT 1) AS followup_task_id, " +
+    "r.created_at, author.full_name AS author_name " +
     "FROM contact_followup_report r JOIN staff_profile author ON author.auth_user_id=r.author_user_id " +
     "WHERE r.idempotency_key=? LIMIT 1"
   ).bind(idempotencyKey).first<{
@@ -3079,7 +3088,7 @@ async function createContactFollowUpReport(
   }
 
   const currentAssignment = await env.DB.prepare(
-    "SELECT ca.id FROM contact_assignment ca " +
+    "SELECT ca.id, ca.assignee_user_id, ca.team_id FROM contact_assignment ca " +
     "WHERE ca.contact_id=? AND ca.branch_id=? " +
     "AND ca.starts_at<=? AND (ca.ends_at IS NULL OR ca.ends_at>?) " +
     "AND ca.reason<>'Auto-assigned to the capturing staff member' " +
@@ -3098,12 +3107,14 @@ async function createContactFollowUpReport(
   ).bind(
     contactId, access.activeBranch.branchId, now, now,
     access.staff.userId, resource.teamId ?? "", access.staff.profileId, now, now,
-  ).first<{ id: string }>();
+  ).first<{ id: string; assignee_user_id: string | null; team_id: string | null }>();
   if (!currentAssignment) {
     return json(403, { ok: false, error: { code: "CONTACT_NOT_CURRENTLY_ASSIGNED_TO_YOU" } }, requestId, origin);
   }
 
   const reportId = crypto.randomUUID();
+  const followupTaskId = nextAction !== null && nextActionAt !== null ? crypto.randomUUID() : null;
+  const followupTaskEventId = followupTaskId ? crypto.randomUUID() : null;
   const predicate = contactScopePredicate(
     access.decision.scopeMode as ContactScopeMode, "c", access.staff.userId,
     access.activeBranch.branchId, now, true,
@@ -3177,6 +3188,48 @@ async function createContactFollowUpReport(
   // The report and every durable recipient notification commit in one D1
   // batch. The schema-54 INSERT trigger independently rechecks assignment at
   // the actual write boundary, closing the authorization time-of-check gap.
+  const taskStatements: D1PreparedStatement[] = followupTaskId && followupTaskEventId
+    ? [
+        env.DB.prepare(`
+          INSERT INTO followup_task
+            (id, list_id, contact_id, branch_id, assignee_user_id, team_id, priority,
+             due_at, status, task_note, created_by, completed_at, created_at, updated_at)
+          SELECT ?, NULL, c.id, c.branch_id, ?, ?, 2, ?, 'open', ?, ?, NULL, ?, ?
+          FROM contact c
+          JOIN contact_assignment ca
+            ON ca.contact_id = c.id AND ca.branch_id = c.branch_id
+          WHERE c.id = ? AND c.branch_id = ? AND c.contact_status = 'active'
+            AND ca.id = ?
+            AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+            AND ca.assignee_user_id IS ? AND ca.team_id IS ?
+            AND COALESCE(ca.reason, '') <> 'Auto-assigned to the capturing staff member'
+            AND NOT EXISTS (
+              SELECT 1 FROM contact_assignment_audit caa
+              WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
+                AND caa.reason = 'Auto-assigned to the capturing staff member'
+            )
+        `).bind(
+          followupTaskId, currentAssignment.assignee_user_id, currentAssignment.team_id,
+          nextActionAt, nextAction, access.staff.userId, now, now,
+          contactId, access.activeBranch.branchId, currentAssignment.id, now, now,
+        ),
+        env.DB.prepare(`
+          INSERT INTO followup_task_event
+            (id, task_id, actor_user_id, event_type, from_status, to_status, details, created_at)
+          VALUES (?, ?, ?, 'created', NULL, 'open', ?, ?)
+        `).bind(
+          followupTaskEventId, followupTaskId, access.staff.userId,
+          JSON.stringify({
+            source: 'contact_followup_report',
+            source_report_id: reportId,
+            contact_assignment_id: currentAssignment.id,
+            priority: 2,
+            due_at: nextActionAt,
+          }),
+          now,
+        ),
+      ]
+    : [];
   const insertStatement = env.DB.prepare(`
     INSERT INTO contact_followup_report
       (id, contact_id, branch_id, assignment_id, author_user_id, interaction_type, outcome_code,
@@ -3255,9 +3308,24 @@ async function createContactFollowUpReport(
       ...currentScopeValues,
     );
   });
+  const statements: D1PreparedStatement[] = [...taskStatements, insertStatement, ...notificationStatements];
+  let teamTaskNotificationIndex: number | null = null;
+  if (followupTaskId && currentAssignment.team_id) {
+    teamTaskNotificationIndex = statements.length;
+    statements.push(followupTeamAssignmentNotificationStatement(env, {
+      taskId: followupTaskId,
+      branchId: access.activeBranch.branchId,
+      teamId: currentAssignment.team_id,
+      timestamp: now,
+      idempotencyPrefix: `followup-report:${reportId}:task-team-assigned`,
+      title: "New team follow-up task",
+      body: "A next action from a contact report is ready for your team. Open Follow-up to review it.",
+    }));
+  }
+  const reportStatementIndex = taskStatements.length;
   let batchResults: Array<{ success: boolean; meta?: { changes?: number } }>;
   try {
-    batchResults = await env.DB.batch([insertStatement, ...notificationStatements]);
+    batchResults = await env.DB.batch(statements);
   } catch (error) {
     const diagnostic = error instanceof Error ? error.message : "";
     if (diagnostic.includes("CONTACT_FOLLOWUP_REPORT_NOT_AUTHORIZED")) {
@@ -3269,16 +3337,23 @@ async function createContactFollowUpReport(
     });
     return json(409, { ok: false, error: { code: "CONTACT_FOLLOWUP_REPORT_COMMIT_FAILED" } }, requestId, origin);
   }
-  if (batchResults.length !== notificationStatements.length + 1 ||
+  if (batchResults.length !== statements.length ||
       batchResults.some((result) => !result.success) ||
-      (batchResults[0]?.meta?.changes ?? 0) !== 1) {
+      taskStatements.some((_, index) => (batchResults[index]?.meta?.changes ?? 0) !== 1) ||
+      (batchResults[reportStatementIndex]?.meta?.changes ?? 0) !== 1 ||
+      (teamTaskNotificationIndex !== null &&
+        (batchResults[teamTaskNotificationIndex]?.meta?.changes ?? 0) < 1)) {
     return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND_OR_NOT_ACCESSIBLE" } }, requestId, origin);
   }
 
   const created = await env.DB.prepare(`
     SELECT r.id, r.contact_id, r.interaction_type, r.outcome_code, r.report_body,
-           r.next_action, r.next_action_at, r.created_at, author.full_name AS author_name,
-           1 AS authored_by_me
+           r.next_action, r.next_action_at,
+           (SELECT task_event.task_id FROM followup_task_event task_event
+            WHERE task_event.event_type = 'created'
+              AND json_extract(task_event.details, '$.source_report_id') = r.id
+            LIMIT 1) AS followup_task_id,
+           r.created_at, author.full_name AS author_name, 1 AS authored_by_me
     FROM contact_followup_report r
     JOIN staff_profile author ON author.auth_user_id = r.author_user_id
     WHERE r.id = ? AND r.contact_id = ? AND r.branch_id = ? LIMIT 1
