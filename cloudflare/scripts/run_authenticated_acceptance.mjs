@@ -983,6 +983,34 @@ const teamLeaderReport = await api(
 if (teamLeaderReport.status !== 201 || !teamLeaderReport.payload?.data?.id) {
   throw new Error("The active Team Leader could not submit a report for their assigned team contact.");
 }
+const teamGeneratedTaskId = teamLeaderReport.payload.data.followup_task_id;
+if (!teamGeneratedTaskId) {
+  throw new Error("The Team Leader report did not create its promised team follow-up task.");
+}
+const teamGeneratedTasks = await d1(
+  "SELECT ft.id,ft.contact_id,ft.assignee_user_id,ft.team_id,ft.due_at,ft.status,ft.task_note " +
+    "FROM followup_task ft JOIN followup_task_event fte ON fte.task_id=ft.id " +
+    "WHERE fte.event_type='created' AND json_extract(fte.details,'$.source_report_id')=?",
+  [teamLeaderReport.payload.data.id],
+);
+if (teamGeneratedTasks.length !== 1 ||
+    teamGeneratedTasks[0].id !== teamGeneratedTaskId ||
+    teamGeneratedTasks[0].contact_id !== teamContactId ||
+    teamGeneratedTasks[0].assignee_user_id !== null ||
+    teamGeneratedTasks[0].team_id !== teamId ||
+    teamGeneratedTasks[0].due_at !== endsAt ||
+    teamGeneratedTasks[0].status !== "open" ||
+    teamGeneratedTasks[0].task_note !== teamLeaderReportInput.next_action) {
+  throw new Error("A team-leader report did not generate one task owned by the same active team.");
+}
+const teamTaskAssignmentAlerts = await d1(
+  "SELECT recipient_user_id,target_id FROM staff_notification " +
+    "WHERE category='followup_assigned' AND target_type='followup_task' AND target_id=?",
+  [teamGeneratedTaskId],
+);
+if (!teamTaskAssignmentAlerts.some((row) => row.recipient_user_id === teamLeader.userId)) {
+  throw new Error("The active Team Leader did not receive the task assignment notification.");
+}
 const teamMemberRead = await api(followupVolunteerCookie, "/api/v1/contacts/" + teamContactId);
 const teamMemberReportAttempt = await api(
   followupVolunteerCookie,
