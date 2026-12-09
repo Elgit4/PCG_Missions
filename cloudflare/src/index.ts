@@ -3233,9 +3233,11 @@ async function createContactFollowUpReport(
         env.DB.prepare(`
           INSERT INTO followup_task_event
             (id, task_id, actor_user_id, event_type, from_status, to_status, details, created_at)
-          VALUES (?, ?, ?, 'created', NULL, 'open', ?, ?)
+          SELECT ?, task.id, ?, 'created', NULL, 'open', ?, ?
+          FROM followup_task task
+          WHERE task.id = ? AND task.contact_id = ? AND task.branch_id = ?
         `).bind(
-          followupTaskEventId, followupTaskId, access.staff.userId,
+          followupTaskEventId, access.staff.userId,
           JSON.stringify({
             source: 'contact_followup_report',
             source_report_id: reportId,
@@ -3243,7 +3245,7 @@ async function createContactFollowUpReport(
             priority: 2,
             due_at: nextActionAt,
           }),
-          now,
+          now, followupTaskId, contactId, access.activeBranch.branchId,
         ),
       ]
     : [];
