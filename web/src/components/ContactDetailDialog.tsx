@@ -336,8 +336,18 @@ export function ContactDetailDialog({
     const form = new FormData(formElement);
     const rawNextAction = String(form.get("next_action_at") ?? "");
     const nextActionDate = rawNextAction ? new Date(rawNextAction) : null;
+    const nextAction = String(form.get("next_action") ?? "").trim();
+    const outcomeCode = String(form.get("outcome_code") ?? "other") as ContactFollowUpReportCreateInput["outcome_code"];
     if (nextActionDate && Number.isNaN(nextActionDate.getTime())) {
       setActionError("Enter a valid next-action date and time.");
+      return;
+    }
+    if (Boolean(nextAction) !== Boolean(nextActionDate)) {
+      setActionError("A next action and its due date must be entered together. PCG Missions will create the task automatically.");
+      return;
+    }
+    if ((outcomeCode === "no_answer" || outcomeCode === "follow_up_required") && !nextAction) {
+      setActionError("For no response or further follow-up, record the next action and when it is due.");
       return;
     }
     const reportBody = String(form.get("report_body") ?? "").trim();
@@ -347,9 +357,9 @@ export function ContactDetailDialog({
     }
     const input: ContactFollowUpReportCreateInput = {
       interaction_type: String(form.get("interaction_type") ?? "call") as ContactFollowUpReportCreateInput["interaction_type"],
-      outcome_code: String(form.get("outcome_code") ?? "other") as ContactFollowUpReportCreateInput["outcome_code"],
+      outcome_code: outcomeCode,
       report_body: reportBody,
-      next_action: String(form.get("next_action") ?? "").trim() || null,
+      next_action: nextAction || null,
       next_action_at: nextActionDate ? nextActionDate.toISOString() : null,
     };
     const fingerprint = JSON.stringify(input);
@@ -369,7 +379,9 @@ export function ContactDetailDialog({
       ]);
       followUpReportRequest.current = null;
       setShowFollowUpReportForm(false);
-      setNotice("Follow-up report submitted. Permitted staff have been notified.");
+      setNotice(result.data.followup_task_id
+        ? "Report saved. The next action is now an assigned follow-up task with a scheduled reminder."
+        : "Follow-up report submitted. Permitted staff have been notified.");
       formElement.reset();
     } catch (error) {
       if (error instanceof CmiApiError && error.status === 401) onSessionExpired();
@@ -650,15 +662,15 @@ export function ContactDetailDialog({
                       <textarea name="report_body" rows={5} minLength={20} maxLength={4000} required
                         placeholder="Record the contact attempt, response, outcome and practical progress…" />
                     </label>
-                    <label className="cmi-detail-form-wide">Next action <span>Optional</span>
+                    <label className="cmi-detail-form-wide">Next action <span>Required for no response or further follow-up</span>
                       <input name="next_action" maxLength={500} placeholder="What should happen next?" />
                     </label>
-                    <label className="cmi-detail-form-wide">Next action date <span>Optional</span>
+                    <label className="cmi-detail-form-wide">Next action due <span>Enter together with the next action</span>
                       <input type="datetime-local" name="next_action_at" />
                     </label>
                   </div>
                   <div className="cmi-detail-form-footer">
-                    <small>Reports are permanent ministry records. Use ordinary follow-up details only—never include prayer requests, pastoral-care narratives, credentials or other sensitive information. Staff who currently have permission to access this contact will receive a notification.</small>
+                    <small>Reports are permanent ministry records. When you enter both a next action and due time, PCG Missions creates an assigned task automatically. No response and further follow-up outcomes require a next action. Use ordinary operational details only—never include prayer requests, pastoral-care narratives, credentials or other sensitive information.</small>
                     <div className="cmi-detail-form-actions">
                       <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setShowFollowUpReportForm(false)} disabled={savingFollowUpReport}>Cancel</button>
                       <button type="submit" className="cmi-button cmi-button-primary" disabled={savingFollowUpReport || !contact.can_write_followup_report}>
@@ -678,6 +690,9 @@ export function ContactDetailDialog({
                       <time dateTime={report.created_at}>{formatDate(report.created_at, timeZone)}</time>
                       {report.next_action && <small className="cmi-detail-next-action">Next: {report.next_action}</small>}
                       {report.next_action_at && <small className="cmi-detail-next-action"><CalendarClock size={13} /> Due {formatDate(report.next_action_at, timeZone)}</small>}
+                      {report.followup_task_id
+                        ? <small className="cmi-detail-next-action"><Check size={13} /> Scheduled as a follow-up task</small>
+                        : report.next_action && <small className="cmi-detail-next-action">Legacy next action · no task was scheduled</small>}
                     </div>
                   </article>
                 ))}
