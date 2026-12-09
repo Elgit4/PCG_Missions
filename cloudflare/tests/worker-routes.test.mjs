@@ -3033,8 +3033,12 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
       if (sql.includes("AS direct_contact_assignment")) {
         return { direct_contact_assignment: 1, team_contact_assignment: 0 };
       }
-      if (sql.includes("SELECT ca.id FROM contact_assignment ca")) {
-        return { id: "90000000-0000-4000-8000-000000000098" };
+      if (sql.includes("SELECT ca.id, ca.assignee_user_id, ca.team_id FROM contact_assignment ca")) {
+        return {
+          id: "90000000-0000-4000-8000-000000000098",
+          assignee_user_id: AUTH_USER_ID,
+          team_id: null,
+        };
       }
       if (sql.includes("FROM contact_followup_report r") && sql.includes("WHERE r.id = ?")) {
         return {
@@ -3047,6 +3051,7 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
           next_action_at: "2026-12-10T09:00:00.000Z",
           created_at: "2026-12-07T12:00:00.000Z",
           author_name: "Test Staff",
+          followup_task_id: "90000000-0000-4000-8000-000000000088",
           authored_by_me: 1,
         };
       }
@@ -3105,7 +3110,20 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
     batch.some((statement) => statement.sql.includes("INSERT OR IGNORE INTO staff_notification"))
   );
   assert.ok(reportAndNoticeBatch, "report and durable recipient notification must be committed in one D1 batch");
-  assert.equal(reportAndNoticeBatch.length, 2);
+  assert.equal(reportAndNoticeBatch.length, 4);
+  const taskStatement = reportAndNoticeBatch.find((statement) =>
+    statement.sql.includes("INSERT INTO followup_task")
+  );
+  const taskEventStatement = reportAndNoticeBatch.find((statement) =>
+    statement.sql.includes("INSERT INTO followup_task_event")
+  );
+  assert.ok(taskStatement, "a promised next action must create an actionable follow-up task");
+  assert.ok(taskEventStatement, "the generated task must have an immutable lifecycle event");
+  assert.equal(taskStatement.values[1], AUTH_USER_ID, "the generated task inherits the current direct owner");
+  assert.equal(taskStatement.values[4], "Call to confirm the meeting");
+  assert.equal(taskStatement.values[3], "2026-12-10T09:00:00.000Z");
+  assert.equal(JSON.parse(taskEventStatement.values[3]).source_report_id, payload.data.id);
+  assert.equal(payload.data.followup_task_id, "90000000-0000-4000-8000-000000000088");
   const reportStatement = reportAndNoticeBatch.find((statement) =>
     statement.sql.includes("INSERT INTO contact_followup_report")
   );
