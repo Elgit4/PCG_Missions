@@ -177,6 +177,13 @@ describe('contact responsibility and follow-up workload presentation', () => {
     expect(workspace).toContain('1: "Urgent"');
   });
 
+  it('interprets all follow-up due times in the branch timezone rather than the device timezone', () => {
+    expect(workspace).toContain('branchLocalInputToIso(dueInput, branchTimeZone)');
+    expect(contactDetail).toContain('branchLocalInputToIso(rawNextAction, timeZone)');
+    expect(workspace).toContain('Times are interpreted in the branch timezone');
+    expect(contactDetail).toContain('Times are interpreted in the branch timezone');
+  });
+
   it('keeps report next actions actionable instead of leaving them as an untracked date', () => {
     expect(contactDetail).toContain('A next action and its due date must be entered together');
     expect(contactDetail).toContain('For no response or further follow-up, record the next action');
