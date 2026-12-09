@@ -3053,7 +3053,6 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
           followup_task_id: "90000000-0000-4000-8000-000000000088",
           created_at: "2026-12-07T12:00:00.000Z",
           author_name: "Test Staff",
-          followup_task_id: "90000000-0000-4000-8000-000000000088",
           authored_by_me: 1,
         };
       }
