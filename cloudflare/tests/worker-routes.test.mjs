@@ -3124,7 +3124,9 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
   assert.equal(taskStatement.values[1], AUTH_USER_ID, "the generated task inherits the current direct owner");
   assert.equal(taskStatement.values[4], "Call to confirm the meeting");
   assert.equal(taskStatement.values[3], "2026-12-10T09:00:00.000Z");
-  assert.equal(JSON.parse(taskEventStatement.values[3]).source_report_id, payload.data.id);
+  assert.equal(JSON.parse(taskEventStatement.values[2]).source_report_id, payload.data.id);
+  assert.equal(taskEventStatement.sql.includes("FROM followup_task task"), true,
+    "the lifecycle event must only be inserted when the task row exists");
   assert.equal(payload.data.followup_task_id, "90000000-0000-4000-8000-000000000088");
   const reportStatement = reportAndNoticeBatch.find((statement) =>
     statement.sql.includes("INSERT INTO contact_followup_report")
@@ -3223,6 +3225,7 @@ test("an identical follow-up report retry returns the original report without an
           report_body: "Visited the contact and agreed on a second meeting.",
           next_action: "Call to confirm the meeting",
           next_action_at: "2026-12-10T09:00:00.000Z",
+          followup_task_id: "90000000-0000-4000-8000-000000000088",
           created_at: "2026-12-07T12:00:00.000Z",
           author_name: "Test Staff",
         };
