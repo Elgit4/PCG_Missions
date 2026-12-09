@@ -3050,6 +3050,7 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
           report_body: "Visited the contact and agreed on a second meeting.",
           next_action: "Call to confirm the meeting",
           next_action_at: "2026-12-10T09:00:00.000Z",
+          followup_task_id: "90000000-0000-4000-8000-000000000088",
           created_at: "2026-12-07T12:00:00.000Z",
           author_name: "Test Staff",
           followup_task_id: "90000000-0000-4000-8000-000000000088",
@@ -3253,7 +3254,8 @@ test("an identical follow-up report retry returns the original report without an
   assert.equal(response.status, 200);
   assert.equal(payload.idempotent_replay, true);
   assert.equal(payload.data.id, "90000000-0000-4000-8000-000000000099");
-  assert.equal(fixture.batches.length, 0, "a retried report must not append a second report or notifications");
+  assert.equal(payload.data.followup_task_id, "90000000-0000-4000-8000-000000000088");
+  assert.equal(fixture.batches.length, 0, "a retried report must not append a second task, report or notifications");
 });
 
 test("a broad contact reader cannot submit a follow-up report unless the contact is currently assigned to them", async (t) => {
