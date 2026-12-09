@@ -3227,6 +3227,7 @@ async function createContactFollowUpReport(
           followupTaskId, currentAssignment.assignee_user_id, currentAssignment.team_id,
           nextActionAt, nextAction, access.staff.userId, now, now,
           contactId, access.activeBranch.branchId, currentAssignment.id, now, now,
+          currentAssignment.assignee_user_id, currentAssignment.team_id,
           ...predicate.values,
         ),
         env.DB.prepare(`
