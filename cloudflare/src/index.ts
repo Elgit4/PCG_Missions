@@ -3377,6 +3377,9 @@ async function createContactFollowUpReport(
     console.warn("contact_followup_report_commit_failed", {
       request_id: requestId, branch_id: access.activeBranch.branchId,
       error_name: error instanceof Error ? error.name : typeof error,
+      // D1 constraint identifiers are safe operational diagnostics; never log
+      // bound values, report text, task notes, credentials or request bodies.
+      error_message: diagnostic.slice(0, 240),
     });
     return json(409, { ok: false, error: { code: "CONTACT_FOLLOWUP_REPORT_COMMIT_FAILED" } }, requestId, origin);
   }
