@@ -1354,9 +1354,10 @@ const volunteerFollowUpReport = await api(followupVolunteerCookie, "/api/v1/cont
   outcome_code: "connected",
   report_body: "The assigned volunteer made contact and confirmed the next practical step.",
   next_action: "Complete the agreed follow-up visit",
+  next_action_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
 }, "qa-volunteer-report-" + runId);
 if (volunteerFollowUpReport.status !== 201 || !volunteerFollowUpReport.payload?.data?.id) {
-  throw new Error("Newly assigned Follow-up Volunteer could not submit a report for the contact.");
+  throw new Error("Newly assigned Follow-up Volunteer could not submit a report for the contact: " + volunteerFollowUpReport.status + " " + JSON.stringify(volunteerFollowUpReport.payload));
 }
 const volunteerReportHistoryAfterSubmit = await api(followupVolunteerCookie, "/api/v1/contacts/" + contactId + "/reports");
 if (volunteerReportHistoryAfterSubmit.status !== 200 ||
