@@ -8,6 +8,7 @@ import { CmiApiClient, CmiApiError } from "../lib/cmi-api";
 import { ThemeToggle } from "../lib/theme";
 import { formatApplicationError } from "../lib/error-messages";
 import { validateStaffAccountCreateInput } from "../lib/staff-account-validation";
+import { branchLocalInputToIso } from "../lib/branch-time";
 
 const OperationsWorkspace = lazy(async () => ({
   default: (await import("./OperationsWorkspace")).OperationsWorkspace,
@@ -1065,14 +1066,17 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       setActionError("Choose an assignment target permitted by your current role.");
       return;
     }
-    const parsedDueDate = dueInput ? new Date(dueInput) : null;
-    if (parsedDueDate && Number.isNaN(parsedDueDate.getTime())) { setActionError("Enter a valid due date and time."); return; }
+    const dueAtIso = dueInput ? branchLocalInputToIso(dueInput, branchTimeZone) : null;
+    if (dueInput && !dueAtIso) {
+      setActionError("Enter a valid due date and time in the branch timezone shown below.");
+      return;
+    }
     const taskPayload = {
       branch_id: branchId,
       contact_id: contactId,
       priority: Number.isInteger(rawPriority) && rawPriority >= 1 && rawPriority <= 5 ? rawPriority : 2,
       task_note: taskNote || null,
-      due_at: parsedDueDate ? parsedDueDate.toISOString() : null,
+      due_at: dueAtIso,
     };
     const fingerprint = JSON.stringify({ ...taskPayload, ...assignment });
     if (!taskRequestRef.current || taskRequestRef.current.fingerprint !== fingerprint) {
@@ -1551,7 +1555,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               </select></label>}
               {!canAssignFollowUp && <p className="cmi-field-wide cmi-scope-note">This task will be assigned to you within your current access scope.</p>}
               <label>Priority<select name="priority" defaultValue="2"><option value="1">Urgent</option><option value="2">Normal</option><option value="3">Low</option><option value="4">Very low</option><option value="5">Minimal</option></select></label>
-              <label>Due date and time<input type="datetime-local" name="due_at" /></label>
+              <label>Due date and time<input type="datetime-local" name="due_at" /><small>Times are interpreted in the branch timezone: {branchTimeZone}.</small></label>
               <label className="cmi-field-wide">Operational note <span>Do not enter pastoral narratives or sensitive identity data</span><textarea name="task_note" rows={3} maxLength={1000} /></label>
               <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => { setShowTaskForm(false); setTaskContactId(""); setTaskContactQuery(""); setTaskContactResults([]); }}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={saving}>{saving ? "Saving…" : "Create task"}</button></div>
             </form>}
