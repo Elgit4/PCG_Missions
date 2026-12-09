@@ -3228,6 +3228,9 @@ async function createContactFollowUpReport(
           nextActionAt, nextAction, access.staff.userId, now, now,
           contactId, access.activeBranch.branchId, currentAssignment.id, now, now,
           currentAssignment.assignee_user_id, currentAssignment.team_id,
+          // followupTeamTargetEligibilitySql contributes four temporal bind
+          // parameters for active team leaders and their current role grants.
+          now, now, now, now,
           ...predicate.values,
         ),
         env.DB.prepare(`
