@@ -3111,7 +3111,7 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
     batch.some((statement) => statement.sql.includes("INSERT OR IGNORE INTO staff_notification"))
   );
   assert.ok(reportAndNoticeBatch, "report and durable recipient notification must be committed in one D1 batch");
-  assert.equal(reportAndNoticeBatch.length, 4);
+  assert.equal(reportAndNoticeBatch.length, 5);
   const taskStatement = reportAndNoticeBatch.find((statement) =>
     statement.sql.includes("INSERT INTO followup_task")
   );
@@ -3130,6 +3130,14 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
   const reportStatement = reportAndNoticeBatch.find((statement) =>
     statement.sql.includes("INSERT INTO contact_followup_report")
   );
+  const reportAtomicityGuard = reportAndNoticeBatch.find((statement) =>
+    statement.sql.includes("NOT EXISTS (SELECT 1 FROM contact_followup_report WHERE id = ?)")
+  );
+  assert.ok(reportAtomicityGuard, "a generated task must roll back if its report does not commit");
+  assert.ok(reportAndNoticeBatch.find((statement) =>
+    statement.sql.includes("INSERT OR IGNORE INTO staff_notification") &&
+    statement.sql.includes("saved_report.id = ?")
+  ), "report notifications must only be created after the report exists");
   const noticeStatement = reportAndNoticeBatch.find((statement) =>
     statement.sql.includes("INSERT OR IGNORE INTO staff_notification")
   );
