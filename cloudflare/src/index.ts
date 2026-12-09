@@ -3208,10 +3208,12 @@ async function createContactFollowUpReport(
               WHERE caa.assignment_id = ca.id AND caa.action = 'assigned'
                 AND caa.reason = 'Auto-assigned to the capturing staff member'
             )
+            AND (${predicate.sql})
         `).bind(
           followupTaskId, currentAssignment.assignee_user_id, currentAssignment.team_id,
           nextActionAt, nextAction, access.staff.userId, now, now,
           contactId, access.activeBranch.branchId, currentAssignment.id, now, now,
+          ...predicate.values,
         ),
         env.DB.prepare(`
           INSERT INTO followup_task_event
@@ -3340,9 +3342,7 @@ async function createContactFollowUpReport(
   if (batchResults.length !== statements.length ||
       batchResults.some((result) => !result.success) ||
       taskStatements.some((_, index) => (batchResults[index]?.meta?.changes ?? 0) !== 1) ||
-      (batchResults[reportStatementIndex]?.meta?.changes ?? 0) !== 1 ||
-      (teamTaskNotificationIndex !== null &&
-        (batchResults[teamTaskNotificationIndex]?.meta?.changes ?? 0) < 1)) {
+      (batchResults[reportStatementIndex]?.meta?.changes ?? 0) !== 1) {
     return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND_OR_NOT_ACCESSIBLE" } }, requestId, origin);
   }
 
