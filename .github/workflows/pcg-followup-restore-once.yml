@@ -1,0 +1,20 @@
+name: One-time PCG Missions follow-up release gate
+
+on:
+  push:
+    branches:
+      - ops/pcg-followup-restore-rehearsal
+    paths:
+      - .github/workflows/pcg-followup-restore-once.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pcg-missions-followup-restore-one-time
+  cancel-in-progress: false
+
+jobs:
+  isolated-restore-and-authenticated-acceptance:
+    uses: ./.github/workflows/cloudflare-d1-restore-rehearsal.yml
+    secrets: inherit
