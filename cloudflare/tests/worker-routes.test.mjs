@@ -678,7 +678,8 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
         // Contact assignment writes fire audit triggers, so D1 reports
         // two changes for each assignment statement (record + audit row).
         meta: {
-          changes: statement.sql.includes("contact_assignment") ? 2 : 1,
+          changes: statement.sql.includes("INSERT INTO followup_task") ? 1 :
+            statement.sql.includes("contact_assignment") ? 2 : 1,
         },
       }));
     },
