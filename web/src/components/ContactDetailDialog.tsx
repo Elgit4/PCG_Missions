@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { CmiApiError } from "../lib/cmi-api";
 import { formatApplicationError } from "../lib/error-messages";
-import { parseDateTimeLocalInTimeZone } from "../lib/time";
+import { branchLocalInputToIso } from "../lib/branch-time";
 import type {
   ContactAssignmentHistoryRecord,
   ContactInteraction,
@@ -336,10 +336,11 @@ export function ContactDetailDialog({
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const rawNextAction = String(form.get("next_action_at") ?? "");
-    const nextActionDate = rawNextAction ? parseDateTimeLocalInTimeZone(rawNextAction, timeZone) : null;
+    const nextActionIso = rawNextAction ? branchLocalInputToIso(rawNextAction, timeZone) : null;
+    const nextActionDate = nextActionIso ? new Date(nextActionIso) : null;
     const nextAction = String(form.get("next_action") ?? "").trim();
     const outcomeCode = String(form.get("outcome_code") ?? "other") as ContactFollowUpReportCreateInput["outcome_code"];
-    if (rawNextAction && !nextActionDate) {
+    if (rawNextAction && !nextActionIso) {
       setActionError("Enter a valid date and time in the branch timezone shown below. This local time does not depend on your device timezone.");
       return;
     }
@@ -361,7 +362,7 @@ export function ContactDetailDialog({
       outcome_code: outcomeCode,
       report_body: reportBody,
       next_action: nextAction || null,
-      next_action_at: nextActionDate ? nextActionDate.toISOString() : null,
+      next_action_at: nextActionIso,
     };
     const fingerprint = JSON.stringify(input);
     if (!followUpReportRequest.current || followUpReportRequest.current.fingerprint !== fingerprint) {
