@@ -3256,10 +3256,16 @@ async function createContactFollowUpReport(
     SELECT ?, c.id, c.branch_id, ?, ?, ?, ?, ?, ?, ?, ?, ?
     FROM contact c
     WHERE c.id = ? AND c.branch_id = ? AND c.contact_status <> 'merged'
+      AND (? IS NULL OR EXISTS (
+        SELECT 1 FROM followup_task generated_task
+        WHERE generated_task.id = ? AND generated_task.contact_id = c.id
+          AND generated_task.branch_id = c.branch_id
+      ))
       AND (${predicate.sql})
   `).bind(
     reportId, currentAssignment.id, access.staff.userId, interactionType, outcome, reportBody,
     nextAction, nextActionAt, idempotencyKey, now, contactId, access.activeBranch.branchId,
+    followupTaskId, followupTaskId,
     ...predicate.values,
   );
   const notificationStatements = visibleRecipients.map((recipient) => {
@@ -3310,6 +3316,10 @@ async function createContactFollowUpReport(
           AND (role_assignment.ends_at IS NULL OR role_assignment.ends_at > ?)
           AND (${currentScopeSql})
       )
+        AND EXISTS (
+          SELECT 1 FROM contact_followup_report saved_report
+          WHERE saved_report.id = ? AND saved_report.contact_id = ? AND saved_report.branch_id = ?
+        )
     `).bind(
       crypto.randomUUID(),
       access.activeBranch.branchId,
@@ -3325,9 +3335,27 @@ async function createContactFollowUpReport(
       now,
       now,
       ...currentScopeValues,
+      reportId, contactId, access.activeBranch.branchId,
     );
   });
-  const statements: D1PreparedStatement[] = [...taskStatements, insertStatement, ...notificationStatements];
+  const statements: D1PreparedStatement[] = [...taskStatements, insertStatement];
+  // D1 batch transactions roll back on SQL errors. This guard deliberately
+  // violates the task-event NOT NULL constraint only if a generated task
+  // exists but its report did not commit, preventing an orphan task.
+  if (followupTaskId) {
+    statements.push(env.DB.prepare(`
+      INSERT INTO followup_task_event
+        (id, task_id, actor_user_id, event_type, from_status, to_status, details, created_at)
+      SELECT ?, NULL, ?, 'created', NULL, 'open', '{}', ?
+      WHERE ? IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM contact_followup_report WHERE id = ?)
+    `).bind(
+      crypto.randomUUID(), access.staff.userId, now, followupTaskId, reportId,
+    ));
+  }
+  const reportStatementIndex = taskStatements.length;
+  const notificationStartIndex = statements.length;
+  statements.push(...notificationStatements);
   if (followupTaskId && currentAssignment.team_id) {
     statements.push(followupTeamAssignmentNotificationStatement(env, {
       taskId: followupTaskId,
@@ -3337,9 +3365,9 @@ async function createContactFollowUpReport(
       idempotencyPrefix: `followup-report:${reportId}:task-team-assigned`,
       title: "New team follow-up task",
       body: "A next action from a contact report is ready for your team. Open Follow-up to review it.",
+      sourceReportId: reportId,
     }));
   }
-  const reportStatementIndex = taskStatements.length;
   let batchResults: Array<{ success: boolean; meta?: { changes?: number } }>;
   try {
     batchResults = await env.DB.batch(statements);
@@ -3956,6 +3984,8 @@ interface TeamFollowupNotificationInput {
   idempotencyPrefix: string;
   title: string;
   body: string;
+  /** When present, only notify after the originating report exists in the same D1 batch. */
+  sourceReportId?: string;
 }
 
 /**
@@ -4029,6 +4059,13 @@ function followupTeamAssignmentNotificationStatement(
       AND ft.assignee_user_id IS NULL
       AND ft.status IN ('open', 'in_progress')
       AND ft.updated_at = ?
+      AND (
+        ? IS NULL OR EXISTS (
+          SELECT 1 FROM contact_followup_report source_report
+          WHERE source_report.id = ? AND source_report.contact_id = ft.contact_id
+            AND source_report.branch_id = ft.branch_id
+        )
+      )
   `).bind(
     input.title,
     input.body,
@@ -4042,6 +4079,8 @@ function followupTeamAssignmentNotificationStatement(
     input.branchId,
     input.teamId,
     input.timestamp,
+    input.sourceReportId ?? null,
+    input.sourceReportId ?? null,
   );
 }
 
