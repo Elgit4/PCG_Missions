@@ -3311,9 +3311,7 @@ async function createContactFollowUpReport(
     );
   });
   const statements: D1PreparedStatement[] = [...taskStatements, insertStatement, ...notificationStatements];
-  let teamTaskNotificationIndex: number | null = null;
   if (followupTaskId && currentAssignment.team_id) {
-    teamTaskNotificationIndex = statements.length;
     statements.push(followupTeamAssignmentNotificationStatement(env, {
       taskId: followupTaskId,
       branchId: access.activeBranch.branchId,
