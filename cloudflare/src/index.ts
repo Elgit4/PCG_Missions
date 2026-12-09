@@ -2988,8 +2988,11 @@ async function listContactFollowUpReports(
   const rows = await env.DB.prepare(`
     SELECT r.id, r.contact_id, r.interaction_type, r.outcome_code, r.report_body,
            r.next_action, r.next_action_at,
-           (SELECT task_event.task_id FROM followup_task_event task_event
-            WHERE task_event.event_type = 'created'
+           (SELECT linked_task.id FROM followup_task linked_task
+            JOIN followup_task_event task_event
+              ON task_event.task_id = linked_task.id AND task_event.event_type = 'created'
+            WHERE linked_task.contact_id = r.contact_id
+              AND linked_task.branch_id = r.branch_id
               AND json_extract(task_event.details, '$.source_report_id') = r.id
             LIMIT 1) AS followup_task_id,
            r.created_at, author.full_name AS author_name,
@@ -3063,8 +3066,10 @@ async function createContactFollowUpReport(
   const existing = await env.DB.prepare(
     "SELECT r.id, r.contact_id, r.author_user_id, r.interaction_type, r.outcome_code, " +
     "r.report_body, r.next_action, r.next_action_at, " +
-    "(SELECT task_event.task_id FROM followup_task_event task_event " +
-    " WHERE task_event.event_type='created' AND json_extract(task_event.details, '$.source_report_id')=r.id LIMIT 1) AS followup_task_id, " +
+    "(SELECT linked_task.id FROM followup_task linked_task " +
+    " JOIN followup_task_event task_event ON task_event.task_id=linked_task.id AND task_event.event_type='created' " +
+    " WHERE linked_task.contact_id=r.contact_id AND linked_task.branch_id=r.branch_id " +
+    " AND json_extract(task_event.details, '$.source_report_id')=r.id LIMIT 1) AS followup_task_id, " +
     "r.created_at, author.full_name AS author_name " +
     "FROM contact_followup_report r JOIN staff_profile author ON author.auth_user_id=r.author_user_id " +
     "WHERE r.idempotency_key=? LIMIT 1"
@@ -3357,8 +3362,11 @@ async function createContactFollowUpReport(
   const created = await env.DB.prepare(`
     SELECT r.id, r.contact_id, r.interaction_type, r.outcome_code, r.report_body,
            r.next_action, r.next_action_at,
-           (SELECT task_event.task_id FROM followup_task_event task_event
-            WHERE task_event.event_type = 'created'
+           (SELECT linked_task.id FROM followup_task linked_task
+            JOIN followup_task_event task_event
+              ON task_event.task_id = linked_task.id AND task_event.event_type = 'created'
+            WHERE linked_task.contact_id = r.contact_id
+              AND linked_task.branch_id = r.branch_id
               AND json_extract(task_event.details, '$.source_report_id') = r.id
             LIMIT 1) AS followup_task_id,
            r.created_at, author.full_name AS author_name, 1 AS authored_by_me
