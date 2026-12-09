@@ -3154,6 +3154,48 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
   );
 });
 
+test("follow-up report requires a scheduled next action for no-response and follow-up-required outcomes", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator");
+  const cases = [
+    {
+      outcome_code: "follow_up_required",
+      report_body: "A further contact attempt is required.",
+    },
+    {
+      outcome_code: "no_answer",
+      report_body: "The call was not answered and needs another attempt.",
+      next_action: "Call again",
+    },
+  ];
+  for (const [index, body] of cases.entries()) {
+    const response = await worker.fetch(new Request(
+      "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/reports",
+      {
+        method: "POST",
+        headers: {
+          Cookie: "better-auth.session_token=verified-test-token",
+          "X-Branch-Id": BRANCH_ID,
+          "Content-Type": "application/json",
+          "Idempotency-Key": `invalid-next-action-${index}-key`,
+        },
+        body: JSON.stringify({
+          interaction_type: "call",
+          ...body,
+        }),
+      },
+    ), fixture.env);
+    const payload = await response.json();
+    assert.equal(response.status, 400);
+    assert.equal(payload.error.code, "INVALID_FOLLOWUP_REPORT_DETAILS");
+  }
+  assert.equal(fixture.batches.length, 0, "invalid next-action commitments must not write reports, tasks or notifications");
+});
+
 test("an identical follow-up report retry returns the original report without another D1 write", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
