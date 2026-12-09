@@ -661,9 +661,10 @@ export function ContactDetailDialog({
                         <option value="not_interested">Not interested</option><option value="other">Other</option>
                       </select>
                     </label>
-                    <label className="cmi-detail-form-wide">Report <span>20–4,000 characters</span>
+                    <label className="cmi-detail-form-wide">Follow-up report <span>Required · 20–4,000 characters</span>
                       <textarea name="report_body" rows={5} minLength={20} maxLength={4000} required
-                        placeholder="Record the contact attempt, response, outcome and practical progress…" />
+                        placeholder={"Attempt: What contact action was made?\nResponse: What did the visitor communicate?\nOutcome: What was completed or agreed?"} />
+                      <small>Standard report format: attempt → response → outcome. Keep it factual, concise and operational; do not include restricted prayer or pastoral-care details.</small>
                     </label>
                     <label className="cmi-detail-form-wide">Next action <span>Required for no response or further follow-up</span>
                       <input name="next_action" maxLength={500} placeholder="What should happen next?" />
