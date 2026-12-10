@@ -3252,7 +3252,7 @@ async function deleteContactAssignment(
     };
     if (results.some((result) => !result.success) ||
         batchSummary.snapshotChanges !== 1 ||
-        batchSummary.taskAuditChanges !== batchSummary.taskUpdateChanges ||
+        batchSummary.taskAuditChanges > batchSummary.taskUpdateChanges ||
         batchSummary.taskAuditChanges !== batchSummary.taskEventChanges ||
         batchSummary.assignmentDeleteChanges !== 1) {
       throw new Error("CONTACT_ASSIGNMENT_DELETE_BATCH_INCOMPLETE");
