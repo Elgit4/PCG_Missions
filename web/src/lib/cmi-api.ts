@@ -440,6 +440,8 @@ export interface ContactFollowUpReport {
   report_body: string;
   next_action: string | null;
   next_action_at: string | null;
+  /** Task generated atomically when this report records a scheduled next action. */
+  followup_task_id?: string | null;
   created_at: string;
   author_name: string;
   authored_by_me: number;

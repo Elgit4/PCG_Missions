@@ -772,6 +772,20 @@ const assignedContactRead = await api(workerCookie, "/api/v1/contacts/" + contac
 if (assignedContactRead.status !== 200) {
   throw new Error("Assigned follow-up worker could not read the contact after explicit assignment.");
 }
+const invalidUnscheduledFollowUpReport = await api(
+  workerCookie,
+  "/api/v1/contacts/" + contactId + "/reports",
+  "POST",
+  {
+    interaction_type: "call",
+    outcome_code: "follow_up_required",
+    report_body: "This required follow-up outcome has no scheduled next action.",
+  },
+  "qa-invalid-unscheduled-report-" + runId,
+);
+if (invalidUnscheduledFollowUpReport.status !== 400) {
+  throw new Error("A follow-up-required report without a next action and due time was accepted.");
+}
 const firstFollowUpReportInput = {
   interaction_type: "visit",
   outcome_code: "follow_up_required",
@@ -792,6 +806,27 @@ if (firstFollowUpReport.status !== 201 || !firstFollowUpReport.payload?.data?.id
     firstFollowUpReport.status + " " + JSON.stringify(firstFollowUpReport.payload));
 }
 const firstFollowUpReportId = firstFollowUpReport.payload.data.id;
+const firstFollowUpTaskId = firstFollowUpReport.payload.data.followup_task_id;
+if (!firstFollowUpTaskId) {
+  throw new Error("A report with a scheduled next action did not return its generated follow-up task.");
+}
+const generatedNextActionRows = await d1(
+  "SELECT ft.id,ft.contact_id,ft.branch_id,ft.assignee_user_id,ft.team_id,ft.due_at,ft.status,ft.task_note," +
+    "json_extract(fte.details,'$.source_report_id') AS source_report_id " +
+    "FROM followup_task ft JOIN followup_task_event fte ON fte.task_id=ft.id " +
+    "WHERE fte.event_type='created' AND json_extract(fte.details,'$.source_report_id')=?",
+  [firstFollowUpReportId],
+);
+if (generatedNextActionRows.length !== 1 ||
+    generatedNextActionRows[0].id !== firstFollowUpTaskId ||
+    generatedNextActionRows[0].contact_id !== contactId ||
+    generatedNextActionRows[0].assignee_user_id !== worker.userId ||
+    generatedNextActionRows[0].team_id !== null ||
+    generatedNextActionRows[0].due_at !== endsAt ||
+    generatedNextActionRows[0].status !== "open" ||
+    generatedNextActionRows[0].task_note !== firstFollowUpReportInput.next_action) {
+  throw new Error("The report's next action was not atomically linked to one correctly owned, scheduled open task.");
+}
 const retriedFollowUpReport = await api(
   workerCookie,
   "/api/v1/contacts/" + contactId + "/reports",
@@ -801,14 +836,16 @@ const retriedFollowUpReport = await api(
 );
 if (retriedFollowUpReport.status !== 200 ||
     retriedFollowUpReport.payload?.idempotent_replay !== true ||
-    retriedFollowUpReport.payload?.data?.id !== firstFollowUpReportId) {
+    retriedFollowUpReport.payload?.data?.id !== firstFollowUpReportId ||
+    retriedFollowUpReport.payload?.data?.followup_task_id !== firstFollowUpTaskId) {
   throw new Error("A repeated identical report submission did not return the original report safely.");
 }
 const adminReportHistory = await api(adminCookie, "/api/v1/contacts/" + contactId + "/reports");
 const coordinatorReportHistory = await api(reviewerCookie, "/api/v1/contacts/" + contactId + "/reports");
 const workerReportHistory = await api(workerCookie, "/api/v1/contacts/" + contactId + "/reports");
 if ([adminReportHistory, coordinatorReportHistory, workerReportHistory].some((result) =>
-  result.status !== 200 || !result.payload?.data?.some((report) => report.id === firstFollowUpReportId)
+  result.status !== 200 || !result.payload?.data?.some((report) =>
+    report.id === firstFollowUpReportId && report.followup_task_id === firstFollowUpTaskId)
 )) {
   throw new Error("A currently permitted Admin/Pastor, Coordinator or assigned Field Worker could not read the new report.");
 }
@@ -945,6 +982,34 @@ const teamLeaderReport = await api(
 );
 if (teamLeaderReport.status !== 201 || !teamLeaderReport.payload?.data?.id) {
   throw new Error("The active Team Leader could not submit a report for their assigned team contact.");
+}
+const teamGeneratedTaskId = teamLeaderReport.payload.data.followup_task_id;
+if (!teamGeneratedTaskId) {
+  throw new Error("The Team Leader report did not create its promised team follow-up task.");
+}
+const teamGeneratedTasks = await d1(
+  "SELECT ft.id,ft.contact_id,ft.assignee_user_id,ft.team_id,ft.due_at,ft.status,ft.task_note " +
+    "FROM followup_task ft JOIN followup_task_event fte ON fte.task_id=ft.id " +
+    "WHERE fte.event_type='created' AND json_extract(fte.details,'$.source_report_id')=?",
+  [teamLeaderReport.payload.data.id],
+);
+if (teamGeneratedTasks.length !== 1 ||
+    teamGeneratedTasks[0].id !== teamGeneratedTaskId ||
+    teamGeneratedTasks[0].contact_id !== teamContactId ||
+    teamGeneratedTasks[0].assignee_user_id !== null ||
+    teamGeneratedTasks[0].team_id !== teamId ||
+    teamGeneratedTasks[0].due_at !== endsAt ||
+    teamGeneratedTasks[0].status !== "open" ||
+    teamGeneratedTasks[0].task_note !== teamLeaderReportInput.next_action) {
+  throw new Error("A team-leader report did not generate one task owned by the same active team.");
+}
+const teamTaskAssignmentAlerts = await d1(
+  "SELECT recipient_user_id,target_id FROM staff_notification " +
+    "WHERE category='followup_assigned' AND target_type='followup_task' AND target_id=?",
+  [teamGeneratedTaskId],
+);
+if (!teamTaskAssignmentAlerts.some((row) => row.recipient_user_id === teamLeader.userId)) {
+  throw new Error("The active Team Leader did not receive the task assignment notification.");
 }
 const teamMemberRead = await api(followupVolunteerCookie, "/api/v1/contacts/" + teamContactId);
 const teamMemberReportAttempt = await api(
@@ -1289,9 +1354,10 @@ const volunteerFollowUpReport = await api(followupVolunteerCookie, "/api/v1/cont
   outcome_code: "connected",
   report_body: "The assigned volunteer made contact and confirmed the next practical step.",
   next_action: "Complete the agreed follow-up visit",
+  next_action_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
 }, "qa-volunteer-report-" + runId);
 if (volunteerFollowUpReport.status !== 201 || !volunteerFollowUpReport.payload?.data?.id) {
-  throw new Error("Newly assigned Follow-up Volunteer could not submit a report for the contact.");
+  throw new Error("Newly assigned Follow-up Volunteer could not submit a report for the contact: " + volunteerFollowUpReport.status + " " + JSON.stringify(volunteerFollowUpReport.payload));
 }
 const volunteerReportHistoryAfterSubmit = await api(followupVolunteerCookie, "/api/v1/contacts/" + contactId + "/reports");
 if (volunteerReportHistoryAfterSubmit.status !== 200 ||

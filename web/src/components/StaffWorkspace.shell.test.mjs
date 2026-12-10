@@ -146,8 +146,15 @@ describe('contact responsibility and follow-up workload presentation', () => {
     expect(workspace).toContain('className="cmi-followup-summary"');
     expect(workspace).toContain('{overdueTaskCount}');
     expect(workspace).toContain('{dueTodayTaskCount}');
+    expect(workspace).toContain('{upcomingTaskCount}');
+    expect(workspace).toContain('{unscheduledTaskCount}');
     expect(workspace).toContain('{inProgressTaskCount}');
-    expect(workspace).toContain('tasks currently loaded in your access scope');
+    expect(workspace).toContain('{completedTaskCount}');
+    expect(workspace).toContain('{cancelledTaskCount}');
+    expect(workspace).toContain('These figures cover');
+    expect(workspace).toContain('localTaskDay(task) !== todayKey');
+    expect(workspace).toContain('["unscheduled", "Unscheduled"]');
+    expect(workspace).toContain('["cancelled", "Cancelled"]');
     expect(styles).toContain('.cmi-followup-summary');
   });
 
@@ -168,6 +175,21 @@ describe('contact responsibility and follow-up workload presentation', () => {
     expect(workspace).toContain('const priorityOrder = a.priority - b.priority');
     expect(workspace).toContain('function priorityLabel(priority: number)');
     expect(workspace).toContain('1: "Urgent"');
+  });
+
+  it('interprets all follow-up due times in the branch timezone rather than the device timezone', () => {
+    expect(workspace).toContain('branchLocalInputToIso(dueInput, branchTimeZone)');
+    expect(contactDetail).toContain('branchLocalInputToIso(rawNextAction, timeZone)');
+    expect(workspace).toContain('Times are interpreted in the branch timezone');
+    expect(contactDetail).toContain('Times are interpreted in the branch timezone');
+  });
+
+  it('keeps report next actions actionable instead of leaving them as an untracked date', () => {
+    expect(contactDetail).toContain('A next action and its due date must be entered together');
+    expect(contactDetail).toContain('For no response or further follow-up, record the next action');
+    expect(contactDetail).toContain('result.data.followup_task_id');
+    expect(contactDetail).toContain('Scheduled as a follow-up task');
+    expect(apiClient).toContain('followup_task_id?: string | null');
   });
 });
 

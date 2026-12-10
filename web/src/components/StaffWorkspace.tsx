@@ -8,6 +8,7 @@ import { CmiApiClient, CmiApiError } from "../lib/cmi-api";
 import { ThemeToggle } from "../lib/theme";
 import { formatApplicationError } from "../lib/error-messages";
 import { validateStaffAccountCreateInput } from "../lib/staff-account-validation";
+import { branchLocalInputToIso } from "../lib/branch-time";
 
 const OperationsWorkspace = lazy(async () => ({
   default: (await import("./OperationsWorkspace")).OperationsWorkspace,
@@ -32,7 +33,7 @@ const SmsLiveWorkspace = lazy(async () => ({
 }));
 
 type Page = "Overview" | "Contacts" | "Follow-up" | "Events" | "Teams" | "Prayer" | "Staff" | "Access requests" | "SMS sandbox" | "SMS";
-type TaskStatusFilter = "all" | "open" | "in_progress" | "completed" | "cancelled" | "overdue" | "today" | "upcoming";
+type TaskStatusFilter = "all" | "open" | "in_progress" | "completed" | "cancelled" | "overdue" | "today" | "upcoming" | "unscheduled";
 interface StaffWorkspaceProps { api: CmiApiClient; session: StaffSession; onSignOut: () => Promise<void>; installAction?: ReactNode }
 
 function messageFor(error: unknown): string {
@@ -632,18 +633,27 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const contactById = useMemo(() => new Map(contacts.map((contact) => [contact.id, contact])), [contacts]);
   const openTasks = tasks.filter((task) => task.status === "open" || task.status === "in_progress");
   const todayKey = new Intl.DateTimeFormat("en-CA", { timeZone: branchTimeZone }).format(new Date());
+  const nowTimestamp = Date.now();
+  const localTaskDay = (task: FollowUpTask) => task.due_at
+    ? new Intl.DateTimeFormat("en-CA", { timeZone: branchTimeZone }).format(new Date(task.due_at))
+    : null;
   const overdueTaskCount = openTasks.filter(isOverdue).length;
   const dueTodayTaskCount = openTasks.filter((task) =>
-    !!task.due_at &&
-    !isOverdue(task) &&
-    new Intl.DateTimeFormat("en-CA", { timeZone: branchTimeZone }).format(new Date(task.due_at)) === todayKey
+    !!task.due_at && !isOverdue(task) && localTaskDay(task) === todayKey
+  ).length;
+  const upcomingTaskCount = openTasks.filter((task) =>
+    !!task.due_at && new Date(task.due_at).getTime() > nowTimestamp && localTaskDay(task) !== todayKey
   ).length;
   const inProgressTaskCount = tasks.filter((task) => task.status === "in_progress").length;
   const unscheduledTaskCount = openTasks.filter((task) => !task.due_at).length;
+  const completedTaskCount = tasks.filter((task) => task.status === "completed").length;
+  const cancelledTaskCount = tasks.filter((task) => task.status === "cancelled").length;
   const filteredTasks = tasks.filter((task) => {
-    if (taskStatusFilter === "overdue") return isOverdue(task);
-    if (taskStatusFilter === "today") return !!task.due_at && new Intl.DateTimeFormat("en-CA", { timeZone: branchTimeZone }).format(new Date(task.due_at)) === todayKey && (task.status === "open" || task.status === "in_progress");
-    if (taskStatusFilter === "upcoming") return !!task.due_at && new Date(task.due_at).getTime() > Date.now() && (task.status === "open" || task.status === "in_progress");
+    const active = task.status === "open" || task.status === "in_progress";
+    if (taskStatusFilter === "overdue") return active && isOverdue(task);
+    if (taskStatusFilter === "today") return active && !!task.due_at && !isOverdue(task) && localTaskDay(task) === todayKey;
+    if (taskStatusFilter === "upcoming") return active && !!task.due_at && new Date(task.due_at).getTime() > nowTimestamp && localTaskDay(task) !== todayKey;
+    if (taskStatusFilter === "unscheduled") return active && !task.due_at;
     return taskStatusFilter === "all" || task.status === taskStatusFilter;
   }).sort((a, b) => {
     const overdueOrder = Number(isOverdue(b)) - Number(isOverdue(a));
@@ -1056,14 +1066,17 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       setActionError("Choose an assignment target permitted by your current role.");
       return;
     }
-    const parsedDueDate = dueInput ? new Date(dueInput) : null;
-    if (parsedDueDate && Number.isNaN(parsedDueDate.getTime())) { setActionError("Enter a valid due date and time."); return; }
+    const dueAtIso = dueInput ? branchLocalInputToIso(dueInput, branchTimeZone) : null;
+    if (dueInput && !dueAtIso) {
+      setActionError("Enter a valid due date and time in the branch timezone shown below.");
+      return;
+    }
     const taskPayload = {
       branch_id: branchId,
       contact_id: contactId,
       priority: Number.isInteger(rawPriority) && rawPriority >= 1 && rawPriority <= 5 ? rawPriority : 2,
       task_note: taskNote || null,
-      due_at: parsedDueDate ? parsedDueDate.toISOString() : null,
+      due_at: dueAtIso,
     };
     const fingerprint = JSON.stringify({ ...taskPayload, ...assignment });
     if (!taskRequestRef.current || taskRequestRef.current.fingerprint !== fingerprint) {
@@ -1542,29 +1555,32 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               </select></label>}
               {!canAssignFollowUp && <p className="cmi-field-wide cmi-scope-note">This task will be assigned to you within your current access scope.</p>}
               <label>Priority<select name="priority" defaultValue="2"><option value="1">Urgent</option><option value="2">Normal</option><option value="3">Low</option><option value="4">Very low</option><option value="5">Minimal</option></select></label>
-              <label>Due date and time<input type="datetime-local" name="due_at" /></label>
+              <label>Due date and time<input type="datetime-local" name="due_at" /><small>Times are interpreted in the branch timezone: {branchTimeZone}.</small></label>
               <label className="cmi-field-wide">Operational note <span>Do not enter pastoral narratives or sensitive identity data</span><textarea name="task_note" rows={3} maxLength={1000} /></label>
               <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => { setShowTaskForm(false); setTaskContactId(""); setTaskContactQuery(""); setTaskContactResults([]); }}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={saving}>{saving ? "Saving…" : "Create task"}</button></div>
             </form>}
             <div className="cmi-followup-summary" role="group" aria-label="Follow-up workload summary">
-              <article><span>Open tasks</span><strong>{openTasks.length}</strong><small>Currently loaded</small></article>
-              <article className={overdueTaskCount > 0 ? "is-attention" : ""}><span>Overdue</span><strong>{overdueTaskCount}</strong><small>Need attention</small></article>
+              <article className={overdueTaskCount > 0 ? "is-attention" : ""}><span>Needs attention</span><strong>{overdueTaskCount}</strong><small>Overdue tasks</small></article>
               <article><span>Due today</span><strong>{dueTodayTaskCount}</strong><small>Not yet overdue</small></article>
-              <article><span>In progress</span><strong>{inProgressTaskCount}</strong><small>Being followed up</small></article>
+              <article><span>Upcoming</span><strong>{upcomingTaskCount}</strong><small>Future scheduled work</small></article>
+              <article><span>Unscheduled</span><strong>{unscheduledTaskCount}</strong><small>Open work without a due time</small></article>
             </div>
             <p className="cmi-followup-summary-note">
-              Counts cover the {tasks.length} tasks currently loaded in your access scope{tasksHasMore ? "; load more to include the remaining tasks." : "."}
-              {unscheduledTaskCount > 0 ? ` ${unscheduledTaskCount} open ${unscheduledTaskCount === 1 ? "task has" : "tasks have"} no due date.` : ""}
+              These figures cover {tasks.length} tasks currently loaded in your access scope{tasksHasMore ? "; load more for the next page." : "."}
+              {" "}Open: {openTasks.length} · In progress: {inProgressTaskCount} · Completed: {completedTaskCount} · Cancelled: {cancelledTaskCount}.
             </p>
             <div className="cmi-followup-toolbar">
               <div className="cmi-operations-tabs" role="group" aria-label="Filter follow-up tasks">
                 {([
                   ["all", "All"],
-                  ["overdue", "Overdue"],
-                  ["today", "Today"],
+                  ["overdue", "Needs attention"],
+                  ["today", "Due today"],
                   ["upcoming", "Upcoming"],
+                  ["unscheduled", "Unscheduled"],
+                  ["open", "Not started"],
                   ["in_progress", "In progress"],
                   ["completed", "Completed"],
+                  ["cancelled", "Cancelled"],
                 ] as const).map(([value, label]) => (
                   <button key={value} type="button" className={taskStatusFilter === value ? "active" : ""} aria-pressed={taskStatusFilter === value} onClick={() => setTaskStatusFilter(value)}>{label}</button>
                 ))}

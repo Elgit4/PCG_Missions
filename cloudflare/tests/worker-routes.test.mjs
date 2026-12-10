@@ -678,7 +678,8 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
         // Contact assignment writes fire audit triggers, so D1 reports
         // two changes for each assignment statement (record + audit row).
         meta: {
-          changes: statement.sql.includes("contact_assignment") ? 2 : 1,
+          changes: statement.sql.includes("INSERT INTO followup_task") ? 1 :
+            statement.sql.includes("contact_assignment") ? 2 : 1,
         },
       }));
     },
@@ -3033,8 +3034,12 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
       if (sql.includes("AS direct_contact_assignment")) {
         return { direct_contact_assignment: 1, team_contact_assignment: 0 };
       }
-      if (sql.includes("SELECT ca.id FROM contact_assignment ca")) {
-        return { id: "90000000-0000-4000-8000-000000000098" };
+      if (sql.includes("SELECT ca.id, ca.assignee_user_id, ca.team_id FROM contact_assignment ca")) {
+        return {
+          id: "90000000-0000-4000-8000-000000000098",
+          assignee_user_id: AUTH_USER_ID,
+          team_id: null,
+        };
       }
       if (sql.includes("FROM contact_followup_report r") && sql.includes("WHERE r.id = ?")) {
         return {
@@ -3045,6 +3050,7 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
           report_body: "Visited the contact and agreed on a second meeting.",
           next_action: "Call to confirm the meeting",
           next_action_at: "2026-12-10T09:00:00.000Z",
+          followup_task_id: "90000000-0000-4000-8000-000000000088",
           created_at: "2026-12-07T12:00:00.000Z",
           author_name: "Test Staff",
           authored_by_me: 1,
@@ -3105,10 +3111,33 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
     batch.some((statement) => statement.sql.includes("INSERT OR IGNORE INTO staff_notification"))
   );
   assert.ok(reportAndNoticeBatch, "report and durable recipient notification must be committed in one D1 batch");
-  assert.equal(reportAndNoticeBatch.length, 2);
+  assert.equal(reportAndNoticeBatch.length, 5);
+  const taskStatement = reportAndNoticeBatch.find((statement) =>
+    statement.sql.includes("INSERT INTO followup_task")
+  );
+  const taskEventStatement = reportAndNoticeBatch.find((statement) =>
+    statement.sql.includes("INSERT INTO followup_task_event")
+  );
+  assert.ok(taskStatement, "a promised next action must create an actionable follow-up task");
+  assert.ok(taskEventStatement, "the generated task must have an immutable lifecycle event");
+  assert.equal(taskStatement.values[1], AUTH_USER_ID, "the generated task inherits the current direct owner");
+  assert.equal(taskStatement.values[4], "Call to confirm the meeting");
+  assert.equal(taskStatement.values[3], "2026-12-10T09:00:00.000Z");
+  assert.equal(JSON.parse(taskEventStatement.values[2]).source_report_id, payload.data.id);
+  assert.equal(taskEventStatement.sql.includes("FROM followup_task task"), true,
+    "the lifecycle event must only be inserted when the task row exists");
+  assert.equal(payload.data.followup_task_id, "90000000-0000-4000-8000-000000000088");
   const reportStatement = reportAndNoticeBatch.find((statement) =>
     statement.sql.includes("INSERT INTO contact_followup_report")
   );
+  const reportAtomicityGuard = reportAndNoticeBatch.find((statement) =>
+    statement.sql.includes("NOT EXISTS (SELECT 1 FROM contact_followup_report WHERE id = ?)")
+  );
+  assert.ok(reportAtomicityGuard, "a generated task must roll back if its report does not commit");
+  assert.ok(reportAndNoticeBatch.find((statement) =>
+    statement.sql.includes("INSERT OR IGNORE INTO staff_notification") &&
+    statement.sql.includes("saved_report.id = ?")
+  ), "report notifications must only be created after the report exists");
   const noticeStatement = reportAndNoticeBatch.find((statement) =>
     statement.sql.includes("INSERT OR IGNORE INTO staff_notification")
   );
@@ -3136,6 +3165,48 @@ test("Coordinator can submit an assigned-contact follow-up report and notify onl
   );
 });
 
+test("follow-up report requires a scheduled next action for no-response and follow-up-required outcomes", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator");
+  const cases = [
+    {
+      outcome_code: "follow_up_required",
+      report_body: "A further contact attempt is required.",
+    },
+    {
+      outcome_code: "no_answer",
+      report_body: "The call was not answered and needs another attempt.",
+      next_action: "Call again",
+    },
+  ];
+  for (const [index, body] of cases.entries()) {
+    const response = await worker.fetch(new Request(
+      "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/reports",
+      {
+        method: "POST",
+        headers: {
+          Cookie: "better-auth.session_token=verified-test-token",
+          "X-Branch-Id": BRANCH_ID,
+          "Content-Type": "application/json",
+          "Idempotency-Key": `invalid-next-action-${index}-key`,
+        },
+        body: JSON.stringify({
+          interaction_type: "call",
+          ...body,
+        }),
+      },
+    ), fixture.env);
+    const payload = await response.json();
+    assert.equal(response.status, 400);
+    assert.equal(payload.error.code, "INVALID_FOLLOWUP_REPORT_DETAILS");
+  }
+  assert.equal(fixture.batches.length, 0, "invalid next-action commitments must not write reports, tasks or notifications");
+});
+
 test("an identical follow-up report retry returns the original report without another D1 write", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
@@ -3161,6 +3232,7 @@ test("an identical follow-up report retry returns the original report without an
           report_body: "Visited the contact and agreed on a second meeting.",
           next_action: "Call to confirm the meeting",
           next_action_at: "2026-12-10T09:00:00.000Z",
+          followup_task_id: "90000000-0000-4000-8000-000000000088",
           created_at: "2026-12-07T12:00:00.000Z",
           author_name: "Test Staff",
         };
@@ -3192,7 +3264,8 @@ test("an identical follow-up report retry returns the original report without an
   assert.equal(response.status, 200);
   assert.equal(payload.idempotent_replay, true);
   assert.equal(payload.data.id, "90000000-0000-4000-8000-000000000099");
-  assert.equal(fixture.batches.length, 0, "a retried report must not append a second report or notifications");
+  assert.equal(payload.data.followup_task_id, "90000000-0000-4000-8000-000000000088");
+  assert.equal(fixture.batches.length, 0, "a retried report must not append a second task, report or notifications");
 });
 
 test("a broad contact reader cannot submit a follow-up report unless the contact is currently assigned to them", async (t) => {

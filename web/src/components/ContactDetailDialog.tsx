@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { CmiApiError } from "../lib/cmi-api";
 import { formatApplicationError } from "../lib/error-messages";
+import { branchLocalInputToIso } from "../lib/branch-time";
 import type {
   ContactAssignmentHistoryRecord,
   ContactInteraction,
@@ -335,9 +336,20 @@ export function ContactDetailDialog({
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const rawNextAction = String(form.get("next_action_at") ?? "");
-    const nextActionDate = rawNextAction ? new Date(rawNextAction) : null;
-    if (nextActionDate && Number.isNaN(nextActionDate.getTime())) {
-      setActionError("Enter a valid next-action date and time.");
+    const nextActionIso = rawNextAction ? branchLocalInputToIso(rawNextAction, timeZone) : null;
+    const nextActionDate = nextActionIso ? new Date(nextActionIso) : null;
+    const nextAction = String(form.get("next_action") ?? "").trim();
+    const outcomeCode = String(form.get("outcome_code") ?? "other") as ContactFollowUpReportCreateInput["outcome_code"];
+    if (rawNextAction && !nextActionIso) {
+      setActionError("Enter a valid date and time in the branch timezone shown below. This local time does not depend on your device timezone.");
+      return;
+    }
+    if (Boolean(nextAction) !== Boolean(nextActionDate)) {
+      setActionError("A next action and its due date must be entered together. PCG Missions will create the task automatically.");
+      return;
+    }
+    if ((outcomeCode === "no_answer" || outcomeCode === "follow_up_required") && !nextAction) {
+      setActionError("For no response or further follow-up, record the next action and when it is due.");
       return;
     }
     const reportBody = String(form.get("report_body") ?? "").trim();
@@ -347,10 +359,10 @@ export function ContactDetailDialog({
     }
     const input: ContactFollowUpReportCreateInput = {
       interaction_type: String(form.get("interaction_type") ?? "call") as ContactFollowUpReportCreateInput["interaction_type"],
-      outcome_code: String(form.get("outcome_code") ?? "other") as ContactFollowUpReportCreateInput["outcome_code"],
+      outcome_code: outcomeCode,
       report_body: reportBody,
-      next_action: String(form.get("next_action") ?? "").trim() || null,
-      next_action_at: nextActionDate ? nextActionDate.toISOString() : null,
+      next_action: nextAction || null,
+      next_action_at: nextActionIso,
     };
     const fingerprint = JSON.stringify(input);
     if (!followUpReportRequest.current || followUpReportRequest.current.fingerprint !== fingerprint) {
@@ -369,7 +381,9 @@ export function ContactDetailDialog({
       ]);
       followUpReportRequest.current = null;
       setShowFollowUpReportForm(false);
-      setNotice("Follow-up report submitted. Permitted staff have been notified.");
+      setNotice(result.data.followup_task_id
+        ? "Report saved. The next action is now an assigned follow-up task with a scheduled reminder."
+        : "Follow-up report submitted. Permitted staff have been notified.");
       formElement.reset();
     } catch (error) {
       if (error instanceof CmiApiError && error.status === 401) onSessionExpired();
@@ -589,7 +603,8 @@ export function ContactDetailDialog({
                 <div className="cmi-detail-form-grid">
                   <label>Type<select name="interaction_type" defaultValue="call"><option value="call">Call</option><option value="visit">Visit</option><option value="message">Message</option><option value="meeting">Meeting</option><option value="other">Other</option></select></label>
                   <label>Outcome<select name="outcome_code" defaultValue=""><option value="">Not specified</option><option value="answered">Answered</option><option value="no_answer">No answer</option><option value="follow_up_required">Follow-up required</option><option value="visit_completed">Visit completed</option><option value="not_interested">Not interested</option></select></label>
-                  <label className="cmi-detail-form-wide">Next action date <span>Optional</span><input type="datetime-local" name="next_action_at" /></label>
+                  <label className="cmi-detail-form-wide">Next action date <span>Optional</span><input type="datetime-local" name="next_action_at" aria-label={`Next action due in ${timeZone}`} />
+                      <small>Times are interpreted in the branch timezone: {timeZone}.</small></label>
                   <label className="cmi-detail-form-wide">Summary <span>Ordinary operational details only</span><textarea name="summary" rows={3} maxLength={1000} placeholder="What happened and what is the next practical step?" /></label>
                 </div>
                 <div className="cmi-detail-form-footer">
@@ -646,19 +661,20 @@ export function ContactDetailDialog({
                         <option value="not_interested">Not interested</option><option value="other">Other</option>
                       </select>
                     </label>
-                    <label className="cmi-detail-form-wide">Report <span>20–4,000 characters</span>
+                    <label className="cmi-detail-form-wide">Follow-up report <span>Required · 20–4,000 characters</span>
                       <textarea name="report_body" rows={5} minLength={20} maxLength={4000} required
-                        placeholder="Record the contact attempt, response, outcome and practical progress…" />
+                        placeholder={"Attempt: What contact action was made?\nResponse: What did the visitor communicate?\nOutcome: What was completed or agreed?"} />
+                      <small>Standard report format: attempt → response → outcome. Keep it factual, concise and operational; do not include restricted prayer or pastoral-care details.</small>
                     </label>
-                    <label className="cmi-detail-form-wide">Next action <span>Optional</span>
+                    <label className="cmi-detail-form-wide">Next action <span>Required for no response or further follow-up</span>
                       <input name="next_action" maxLength={500} placeholder="What should happen next?" />
                     </label>
-                    <label className="cmi-detail-form-wide">Next action date <span>Optional</span>
+                    <label className="cmi-detail-form-wide">Next action due <span>Enter together with the next action</span>
                       <input type="datetime-local" name="next_action_at" />
                     </label>
                   </div>
                   <div className="cmi-detail-form-footer">
-                    <small>Reports are permanent ministry records. Use ordinary follow-up details only—never include prayer requests, pastoral-care narratives, credentials or other sensitive information. Staff who currently have permission to access this contact will receive a notification.</small>
+                    <small>Reports are permanent ministry records. When you enter both a next action and due time, PCG Missions creates an assigned task automatically. No response and further follow-up outcomes require a next action. Use ordinary operational details only—never include prayer requests, pastoral-care narratives, credentials or other sensitive information.</small>
                     <div className="cmi-detail-form-actions">
                       <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setShowFollowUpReportForm(false)} disabled={savingFollowUpReport}>Cancel</button>
                       <button type="submit" className="cmi-button cmi-button-primary" disabled={savingFollowUpReport || !contact.can_write_followup_report}>
@@ -678,6 +694,9 @@ export function ContactDetailDialog({
                       <time dateTime={report.created_at}>{formatDate(report.created_at, timeZone)}</time>
                       {report.next_action && <small className="cmi-detail-next-action">Next: {report.next_action}</small>}
                       {report.next_action_at && <small className="cmi-detail-next-action"><CalendarClock size={13} /> Due {formatDate(report.next_action_at, timeZone)}</small>}
+                      {report.followup_task_id
+                        ? <small className="cmi-detail-next-action"><Check size={13} /> Scheduled as a follow-up task</small>
+                        : report.next_action && <small className="cmi-detail-next-action">Legacy next action · no task was scheduled</small>}
                     </div>
                   </article>
                 ))}
