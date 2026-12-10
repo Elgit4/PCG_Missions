@@ -424,6 +424,23 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
           if (this.sql.includes("SELECT COUNT(*) AS count") && this.sql.includes("FROM followup_task")) {
             return { count: activeFollowupWorkCount };
           }
+          if (this.sql.includes("SELECT ca.id, ca.contact_id, ca.branch_id") && this.sql.includes("FROM contact_assignment ca")) {
+            return {
+              id: "assignment-1",
+              contact_id: CONTACT_ID,
+              branch_id: BRANCH_ID,
+              assignee_user_id: "10000000-0000-4000-8000-000000000003",
+              team_id: null,
+              assigned_by: AUTH_USER_ID,
+              starts_at: "2026-11-20T09:00:00.000Z",
+              ends_at: null,
+              reason: "Missions leader assigned this contact to a field worker.",
+              created_at: "2026-11-20T09:00:00.000Z",
+              assignee_name: "Assigned Worker",
+              team_name: null,
+              assigned_by_name: "Test Staff",
+            };
+          }
           if (this.sql.includes("SELECT ca.team_id") && this.sql.includes("FROM contact_assignment ca")) {
             return roleCode === "team_leader" ? { team_id: OWN_TEAM_ID } : null;
           }
@@ -678,7 +695,9 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
         // Contact assignment writes fire audit triggers, so D1 reports
         // two changes for each assignment statement (record + audit row).
         meta: {
-          changes: statement.sql.includes("INSERT INTO followup_task") ? 1 :
+          changes: statement.sql.includes("INSERT INTO contact_assignment_deletion_audit") ||
+            statement.sql.includes("DELETE FROM contact_assignment") ? 1 :
+            statement.sql.includes("INSERT INTO followup_task") ? 1 :
             statement.sql.includes("contact_assignment") ? 2 : 1,
         },
       }));
@@ -1131,6 +1150,44 @@ test("Coordinator can read contact assignment history with responsible actor and
   assert.ok(fixture.calls.some((call) =>
     call.kind === "all" && call.sql.includes("LEFT JOIN contact_assignment_deletion_audit deletion")
   ));
+});
+
+test("Coordinator permanently deletes an active assignment in an audited D1 batch", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator", [["contacts.assign", "branch"]]);
+  const reason = "Remove the obsolete contact responsibility after reviewing the handoff.";
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/assignments/assignment-1",
+    {
+      method: "DELETE",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ reason }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(payload.data.deleted_assignment_id, "assignment-1");
+  assert.equal(payload.data.unassigned_task_count, 1);
+  assert.equal(fixture.batches.length, 1);
+  const statements = fixture.batches[0];
+  assert.ok(statements[0].sql.includes("INSERT INTO contact_assignment_deletion_audit"));
+  assert.ok(statements[1].sql.includes("INSERT INTO followup_task_assignment_removal_audit"));
+  assert.ok(statements[2].sql.includes("UPDATE followup_task"));
+  assert.ok(statements[3].sql.includes("INSERT INTO followup_task_event"));
+  assert.ok(statements[4].sql.includes("DELETE FROM contact_assignment"));
+  assert.equal(statements[0].values.includes(reason), true);
+  assert.equal(fixture.calls.some((call) =>
+    call.kind === "run" && /DELETE FROM (contact|followup_task|contact_followup_report)/.test(call.sql)
+  ), false);
 });
 
 test("Prayer Intercessor cannot permanently remove a contact assignment", async (t) => {
