@@ -3117,14 +3117,14 @@ async function deleteContactAssignment(
           ON deletion.assignment_id = ? AND deletion.contact_id = task.contact_id
           AND deletion.branch_id = task.branch_id
         WHERE task.contact_id = ? AND task.branch_id = ?
-          AND task.status IN ('open','in_progress')
+          AND task.status IN ('open','in_progress','completed','cancelled')
           AND (task.assignee_user_id IS NOT NULL OR task.team_id IS NOT NULL)
       `).bind(now, now, assignmentId, contactId, access.activeBranch.branchId),
       env.DB.prepare(`
         UPDATE followup_task
         SET assignee_user_id = NULL, team_id = NULL, updated_at = ?
         WHERE contact_id = ? AND branch_id = ?
-          AND status IN ('open','in_progress')
+          AND status IN ('open','in_progress','completed','cancelled')
           AND (assignee_user_id IS NOT NULL OR team_id IS NOT NULL)
           AND EXISTS (
             SELECT 1 FROM followup_task_assignment_removal_audit removal
