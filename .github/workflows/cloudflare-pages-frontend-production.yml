@@ -20,6 +20,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "web/**"
       - ".github/workflows/cloudflare-pages-frontend-production.yml"
   workflow_dispatch:
 
@@ -132,3 +133,5 @@ jobs:
 
 # Release trigger: restore the reviewed main frontend after the guarded PR #355 Worker cutover redeployed an older Pages snapshot (2026-12-10).
 # Release trigger: ship explicit light/dark ElTech SVG wordmark contrast and compact sizing from PR #361 (2026-12-10).
+
+# Release trigger: refine staff workspace mobile navigation, contact records and SMS availability (2026-12-10).
