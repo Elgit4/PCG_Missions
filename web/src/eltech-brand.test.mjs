@@ -30,17 +30,22 @@ describe("ElTech partner wordmark", () => {
     expect(workspace).not.toContain("Powered by ElTech");
   });
 
-  it("uses explicit light and dark foregrounds and readable responsive dimensions", () => {
-    expect(styles).toContain("color: #111827;");
-    expect(styles).toContain(".eltech-wordmark--on-dark");
-    expect(styles).toContain("color: #F8FAFC;");
-    expect(styles).toContain('html:not([data-theme="dark"]) .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark');
-    expect(styles).toContain('html[data-theme="dark"] .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark');
-    expect(styles).toContain("color: #111827 !important;");
-    expect(styles).toContain("color: #F8FAFC !important;");
-    expect(styles).toContain("The workspace sidebar is navy in both themes");
-    expect(styles).toContain("width: 92px;");
-    expect(styles).toContain("height: 20px;");
+  it("forces a visible dark mark on light surfaces and white on dark surfaces", () => {
+    expect(styles).toContain(".pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark path");
+    expect(styles).toContain("fill: #111827 !important;");
+    expect(styles).toContain('html[data-theme="dark"] .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark path');
+    expect(styles).toContain("fill: #FFFFFF !important;");
+    expect(styles).toContain(".cmi-sidebar-attribution-powered .eltech-wordmark path");
+    expect(styles).toContain(".eltech-wordmark--on-dark path");
+  });
+
+  it("uses compact dimensions across desktop, mobile and narrow phones", () => {
+    expect(styles).toContain("width: 72px;");
+    expect(styles).toContain("height: 16px;");
+    expect(styles).toContain("width: 68px;");
+    expect(styles).toContain("height: 15px;");
+    expect(styles).toContain("width: 64px;");
+    expect(styles).toContain("height: 14px;");
     expect(styles).toContain("@media (max-width: 560px)");
     expect(styles).toContain("@media (max-width: 360px)");
   });
