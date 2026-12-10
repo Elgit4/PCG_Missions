@@ -190,6 +190,9 @@ END;
 
 
 CREATE INDEX followup_task_branch_status_due_idx ON followup_task(branch_id, status, due_at);
+CREATE UNIQUE INDEX followup_task_branch_request_id_unique
+  ON followup_task(branch_id, client_request_id)
+  WHERE client_request_id IS NOT NULL;
 CREATE INDEX followup_task_contact_created_idx ON followup_task(contact_id, created_at DESC);
 CREATE INDEX followup_task_assignee_status_due_idx ON followup_task(assignee_user_id, status, due_at) WHERE assignee_user_id IS NOT NULL;
 CREATE INDEX followup_task_team_status_due_idx ON followup_task(team_id, status, due_at) WHERE team_id IS NOT NULL;
