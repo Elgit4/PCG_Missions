@@ -168,6 +168,7 @@ describe('contact responsibility and follow-up workload presentation', () => {
     expect(workspace).toContain('task.preferred_name?.trim()');
     expect(workspace).toContain('"Assigned to " + task.assignee_name');
     expect(workspace).toContain('"Team · " + task.team_name');
+    expect(workspace).toContain('"Unassigned · management queue"');
     expect(workspace).toContain('task.completed_at');
   });
 
