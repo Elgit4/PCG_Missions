@@ -1063,3 +1063,200 @@ html:not([data-theme="dark"]) .cmi-telegram-shell .cmi-content :is(
     flex: 0 1 auto;
   }
 }
+
+
+/* Responsive operations rows and team membership.
+   These grids replace the legacy status/actions + margin layout on phones,
+   keeping multi-action event cards and team controls inside their surfaces. */
+@media (max-width: 760px) {
+  .cmi-telegram-shell .cmi-content .cmi-operations-list .cmi-task-row {
+    display: grid !important;
+    grid-template-columns: 40px minmax(0, 1fr);
+    grid-template-areas:
+      "symbol copy"
+      ". status"
+      ". actions";
+    align-items: start;
+    gap: 9px 11px;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 14px;
+    border: 1px solid var(--cmi-stroke);
+    border-radius: 12px;
+    background: var(--cmi-panel);
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-operations-list .cmi-task-symbol {
+    grid-area: symbol;
+    width: 40px;
+    height: 40px;
+    margin: 0;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-operations-list .cmi-task-copy {
+    grid-area: copy;
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-operations-list .cmi-task-copy p {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-operations-list .cmi-task-copy small {
+    max-width: none;
+    overflow-wrap: anywhere;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-operations-list .cmi-task-status {
+    grid-area: status;
+    justify-self: start;
+    max-width: 100%;
+    margin: 0 !important;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-operations-card-actions {
+    grid-area: actions;
+    display: flex;
+    align-items: stretch;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-operations-card-actions > .cmi-button,
+  .cmi-telegram-shell .cmi-content .cmi-operations-list .cmi-task-row > .cmi-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+    margin: 0 !important;
+    padding: 0 11px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+    text-align: center;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-operations-list .cmi-task-row > .cmi-button {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-operations-list .cmi-task-row > .cmi-task-handoff {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-structure-person {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr);
+    grid-template-areas:
+      "avatar copy"
+      ". role"
+      "actions actions"
+      "confirm confirm";
+    align-items: start;
+    gap: 8px 10px;
+    min-width: 0;
+    padding: 13px 0;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-structure-person > .cmi-structure-avatar {
+    grid-area: avatar;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-structure-person > .cmi-structure-person-copy {
+    grid-area: copy;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-structure-person > .cmi-structure-role {
+    grid-area: role;
+    justify-self: start;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-structure-person > .cmi-structure-person-actions {
+    grid-area: actions;
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-structure-person-actions .cmi-text-action {
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 10px;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-structure-person > .cmi-inline-confirm {
+    grid-area: confirm;
+    display: flex;
+    align-items: stretch;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-structure-person > .cmi-inline-confirm > span {
+    flex: 1 1 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-structure-person > .cmi-inline-confirm > .cmi-button {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    margin: 0;
+    white-space: normal;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-structure-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-structure-metrics > div {
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+  }
+}
+
+@media (max-width: 380px) {
+  .cmi-telegram-shell .cmi-content .cmi-operations-card-actions > .cmi-button {
+    flex-basis: 100%;
+  }
+}
