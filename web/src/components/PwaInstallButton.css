@@ -13,3 +13,37 @@
 .pcg-pwa-install-panel .pcg-pwa-install-note{margin:0;padding-top:14px;border-top:1px solid var(--cmi-border,#d7e0e9);font-size:12px}
 @media(max-width:560px){.pcg-pwa-install-trigger{min-height:38px;padding:0 10px;font-size:12px}.pcg-pwa-install-panel{padding:24px 20px;border-radius:17px}}
 @media(prefers-reduced-motion:reduce){.pcg-pwa-install-trigger{transition:none}}
+
+
+@media (max-width: 380px) {
+  /* Give the wordmark and action controls separate rows instead of squeezing
+     the install label and theme toggle into the same narrow header line. */
+  .cmi-telegram-shell .cmi-topbar {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-areas: "brand" "actions" "title" !important;
+    gap: 8px;
+  }
+
+  .cmi-telegram-shell .cmi-topbar-actions {
+    width: 100% !important;
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 560px) {
+  .pcg-pwa-install-backdrop {
+    padding: max(12px, env(safe-area-inset-top, 0px))
+      max(12px, env(safe-area-inset-right, 0px))
+      max(12px, env(safe-area-inset-bottom, 0px))
+      max(12px, env(safe-area-inset-left, 0px));
+  }
+
+  .pcg-pwa-install-panel {
+    width: 100%;
+    max-height: min(82dvh, calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 24px));
+    padding: 22px 18px;
+    border-radius: 17px;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+}
