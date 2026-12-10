@@ -1600,7 +1600,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                     ? "Team assignment"
                     : task.assignee_user_id
                       ? "Assigned staff member"
-                      : "Assignment unavailable";
+                      : "Unassigned · management queue";
               return <article className="cmi-task-row" key={task.id}><div className="cmi-task-symbol"><CalendarClock size={18} /></div>
                 <div className="cmi-task-copy"><strong>{taskContactName}</strong><p>{task.task_note || "No operational note"}</p><small>{formatDate(task.due_at, branchTimeZone)} · {priorityLabel(task.priority)} priority · {taskOwner}</small>{task.completed_at && <small>Completed {formatDate(task.completed_at, branchTimeZone)}</small>}</div>
                 <span className={`cmi-task-status status-${isOverdue(task) ? "overdue" : task.status}`}>{isOverdue(task) ? "Overdue" : statusLabel(task.status)}</span>

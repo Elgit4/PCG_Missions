@@ -419,13 +419,15 @@ export interface ContactInteraction {
 export interface ContactAssignmentHistoryRecord {
   id: string;
   assignment_id: string;
-  action: "assigned" | "ended" | "ended_early";
+  action: "assigned" | "ended" | "ended_early" | "deleted";
   reason: string;
   created_at: string;
   actor_name: string | null;
   assignee_type: "staff" | "team";
   assignee_name: string | null;
   team_name: string | null;
+  /** 1 only for a currently active live assignment; deleted snapshots are never active. */
+  assignment_is_active: number;
 }
 
 export interface ContactNoteCreateInput {
@@ -665,6 +667,7 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
     if (suffix === "/contacts" && (verb === "GET" || verb === "POST")) return "/api/v1/contacts";
     if (/^\/contacts\/[^/]+$/.test(suffix) && (verb === "GET" || verb === "PATCH")) return "/api/v1" + suffix;
     if (/^\/contacts\/[^/]+\/assignment-history$/.test(suffix) && verb === "GET") return "/api/v1" + suffix;
+    if (/^\/contacts\/[^/]+\/assignments\/[^/]+$/.test(suffix) && verb === "DELETE") return "/api/v1" + suffix;
     if (/^\/contacts\/[^/]+\/interactions$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
     if (/^\/contacts\/[^/]+\/reports$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
     if (/^\/contacts\/[^/]+\/notes$/.test(suffix) && (verb === "GET" || verb === "POST")) return "/api/v1" + suffix;
@@ -946,6 +949,18 @@ export class CmiApiClient {
       "staff-operations",
       `/contacts/${encodeURIComponent(contactId)}/assign`,
       { method: "POST", query: { branch_id: branchId }, body },
+    );
+  }
+
+  deleteContactAssignment(branchId: string, contactId: string, assignmentId: string, reason: string) {
+    const normalizedReason = reason.trim();
+    if (normalizedReason.length < 10 || normalizedReason.length > 500) {
+      throw new TypeError("Provide a reason of 10–500 characters before permanently deleting this assignment.");
+    }
+    return this.request<{ deleted_assignment_id: string; unassigned_task_count: number }>(
+      "staff-operations",
+      `/contacts/${encodeURIComponent(contactId)}/assignments/${encodeURIComponent(assignmentId)}`,
+      { method: "DELETE", query: { branch_id: branchId }, body: { reason: normalizedReason } },
     );
   }
 
