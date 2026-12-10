@@ -430,8 +430,7 @@
    and a conventional full-width bottom navigation rail instead. */
 @media (max-width: 820px) {
   .cmi-telegram-shell .cmi-telegram-sidebar,
-  .cmi-telegram-shell .cmi-sidebar-scrim,
-  .cmi-telegram-shell .cmi-sidebar-mobile-trigger {
+  .cmi-telegram-shell .cmi-sidebar-scrim {
     display: none !important;
   }
 
