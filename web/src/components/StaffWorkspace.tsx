@@ -1591,7 +1591,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               </div>
               <span>{filteredTasks.length} shown · {tasks.length} loaded</span>
             </div>
-            <div className="cmi-task-list">{filteredTasks.map((task) => {
+            <div className="cmi-task-list cmi-followup-task-list">{filteredTasks.map((task) => {
               const contact = contactById.get(task.contact_id);
               const taskContactName = task.preferred_name?.trim() ||
                 [task.first_name, task.last_name].filter(Boolean).join(" ") ||
@@ -1605,7 +1605,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                     : task.assignee_user_id
                       ? "Assigned staff member"
                       : "Unassigned · management queue";
-              return <article className="cmi-task-row" key={task.id}><div className="cmi-task-symbol"><CalendarClock size={18} /></div>
+              return <article className="cmi-task-row cmi-followup-task-row" key={task.id}><div className="cmi-task-symbol"><CalendarClock size={18} /></div>
                 <div className="cmi-task-copy"><strong>{taskContactName}</strong><p>{task.task_note || "No operational note"}</p><small>{formatDate(task.due_at, branchTimeZone)} · {priorityLabel(task.priority)} priority · {taskOwner}</small>{task.completed_at && <small>Completed {formatDate(task.completed_at, branchTimeZone)}</small>}</div>
                 <span className={`cmi-task-status status-${isOverdue(task) ? "overdue" : task.status}`}>{isOverdue(task) ? "Overdue" : statusLabel(task.status)}</span>
                 {canUpdateTasks && isTaskAssignedToStaff(task, session.user.id, session.staff.id, teams) && (task.status === "open" || task.status === "in_progress") && <div className="cmi-task-actions">
