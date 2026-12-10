@@ -34,13 +34,13 @@ describe("ElTech partner wordmark", () => {
     expect(styles).toContain("color: #111827;");
     expect(styles).toContain(".eltech-wordmark--on-dark");
     expect(styles).toContain("color: #F8FAFC;");
-    expect(styles).toContain('html[data-theme="light"] .pcg-auth-footer-wordmark');
-    expect(styles).toContain('html[data-theme="dark"] .pcg-auth-footer-wordmark');
+    expect(styles).toContain('html:not([data-theme="dark"]) .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark');
+    expect(styles).toContain('html[data-theme="dark"] .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark');
     expect(styles).toContain("color: #111827 !important;");
     expect(styles).toContain("color: #F8FAFC !important;");
     expect(styles).toContain("The workspace sidebar is navy in both themes");
-    expect(styles).toContain("width: 112px;");
-    expect(styles).toContain("height: 25px;");
+    expect(styles).toContain("width: 92px;");
+    expect(styles).toContain("height: 20px;");
     expect(styles).toContain("@media (max-width: 560px)");
     expect(styles).toContain("@media (max-width: 360px)");
   });
