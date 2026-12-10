@@ -4,17 +4,16 @@ import { describe, expect, it } from "vitest";
 const login = readFileSync(new URL("./components/StaffLogin.tsx", import.meta.url), "utf8");
 const workspace = readFileSync(new URL("./components/StaffWorkspace.tsx", import.meta.url), "utf8");
 const component = readFileSync(new URL("./components/ElTechWordmark.tsx", import.meta.url), "utf8");
-const logo = readFileSync(new URL("../public/brand/eltech-wordmark.svg", import.meta.url), "utf8");
 const styles = readFileSync(new URL("./eltech-brand.css", import.meta.url), "utf8");
 
 describe("ElTech partner wordmark", () => {
-  it("uses the supplied outlined lightning-E ELTECH artwork as a scalable vector asset", () => {
-    expect(logo).toContain('viewBox="0 0 442 95"');
-    expect(logo).toContain('fill-rule="evenodd"');
-    expect(logo).toContain("M78 43");
-    expect(logo).not.toContain("<image");
-    expect(component).toContain('/brand/eltech-wordmark.svg');
-    expect(component).toContain('alt="ElTech"');
+  it("renders the supplied outlined lightning-E artwork as an inline scalable vector", () => {
+    expect(component).toContain('viewBox="0 0 442 95"');
+    expect(component).toContain("M78 43");
+    expect(component).toContain('fill="currentColor"');
+    expect(component).toContain('aria-label="ElTech"');
+    expect(component).not.toContain("/brand/eltech-wordmark.svg");
+    expect(component).not.toContain("<img");
   });
 
   it("keeps the PCG Missions sign-in identity and adds the wordmark as its partner attribution", () => {
@@ -31,14 +30,14 @@ describe("ElTech partner wordmark", () => {
     expect(workspace).not.toContain("Powered by ElTech");
   });
 
-  it("switches the sign-in wordmark for the selected theme and scales on mobile", () => {
-    expect(styles).toContain('html[data-theme="dark"] .pcg-auth-footer-wordmark');
+  it("uses explicit light and dark foregrounds and readable responsive dimensions", () => {
+    expect(styles).toContain("color: #111827;");
     expect(styles).toContain(".eltech-wordmark--on-dark");
+    expect(styles).toContain("color: #F8FAFC;");
+    expect(styles).toContain('html[data-theme="dark"] .pcg-auth-footer-wordmark');
+    expect(styles).toContain("width: 112px;");
+    expect(styles).toContain("height: 25px;");
     expect(styles).toContain("@media (max-width: 560px)");
     expect(styles).toContain("@media (max-width: 360px)");
-    expect(styles).toContain(".eltech-wordmark {");
-    expect(styles).toContain("width: 80px;");
-    expect(styles).toContain("height: auto;");
-    expect(styles).toContain(".cmi-sidebar-attribution-powered .eltech-wordmark");
   });
 });

@@ -1,15 +1,16 @@
-/* ElTech partner attribution: one precise wordmark, with a contrast-safe dark-surface treatment. */
+/* Inline vector wordmark: no external asset request and theme-safe currentColor fill. */
 .eltech-wordmark {
   display: block;
-  width: 80px;
-  height: auto;
+  width: 112px;
+  height: 25px;
   max-width: 100%;
   flex: 0 0 auto;
-  object-fit: contain;
+  overflow: visible;
+  color: #111827;
 }
 
 .eltech-wordmark--on-dark {
-  filter: invert(1);
+  color: #F8FAFC;
 }
 
 .pcg-auth-footer-attribution {
@@ -17,7 +18,7 @@
   min-height: 36px;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 8px;
   flex-wrap: wrap;
   color: var(--auth-muted);
   line-height: 1.25;
@@ -28,43 +29,47 @@
 }
 
 .pcg-auth-footer-wordmark {
-  width: 76px;
+  width: 108px;
+  height: 24px;
 }
 
 html[data-theme="dark"] .pcg-auth-footer-wordmark {
-  filter: invert(1);
+  color: #F8FAFC;
 }
 
 .cmi-sidebar-attribution-powered {
   display: flex;
-  min-height: 19px;
+  min-height: 26px;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   color: var(--cmi-copy-soft, #c0ccda);
   line-height: 1.2;
 }
 
 .cmi-sidebar-attribution-powered .eltech-wordmark {
-  width: 70px;
+  width: 100px;
+  height: 22px;
 }
 
 @media (max-width: 560px) {
   .pcg-auth-footer-attribution {
-    gap: 6px;
+    gap: 7px;
   }
 
   .pcg-auth-footer-wordmark {
-    width: 72px;
+    width: 100px;
+    height: 22px;
   }
 }
 
 @media (max-width: 360px) {
   .pcg-auth-footer-attribution {
-    gap: 5px;
+    gap: 6px;
   }
 
   .pcg-auth-footer-wordmark {
-    width: 68px;
+    width: 92px;
+    height: 20px;
   }
 }
 
