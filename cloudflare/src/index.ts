@@ -1619,6 +1619,13 @@ function contactScopePredicate(
           AND leader.revoked_at IS NULL
           AND leader.starts_at <= ?
           AND (leader.ends_at IS NULL OR leader.ends_at > ?)
+          AND NOT EXISTS (
+            SELECT 1 FROM contact_assignment active_assignment
+            WHERE active_assignment.contact_id = deletion.contact_id
+              AND active_assignment.branch_id = deletion.branch_id
+              AND active_assignment.starts_at <= ?
+              AND (active_assignment.ends_at IS NULL OR active_assignment.ends_at > ?)
+          )
       )`;
     return {
       sql: `(EXISTS (
@@ -1637,7 +1644,7 @@ function contactScopePredicate(
       values: [
         staffUserId, now, now, now, now,
         ...(includeFollowupTaskAssignments ? [staffUserId, now, now, now, now] : []),
-        staffUserId, now, now,
+        staffUserId, now, now, now, now,
       ],
     };
   }
@@ -1696,9 +1703,16 @@ async function contactResourceContext(
         AND leader.staff_profile_id = ? AND leader.membership_role = 'leader'
         AND leader.revoked_at IS NULL AND leader.starts_at <= ?
         AND (leader.ends_at IS NULL OR leader.ends_at > ?)
+        AND NOT EXISTS (
+          SELECT 1 FROM contact_assignment active_assignment
+          WHERE active_assignment.contact_id = deletion.contact_id
+            AND active_assignment.branch_id = deletion.branch_id
+            AND active_assignment.starts_at <= ?
+            AND (active_assignment.ends_at IS NULL OR active_assignment.ends_at > ?)
+        )
       ORDER BY deletion.deleted_at DESC, deletion.id DESC
       LIMIT 1
-    `).bind(contactId, context.activeBranch.branchId, context.staff.profileId, now, now)
+    `).bind(contactId, context.activeBranch.branchId, context.staff.profileId, now, now, now, now)
       .first<{ team_id: string }>();
     teamId = deletionTeam?.team_id;
   }
