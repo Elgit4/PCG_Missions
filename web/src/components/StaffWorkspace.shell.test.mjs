@@ -66,7 +66,7 @@ describe('staff workspace mobile refinements', () => {
     expect(contactDetail).toContain('cmi-detail-report-body');
     expect(refinementStyles).toContain('translate(-50%,-50%)');
     expect(refinementStyles).toMatch(/white-space:pre-wrap/);
-    expect(refinementStyles).toContain('font-size: 13px');
+    expect(refinementStyles).toMatch(/font-size:13px/);
   });
 
   it('keeps live SMS visibly unavailable and exposes no sending control', () => {
