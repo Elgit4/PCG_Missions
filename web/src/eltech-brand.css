@@ -1,0 +1,75 @@
+/* ElTech partner attribution: one precise wordmark, with a contrast-safe dark-surface treatment. */
+.eltech-wordmark {
+  display: block;
+  width: 80px;
+  height: auto;
+  max-width: 100%;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
+.eltech-wordmark--on-dark {
+  filter: invert(1);
+}
+
+.pcg-auth-footer-attribution {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  color: var(--auth-muted);
+  line-height: 1.25;
+}
+
+.pcg-auth-footer-attribution > span {
+  color: var(--auth-muted);
+}
+
+.pcg-auth-footer-wordmark {
+  width: 76px;
+}
+
+html[data-theme="dark"] .pcg-auth-footer-wordmark {
+  filter: invert(1);
+}
+
+.cmi-sidebar-attribution-powered {
+  display: flex;
+  min-height: 19px;
+  align-items: center;
+  gap: 7px;
+  color: var(--cmi-copy-soft, #c0ccda);
+  line-height: 1.2;
+}
+
+.cmi-sidebar-attribution-powered .eltech-wordmark {
+  width: 70px;
+}
+
+@media (max-width: 560px) {
+  .pcg-auth-footer-attribution {
+    gap: 6px;
+  }
+
+  .pcg-auth-footer-wordmark {
+    width: 72px;
+  }
+}
+
+@media (max-width: 360px) {
+  .pcg-auth-footer-attribution {
+    gap: 5px;
+  }
+
+  .pcg-auth-footer-wordmark {
+    width: 68px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eltech-wordmark {
+    transition: none;
+  }
+}

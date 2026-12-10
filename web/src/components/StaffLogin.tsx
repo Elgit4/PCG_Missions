@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { AlertCircle, ArrowLeft, Check, CheckCircle2, Eye, EyeOff, LoaderCircle } from "lucide-react";
+import { ElTechWordmark } from "./ElTechWordmark";
 import "./StaffLogin.css";
 
 export type StaffAuthView = "sign-in" | "forgot-password" | "recovery" | "change-password";
@@ -300,7 +301,10 @@ export function StaffLogin({
       </div>
       <footer className="pcg-auth-footer">
         <a href="/visit">Visit public site</a>
-        <span>PCG Missions · Powered by ElTech</span>
+        <span className="pcg-auth-footer-attribution">
+          <span>PCG Missions · Powered by</span>
+          <ElTechWordmark className="pcg-auth-footer-wordmark" />
+        </span>
       </footer>
     </main>
   );
