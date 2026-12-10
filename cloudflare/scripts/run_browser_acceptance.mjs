@@ -396,6 +396,24 @@ try {
     await page.locator("#cmi-mobile-more-list").waitFor({ state: "visible", timeout: 5_000 });
     await assertMobileViewportGeometry(page, "Mobile More menu");
     await moreButton.click();
+
+    if (width === 320) {
+      const installButton = page.getByRole("button", { name: "Install app", exact: true });
+      if (await installButton.count()) {
+        await installButton.click();
+        await page.locator(".pcg-pwa-install-panel").waitFor({ state: "visible", timeout: 5_000 });
+        await assertMobileViewportGeometry(page, "PWA installation help sheet");
+        await page.getByRole("button", { name: "Close installation instructions", exact: true }).click();
+      }
+
+      const notificationButton = page.getByRole("button", { name: /^Notifications/ });
+      if (await notificationButton.count()) {
+        await notificationButton.click();
+        await page.locator(".cmi-notification-panel").waitFor({ state: "visible", timeout: 5_000 });
+        await assertMobileViewportGeometry(page, "Notification panel");
+        await page.getByRole("button", { name: "Close notifications", exact: true }).click();
+      }
+    }
   }
   await page.setViewportSize({ width: 414, height: 896 });
 
@@ -414,6 +432,8 @@ try {
     if (await destination.count() === 0) continue;
     await destination.click();
     await page.locator(".cmi-topbar-heading h1").filter({ hasText: heading }).waitFor({ state: "visible", timeout: 15_000 });
+    const skeleton = page.locator(".cmi-loading-skeleton");
+    if (await skeleton.count()) await skeleton.waitFor({ state: "detached", timeout: 20_000 });
     await assertMobileViewportGeometry(page, heading + " workspace");
     await homeButton.click();
     await page.getByRole("heading", { name: "Overview", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
@@ -438,6 +458,8 @@ try {
     }
     await destination.click();
     await page.locator(".cmi-topbar-heading h1").filter({ hasText: heading }).waitFor({ state: "visible", timeout: 15_000 });
+    const skeleton = page.locator(".cmi-loading-skeleton");
+    if (await skeleton.count()) await skeleton.waitFor({ state: "detached", timeout: 20_000 });
     await assertMobileViewportGeometry(page, heading + " workspace");
     await homeButton.click();
     await page.getByRole("heading", { name: "Overview", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
