@@ -114,6 +114,7 @@ describe("Cloudflare Worker API client", () => {
       assignee_type: "staff",
       assignee_name: "Field Worker",
       team_name: null,
+      assignment_is_active: 1,
     }]));
     const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
     const result = await api.listContactAssignmentHistory("branch-1", "contact-1");
