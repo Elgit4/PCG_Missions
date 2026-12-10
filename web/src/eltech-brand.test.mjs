@@ -11,7 +11,7 @@ describe("ElTech partner wordmark", () => {
   it("uses the supplied outlined lightning-E ELTECH artwork as a scalable vector asset", () => {
     expect(logo).toContain('viewBox="0 0 442 95"');
     expect(logo).toContain('fill-rule="evenodd"');
-    expect(logo).toContain("L78 43");
+    expect(logo).toContain("M78 43");
     expect(logo).not.toContain("<image");
     expect(component).toContain('/brand/eltech-wordmark.svg');
     expect(component).toContain('alt="ElTech"');
