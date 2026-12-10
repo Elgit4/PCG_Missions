@@ -2899,43 +2899,304 @@ async function listContactAssignmentHistory(
   );
   const rows = await env.DB.prepare(`
     SELECT audit.id, audit.assignment_id, audit.action, audit.reason, audit.created_at,
-           actor.full_name AS actor_name,
-           CASE WHEN assignment.team_id IS NOT NULL THEN 'team' ELSE 'staff' END AS assignee_type,
-           assigned_staff.full_name AS assignee_name,
-           assigned_team.name AS team_name
+           COALESCE(deletion.actor_name, actor.full_name) AS actor_name,
+           COALESCE(deletion.assignee_type,
+             CASE WHEN assignment.team_id IS NOT NULL THEN 'team' ELSE 'staff' END) AS assignee_type,
+           COALESCE(deletion.assignee_name, assigned_staff.full_name) AS assignee_name,
+           COALESCE(deletion.team_name, assigned_team.name) AS team_name,
+           CASE WHEN assignment.id IS NOT NULL
+                 AND assignment.starts_at <= ?
+                 AND (assignment.ends_at IS NULL OR assignment.ends_at > ?)
+                THEN 1 ELSE 0 END AS assignment_is_active
     FROM contact_assignment_audit audit
-    JOIN contact_assignment assignment
+    LEFT JOIN contact_assignment assignment
       ON assignment.id = audit.assignment_id
       AND assignment.contact_id = audit.contact_id
       AND assignment.branch_id = audit.branch_id
+    LEFT JOIN contact_assignment_deletion_audit deletion
+      ON deletion.assignment_id = audit.assignment_id
+      AND deletion.contact_id = audit.contact_id
+      AND deletion.branch_id = audit.branch_id
     JOIN contact c ON c.id = audit.contact_id AND c.branch_id = audit.branch_id
     LEFT JOIN staff_profile actor ON actor.auth_user_id = audit.actor_user_id
-    LEFT JOIN staff_profile assigned_staff ON assigned_staff.auth_user_id = assignment.assignee_user_id
-    LEFT JOIN team assigned_team ON assigned_team.id = assignment.team_id
-      AND assigned_team.branch_id = assignment.branch_id
+    LEFT JOIN staff_profile assigned_staff
+      ON assigned_staff.auth_user_id = COALESCE(assignment.assignee_user_id, deletion.assignee_user_id)
+    LEFT JOIN team assigned_team
+      ON assigned_team.id = COALESCE(assignment.team_id, deletion.team_id)
+      AND assigned_team.branch_id = audit.branch_id
     WHERE audit.contact_id = ? AND audit.branch_id = ?
       AND c.contact_status <> 'merged'
+      AND (assignment.id IS NOT NULL OR deletion.id IS NOT NULL)
       AND (${predicate.sql})
-    ORDER BY audit.created_at DESC, audit.id DESC
+    UNION ALL
+    SELECT deletion.id || ':deleted' AS id,
+           deletion.assignment_id,
+           'deleted' AS action,
+           deletion.deletion_reason AS reason,
+           deletion.deleted_at AS created_at,
+           COALESCE(deletion.actor_name, actor.full_name) AS actor_name,
+           deletion.assignee_type,
+           deletion.assignee_name,
+           deletion.team_name,
+           0 AS assignment_is_active
+    FROM contact_assignment_deletion_audit deletion
+    JOIN contact c ON c.id = deletion.contact_id AND c.branch_id = deletion.branch_id
+    LEFT JOIN staff_profile actor ON actor.auth_user_id = deletion.actor_user_id
+    WHERE deletion.contact_id = ? AND deletion.branch_id = ?
+      AND c.contact_status <> 'merged'
+      AND (${predicate.sql})
+    ORDER BY created_at DESC, id DESC
     LIMIT 100
   `).bind(
-    contactId,
-    access.activeBranch.branchId,
-    ...predicate.values,
+    now, now,
+    contactId, access.activeBranch.branchId, ...predicate.values,
+    contactId, access.activeBranch.branchId, ...predicate.values,
   ).all<{
     id: string;
     assignment_id: string;
-    action: "assigned" | "ended" | "ended_early";
+    action: "assigned" | "ended" | "ended_early" | "deleted";
     reason: string;
     created_at: string;
     actor_name: string | null;
     assignee_type: "staff" | "team";
     assignee_name: string | null;
     team_name: string | null;
+    assignment_is_active: number;
   }>();
   return json(200, { ok: true, data: rows.results ?? [] }, requestId, origin);
 }
 
+
+async function deleteContactAssignment(
+  request: Request,
+  env: Env,
+  contactId: string,
+  assignmentId: string,
+  requestId: string,
+  origin?: string,
+): Promise<Response> {
+  const resource = await contactResourceContext(request, env, contactId);
+  if (!resource.ok) return resource.response;
+  const access = await authorizeRequestCapability(request, env, "contacts.assign", {
+    type: "contact", recordId: contactId, teamId: resource.teamId,
+  });
+  if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+
+  const body = await readJsonBody(request);
+  if (!body.ok) {
+    return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
+  }
+  const payload = body.value as { reason?: unknown };
+  const reason = payload && typeof payload === "object" && !Array.isArray(payload) &&
+    typeof payload.reason === "string" ? payload.reason.trim() : "";
+  if (!payload || typeof payload !== "object' || Array.isArray(payload) ||
+      Object.keys(payload).some((key) => key !== "reason") ||
+      reason.length < 10 || reason.length > 500) {
+    return json(400, { ok: false, error: { code: "INVALID_ASSIGNMENT_DELETION_REASON" } }, requestId, origin);
+  }
+
+  const now = new Date().toISOString();
+  const assignment = await env.DB.prepare(`
+    SELECT ca.id, ca.contact_id, ca.branch_id, ca.assignee_user_id, ca.team_id,
+           ca.assigned_by, ca.starts_at, ca.ends_at, ca.reason, ca.created_at,
+           assignee.full_name AS assignee_name,
+           assigned_team.name AS team_name,
+           assigner.full_name AS assigned_by_name
+    FROM contact_assignment ca
+    LEFT JOIN staff_profile assignee ON assignee.auth_user_id = ca.assignee_user_id
+    LEFT JOIN team assigned_team ON assigned_team.id = ca.team_id AND assigned_team.branch_id = ca.branch_id
+    LEFT JOIN staff_profile assigner ON assigner.auth_user_id = ca.assigned_by
+    WHERE ca.id = ? AND ca.contact_id = ? AND ca.branch_id = ?
+      AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+    LIMIT 1
+  `).bind(assignmentId, contactId, access.activeBranch.branchId, now, now)
+    .first<{
+      id: string; contact_id: string; branch_id: string; assignee_user_id: string | null;
+      team_id: string | null; assigned_by: string; starts_at: string; ends_at: string | null;
+      reason: string | null; created_at: string; assignee_name: string | null;
+      team_name: string | null; assigned_by_name: string | null;
+    }>();
+  if (!assignment) {
+    return json(409, { ok: false, error: { code: "ACTIVE_CONTACT_ASSIGNMENT_NOT_FOUND" } }, requestId, origin);
+  }
+
+  let assignmentScopeTeamId = assignment.team_id;
+  if (!assignmentScopeTeamId && assignment.assignee_user_id) {
+    const targetMembership = await env.DB.prepare(`
+      SELECT tm.team_id
+      FROM staff_team_membership tm
+      JOIN staff_profile target ON target.id = tm.staff_profile_id
+      JOIN team active_team ON active_team.id = tm.team_id
+        AND active_team.branch_id = tm.branch_id AND active_team.is_active = 1
+      WHERE target.auth_user_id = ? AND tm.branch_id = ?
+        AND tm.revoked_at IS NULL AND tm.starts_at <= ?
+        AND (tm.ends_at IS NULL OR tm.ends_at > ?)
+      ORDER BY tm.starts_at DESC, tm.team_id
+      LIMIT 1
+    `).bind(assignment.assignee_user_id, access.activeBranch.branchId, now, now)
+      .first<{ team_id: string }>();
+    assignmentScopeTeamId = targetMembership?.team_id ?? null;
+  }
+  if (access.decision.scopeMode === "team") {
+    const withinTeam = assignment.team_id === resource.teamId ||
+      (!!resource.teamId && assignmentScopeTeamId === resource.teamId);
+    if (!withinTeam) {
+      return json(403, { ok: false, error: { code: "CONTACT_ASSIGNMENT_OUTSIDE_TEAM_SCOPE" } }, requestId, origin);
+    }
+    assignmentScopeTeamId = resource.teamId ?? assignmentScopeTeamId;
+  }
+  if (access.decision.scopeMode === "assigned" &&
+      assignment.assignee_user_id !== access.staff.userId) {
+    return json(403, { ok: false, error: { code: "CONTACT_ASSIGNMENT_NOT_ASSIGNED_TO_ACTOR" } }, requestId, origin);
+  }
+
+  const deletionId = crypto.randomUUID();
+  const deletionEventAt = now;
+  let batchSummary = {
+    snapshotChanges: -1,
+    taskAuditChanges: -1,
+    taskUpdateChanges: -1,
+    taskEventChanges: -1,
+    assignmentDeleteChanges: -1,
+  };
+  try {
+    const results = await env.DB.batch([
+      env.DB.prepare(`
+        INSERT INTO contact_assignment_deletion_audit (
+          id, assignment_id, contact_id, branch_id, assignee_user_id, team_id,
+          assignee_type, assignee_name, team_name, assigned_by_user_id,
+          assigned_by_name, starts_at, ends_at, assignment_reason,
+          assignment_created_at, assignment_scope_team_id, actor_user_id,
+          actor_name, deletion_reason, deleted_at
+        )
+        SELECT ?, ca.id, ca.contact_id, ca.branch_id, ca.assignee_user_id, ca.team_id,
+               CASE WHEN ca.team_id IS NOT NULL THEN 'team' ELSE 'staff' END,
+               assignee.full_name, assigned_team.name, ca.assigned_by,
+               assigner.full_name, ca.starts_at, ca.ends_at, ca.reason,
+               ca.created_at, ?, ?, actor.full_name, ?, ?
+        FROM contact_assignment ca
+        JOIN staff_profile actor ON actor.auth_user_id = ?
+        LEFT JOIN staff_profile assignee ON assignee.auth_user_id = ca.assignee_user_id
+        LEFT JOIN team assigned_team ON assigned_team.id = ca.team_id
+          AND assigned_team.branch_id = ca.branch_id
+        LEFT JOIN staff_profile assigner ON assigner.auth_user_id = ca.assigned_by
+        WHERE ca.id = ? AND ca.contact_id = ? AND ca.branch_id = ?
+          AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
+          AND NOT EXISTS (
+            SELECT 1 FROM contact_assignment_deletion_audit existing
+            WHERE existing.assignment_id = ca.id
+          )
+      `).bind(
+        deletionId, assignmentScopeTeamId, access.staff.userId, reason, deletionEventAt,
+        access.staff.userId, assignmentId, contactId, access.activeBranch.branchId, now, now,
+      ),
+      env.DB.prepare(`
+        INSERT INTO followup_task_assignment_removal_audit (
+          id, task_id, assignment_id, contact_id, branch_id,
+          previous_assignee_user_id, previous_team_id, unassigned_from_team_id,
+          previous_status, actor_user_id, reason, created_at
+        )
+        SELECT 'task-assignment-removed-' || lower(hex(randomblob(16))),
+               task.id, deletion.assignment_id, task.contact_id, task.branch_id,
+               task.assignee_user_id, task.team_id,
+               COALESCE(
+                 task.team_id,
+                 (SELECT member.team_id
+                  FROM staff_profile task_owner
+                  JOIN staff_team_membership member ON member.staff_profile_id = task_owner.id
+                  JOIN team active_team ON active_team.id = member.team_id
+                    AND active_team.branch_id = member.branch_id AND active_team.is_active = 1
+                  WHERE task_owner.auth_user_id = task.assignee_user_id
+                    AND member.branch_id = task.branch_id AND member.revoked_at IS NULL
+                    AND member.starts_at <= ? AND (member.ends_at IS NULL OR member.ends_at > ?)
+                  ORDER BY member.starts_at DESC, member.team_id LIMIT 1),
+                 deletion.assignment_scope_team_id
+               ),
+               task.status, deletion.actor_user_id, deletion.deletion_reason, deletion.deleted_at
+        FROM followup_task task
+        JOIN contact_assignment_deletion_audit deletion
+          ON deletion.assignment_id = ? AND deletion.contact_id = task.contact_id
+          AND deletion.branch_id = task.branch_id
+        WHERE task.contact_id = ? AND task.branch_id = ?
+          AND task.status IN ('open','in_progress')
+          AND (task.assignee_user_id IS NOT NULL OR task.team_id IS NOT NULL)
+      `).bind(now, now, assignmentId, contactId, access.activeBranch.branchId),
+      env.DB.prepare(`
+        UPDATE followup_task
+        SET assignee_user_id = NULL, team_id = NULL, updated_at = ?
+        WHERE contact_id = ? AND branch_id = ?
+          AND status IN ('open','in_progress')
+          AND (assignee_user_id IS NOT NULL OR team_id IS NOT NULL)
+          AND EXISTS (
+            SELECT 1 FROM followup_task_assignment_removal_audit removal
+            WHERE removal.task_id = followup_task.id
+              AND removal.assignment_id = ? AND removal.actor_user_id = ?
+              AND removal.created_at = ?
+          )
+      `).bind(now, contactId, access.activeBranch.branchId, assignmentId, access.staff.userId, deletionEventAt),
+      env.DB.prepare(`
+        INSERT INTO followup_task_event (
+          id, task_id, actor_user_id, event_type, from_status, to_status, details, created_at
+        )
+        SELECT 'task-assignment-removal-event-' || lower(hex(randomblob(16))),
+               removal.task_id, removal.actor_user_id, 'reassigned',
+               removal.previous_status, removal.previous_status,
+               json_object(
+                 'assignment_removed', 1,
+                 'assignment_id', removal.assignment_id,
+                 'previous_assignee_user_id', removal.previous_assignee_user_id,
+                 'previous_team_id', removal.previous_team_id,
+                 'next_assignee_user_id', NULL,
+                 'next_team_id', NULL,
+                 'reason', removal.reason
+               ),
+               removal.created_at
+        FROM followup_task_assignment_removal_audit removal
+        WHERE removal.assignment_id = ? AND removal.actor_user_id = ?
+          AND removal.created_at = ?
+      `).bind(assignmentId, access.staff.userId, deletionEventAt),
+      env.DB.prepare(`
+        DELETE FROM contact_assignment
+        WHERE id = ? AND contact_id = ? AND branch_id = ?
+          AND EXISTS (
+            SELECT 1 FROM contact_assignment_deletion_audit deletion
+            WHERE deletion.assignment_id = contact_assignment.id
+              AND deletion.actor_user_id = ? AND deletion.deleted_at = ?
+          )
+      `).bind(assignmentId, contactId, access.activeBranch.branchId, access.staff.userId, deletionEventAt),
+    ]);
+    batchSummary = {
+      snapshotChanges: results[0]?.meta?.changes ?? -1,
+      taskAuditChanges: results[1]?.meta?.changes ?? -1,
+      taskUpdateChanges: results[2]?.meta?.changes ?? -1,
+      taskEventChanges: results[3]?.meta?.changes ?? -1,
+      assignmentDeleteChanges: results[4]?.meta?.changes ?? -1,
+    };
+    if (results.some((result) => !result.success) ||
+        batchSummary.snapshotChanges !== 1 ||
+        batchSummary.taskAuditChanges !== batchSummary.taskUpdateChanges ||
+        batchSummary.taskAuditChanges !== batchSummary.taskEventChanges ||
+        batchSummary.assignmentDeleteChanges !== 1) {
+      throw new Error("CONTACT_ASSIGNMENT_DELETE_BATCH_INCOMPLETE");
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    const diagnostic = message.match(/CONTACT_ASSIGNMENT_[A-Z_]+|FOLLOWUP_TASK_[A-Z_]+|SQLITE_CONSTRAINT_[A-Z_]+|FOREIGN KEY constraint failed|UNIQUE constraint failed|CHECK constraint failed|D1_ERROR|no such table|no such column/)?.[0] ?? "D1_BATCH_ERROR";
+    console.log("CONTACT_ASSIGNMENT_DELETE_FAILED", JSON.stringify({
+      diagnostic, batchSummary,
+      errorName: error instanceof Error ? error.name : typeof error,
+    }));
+    return json(409, { ok: false, error: { code: "CONTACT_ASSIGNMENT_DELETE_CONFLICT" } }, requestId, origin);
+  }
+
+  return json(200, {
+    ok: true,
+    data: {
+      deleted_assignment_id: assignmentId,
+      unassigned_task_count: batchSummary.taskUpdateChanges,
+    },
+  }, requestId, origin);
+}
 
 async function isCurrentContactAssignee(
   env: Env, contactId: string, branchId: string, userId: string, profileId: string, now: string,
