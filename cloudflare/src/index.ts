@@ -4092,10 +4092,12 @@ function followupScopePredicate(
           )
           OR (
             ${alias}.assignee_user_id IS NULL AND ${alias}.team_id IS NULL
+            AND ${alias}.status IN ('open','in_progress')
             AND EXISTS (
               SELECT 1 FROM followup_task_assignment_removal_audit removal
               WHERE removal.task_id = ${alias}.id
                 AND removal.branch_id = ${alias}.branch_id
+                AND removal.previous_status IN ('open','in_progress')
                 AND removal.unassigned_from_team_id = leader.team_id
             )
           )
