@@ -15,4 +15,11 @@ describe('notification mutation branch isolation', () => {
     expect(source).toContain('if (activeBranchId.current === branchId) setSavingId(null)');
     expect(source).toContain('setSavingId(null);\n  }, [branchId])');
   });
+
+  it('provides a visible, accessible close action inside the notification panel', () => {
+    expect(source).toContain('className="cmi-notification-close"');
+    expect(source).toContain('aria-label="Close notifications"');
+    expect(source).toContain('onClick={() => setOpen(false)}');
+    expect(source).toContain('className="cmi-notification-heading-actions"');
+  });
 });
