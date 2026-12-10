@@ -2902,7 +2902,7 @@ async function listContactAssignmentHistory(
   );
   const rows = await env.DB.prepare(`
     SELECT audit.id, audit.assignment_id, audit.action, audit.reason, audit.created_at,
-           COALESCE(deletion.actor_name, actor.full_name) AS actor_name,
+           actor.full_name AS actor_name,
            COALESCE(deletion.assignee_type,
              CASE WHEN assignment.team_id IS NOT NULL THEN 'team' ELSE 'staff' END) AS assignee_type,
            COALESCE(deletion.assignee_name, assigned_staff.full_name) AS assignee_name,
@@ -3034,9 +3034,14 @@ async function deleteContactAssignment(
       WHERE target.auth_user_id = ? AND tm.branch_id = ?
         AND tm.revoked_at IS NULL AND tm.starts_at <= ?
         AND (tm.ends_at IS NULL OR tm.ends_at > ?)
+        AND (? IS NULL OR tm.team_id = ?)
       ORDER BY tm.starts_at DESC, tm.team_id
       LIMIT 1
-    `).bind(assignment.assignee_user_id, access.activeBranch.branchId, now, now)
+    `).bind(
+      assignment.assignee_user_id, access.activeBranch.branchId, now, now,
+      access.decision.scopeMode === "team" ? resource.teamId ?? null : null,
+      access.decision.scopeMode === "team" ? resource.teamId ?? null : null,
+    )
       .first<{ team_id: string }>();
     assignmentScopeTeamId = targetMembership?.team_id ?? null;
   }
