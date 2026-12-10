@@ -1600,6 +1600,26 @@ function contactScopePredicate(
               ))
           )
       )` : "";
+    const deletedAssignmentScope = `
+      OR EXISTS (
+        SELECT 1
+        FROM contact_assignment_deletion_audit deletion
+        JOIN staff_profile leader_staff ON leader_staff.auth_user_id = ?
+        JOIN staff_team_membership leader
+          ON leader.staff_profile_id = leader_staff.id
+         AND leader.team_id = deletion.assignment_scope_team_id
+         AND leader.branch_id = deletion.branch_id
+        JOIN team active_team ON active_team.id = leader.team_id
+          AND active_team.branch_id = leader.branch_id AND active_team.is_active = 1
+        WHERE deletion.contact_id = ${alias}.id
+          AND deletion.branch_id = ${alias}.branch_id
+          AND leader_staff.account_status = 'active'
+          AND leader_staff.deactivated_at IS NULL
+          AND leader.membership_role = 'leader'
+          AND leader.revoked_at IS NULL
+          AND leader.starts_at <= ?
+          AND (leader.ends_at IS NULL OR leader.ends_at > ?)
+      )`;
     return {
       sql: `(EXISTS (
         SELECT 1 FROM contact_assignment ca
@@ -1613,8 +1633,12 @@ function contactScopePredicate(
           AND tm.revoked_at IS NULL AND tm.starts_at <= ?
           AND (tm.ends_at IS NULL OR tm.ends_at > ?) AND ca.starts_at <= ?
           AND (ca.ends_at IS NULL OR ca.ends_at > ?)
-      ) ${followupTaskScope})`,
-      values: [staffUserId, now, now, now, now, ...(includeFollowupTaskAssignments ? [staffUserId, now, now, now, now] : [])],
+      ) ${followupTaskScope} ${deletedAssignmentScope})`,
+      values: [
+        staffUserId, now, now, now, now,
+        ...(includeFollowupTaskAssignments ? [staffUserId, now, now, now, now] : []),
+        staffUserId, now, now,
+      ],
     };
   }
   if (mode === "assigned") return {
@@ -1660,6 +1684,24 @@ async function contactResourceContext(
   `).bind(contactId, context.activeBranch.branchId, context.staff.profileId, now, now, now, now)
     .first<{ team_id: string }>();
   let teamId = team?.team_id;
+  if (!teamId && context.activeBranch.roles.includes("team_leader")) {
+    const deletionTeam = await env.DB.prepare(`
+      SELECT deletion.assignment_scope_team_id AS team_id
+      FROM contact_assignment_deletion_audit deletion
+      JOIN team active_team ON active_team.id = deletion.assignment_scope_team_id
+        AND active_team.branch_id = deletion.branch_id AND active_team.is_active = 1
+      JOIN staff_team_membership leader
+        ON leader.team_id = active_team.id AND leader.branch_id = active_team.branch_id
+      WHERE deletion.contact_id = ? AND deletion.branch_id = ?
+        AND leader.staff_profile_id = ? AND leader.membership_role = 'leader'
+        AND leader.revoked_at IS NULL AND leader.starts_at <= ?
+        AND (leader.ends_at IS NULL OR leader.ends_at > ?)
+      ORDER BY deletion.deleted_at DESC, deletion.id DESC
+      LIMIT 1
+    `).bind(contactId, context.activeBranch.branchId, context.staff.profileId, now, now)
+      .first<{ team_id: string }>();
+    teamId = deletionTeam?.team_id;
+  }
   if (!teamId && context.activeBranch.roles.includes("team_leader")) {
     const taskTeam = await env.DB.prepare(`
       SELECT leader.team_id FROM staff_team_membership leader
