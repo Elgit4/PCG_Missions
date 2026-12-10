@@ -3034,7 +3034,7 @@ async function deleteContactAssignment(
   const payload = body.value as { reason?: unknown };
   const reason = payload && typeof payload === "object" && !Array.isArray(payload) &&
     typeof payload.reason === "string" ? payload.reason.trim() : "";
-  if (!payload || typeof payload !== "object' || Array.isArray(payload) ||
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
       Object.keys(payload).some((key) => key !== "reason") ||
       reason.length < 10 || reason.length > 500) {
     return json(400, { ok: false, error: { code: "INVALID_ASSIGNMENT_DELETION_REASON" } }, requestId, origin);
