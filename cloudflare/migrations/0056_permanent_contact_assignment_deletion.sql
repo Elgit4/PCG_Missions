@@ -55,34 +55,6 @@ CREATE TRIGGER contact_assignment_deletion_audit_no_delete
 BEFORE DELETE ON contact_assignment_deletion_audit
 BEGIN SELECT RAISE(ABORT, 'CONTACT_ASSIGNMENT_DELETION_AUDIT_APPEND_ONLY'); END;
 
--- An unassigned task remains a real actionable commitment. This immutable
--- record preserves its former owner and team scope for the management queue.
-CREATE TABLE followup_task_assignment_removal_audit (
-  id TEXT PRIMARY KEY,
-  task_id TEXT NOT NULL REFERENCES followup_task(id) ON DELETE RESTRICT,
-  assignment_id TEXT NOT NULL,
-  contact_id TEXT NOT NULL,
-  branch_id TEXT NOT NULL REFERENCES branch(id) ON DELETE RESTRICT,
-  previous_assignee_user_id TEXT,
-  previous_team_id TEXT,
-  unassigned_from_team_id TEXT,
-  previous_status TEXT NOT NULL CHECK (previous_status IN ('open','in_progress')),
-  actor_user_id TEXT NOT NULL REFERENCES staff_profile(auth_user_id) ON DELETE RESTRICT,
-  reason TEXT NOT NULL CHECK (length(trim(reason)) BETWEEN 10 AND 500),
-  created_at TEXT NOT NULL,
-  FOREIGN KEY (contact_id, branch_id) REFERENCES contact(id, branch_id) ON DELETE RESTRICT
-);
-CREATE INDEX followup_task_assignment_removal_scope_idx
-  ON followup_task_assignment_removal_audit(task_id, branch_id, unassigned_from_team_id, created_at DESC);
-CREATE INDEX followup_task_assignment_removal_contact_idx
-  ON followup_task_assignment_removal_audit(contact_id, branch_id, created_at DESC);
-CREATE TRIGGER followup_task_assignment_removal_audit_no_update
-BEFORE UPDATE ON followup_task_assignment_removal_audit
-BEGIN SELECT RAISE(ABORT, 'FOLLOWUP_TASK_ASSIGNMENT_REMOVAL_AUDIT_APPEND_ONLY'); END;
-CREATE TRIGGER followup_task_assignment_removal_audit_no_delete
-BEFORE DELETE ON followup_task_assignment_removal_audit
-BEGIN SELECT RAISE(ABORT, 'FOLLOWUP_TASK_ASSIGNMENT_REMOVAL_AUDIT_APPEND_ONLY'); END;
-
 -- Rebuild followup_task to allow the explicit unassigned management-queue
 -- state (both owner columns NULL); the API still requires one target at create
 -- and reassignment time.
@@ -171,6 +143,34 @@ CREATE TRIGGER followup_task_event_no_update BEFORE UPDATE ON followup_task_even
 BEGIN SELECT RAISE(ABORT, 'FOLLOWUP_TASK_EVENT_APPEND_ONLY'); END;
 CREATE TRIGGER followup_task_event_no_delete BEFORE DELETE ON followup_task_event
 BEGIN SELECT RAISE(ABORT, 'FOLLOWUP_TASK_EVENT_APPEND_ONLY'); END;
+
+-- An unassigned task remains a real actionable commitment. This immutable
+-- record preserves its former owner and team scope for the management queue.
+CREATE TABLE followup_task_assignment_removal_audit (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES followup_task(id) ON DELETE RESTRICT,
+  assignment_id TEXT NOT NULL,
+  contact_id TEXT NOT NULL,
+  branch_id TEXT NOT NULL REFERENCES branch(id) ON DELETE RESTRICT,
+  previous_assignee_user_id TEXT,
+  previous_team_id TEXT,
+  unassigned_from_team_id TEXT,
+  previous_status TEXT NOT NULL CHECK (previous_status IN ('open','in_progress')),
+  actor_user_id TEXT NOT NULL REFERENCES staff_profile(auth_user_id) ON DELETE RESTRICT,
+  reason TEXT NOT NULL CHECK (length(trim(reason)) BETWEEN 10 AND 500),
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (contact_id, branch_id) REFERENCES contact(id, branch_id) ON DELETE RESTRICT
+);
+CREATE INDEX followup_task_assignment_removal_scope_idx
+  ON followup_task_assignment_removal_audit(task_id, branch_id, unassigned_from_team_id, created_at DESC);
+CREATE INDEX followup_task_assignment_removal_contact_idx
+  ON followup_task_assignment_removal_audit(contact_id, branch_id, created_at DESC);
+CREATE TRIGGER followup_task_assignment_removal_audit_no_update
+BEFORE UPDATE ON followup_task_assignment_removal_audit
+BEGIN SELECT RAISE(ABORT, 'FOLLOWUP_TASK_ASSIGNMENT_REMOVAL_AUDIT_APPEND_ONLY'); END;
+CREATE TRIGGER followup_task_assignment_removal_audit_no_delete
+BEFORE DELETE ON followup_task_assignment_removal_audit
+BEGIN SELECT RAISE(ABORT, 'FOLLOWUP_TASK_ASSIGNMENT_REMOVAL_AUDIT_APPEND_ONLY'); END;
 
 -- Drop the restrictive assignment FK from the historical audit, preserving
 -- every event and its original string identifier.
