@@ -411,7 +411,10 @@ try {
         await notificationButton.click();
         await page.locator(".cmi-notification-panel").waitFor({ state: "visible", timeout: 5_000 });
         await assertMobileViewportGeometry(page, "Notification panel");
-        await page.getByRole("button", { name: "Close notifications", exact: true }).click();
+        const closeNotifications = page.locator(".cmi-notification-panel")
+          .getByRole("button", { name: "Close notifications", exact: true });
+        await closeNotifications.click();
+        await page.locator(".cmi-notification-panel").waitFor({ state: "hidden", timeout: 5_000 });
       }
     }
   }
