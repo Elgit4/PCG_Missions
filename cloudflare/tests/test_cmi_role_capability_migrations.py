@@ -50,12 +50,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
 
-    def test_full_migration_chain_reaches_schema_55(self):
+    def test_full_migration_chain_reaches_schema_56(self):
         self.assertEqual(
             self.db.execute(
                 "SELECT schema_version, environment FROM app_meta WHERE id = 1"
             ).fetchone(),
-            (55, "non-production"),
+            (56, "non-production"),
         )
         self.assertEqual(
             self.role_codes(),
@@ -69,6 +69,67 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             },
         )
 
+
+    def test_permanent_assignment_deletion_keeps_history_and_allows_unassigned_tasks(self):
+        self.assertEqual(
+            self.db.execute("SELECT schema_version FROM app_meta WHERE id=1").fetchone()[0],
+            56,
+        )
+
+        for table in ("contact_assignment_audit", "contact_followup_report"):
+            foreign_tables = {
+                row[2] for row in self.db.execute(f"PRAGMA foreign_key_list({table})")
+            }
+            self.assertNotIn("contact_assignment", foreign_tables, table)
+
+        event_foreign_tables = {
+            row[2] for row in self.db.execute("PRAGMA foreign_key_list(followup_task_event)")
+        }
+        self.assertIn("followup_task", event_foreign_tables)
+        self.assertNotIn("followup_task_schema55", event_foreign_tables)
+
+        task_definition = self.db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='followup_task'"
+        ).fetchone()[0]
+        self.assertIn("assignee_user_id IS NULL OR team_id IS NULL", task_definition)
+
+        trigger_names = {
+            row[0] for row in self.db.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger'"
+            )
+        }
+        for trigger in (
+            "contact_assignment_audit_insert",
+            "contact_assignment_audit_end",
+            "contact_assignment_audit_no_update",
+            "contact_assignment_audit_no_delete",
+            "contact_assignment_deletion_audit_no_update",
+            "contact_assignment_deletion_audit_no_delete",
+            "followup_task_assignment_removal_audit_no_update",
+            "followup_task_assignment_removal_audit_no_delete",
+            "contact_assignment_delete_guard",
+            "contact_followup_report_no_update",
+            "contact_followup_report_no_delete",
+        ):
+            self.assertIn(trigger, trigger_names)
+
+        self.db.execute("PRAGMA foreign_keys = OFF")
+        try:
+            self.db.execute(
+                """INSERT INTO followup_task
+                   (id,contact_id,branch_id,created_by,status,created_at,updated_at)
+                   VALUES ('unassigned-task','contact-x','branch-x','staff-x',
+                           'open','2026-12-10T10:00:00.000Z','2026-12-10T10:00:00.000Z')"""
+            )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "CHECK constraint failed"):
+                self.db.execute(
+                    """INSERT INTO followup_task
+                       (id,contact_id,branch_id,assignee_user_id,team_id,created_by,status,created_at,updated_at)
+                       VALUES ('double-owner-task','contact-x','branch-x','staff-x','team-x',
+                               'staff-x','open','2026-12-10T10:00:00.000Z','2026-12-10T10:00:00.000Z')"""
+                )
+        finally:
+            self.db.execute("PRAGMA foreign_keys = ON")
 
     def test_deleted_staff_profile_is_anonymized_and_cannot_be_reactivated(self):
         self.db.execute(
