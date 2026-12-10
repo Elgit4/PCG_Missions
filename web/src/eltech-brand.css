@@ -29,17 +29,20 @@
 }
 
 .pcg-auth-footer-wordmark {
-  width: 108px;
-  height: 24px;
+  width: 92px;
+  height: 20px;
 }
 
-/* The sign-in footer follows the active application theme explicitly. */
-html[data-theme="light"] .pcg-auth-footer-wordmark {
+/* Auth theme can be applied at the document root; use a strong scoped rule so
+   global SVG/currentColor styles cannot wash out the mark on the light surface. */
+html:not([data-theme="dark"]) .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark {
   color: #111827 !important;
+  opacity: 1 !important;
 }
 
-html[data-theme="dark"] .pcg-auth-footer-wordmark {
-  color: #F8FAFC !important;
+html[data-theme="dark"] .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark {
+  color: #FFFFFF !important;
+  opacity: 1 !important;
 }
 
 /* The workspace sidebar is navy in both themes, so its wordmark stays white. */
@@ -57,8 +60,8 @@ html[data-theme="dark"] .pcg-auth-footer-wordmark {
 }
 
 .cmi-sidebar-attribution-powered .eltech-wordmark {
-  width: 100px;
-  height: 22px;
+  width: 88px;
+  height: 19px;
 }
 
 @media (max-width: 560px) {
@@ -67,8 +70,8 @@ html[data-theme="dark"] .pcg-auth-footer-wordmark {
   }
 
   .pcg-auth-footer-wordmark {
-    width: 100px;
-    height: 22px;
+    width: 88px;
+    height: 19px;
   }
 }
 
@@ -78,8 +81,8 @@ html[data-theme="dark"] .pcg-auth-footer-wordmark {
   }
 
   .pcg-auth-footer-wordmark {
-    width: 92px;
-    height: 20px;
+    width: 82px;
+    height: 18px;
   }
 }
 
