@@ -327,6 +327,45 @@ BEGIN SELECT RAISE(ABORT, 'CONTACT_FOLLOWUP_REPORT_IMMUTABLE'); END;
 -- Deletion is only valid after its immutable snapshot exists, all active work
 -- has been returned to the management queue, and the actor still has the
 -- branch-scoped assignment capability.
+CREATE TRIGGER contact_assignment_audit_insert
+AFTER INSERT ON contact_assignment
+BEGIN
+  INSERT INTO contact_assignment_audit
+    (id, assignment_id, contact_id, branch_id, actor_user_id, action, reason, created_at)
+  VALUES (
+    'contact-assigned-' || lower(hex(randomblob(16))),
+    NEW.id,
+    NEW.contact_id,
+    NEW.branch_id,
+    NEW.assigned_by,
+    'assigned',
+    COALESCE(NEW.reason, 'Contact assigned to a staff member or team'),
+    NEW.created_at
+  );
+END;
+
+CREATE TRIGGER contact_assignment_audit_end
+AFTER UPDATE OF ends_at ON contact_assignment
+WHEN NEW.ends_at IS NOT NULL
+  AND (
+    OLD.ends_at IS NULL
+    OR julianday(NEW.ends_at) < julianday(OLD.ends_at)
+  )
+BEGIN
+  INSERT INTO contact_assignment_audit
+    (id, assignment_id, contact_id, branch_id, actor_user_id, action, reason, created_at)
+  VALUES (
+    'contact-ended-' || lower(hex(randomblob(16))),
+    NEW.id,
+    NEW.contact_id,
+    NEW.branch_id,
+    NEW.ended_by,
+    CASE WHEN OLD.ends_at IS NULL THEN 'ended' ELSE 'ended_early' END,
+    COALESCE(NEW.reason, 'Contact assignment ended'),
+    NEW.ends_at
+  );
+END;
+
 CREATE TRIGGER contact_assignment_delete_guard
 BEFORE DELETE ON contact_assignment
 BEGIN
