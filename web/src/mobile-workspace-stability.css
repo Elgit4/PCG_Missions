@@ -1016,7 +1016,7 @@ html:not([data-theme="dark"]) .cmi-telegram-shell .cmi-content :is(
 /* Responsive operations rows and team membership.
    These grids replace the legacy status/actions + margin layout on phones,
    keeping multi-action event cards and team controls inside their surfaces. */
-@media (max-width: 760px) {
+@media (max-width: 820px) {
   .cmi-telegram-shell .cmi-content .cmi-operations-list .cmi-task-row {
     display: grid !important;
     grid-template-columns: 40px minmax(0, 1fr);
