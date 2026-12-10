@@ -47,3 +47,15 @@
     -webkit-overflow-scrolling: touch;
   }
 }
+
+
+@media (max-width: 560px) {
+  .pcg-pwa-install-trigger {
+    min-height: 44px;
+  }
+
+  .pcg-pwa-install-close {
+    width: 44px;
+    height: 44px;
+  }
+}
