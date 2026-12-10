@@ -1588,6 +1588,13 @@ function contactScopePredicate(
                   AND member.team_id = leader.team_id AND member.branch_id = ${alias}.branch_id
                   AND member.revoked_at IS NULL AND member.starts_at <= ?
                   AND (member.ends_at IS NULL OR member.ends_at > ?)
+              ) OR (
+                ft.assignee_user_id IS NULL AND ft.team_id IS NULL
+                AND EXISTS (
+                  SELECT 1 FROM followup_task_assignment_removal_audit removal
+                  WHERE removal.task_id = ft.id AND removal.branch_id = ft.branch_id
+                    AND removal.unassigned_from_team_id = leader.team_id
+                )
               ))
           )
       )` : "";
@@ -1671,7 +1678,15 @@ async function contactResourceContext(
                 AND assigned_staff.account_status = 'active' AND assigned_staff.deactivated_at IS NULL
                 AND member.team_id = leader.team_id AND member.branch_id = ft.branch_id
                 AND member.revoked_at IS NULL AND member.starts_at <= ?
+                AND (member.ends_at IS NULL OR member.team_id = leader.team_id AND member.branch_id = ft.branch_id
                 AND (member.ends_at IS NULL OR member.ends_at > ?)
+            ) OR (
+              ft.assignee_user_id IS NULL AND ft.team_id IS NULL
+              AND EXISTS (
+                SELECT 1 FROM followup_task_assignment_removal_audit removal
+                WHERE removal.task_id = ft.id AND removal.branch_id = ft.branch_id
+                  AND removal.unassigned_from_team_id = leader.team_id
+              )
             ))
         )
       ORDER BY leader.starts_at DESC, leader.team_id LIMIT 1
@@ -3814,6 +3829,15 @@ function followupScopePredicate(
               AND member.revoked_at IS NULL
               AND member.starts_at <= ?
               AND (member.ends_at IS NULL OR member.ends_at > ?)
+          )
+          OR (
+            ${alias}.assignee_user_id IS NULL AND ${alias}.team_id IS NULL
+            AND EXISTS (
+              SELECT 1 FROM followup_task_assignment_removal_audit removal
+              WHERE removal.task_id = ${alias}.id
+                AND removal.branch_id = ${alias}.branch_id
+                AND removal.unassigned_from_team_id = leader.team_id
+            )
           )
         )
     )`,
