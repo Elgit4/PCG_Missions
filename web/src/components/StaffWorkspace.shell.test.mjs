@@ -242,7 +242,7 @@ describe('Telegram-inspired workspace navigation', () => {
     expect(mobileWorkspaceStyles).toContain('.cmi-mobile-nav {');
     expect(mobileWorkspaceStyles).toContain('position: fixed !important;');
     expect(mobileWorkspaceStyles).not.toContain('.cmi-telegram-sidebar.is-mobile-open');
-    expect(mobileWorkspaceStyles).not.toContain('.cmi-sidebar-mobile-trigger {');
+    expect(mobileWorkspaceStyles).not.toContain('.cmi-sidebar-mobile-trigger');
     expect(workspace).toContain('navigationIcon(item, 19)');
   });
 
