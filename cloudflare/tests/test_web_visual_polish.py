@@ -83,7 +83,7 @@ class WebVisualPolishTests(unittest.TestCase):
         self.assertNotIn("mobileSidebarOpen", workspace)
         self.assertNotIn("cmi-sidebar-scrim", workspace)
         self.assertNotIn(".cmi-telegram-sidebar.is-mobile-open", mobile)
-        self.assertNotIn(".cmi-sidebar-mobile-trigger {", mobile)
+        self.assertNotIn(".cmi-sidebar-mobile-trigger", mobile)
         self.assertNotIn("backdrop-filter: blur", mobile)
         for effect in ("linear-gradient(", "radial-gradient(", "conic-gradient("):
             self.assertNotIn(effect, mobile)
