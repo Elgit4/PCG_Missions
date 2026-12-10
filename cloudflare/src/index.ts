@@ -5087,6 +5087,18 @@ async function reassignFollowupTask(
     ).first<{ team_id: string }>();
     teamId = membership?.team_id;
   }
+  if (!teamId && !task.assignee_user_id) {
+    const removalScope = await env.DB.prepare(`
+      SELECT unassigned_from_team_id AS team_id
+      FROM followup_task_assignment_removal_audit
+      WHERE task_id = ? AND branch_id = ?
+        AND previous_status IN ('open','in_progress')
+        AND unassigned_from_team_id IS NOT NULL
+      ORDER BY created_at DESC, id DESC
+      LIMIT 1
+    `).bind(taskId, context.activeBranch.branchId).first<{ team_id: string }>();
+    teamId = removalScope?.team_id;
+  }
 
   const access = await authorizeRequestCapability(request, env, "followup.assign", {
     type: "followup_task", recordId: taskId, teamId,
@@ -8052,6 +8064,19 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
     }
     if (url.pathname === "/api/v1/contacts" && request.method === "POST") {
       return createContact(request, env, requestId, origin);
+    }
+
+    const contactAssignmentDeleteMatch = url.pathname.match(/^\/api\/v1\/contacts\/([^/]+)\/assignments\/([^/]+)$/);
+    if (contactAssignmentDeleteMatch && request.method === "DELETE") {
+      let contactId: string;
+      let assignmentId: string;
+      try {
+        contactId = decodeURIComponent(contactAssignmentDeleteMatch[1]);
+        assignmentId = decodeURIComponent(contactAssignmentDeleteMatch[2]);
+      } catch {
+        return json(400, { ok: false, error: { code: "INVALID_CONTACT_ASSIGNMENT_ID" } }, requestId, origin);
+      }
+      return deleteContactAssignment(request, env, contactId, assignmentId, requestId, origin);
     }
     const contactAssignmentHistoryMatch = url.pathname.match(/^\/api\/v1\/contacts\/([^/]+)\/assignment-history$/);
     if (contactAssignmentHistoryMatch && request.method === "GET") {
