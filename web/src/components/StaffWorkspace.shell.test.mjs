@@ -233,14 +233,16 @@ describe('Telegram-inspired workspace navigation', () => {
     expect(sidebarStyles).toContain('.cmi-sidebar-search');
   });
 
-  it('uses the bottom navigation rail and More sheet as the single mobile navigation pattern', () => {
+  it('uses only the bottom navigation rail and More sheet on phones', () => {
     expect(workspace).toContain('className="cmi-mobile-nav"');
     expect(workspace).toContain('className="cmi-mobile-more"');
     expect(workspace).toContain('aria-expanded={showMobileMore}');
-    expect(sidebarStyles).toContain('.cmi-sidebar-mobile-trigger');
-    expect(mobileWorkspaceStyles).toContain('.cmi-telegram-sidebar,');
-    expect(mobileWorkspaceStyles).toContain('.cmi-sidebar-scrim,');
-    expect(mobileWorkspaceStyles).toContain('.cmi-sidebar-mobile-trigger {');
+    expect(workspace).not.toContain('mobileSidebarOpen');
+    expect(workspace).not.toContain('cmi-sidebar-scrim');
+    expect(mobileWorkspaceStyles).toContain('.cmi-mobile-nav {');
+    expect(mobileWorkspaceStyles).toContain('position: fixed !important;');
+    expect(mobileWorkspaceStyles).not.toContain('.cmi-telegram-sidebar.is-mobile-open');
+    expect(mobileWorkspaceStyles).not.toContain('.cmi-sidebar-mobile-trigger {');
     expect(workspace).toContain('navigationIcon(item, 19)');
   });
 
