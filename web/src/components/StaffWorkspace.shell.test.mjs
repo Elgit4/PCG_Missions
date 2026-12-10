@@ -11,6 +11,9 @@ const sourceStyles = readFileSync(new URL('../styles.css', import.meta.url), 'ut
 const sidebarRedesignStyles = readFileSync(new URL('../sidebar-redesign.css', import.meta.url), 'utf8');
 const mobileUsabilityStyles = readFileSync(new URL('../mobile-usability-final.css', import.meta.url), 'utf8');
 const mobileWorkspaceStyles = readFileSync(new URL('../mobile-workspace-stability.css', import.meta.url), 'utf8');
+const refinementStyles = readFileSync(new URL('../staff-workspace-refinement.css', import.meta.url), 'utf8');
+const appEntry = readFileSync(new URL('../main.tsx', import.meta.url), 'utf8');
+const smsLiveWorkspace = readFileSync(new URL('./SmsLiveWorkspace.tsx', import.meta.url), 'utf8');
 
 describe('staff workspace shell layout contract', () => {
   it('keeps the attribution in the desktop sidebar and out of the page footer', () => {
@@ -33,6 +36,44 @@ describe('staff workspace shell layout contract', () => {
   it('preserves mobile bottom navigation and safe-area content clearance', () => {
     expect(workspace).toContain('className="cmi-mobile-nav"');
     expect(styles).toMatch(/\.cmi-content\s*\{[^}]*padding-bottom:[^}]*env\(safe-area-inset-bottom\)/s);
+  });
+});
+
+describe('staff workspace mobile refinements', () => {
+  it('groups notifications and refresh separately from install and theme controls', () => {
+    const start = workspace.indexOf('<header className="cmi-topbar">');
+    const end = workspace.indexOf('</header>', start);
+    const topbar = workspace.slice(start, end);
+    expect(topbar).toContain('cmi-topbar-action-group-activity');
+    expect(topbar).toContain('cmi-topbar-action-group-display');
+    expect(topbar).toContain('Notifications and workspace refresh');
+    expect(topbar).toContain('Display and app settings');
+    expect(refinementStyles).toContain('grid-template-areas:');
+    expect(appEntry).toContain('./staff-workspace-refinement.css');
+  });
+
+  it('centres the More sheet within mobile navigation rather than pinning it to the right', () => {
+    expect(refinementStyles).toContain('left: 50% !important');
+    expect(refinementStyles).toContain('right: auto !important');
+    expect(refinementStyles).toContain('translateX(-50%)');
+  });
+
+  it('centres the contact record and separates outcomes from authors and activity labels', () => {
+    expect(contactDetail).toContain('function outcomeLabel');
+    expect(contactDetail).toContain('Contact made');
+    expect(contactDetail).toContain('cmi-detail-entry-heading');
+    expect(contactDetail).toContain('cmi-detail-outcome');
+    expect(contactDetail).toContain('cmi-detail-report-body');
+    expect(refinementStyles).toContain('translate(-50%, -50%)');
+    expect(refinementStyles).toContain('white-space: pre-wrap');
+    expect(refinementStyles).toContain('font-size: 13px');
+  });
+
+  it('keeps live SMS visibly unavailable and exposes no sending control', () => {
+    expect(smsLiveWorkspace).toContain('SMS messaging is not available now');
+    expect(smsLiveWorkspace).toContain('Not available now');
+    expect(smsLiveWorkspace).not.toContain('api.sendSmsLive');
+    expect(smsLiveWorkspace).not.toContain('Send SMS');
   });
 });
 

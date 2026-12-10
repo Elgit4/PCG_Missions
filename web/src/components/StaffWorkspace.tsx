@@ -1275,28 +1275,32 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
             <h1>{page === "Follow-up" ? "Follow-up tasks" : page}</h1>
           </div>
           <div className="cmi-topbar-actions">
-            <StaffNotificationCenter api={api} branchId={branchId} onSessionExpired={expireSession}
-              onOpenContacts={(contactId) => {
-                if (!availablePages.includes("Contacts")) return;
-                setPage("Contacts");
-                if (contactId) {
-                  void api.getContact(branchId, contactId).then((result) => {
-                    setSelectedContact(result.data);
-                  }).catch((error) => {
-                    if (error instanceof CmiApiError && error.status === 401) expireSession();
-                    else setActionError(messageFor(error));
-                  });
-                }
-              }}
-              onNavigate={(target) => {
-                const destination = target === "followup_task" ? "Follow-up" : target === "event" ? "Events" : null;
-                if (destination && availablePages.includes(destination)) setPage(destination);
-              }} />
-            {installAction}
-            <ThemeToggle />
-            <button type="button" className="cmi-icon-action" onClick={() => void refresh()} disabled={refreshing || loading} aria-label={refreshing ? "Refreshing workspace" : "Refresh workspace"} title={refreshing ? "Refreshing" : "Refresh"}>
-              <RefreshCw size={17} className={refreshing ? "is-spinning" : undefined} />
-            </button>
+            <div className="cmi-topbar-action-group cmi-topbar-action-group-activity" role="group" aria-label="Notifications and workspace refresh">
+              <StaffNotificationCenter api={api} branchId={branchId} onSessionExpired={expireSession}
+                onOpenContacts={(contactId) => {
+                  if (!availablePages.includes("Contacts")) return;
+                  setPage("Contacts");
+                  if (contactId) {
+                    void api.getContact(branchId, contactId).then((result) => {
+                      setSelectedContact(result.data);
+                    }).catch((error) => {
+                      if (error instanceof CmiApiError && error.status === 401) expireSession();
+                      else setActionError(messageFor(error));
+                    });
+                  }
+                }}
+                onNavigate={(target) => {
+                  const destination = target === "followup_task" ? "Follow-up" : target === "event" ? "Events" : null;
+                  if (destination && availablePages.includes(destination)) setPage(destination);
+                }} />
+              <button type="button" className="cmi-icon-action" onClick={() => void refresh()} disabled={refreshing || loading} aria-label={refreshing ? "Refreshing workspace" : "Refresh workspace"} title={refreshing ? "Refreshing" : "Refresh"}>
+                <RefreshCw size={17} className={refreshing ? "is-spinning" : undefined} />
+              </button>
+            </div>
+            <div className="cmi-topbar-action-group cmi-topbar-action-group-display" role="group" aria-label="Display and app settings">
+              {installAction}
+              <ThemeToggle />
+            </div>
           </div>
         </header>
         <section className="cmi-content" id="cmi-content" tabIndex={-1} aria-busy={loading}>

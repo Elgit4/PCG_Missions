@@ -84,6 +84,22 @@ function interactionLabel(value: ContactInteraction["interaction_type"]): string
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
+const CONTACT_OUTCOME_LABELS: Record<string, string> = {
+  connected: "Contact made",
+  answered: "Answered",
+  no_answer: "No response",
+  follow_up_required: "Further follow-up needed",
+  visit_completed: "Visit completed",
+  not_interested: "Not interested",
+  other: "Other",
+};
+
+function outcomeLabel(value: string | null | undefined): string {
+  if (!value) return "Not recorded";
+  return CONTACT_OUTCOME_LABELS[value] ??
+    value.replaceAll("_", " ").replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+}
+
 const CONTACT_ASSIGNABLE_DIRECT_ROLE_CODES = new Set([
   "admin_pastor", "coordinator", "field_worker", "follow_up_volunteer",
 ]);
@@ -686,9 +702,12 @@ export function ContactDetailDialog({
                 {interactions.map((interaction) => <article className="cmi-detail-timeline-item" key={interaction.id}>
                   <div className="cmi-detail-timeline-icon"><Phone size={15} /></div>
                   <div>
-                    <strong>{interactionLabel(interaction.interaction_type)}{interaction.outcome_code ? ` · ${interaction.outcome_code.replaceAll("_", " ")}` : ""}</strong>
+                    <div className="cmi-detail-entry-heading">
+                      <strong>{interactionLabel(interaction.interaction_type)}</strong>
+                      {interaction.outcome_code && <span className="cmi-detail-outcome">{outcomeLabel(interaction.outcome_code)}</span>}
+                    </div>
                     {interaction.summary && <p>{interaction.summary}</p>}
-                    <small>Recorded by {interaction.actor_name || "Staff member"}</small>
+                    <small className="cmi-detail-entry-author">Recorded by {interaction.actor_name || "Staff member"}</small>
                     <time dateTime={interaction.occurred_at}>{formatDate(interaction.occurred_at, timeZone)}</time>
                     {interaction.next_action_at && <small className="cmi-detail-next-action"><CalendarClock size={13} /> Next action {formatDate(interaction.next_action_at, timeZone)}</small>}
                   </div>
@@ -756,8 +775,11 @@ export function ContactDetailDialog({
                   <article className="cmi-detail-timeline-item cmi-followup-report-item" key={report.id}>
                     <div className="cmi-detail-timeline-icon"><FileText size={15} /></div>
                     <div>
-                      <strong>{report.outcome_code.replaceAll("_", " ")} · {report.author_name}</strong>
-                      <p>{report.report_body}</p>
+                      <div className="cmi-detail-entry-heading">
+                        <span className="cmi-detail-outcome">{outcomeLabel(report.outcome_code)}</span>
+                        <small className="cmi-detail-entry-author">Submitted by {report.author_name || "Staff member"}</small>
+                      </div>
+                      <p className="cmi-detail-report-body">{report.report_body}</p>
                       <time dateTime={report.created_at}>{formatDate(report.created_at, timeZone)}</time>
                       {report.next_action && <small className="cmi-detail-next-action">Next: {report.next_action}</small>}
                       {report.next_action_at && <small className="cmi-detail-next-action"><CalendarClock size={13} /> Due {formatDate(report.next_action_at, timeZone)}</small>}

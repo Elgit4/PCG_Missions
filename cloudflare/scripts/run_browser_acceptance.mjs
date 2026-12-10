@@ -197,6 +197,12 @@ async function assertMobileViewportGeometry(page, label) {
     })).slice(0, 20);
     const topbarBrand = document.querySelector(".cmi-topbar-brand-row");
     const topbarActions = document.querySelector(".cmi-topbar-actions");
+    const actionGroups = Array.from(document.querySelectorAll(".cmi-topbar-action-group")).filter(visible);
+    const actionGroupsOverlap = actionGroups.some((first, index) => actionGroups.slice(index + 1).some((second) => {
+      const a = first.getBoundingClientRect();
+      const b = second.getBoundingClientRect();
+      return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    }));
     const visitorBrand = document.querySelector(".visitor-brand");
     const visitorActions = document.querySelector(".visitor-header-actions");
     const overlaps = (first, second) => {
@@ -212,6 +218,8 @@ async function assertMobileViewportGeometry(page, label) {
       documentWidth: document.documentElement.scrollWidth,
       clippedControls,
       clippedContainers,
+      actionGroupCount: actionGroups.length,
+      actionGroupsOverlap,
       headerOverlap: overlaps(topbarBrand, topbarActions) || overlaps(visitorBrand, visitorActions),
     };
   });
@@ -230,6 +238,10 @@ async function assertMobileViewportGeometry(page, label) {
       + JSON.stringify(result.clippedContainers),
   );
   assert(!result.headerOverlap, label + " header brand and actions overlap at " + result.viewportWidth + "px.");
+  if (result.actionGroupCount > 0) {
+    assert(result.actionGroupCount === 2, label + " staff header does not expose its two action groups.");
+    assert(!result.actionGroupsOverlap, label + " staff header action groups overlap.");
+  }
 }
 
 const browser = await chromium.launch({
@@ -433,6 +445,18 @@ try {
     await moreButton.click();
     await page.locator("#cmi-mobile-more-list").waitFor({ state: "visible", timeout: 5_000 });
     await assertMobileViewportGeometry(page, "Mobile More menu");
+    const moreAlignment = await page.locator("#cmi-mobile-more-list").evaluate((element) => {
+      const menu = element.getBoundingClientRect();
+      const navigation = element.parentElement.getBoundingClientRect();
+      return {
+        menuCenter: menu.left + menu.width / 2,
+        navigationCenter: navigation.left + navigation.width / 2,
+      };
+    });
+    assert(
+      Math.abs(moreAlignment.menuCenter - moreAlignment.navigationCenter) <= 2,
+      "The mobile More menu is not horizontally centred in the navigation rail.",
+    );
     await moreButton.click();
 
     if (width === 320) {
@@ -476,6 +500,24 @@ try {
     const skeleton = page.locator(".cmi-loading-skeleton");
     if (await skeleton.count()) await skeleton.waitFor({ state: "detached", timeout: 20_000 });
     await assertMobileViewportGeometry(page, heading + " workspace");
+    if (navigationLabel === "People") {
+      const firstContact = page.locator(".cmi-contact-open").first();
+      if (await firstContact.count()) {
+        await firstContact.click();
+        const contactDialog = page.locator(".cmi-detail-dialog");
+        await contactDialog.waitFor({ state: "visible", timeout: 10_000 });
+        const contactAlignment = await contactDialog.evaluate((element) => {
+          const rect = element.getBoundingClientRect();
+          return { left: rect.left, right: rect.right, center: rect.left + rect.width / 2, viewport: window.innerWidth };
+        });
+        assert(contactAlignment.left >= 0 && contactAlignment.right <= contactAlignment.viewport + 1,
+          "The contact record dialog extends beyond the phone viewport.");
+        assert(Math.abs(contactAlignment.center - contactAlignment.viewport / 2) <= 2,
+          "The contact record dialog is not centred on the phone viewport.");
+        await contactDialog.getByRole("button", { name: "Close contact details", exact: true }).click();
+        await contactDialog.waitFor({ state: "hidden", timeout: 5_000 });
+      }
+    }
     await homeButton.click();
     await page.getByRole("heading", { name: "Overview", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
   }
@@ -502,6 +544,14 @@ try {
     const skeleton = page.locator(".cmi-loading-skeleton");
     if (await skeleton.count()) await skeleton.waitFor({ state: "detached", timeout: 20_000 });
     await assertMobileViewportGeometry(page, heading + " workspace");
+    if (navigationLabel === "SMS") {
+      const unavailable = page.locator(".cmi-sms-unavailable");
+      await unavailable.waitFor({ state: "visible", timeout: 5_000 });
+      assert(await unavailable.getByText("Not available now", { exact: true }).count() === 1,
+        "The live SMS workspace does not clearly display its unavailable status.");
+      assert(await unavailable.getByRole("button", { name: /Send SMS/i }).count() === 0,
+        "A live SMS send action is exposed while SMS is unavailable.");
+    }
     await homeButton.click();
     await page.getByRole("heading", { name: "Overview", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
   }
