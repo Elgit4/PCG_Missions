@@ -36,5 +36,9 @@ describe("ElTech partner wordmark", () => {
     expect(styles).toContain(".eltech-wordmark--on-dark");
     expect(styles).toContain("@media (max-width: 560px)");
     expect(styles).toContain("@media (max-width: 360px)");
+    expect(styles).toContain(".eltech-wordmark {");
+    expect(styles).toContain("width: 80px;");
+    expect(styles).toContain("height: auto;");
+    expect(styles).toContain(".cmi-sidebar-attribution-powered .eltech-wordmark");
   });
 });
