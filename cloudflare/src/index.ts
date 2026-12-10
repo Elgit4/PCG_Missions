@@ -1594,6 +1594,8 @@ function contactScopePredicate(
                   SELECT 1 FROM followup_task_assignment_removal_audit removal
                   WHERE removal.task_id = ft.id AND removal.branch_id = ft.branch_id
                     AND removal.unassigned_from_team_id = leader.team_id
+                    AND removal.id = (SELECT latest.id FROM followup_task_assignment_removal_audit latest
+                      WHERE latest.task_id = ft.id ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)
                 )
               ))
           )
@@ -1685,6 +1687,8 @@ async function contactResourceContext(
                 SELECT 1 FROM followup_task_assignment_removal_audit removal
                 WHERE removal.task_id = ft.id AND removal.branch_id = ft.branch_id
                   AND removal.unassigned_from_team_id = leader.team_id
+                  AND removal.id = (SELECT latest.id FROM followup_task_assignment_removal_audit latest
+                    WHERE latest.task_id = ft.id ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)
               )
             ))
         )
@@ -4099,6 +4103,8 @@ function followupScopePredicate(
                 AND removal.branch_id = ${alias}.branch_id
                 AND removal.previous_status IN ('open','in_progress')
                 AND removal.unassigned_from_team_id = leader.team_id
+                AND removal.id = (SELECT latest.id FROM followup_task_assignment_removal_audit latest
+                  WHERE latest.task_id = ${alias}.id ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)
             )
           )
         )
