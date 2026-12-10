@@ -128,6 +128,34 @@ describe("Cloudflare Worker API client", () => {
     expect(init.credentials).toBe("include");
   });
 
+  it("sends a branch-scoped assignment removal request with the required reason", async () => {
+    const fetcher = vi.fn(async () => response({
+      deleted_assignment_id: "assignment-1",
+      unassigned_task_count: 2,
+    }));
+    const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
+    const result = await api.deleteContactAssignment(
+      "branch-1", "contact-1", "assignment-1", "Remove the obsolete responsibility record.",
+    );
+
+    expect(result.data.deleted_assignment_id).toBe("assignment-1");
+    expect(result.data.unassigned_task_count).toBe(2);
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new URL(url).pathname).toBe("/api/v1/contacts/contact-1/assignments/assignment-1");
+    expect(new URL(url).searchParams.get("branch_id")).toBe("branch-1");
+    expect(init.method).toBe("DELETE");
+    expect(JSON.parse(String(init.body))).toEqual({ reason: "Remove the obsolete responsibility record." });
+    expect(new Headers(init.headers).get("X-Branch-Id")).toBe("branch-1");
+  });
+
+  it("rejects assignment removal requests with short reasons before making a network call", () => {
+    const fetcher = vi.fn() as typeof fetch;
+    const api = new CmiApiClient({}, async () => null, fetcher);
+    expect(() => api.deleteContactAssignment("branch-1", "contact-1", "assignment-1", "No"))
+      .toThrow(/10–500 characters/);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it("routes assigned-contact reports to the Worker with stable idempotency and branch scope", async () => {
     const fetcher = vi.fn(async () => response({
       id: "report-1",
