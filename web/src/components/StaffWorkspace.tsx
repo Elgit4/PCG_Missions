@@ -1273,7 +1273,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
             <strong>PCG Missions · Staff operations</strong>
             <span className="cmi-sidebar-attribution-powered">
               <span>Powered by</span>
-              <ElTechWordmark onDark />
+              <ElTechWordmark />
             </span>
           </div>
         </div>
