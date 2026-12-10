@@ -12,6 +12,7 @@
 # Release trigger: compact the Kente-inspired overview welcome-card banner and reduce motif scale (2026-12-06).
 # Release trigger: show per-contact staff/team ownership in the Contacts workspace (PR #331).
 # Release trigger: deploy the inline, theme-aware ElTech wordmark visibility fix from PR #357 (2026-12-10).
+# Release trigger: enforce dark-on-light and white-on-dark ElTech wordmark colors from PR #358 (2026-12-10).
 # Release trigger: reduce the overview welcome-card African-pattern banner height slightly from PR #317 (2026-12-06).
 name: PCG Missions frontend-only production deploy
 
