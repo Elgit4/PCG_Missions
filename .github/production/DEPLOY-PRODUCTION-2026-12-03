@@ -1,2 +1,3 @@
 DEPLOY-PRODUCTION
 
+Authorized production release after merging follow-up workflow realignment PR #354 (91d9d81fefe4aa576c08f06182a22c73901d027f). Run the repository's guarded production preflight, full restore rehearsals, and deploy only if every production gate passes. Do not enable SMS, email, or push delivery.
