@@ -279,6 +279,46 @@ try {
   console.log("BROWSER_LOGIN_CONTROL_DIAGNOSTICS " + JSON.stringify(loginControlDiagnostics));
   await assertStaffLoginPrimaryAction(page);
 
+  // Verify the actual inline SVG that the user sees in both login themes.
+  // Checking the path fill catches global SVG rules that can override currentColor.
+  const loginWordmark = page.locator(".pcg-auth-footer-wordmark");
+  const inspectLoginWordmark = () => loginWordmark.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    const path = element.querySelector("path");
+    const style = getComputedStyle(element);
+    return {
+      width: bounds.width,
+      height: bounds.height,
+      display: style.display,
+      visibility: style.visibility,
+      opacity: style.opacity,
+      fill: path ? getComputedStyle(path).fill : "",
+      theme: document.documentElement.dataset.theme,
+    };
+  });
+  const darkWordmark = await inspectLoginWordmark();
+  assert(
+    darkWordmark.theme === "dark" &&
+    darkWordmark.width > 0 && darkWordmark.width <= 74 &&
+    darkWordmark.height > 0 && darkWordmark.height <= 17 &&
+    darkWordmark.display !== "none" && darkWordmark.visibility === "visible" &&
+    darkWordmark.opacity === "1" && darkWordmark.fill === "rgb(255, 255, 255)",
+    "The dark-theme ElTech wordmark is not visibly rendered at the compact dimensions: " + JSON.stringify(darkWordmark),
+  );
+
+  await page.getByRole("button", { name: "Switch to light mode" }).click();
+  const lightWordmark = await inspectLoginWordmark();
+  assert(
+    lightWordmark.theme === "light" &&
+    lightWordmark.width > 0 && lightWordmark.width <= 74 &&
+    lightWordmark.height > 0 && lightWordmark.height <= 17 &&
+    lightWordmark.display !== "none" && lightWordmark.visibility === "visible" &&
+    lightWordmark.opacity === "1" && lightWordmark.fill === "rgb(17, 24, 39)",
+    "The light-theme ElTech wordmark is missing, washed out or oversized: " + JSON.stringify(lightWordmark),
+  );
+  await page.getByRole("button", { name: "Switch to dark mode" }).click();
+  console.log("BROWSER_ELTECH_WORDMARK_THEME_DIAGNOSTICS " + JSON.stringify({ darkWordmark, lightWordmark }));
+
   const signInResponsePromise = page.waitForResponse(
     (response) => response.url().includes("/api/auth/sign-in/email") && response.request().method() === "POST",
     { timeout: 30_000 },
