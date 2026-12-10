@@ -154,6 +154,84 @@ async function assertMobileOverviewWorkspace(page) {
   );
 }
 
+async function assertMobileViewportGeometry(page, label) {
+  const result = await evaluateWithNavigationRetry(page, () => {
+    const visible = (element) => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return style.display !== "none" && style.visibility !== "hidden"
+        && Number(style.opacity) !== 0 && rect.width > 0 && rect.height > 0;
+    };
+    const inIntentionalHorizontalScroller = (element) => Boolean(element.closest(
+      ".cmi-table-wrap, .cmi-table-scroll, .cmi-directory-table-wrap, "
+      + ".cmi-data-table-wrap, .cmi-operations-tabs, .cmi-structure-tabs"
+    ));
+    const clippedControls = Array.from(document.querySelectorAll(
+      "button, a, input, select, textarea, [role='button']"
+    )).filter((element) => {
+      if (!visible(element) || inIntentionalHorizontalScroller(element)) return false;
+      const rect = element.getBoundingClientRect();
+      return rect.left < -1 || rect.right > window.innerWidth + 1;
+    }).map((element) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        tag: element.tagName,
+        text: (element.innerText || element.getAttribute("aria-label") || "").trim().slice(0, 70),
+        left: Math.round(rect.left),
+        right: Math.round(rect.right),
+        width: Math.round(rect.width),
+      };
+    }).slice(0, 20);
+    const containers = Array.from(document.querySelectorAll(
+      ".cmi-panel, .cmi-task-row, .cmi-followup-task-row, .cmi-structure-person, "
+      + ".cmi-notification-panel, .cmi-mobile-more, .visitor-dialog"
+    )).filter(visible).filter((element) => !inIntentionalHorizontalScroller(element));
+    const clippedContainers = containers.filter((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.left < -1 || rect.right > window.innerWidth + 1 || rect.width > window.innerWidth + 1;
+    }).map((element) => ({
+      className: typeof element.className === "string" ? element.className : element.tagName,
+      left: Math.round(element.getBoundingClientRect().left),
+      right: Math.round(element.getBoundingClientRect().right),
+      width: Math.round(element.getBoundingClientRect().width),
+    })).slice(0, 20);
+    const topbarBrand = document.querySelector(".cmi-topbar-brand-row");
+    const topbarActions = document.querySelector(".cmi-topbar-actions");
+    const visitorBrand = document.querySelector(".visitor-brand");
+    const visitorActions = document.querySelector(".visitor-header-actions");
+    const overlaps = (first, second) => {
+      if (!first || !second || !visible(first) || !visible(second)) return false;
+      const a = first.getBoundingClientRect();
+      const b = second.getBoundingClientRect();
+      const verticalOverlap = a.top < b.bottom && a.bottom > b.top;
+      const horizontalOverlap = a.left < b.right && a.right > b.left;
+      return verticalOverlap && horizontalOverlap;
+    };
+    return {
+      viewportWidth: window.innerWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      clippedControls,
+      clippedContainers,
+      headerOverlap: overlaps(topbarBrand, topbarActions) || overlaps(visitorBrand, visitorActions),
+    };
+  });
+  assert(
+    result.documentWidth <= result.viewportWidth + 1,
+    label + " has document-level horizontal overflow at " + result.viewportWidth + "px.",
+  );
+  assert(
+    result.clippedControls.length === 0,
+    label + " has interactive controls outside the viewport at " + result.viewportWidth + "px: "
+      + JSON.stringify(result.clippedControls),
+  );
+  assert(
+    result.clippedContainers.length === 0,
+    label + " has cards or overlays outside the viewport at " + result.viewportWidth + "px: "
+      + JSON.stringify(result.clippedContainers),
+  );
+  assert(!result.headerOverlap, label + " header brand and actions overlap at " + result.viewportWidth + "px.");
+}
+
 const browser = await chromium.launch({
   headless: true,
   args: ["--no-sandbox", "--disable-dev-shm-usage"],
@@ -306,8 +384,88 @@ try {
     .evaluate((element) => getComputedStyle(element).backgroundColor);
   assert(mobileNavigationSurface === "rgb(18, 18, 18)", "Mobile navigation is not using the shared charcoal surface.");
 
-  const mobileOverflow = await evaluateWithNavigationRetry(page, () => document.documentElement.scrollWidth > window.innerWidth);
-  assert(!mobileOverflow, "The authenticated mobile workspace has horizontal overflow.");
+  // Cover common compact phone widths; scrollWidth alone is insufficient because
+  // overflow-x:hidden/clip can conceal descendants that still render outside cards.
+  for (const width of [320, 360, 375, 390, 414]) {
+    await page.setViewportSize({ width, height: 780 });
+    await assertMobileOverviewWorkspace(page);
+    await assertMobileViewportGeometry(page, "Authenticated staff workspace");
+    const moreButton = page.getByRole("navigation", { name: "Primary navigation" })
+      .getByRole("button", { name: "More", exact: true });
+    await moreButton.click();
+    await page.locator("#cmi-mobile-more-list").waitFor({ state: "visible", timeout: 5_000 });
+    await assertMobileViewportGeometry(page, "Mobile More menu");
+    await moreButton.click();
+
+    if (width === 320) {
+      const installButton = page.getByRole("button", { name: "Install app", exact: true });
+      if (await installButton.count()) {
+        await installButton.click();
+        await page.locator(".pcg-pwa-install-panel").waitFor({ state: "visible", timeout: 5_000 });
+        await assertMobileViewportGeometry(page, "PWA installation help sheet");
+        await page.getByRole("button", { name: "Close installation instructions", exact: true }).click();
+      }
+
+      const notificationButton = page.getByRole("button", { name: /^Notifications/ });
+      if (await notificationButton.count()) {
+        await notificationButton.click();
+        await page.locator(".cmi-notification-panel").waitFor({ state: "visible", timeout: 5_000 });
+        await assertMobileViewportGeometry(page, "Notification panel");
+        await page.getByRole("button", { name: "Close notifications", exact: true }).click();
+      }
+    }
+  }
+  await page.setViewportSize({ width: 414, height: 896 });
+
+  // Exercise every navigation destination this test account is authorised to see.
+  // Layout checks do not depend on whether each page currently has records.
+  await page.setViewportSize({ width: 360, height: 780 });
+  const mobileNav = page.getByRole("navigation", { name: "Primary navigation" });
+  const homeButton = mobileNav.getByRole("button", { name: "Home", exact: true });
+  const primaryRoutes = [
+    ["People", "Contacts"],
+    ["Tasks", "Follow-up tasks"],
+    ["Events", "Events"],
+  ];
+  for (const [navigationLabel, heading] of primaryRoutes) {
+    const destination = mobileNav.getByRole("button", { name: navigationLabel, exact: true });
+    if (await destination.count() === 0) continue;
+    await destination.click();
+    await page.locator(".cmi-topbar-heading h1").filter({ hasText: heading }).waitFor({ state: "visible", timeout: 15_000 });
+    const skeleton = page.locator(".cmi-loading-skeleton");
+    if (await skeleton.count()) await skeleton.waitFor({ state: "detached", timeout: 20_000 });
+    await assertMobileViewportGeometry(page, heading + " workspace");
+    await homeButton.click();
+    await page.getByRole("heading", { name: "Overview", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+  }
+
+  const moreRoutes = [
+    ["Teams", "Teams"],
+    ["Prayer requests", "Prayer"],
+    ["Staff", "Staff"],
+    ["Access requests", "Access requests"],
+    ["SMS sandbox", "SMS sandbox"],
+    ["SMS", "SMS"],
+  ];
+  for (const [navigationLabel, heading] of moreRoutes) {
+    const moreButton = mobileNav.getByRole("button", { name: "More", exact: true });
+    await moreButton.click();
+    await page.locator("#cmi-mobile-more-list").waitFor({ state: "visible", timeout: 5_000 });
+    const destination = page.locator("#cmi-mobile-more-list").getByRole("button", { name: navigationLabel, exact: true });
+    if (await destination.count() === 0) {
+      await moreButton.click();
+      continue;
+    }
+    await destination.click();
+    await page.locator(".cmi-topbar-heading h1").filter({ hasText: heading }).waitFor({ state: "visible", timeout: 15_000 });
+    const skeleton = page.locator(".cmi-loading-skeleton");
+    if (await skeleton.count()) await skeleton.waitFor({ state: "detached", timeout: 20_000 });
+    await assertMobileViewportGeometry(page, heading + " workspace");
+    await homeButton.click();
+    await page.getByRole("heading", { name: "Overview", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+  }
+  await assertMobileViewportGeometry(page, "Overview after workspace navigation");
+  await page.setViewportSize({ width: 414, height: 896 });
 
   const initialCookies = await context.cookies(baseUrl);
   assert(
@@ -404,9 +562,16 @@ try {
   await assertBluePrimaryAction(page, ".visitor-header-cta");
   const publicSurface = await page.locator(".visitor-site").evaluate((element) => getComputedStyle(element).backgroundColor);
   assert(publicSurface === "rgb(0, 0, 0)", "Public visitor page is not using the shared black canvas.");
+  for (const width of [320, 360, 375, 390, 414]) {
+    await page.setViewportSize({ width, height: 780 });
+    await assertMobileViewportGeometry(page, "Public visitor site");
+    const openMenuButton = page.getByRole("button", { name: "Open menu", exact: true });
+    await openMenuButton.click();
+    await page.locator("#visitor-mobile-nav.is-open").waitFor({ state: "visible", timeout: 5_000 });
+    await assertMobileViewportGeometry(page, "Public visitor mobile menu");
+    await page.getByRole("button", { name: "Close menu", exact: true }).click();
+  }
   await page.setViewportSize({ width: 414, height: 896 });
-  const publicMobileOverflow = await evaluateWithNavigationRetry(page, () => document.documentElement.scrollWidth > window.innerWidth);
-  assert(!publicMobileOverflow, "The public visitor page has horizontal overflow on mobile.");
   await page.setViewportSize({ width: 1440, height: 900 });
   const publicDesktopOverflow = await evaluateWithNavigationRetry(page, () => document.documentElement.scrollWidth > window.innerWidth);
   assert(!publicDesktopOverflow, "The public visitor page has horizontal overflow on desktop.");
