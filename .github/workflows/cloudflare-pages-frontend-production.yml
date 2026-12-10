@@ -129,3 +129,5 @@ jobs:
 # Release trigger: deploy the dark-mode assignment progress contrast fix from PR #327 (2026-12-06).
 # Release trigger: deploy the supplied ELTECH wordmark in the staff sign-in and staff workspace attribution from PR #356 (2026-12-10).
 # Release trigger: deploy the white-and-black minimal PCG Missions startup loader from PR #329 (2026-12-06).
+
+# Release trigger: restore the reviewed main frontend after the guarded PR #355 Worker cutover redeployed an older Pages snapshot (2026-12-10).
