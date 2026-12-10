@@ -1678,9 +1678,8 @@ async function contactResourceContext(
                 AND assigned_staff.account_status = 'active' AND assigned_staff.deactivated_at IS NULL
                 AND member.team_id = leader.team_id AND member.branch_id = ft.branch_id
                 AND member.revoked_at IS NULL AND member.starts_at <= ?
-                AND (member.ends_at IS NULL OR member.team_id = leader.team_id AND member.branch_id = ft.branch_id
                 AND (member.ends_at IS NULL OR member.ends_at > ?)
-            ) OR (
+              ) OR (
               ft.assignee_user_id IS NULL AND ft.team_id IS NULL
               AND EXISTS (
                 SELECT 1 FROM followup_task_assignment_removal_audit removal
