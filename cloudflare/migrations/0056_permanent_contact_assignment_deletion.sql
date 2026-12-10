@@ -155,7 +155,7 @@ CREATE TABLE followup_task_assignment_removal_audit (
   previous_assignee_user_id TEXT,
   previous_team_id TEXT,
   unassigned_from_team_id TEXT,
-  previous_status TEXT NOT NULL CHECK (previous_status IN ('open','in_progress')),
+  previous_status TEXT NOT NULL CHECK (previous_status IN ('open','in_progress','completed','cancelled')),
   actor_user_id TEXT NOT NULL REFERENCES staff_profile(auth_user_id) ON DELETE RESTRICT,
   reason TEXT NOT NULL CHECK (length(trim(reason)) BETWEEN 10 AND 500),
   created_at TEXT NOT NULL,
@@ -339,9 +339,9 @@ BEGIN
   SELECT CASE WHEN EXISTS (
     SELECT 1 FROM followup_task task
     WHERE task.contact_id = OLD.contact_id AND task.branch_id = OLD.branch_id
-      AND task.status IN ('open','in_progress')
+      AND task.status IN ('open','in_progress','completed','cancelled')
       AND (task.assignee_user_id IS NOT NULL OR task.team_id IS NOT NULL)
-  ) THEN RAISE(ABORT, 'CONTACT_ASSIGNMENT_OPEN_TASKS_NOT_UNASSIGNED') END;
+  ) THEN RAISE(ABORT, 'CONTACT_ASSIGNMENT_TASKS_NOT_UNASSIGNED') END;
   SELECT CASE WHEN NOT EXISTS (
     SELECT 1
     FROM contact_assignment_deletion_audit deletion
