@@ -26,7 +26,8 @@ describe("ElTech partner wordmark", () => {
   it("keeps the PCG Missions sidebar identity and uses the white wordmark on its dark surface", () => {
     expect(workspace).toContain("PCG Missions · Staff operations");
     expect(workspace).toContain('className="cmi-sidebar-attribution-powered"');
-    expect(workspace).toContain("<ElTechWordmark onDark />");
+    expect(workspace).toContain("<ElTechWordmark />");
+    expect(workspace).not.toContain("<ElTechWordmark onDark />");
     expect(workspace).not.toContain("Powered by ElTech");
   });
 
@@ -36,6 +37,7 @@ describe("ElTech partner wordmark", () => {
     expect(styles).toContain('html[data-theme="dark"] .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark path');
     expect(styles).toContain("fill: #FFFFFF !important;");
     expect(styles).toContain(".cmi-sidebar-attribution-powered .eltech-wordmark path");
+    expect(styles).toContain("html[data-theme=\"dark\"] .cmi-sidebar-attribution-powered .eltech-wordmark path");
     expect(styles).toContain(".eltech-wordmark--on-dark path");
   });
 
