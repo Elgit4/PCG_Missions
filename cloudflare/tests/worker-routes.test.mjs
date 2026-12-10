@@ -1128,6 +1128,37 @@ test("Coordinator can read contact assignment history with responsible actor and
   assert.ok(fixture.calls.some((call) =>
     call.kind === "all" && call.sql.includes("FROM contact_assignment_audit audit")
   ));
+  assert.ok(fixture.calls.some((call) =>
+    call.kind === "all" && call.sql.includes("LEFT JOIN contact_assignment_deletion_audit deletion")
+  ));
+});
+
+test("Prayer Intercessor cannot permanently remove a contact assignment", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("prayer_intercessor");
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/assignments/assignment-1",
+    {
+      method: "DELETE",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ reason: "Remove an outdated assignment from the contact." }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "CAPABILITY_DENIED");
+  assert.equal(fixture.calls.some((call) =>
+    call.kind === "run" && call.sql.includes("DELETE FROM contact_assignment")
+  ), false);
 });
 
 test("Prayer Intercessor cannot read visitor contact assignment history", async (t) => {
