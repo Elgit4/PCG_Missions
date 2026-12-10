@@ -117,3 +117,10 @@
     transition: none !important;
   }
 }
+
+
+@media (max-width: 820px) {
+  .cmi-telegram-shell .cmi-mobile-more[hidden] {
+    display: none !important;
+  }
+}
