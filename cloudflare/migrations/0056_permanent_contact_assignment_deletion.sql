@@ -404,6 +404,8 @@ BEGIN
       AND (actor_assignment.ends_at IS NULL OR actor_assignment.ends_at > deletion.deleted_at)
       AND (
         actor_grant.scope_mode = 'branch'
+        OR (actor_grant.scope_mode = 'assigned'
+          AND deletion.assignee_user_id = deletion.actor_user_id)
         OR (actor_grant.scope_mode = 'team'
           AND deletion.assignment_scope_team_id IS NOT NULL
           AND EXISTS (
