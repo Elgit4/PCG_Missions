@@ -53,7 +53,7 @@ describe('staff workspace mobile refinements', () => {
   });
 
   it('centres the More sheet within mobile navigation rather than pinning it to the right', () => {
-    expect(refinementStyles).toContain('left: 50% !important');
+    expect(refinementStyles).toContain('left:50%!important');
     expect(refinementStyles).toContain('right: auto !important');
     expect(refinementStyles).toContain('translateX(-50%)');
   });
@@ -64,7 +64,7 @@ describe('staff workspace mobile refinements', () => {
     expect(contactDetail).toContain('cmi-detail-entry-heading');
     expect(contactDetail).toContain('cmi-detail-outcome');
     expect(contactDetail).toContain('cmi-detail-report-body');
-    expect(refinementStyles).toContain('translate(-50%, -50%)');
+    expect(refinementStyles).toContain('translate(-50%,-50%)');
     expect(refinementStyles).toContain('white-space: pre-wrap');
     expect(refinementStyles).toContain('font-size: 13px');
   });
