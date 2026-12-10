@@ -2,9 +2,9 @@
 
 ## Status
 
-**Source audit completed; responsive corrections and expanded automated checks prepared in a dependent change set.** The current branch is based on `fix/followup-task-card-responsive-actions` (PR #360), not directly on `main`. It must be integrated after PR #360 so the original Follow-up action fix is retained.
+**Source audit and responsive corrections are combined in PR #361.** This change set includes the original Follow-up card correction, mobile workspace repairs, the notification panel close action and the wordmark theme/size correction. It targets `main` directly.
 
-This is a source-and-browser-test audit, not a claim that every physical handset has been tested. The automated browser run must pass before merge. Real iOS Safari and Android Chrome checks remain a separate final acceptance step.
+This is a source-and-browser-test audit, not a claim that every physical handset has been tested. The authenticated browser acceptance must pass before merge. Real iOS Safari and Android Chrome checks remain a separate final acceptance step.
 
 ## Scope reviewed
 
