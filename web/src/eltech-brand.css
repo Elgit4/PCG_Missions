@@ -33,8 +33,18 @@
   height: 24px;
 }
 
+/* The sign-in footer follows the active application theme explicitly. */
+html[data-theme="light"] .pcg-auth-footer-wordmark {
+  color: #111827 !important;
+}
+
 html[data-theme="dark"] .pcg-auth-footer-wordmark {
-  color: #F8FAFC;
+  color: #F8FAFC !important;
+}
+
+/* The workspace sidebar is navy in both themes, so its wordmark stays white. */
+.cmi-sidebar-attribution-powered .eltech-wordmark {
+  color: #F8FAFC !important;
 }
 
 .cmi-sidebar-attribution-powered {
