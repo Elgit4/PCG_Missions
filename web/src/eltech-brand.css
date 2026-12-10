@@ -58,7 +58,26 @@ html[data-theme="dark"] .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark pat
   opacity: 1 !important;
 }
 
-/* The workspace sidebar is navy in both themes, so its mark stays white. */
+/* The desktop sidebar follows the app theme: black on its light surface,
+   white on its black surface. Keep the SVG path fill explicit in both modes. */
+.cmi-sidebar-attribution-powered .eltech-wordmark {
+  width: 72px;
+  height: 16px;
+  color: #111827 !important;
+}
+
+.cmi-sidebar-attribution-powered .eltech-wordmark path {
+  fill: #111827 !important;
+}
+
+html[data-theme="dark"] .cmi-sidebar-attribution-powered .eltech-wordmark {
+  color: #F8FAFC !important;
+}
+
+html[data-theme="dark"] .cmi-sidebar-attribution-powered .eltech-wordmark path {
+  fill: #F8FAFC !important;
+}
+
 .cmi-sidebar-attribution-powered {
   display: flex;
   min-height: 24px;
@@ -66,16 +85,6 @@ html[data-theme="dark"] .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark pat
   gap: 7px;
   color: var(--cmi-copy-soft, #c0ccda);
   line-height: 1.2;
-}
-
-.cmi-sidebar-attribution-powered .eltech-wordmark {
-  width: 72px;
-  height: 16px;
-  color: #F8FAFC !important;
-}
-
-.cmi-sidebar-attribution-powered .eltech-wordmark path {
-  fill: #F8FAFC !important;
 }
 
 @media (max-width: 560px) {
