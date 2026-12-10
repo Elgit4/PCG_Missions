@@ -596,3 +596,13 @@ html[data-theme="dark"] .visitor-site :focus-visible {
     max-height: min(88dvh, calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 20px));
   }
 }
+
+
+@media (max-width: 720px) {
+  .visitor-menu-button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
