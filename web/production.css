@@ -3690,6 +3690,8 @@ html[data-theme="dark"] .cmi-dashboard-trust-note { background: var(--cmi-surfac
 .cmi-notification-dismiss { position: fixed; inset: 0; z-index: 70; border: 0; background: transparent; cursor: default; }
 .cmi-notification-panel { position: absolute; z-index: 71; top: calc(100% + 12px); right: 0; width: min(390px, calc(100vw - 28px)); max-height: min(560px, calc(100dvh - 110px)); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--cmi-border, #dfe4e8); border-radius: 16px; background: var(--cmi-surface, #fff); color: var(--cmi-text, #172331); box-shadow: 0 18px 48px rgb(15 23 42 / 18%); }
 .cmi-notification-heading { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px; border-bottom: 1px solid var(--cmi-border, #dfe4e8); }
+.cmi-notification-heading-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.cmi-notification-heading-actions .cmi-notification-close { color: var(--cmi-text, #172331); }
 .cmi-notification-heading div { display: grid; gap: 3px; }
 .cmi-notification-heading strong { font-size: 15px; }
 .cmi-notification-heading small, .cmi-notification-copy small { color: var(--cmi-muted, #687787); font-size: 12px; }

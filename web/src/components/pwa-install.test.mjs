@@ -46,3 +46,13 @@ describe("PCG Missions install experience", () => {
     expect(app).toContain("installAction={installAction}");
   });
 });
+
+
+it('keeps PWA install controls and the help sheet usable within phone safe areas', () => {
+  expect(styles).toContain('min-height: 44px');
+  expect(styles).toContain('width: 44px');
+  expect(styles).toContain('height: 44px');
+  expect(styles).toContain('env(safe-area-inset-top');
+  expect(styles).toContain('max-height: min(82dvh');
+  expect(styles).toContain('overscroll-behavior: contain');
+});

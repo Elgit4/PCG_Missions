@@ -304,10 +304,16 @@ export function OperationsWorkspace({
         {canRead && !loading && (
           <div className="cmi-task-list cmi-operations-list">
             {events.map((item) => (
-              <article className="cmi-task-row" key={item.id}>
+              <article className="cmi-task-row cmi-operations-event-row" key={item.id}>
                 <div className="cmi-task-symbol"><CalendarDays size={18} /></div>
                 <div className="cmi-task-copy"><strong>{item.title}</strong><p>{formatBranchDate(item.starts_at, timeZone)} – {formatBranchDate(item.ends_at, timeZone)}{item.location ? " · " + item.location : ""}</p><small>{shortText(item.description ?? "No description added.")}</small></div>
                 <span className="cmi-task-status status-open">{item.status === "draft" ? "Private draft" : item.status === "completed" ? "Completed" : item.status === "cancelled" ? "Cancelled" : "Published event"}</span>
+                {(canManage
+                  || (canCheckIn && item.status === "published" && Date.parse(item.ends_at) > Date.now())
+                  || ((canSubmitCloseout || canReviewCloseout)
+                    && (item.status === "published" || item.status === "completed")
+                    && Date.parse(item.ends_at) <= Date.now())) && (
+                <div className="cmi-operations-card-actions" role="group" aria-label={"Actions for " + item.title}>
                 {canManage && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setAssignmentEvent(item)} aria-label={"Manage assignments for " + item.title}><Users size={14} />Assignments</button>}
                 {canCheckIn && item.status === "published" && Date.parse(item.ends_at) > Date.now() && (
                   <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setAttendanceEvent(item)} aria-label={"Record attendance for " + item.title}><CalendarDays size={14} />Attendance</button>
@@ -335,6 +341,8 @@ export function OperationsWorkspace({
                 )}
                 {canManage && (item.status === "draft" || item.status === "published") && Date.parse(item.ends_at) > Date.now() && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => beginEdit(item.id)} aria-label={"Edit " + item.title}><Pencil size={14} />Edit</button>}
                 {canManage && item.status === "draft" && <button type="button" className="cmi-button cmi-button-danger" onClick={() => void deleteRecord(item.id,item.title)} disabled={deletingId!==null} aria-label={"Delete " + item.title}>{deletingId===item.id ? "Deleting…" : <><Trash2 size={14} />Delete</>}</button>}
+                </div>
+                )}
               </article>
             ))}
             {!events.length && <p className="cmi-detail-muted">No event drafts are available yet.</p>}

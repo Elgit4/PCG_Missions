@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const workspace = readFileSync(new URL('./StaffWorkspace.tsx', import.meta.url), 'utf8');
+const operationsWorkspace = readFileSync(new URL('./OperationsWorkspace.tsx', import.meta.url), 'utf8');
 const apiClient = readFileSync(new URL('../lib/cmi-api.ts', import.meta.url), 'utf8');
 const contactDetail = readFileSync(new URL('./ContactDetailDialog.tsx', import.meta.url), 'utf8');
 const theme = readFileSync(new URL('../lib/theme.tsx', import.meta.url), 'utf8');
@@ -9,6 +10,7 @@ const styles = readFileSync(new URL('../../production.css', import.meta.url), 'u
 const sourceStyles = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
 const sidebarRedesignStyles = readFileSync(new URL('../sidebar-redesign.css', import.meta.url), 'utf8');
 const mobileUsabilityStyles = readFileSync(new URL('../mobile-usability-final.css', import.meta.url), 'utf8');
+const mobileWorkspaceStyles = readFileSync(new URL('../mobile-workspace-stability.css', import.meta.url), 'utf8');
 
 describe('staff workspace shell layout contract', () => {
   it('keeps the attribution in the desktop sidebar and out of the page footer', () => {
@@ -231,14 +233,17 @@ describe('Telegram-inspired workspace navigation', () => {
     expect(sidebarStyles).toContain('.cmi-sidebar-search');
   });
 
-  it('opens an accessible mobile drawer and closes it by Escape, scrim or destination', () => {
-    expect(workspace).toContain('role={mobileSidebarOpen ? "dialog" : undefined}');
-    expect(workspace).toContain('aria-modal={mobileSidebarOpen || undefined}');
-    expect(workspace).toContain('event.key === "Escape"');
-    expect(workspace).toContain('className="cmi-sidebar-scrim"');
-    expect(workspace).toContain('setMobileSidebarOpen(false)');
+  it('uses only the bottom navigation rail and More sheet on phones', () => {
     expect(workspace).toContain('className="cmi-mobile-nav"');
-    expect(sidebarStyles).toContain('.cmi-telegram-sidebar.is-mobile-open');
+    expect(workspace).toContain('className="cmi-mobile-more"');
+    expect(workspace).toContain('aria-expanded={showMobileMore}');
+    expect(workspace).not.toContain('mobileSidebarOpen');
+    expect(workspace).not.toContain('cmi-sidebar-scrim');
+    expect(mobileWorkspaceStyles).toContain('.cmi-mobile-nav {');
+    expect(mobileWorkspaceStyles).toContain('position: fixed !important;');
+    expect(mobileWorkspaceStyles).not.toContain('.cmi-telegram-sidebar.is-mobile-open');
+    expect(mobileWorkspaceStyles).not.toContain('.cmi-sidebar-mobile-trigger');
+    expect(workspace).toContain('navigationIcon(item, 19)');
   });
 
   it('retains the PCG colour system and reduced-motion support', () => {
@@ -412,5 +417,58 @@ describe("Contacts and follow-up visual hierarchy", () => {
     expect(workspace).toContain('contact.current_assignment?.label ?? contact.current_followup_assignment?.label ?? "Unassigned"');
     expect(workspace).toContain('Open follow-up');
     expect(workspace).toContain('contact.current_followup_assignment.label');
+  });
+});
+
+
+describe('follow-up task card responsive actions', () => {
+  it('uses a dedicated card layout for every follow-up task instead of the shared flex row', () => {
+    expect(workspace).toContain('className="cmi-task-list cmi-followup-task-list"');
+    expect(workspace).toContain('className="cmi-task-row cmi-followup-task-row"');
+    expect(mobileWorkspaceStyles).toContain('.cmi-followup-task-row {');
+    expect(mobileWorkspaceStyles).toContain('grid-template-areas:');
+  });
+
+  it('keeps status and all task actions inside the available card width on phones', () => {
+    const actionRules = mobileWorkspaceStyles.slice(
+      mobileWorkspaceStyles.indexOf('.cmi-followup-task-row > .cmi-task-actions {'),
+      mobileWorkspaceStyles.indexOf('.cmi-followup-task-row .cmi-task-actions .cmi-button,'),
+    );
+    expect(actionRules).toContain('width: 100%');
+    expect(actionRules).toContain('max-width: 100%');
+    expect(actionRules).toContain('margin: 2px 0 0 !important');
+    expect(mobileWorkspaceStyles).toContain('flex-wrap: wrap');
+    expect(mobileWorkspaceStyles).toContain('min-height: 44px');
+    expect(mobileWorkspaceStyles).toContain('grid-area: handoff');
+  });
+
+  it('allows long task notes and assignment metadata to wrap without widening the card', () => {
+    expect(mobileWorkspaceStyles).toContain('white-space: normal');
+    expect(mobileWorkspaceStyles).toContain('overflow-wrap: anywhere');
+    expect(mobileWorkspaceStyles).toContain('min-width: 0');
+  });
+});
+
+
+describe('broader mobile card and action layouts', () => {
+  it('groups every event-card action in a bounded responsive action row', () => {
+    expect(operationsWorkspace).toContain('className="cmi-task-row cmi-operations-event-row"');
+    expect(operationsWorkspace).toContain('className="cmi-operations-card-actions"');
+    expect(mobileWorkspaceStyles).toContain('.cmi-operations-card-actions {');
+    expect(mobileWorkspaceStyles).toContain('.cmi-operations-list .cmi-task-row > .cmi-button');
+    expect(mobileWorkspaceStyles).toContain('min-height: 44px');
+  });
+
+  it('places team member actions and inline confirmations below the identity row on phones', () => {
+    expect(mobileWorkspaceStyles).toContain('.cmi-structure-person {');
+    expect(mobileWorkspaceStyles).toContain('grid-template-areas:');
+    expect(mobileWorkspaceStyles).toContain('grid-area: actions');
+    expect(mobileWorkspaceStyles).toContain('grid-area: confirm');
+    expect(mobileWorkspaceStyles).toContain('.cmi-structure-person > .cmi-inline-confirm');
+  });
+
+  it('allows team metrics to wrap into a two-column phone layout', () => {
+    expect(mobileWorkspaceStyles).toContain('.cmi-structure-metrics {');
+    expect(mobileWorkspaceStyles).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
   });
 });
