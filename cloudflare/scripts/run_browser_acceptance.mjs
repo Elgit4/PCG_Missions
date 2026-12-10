@@ -395,6 +395,41 @@ try {
   await assertDarkRootPalette(page);
 
   await page.setViewportSize({ width: 1440, height: 900 });
+  const sidebarWordmark = page.locator(".cmi-sidebar-attribution-powered .eltech-wordmark");
+  const inspectSidebarWordmark = () => sidebarWordmark.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    const path = element.querySelector("path");
+    const style = getComputedStyle(element);
+    return {
+      width: bounds.width,
+      height: bounds.height,
+      display: style.display,
+      visibility: style.visibility,
+      opacity: style.opacity,
+      fill: path ? getComputedStyle(path).fill : "",
+      theme: document.documentElement.dataset.theme,
+    };
+  });
+  await page.getByRole("button", { name: "Switch to light mode" }).click();
+  const lightSidebarWordmark = await inspectSidebarWordmark();
+  assert(
+    lightSidebarWordmark.theme === "light" &&
+    lightSidebarWordmark.width > 0 && lightSidebarWordmark.width <= 74 &&
+    lightSidebarWordmark.height > 0 && lightSidebarWordmark.height <= 17 &&
+    lightSidebarWordmark.display !== "none" && lightSidebarWordmark.visibility === "visible" &&
+    lightSidebarWordmark.opacity === "1" && lightSidebarWordmark.fill === "rgb(17, 24, 39)",
+    "The light-theme workspace sidebar ElTech wordmark is missing, washed out or oversized: " + JSON.stringify(lightSidebarWordmark),
+  );
+  await page.getByRole("button", { name: "Switch to dark mode" }).click();
+  const darkSidebarWordmark = await inspectSidebarWordmark();
+  assert(
+    darkSidebarWordmark.theme === "dark" &&
+    darkSidebarWordmark.width > 0 && darkSidebarWordmark.width <= 74 &&
+    darkSidebarWordmark.height > 0 && darkSidebarWordmark.height <= 17 &&
+    darkSidebarWordmark.opacity === "1" && darkSidebarWordmark.fill === "rgb(248, 250, 252)",
+    "The dark-theme workspace sidebar ElTech wordmark is not visibly rendered: " + JSON.stringify(darkSidebarWordmark),
+  );
+  console.log("BROWSER_ELTECH_SIDEBAR_WORDMARK_DIAGNOSTICS " + JSON.stringify({ lightSidebarWordmark, darkSidebarWordmark }));
   const desktopOverflow = await evaluateWithNavigationRetry(page, () => document.documentElement.scrollWidth > window.innerWidth);
   assert(!desktopOverflow, "The authenticated desktop workspace has horizontal overflow.");
 
