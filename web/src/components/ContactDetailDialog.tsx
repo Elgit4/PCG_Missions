@@ -141,6 +141,9 @@ export function ContactDetailDialog({
   const [savingNote, setSavingNote] = useState(false);
   const [savingInteraction, setSavingInteraction] = useState(false);
   const [savingAssignment, setSavingAssignment] = useState(false);
+  const [deletingAssignmentId, setDeletingAssignmentId] = useState<string | null>(null);
+  const [assignmentDeletionReason, setAssignmentDeletionReason] = useState("");
+  const [savingAssignmentDeletion, setSavingAssignmentDeletion] = useState(false);
   const [editingContact, setEditingContact] = useState(false);
   const [savingContact, setSavingContact] = useState(false);
   const [assignmentTarget, setAssignmentTarget] = useState("");
@@ -327,6 +330,35 @@ export function ContactDetailDialog({
       setActionError(actionErrorMessage(error));
     } finally {
       setSavingAssignment(false);
+    }
+  };
+
+  const deleteAssignment = async (event: FormEvent<HTMLFormElement>, assignmentId: string) => {
+    event.preventDefault();
+    const reason = assignmentDeletionReason.trim();
+    if (!canAssignContact || reason.length < 10 || reason.length > 500 || savingAssignmentDeletion) return;
+    const confirmed = window.confirm(
+      "Permanently delete this contact assignment? The contact and follow-up records will remain, and open work will return to the unassigned management queue. This cannot be undone.",
+    );
+    if (!confirmed) return;
+    setSavingAssignmentDeletion(true);
+    setActionError("");
+    setNotice("");
+    try {
+      const result = await api.deleteContactAssignment(branchId, contact.id, assignmentId, reason);
+      setDeletingAssignmentId(null);
+      setAssignmentDeletionReason("");
+      setNotice(
+        result.data.unassigned_task_count > 0
+          ? `Assignment permanently deleted. ${result.data.unassigned_task_count} follow-up task(s) returned to the unassigned management queue.`
+          : "Assignment permanently deleted. Contact and historical follow-up records were retained.",
+      );
+      setRefreshKey((value) => value + 1);
+    } catch (error) {
+      if (error instanceof CmiApiError && error.status === 401) onSessionExpired();
+      setActionError(actionErrorMessage(error));
+    } finally {
+      setSavingAssignmentDeletion(false);
     }
   };
 
@@ -524,9 +556,44 @@ export function ContactDetailDialog({
                   return <article className="cmi-detail-timeline-item" key={entry.id}>
                     <div className="cmi-detail-timeline-icon"><Users size={15} /></div>
                     <div>
-                      <strong>{entry.action === "assigned" ? "Assigned to " : entry.action === "ended_early" ? "Handoff ended early for " : "Assignment ended for "}{target}</strong>
-                      <small>{entry.action === "assigned" ? "Recorded by " : "Ended by "}{entry.actor_name || "Staff member"} · {formatDate(entry.created_at, timeZone)}</small>
+                      <strong>{entry.action === "deleted" ? "Permanently deleted assignment for " : entry.action === "assigned" ? "Assigned to " : entry.action === "ended_early" ? "Handoff ended early for " : "Assignment ended for "}{target}</strong>
+                      <small>{entry.action === "deleted" ? "Deleted by " : entry.action === "assigned" ? "Recorded by " : "Ended by "}{entry.actor_name || "Staff member"} · {formatDate(entry.created_at, timeZone)}</small>
                       <p>{entry.reason}</p>
+                      {canAssignContact && entry.action === "assigned" && entry.assignment_is_active === 1 && (
+                        <div className="cmi-assignment-delete-action">
+                          {deletingAssignmentId === entry.assignment_id ? (
+                            <form className="cmi-detail-form" onSubmit={(event) => void deleteAssignment(event, entry.assignment_id)}>
+                              <label htmlFor={`cmi-delete-assignment-reason-${entry.assignment_id}`}>Reason for permanent deletion</label>
+                              <textarea
+                                id={`cmi-delete-assignment-reason-${entry.assignment_id}`}
+                                value={assignmentDeletionReason}
+                                onChange={(event) => setAssignmentDeletionReason(event.target.value)}
+                                minLength={10}
+                                maxLength={500}
+                                rows={2}
+                                required
+                                placeholder="Explain why this assignment must be permanently removed (10–500 characters)."
+                              />
+                              <div className="cmi-detail-form-footer">
+                                <small>This permanently removes the assignment and unassigns linked tasks. Contact reports, task records and event history remain.</small>
+                                <button type="button" className="cmi-button cmi-button-secondary" onClick={() => { setDeletingAssignmentId(null); setAssignmentDeletionReason(""); }} disabled={savingAssignmentDeletion}>Cancel</button>
+                                <button type="submit" className="cmi-button cmi-button-secondary" disabled={assignmentDeletionReason.trim().length < 10 || savingAssignmentDeletion}>
+                                  {savingAssignmentDeletion ? "Deleting…" : "Confirm permanent deletion"}
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <button
+                              type="button"
+                              className="cmi-button cmi-button-secondary"
+                              onClick={() => { setDeletingAssignmentId(entry.assignment_id); setAssignmentDeletionReason(""); }}
+                              disabled={savingAssignmentDeletion}
+                            >
+                              Delete assignment
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </article>;
                 })}
