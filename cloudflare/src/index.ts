@@ -1599,6 +1599,13 @@ function contactScopePredicate(
                 )
               ))
           )
+          AND NOT EXISTS (
+            SELECT 1 FROM contact_assignment current_assignment
+            WHERE current_assignment.contact_id = ft.contact_id
+              AND current_assignment.branch_id = ft.branch_id
+              AND current_assignment.starts_at <= ?
+              AND (current_assignment.ends_at IS NULL OR current_assignment.ends_at > ?)
+          )
       )` : "";
     const deletedAssignmentScope = `
       OR EXISTS (
@@ -1643,7 +1650,7 @@ function contactScopePredicate(
       ) ${followupTaskScope} ${deletedAssignmentScope})`,
       values: [
         staffUserId, now, now, now, now,
-        ...(includeFollowupTaskAssignments ? [staffUserId, now, now, now, now] : []),
+        ...(includeFollowupTaskAssignments ? [staffUserId, now, now, now, now, now, now] : []),
         staffUserId, now, now, now, now,
       ],
     };
@@ -1748,8 +1755,15 @@ async function contactResourceContext(
               )
             ))
         )
+        AND NOT EXISTS (
+          SELECT 1 FROM contact_assignment current_assignment
+          WHERE current_assignment.contact_id = ?
+            AND current_assignment.branch_id = ?
+            AND current_assignment.starts_at <= ?
+            AND (current_assignment.ends_at IS NULL OR current_assignment.ends_at > ?)
+        )
       ORDER BY leader.starts_at DESC, leader.team_id LIMIT 1
-    `).bind(context.staff.profileId, context.activeBranch.branchId, now, now, contactId, context.activeBranch.branchId, now, now)
+    `).bind(context.staff.profileId, context.activeBranch.branchId, now, now, contactId, context.activeBranch.branchId, now, now, contactId, context.activeBranch.branchId, now, now)
       .first<{ team_id: string }>();
     teamId = taskTeam?.team_id;
   }
@@ -4169,8 +4183,15 @@ function followupScopePredicate(
             )
           )
         )
+      AND NOT EXISTS (
+        SELECT 1 FROM contact_assignment current_assignment
+        WHERE current_assignment.contact_id = ${alias}.contact_id
+          AND current_assignment.branch_id = ${alias}.branch_id
+          AND current_assignment.starts_at <= ?
+          AND (current_assignment.ends_at IS NULL OR current_assignment.ends_at > ?)
+      )
     )`,
-    values: [staffProfileId, now, now, now, now],
+    values: [staffProfileId, now, now, now, now, now, now],
   };
   return { sql: "0 = 1", values: [] };
 }
