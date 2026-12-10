@@ -9,6 +9,7 @@ const styles = readFileSync(new URL('../../production.css', import.meta.url), 'u
 const sourceStyles = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
 const sidebarRedesignStyles = readFileSync(new URL('../sidebar-redesign.css', import.meta.url), 'utf8');
 const mobileUsabilityStyles = readFileSync(new URL('../mobile-usability-final.css', import.meta.url), 'utf8');
+const mobileWorkspaceStyles = readFileSync(new URL('../mobile-workspace-stability.css', import.meta.url), 'utf8');
 
 describe('staff workspace shell layout contract', () => {
   it('keeps the attribution in the desktop sidebar and out of the page footer', () => {
@@ -412,5 +413,34 @@ describe("Contacts and follow-up visual hierarchy", () => {
     expect(workspace).toContain('contact.current_assignment?.label ?? contact.current_followup_assignment?.label ?? "Unassigned"');
     expect(workspace).toContain('Open follow-up');
     expect(workspace).toContain('contact.current_followup_assignment.label');
+  });
+});
+
+
+describe('follow-up task card responsive actions', () => {
+  it('uses a dedicated card layout for every follow-up task instead of the shared flex row', () => {
+    expect(workspace).toContain('className="cmi-task-list cmi-followup-task-list"');
+    expect(workspace).toContain('className="cmi-task-row cmi-followup-task-row"');
+    expect(mobileWorkspaceStyles).toContain('.cmi-followup-task-row {');
+    expect(mobileWorkspaceStyles).toContain('grid-template-areas:');
+  });
+
+  it('keeps status and all task actions inside the available card width on phones', () => {
+    const actionRules = mobileWorkspaceStyles.slice(
+      mobileWorkspaceStyles.indexOf('.cmi-followup-task-row > .cmi-task-actions {'),
+      mobileWorkspaceStyles.indexOf('.cmi-followup-task-row .cmi-task-actions .cmi-button,'),
+    );
+    expect(actionRules).toContain('width: 100%');
+    expect(actionRules).toContain('max-width: 100%');
+    expect(actionRules).toContain('margin: 2px 0 0 !important');
+    expect(mobileWorkspaceStyles).toContain('flex-wrap: wrap');
+    expect(mobileWorkspaceStyles).toContain('min-height: 44px');
+    expect(mobileWorkspaceStyles).toContain('grid-area: handoff');
+  });
+
+  it('allows long task notes and assignment metadata to wrap without widening the card', () => {
+    expect(mobileWorkspaceStyles).toContain('white-space: normal');
+    expect(mobileWorkspaceStyles).toContain('overflow-wrap: anywhere');
+    expect(mobileWorkspaceStyles).toContain('min-width: 0');
   });
 });
