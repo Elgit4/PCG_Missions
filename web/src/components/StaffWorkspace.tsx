@@ -1237,8 +1237,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       </aside>
 
       <nav className="cmi-mobile-nav" aria-label="Primary navigation" onKeyDown={(event) => { if (event.key === "Escape") setShowMobileMore(false); }}>
-        {showMobileMore && (
-          <div id="cmi-mobile-more-list" className="cmi-mobile-more" role="group" aria-label="More workspace pages and account actions">
+        <div id="cmi-mobile-more-list" className="cmi-mobile-more" role="group" aria-label="More workspace pages and account actions" hidden={!showMobileMore}>
             {mobileMorePages.map((item) => (
               <button key={item} type="button" className={page === item ? "active" : ""}
                 onClick={() => { setPage(item); setNavigationQuery(""); setShowMobileMore(false); }}>
@@ -1250,8 +1249,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
             <button type="button" className="cmi-mobile-more-signout" onClick={() => void signOut()} disabled={signingOut}>
               <LogOut size={17} /><span>{signingOut ? "Signing out…" : "Sign out"}</span>
             </button>
-          </div>
-        )}
+        </div>
         <div className="cmi-mobile-nav-items" style={{ gridTemplateColumns: `repeat(${mobilePrimaryPages.length + 1}, minmax(0, 1fr))` }}>
           {mobilePrimaryPages.map((item) => (
             <button key={item} type="button" className={page === item ? "active" : ""}
