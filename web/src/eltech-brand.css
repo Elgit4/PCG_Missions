@@ -1,24 +1,33 @@
-/* Inline vector wordmark: no external asset request and theme-safe currentColor fill. */
+/* Inline ElTech mark. The path fill is set explicitly as well as color so
+   broad SVG rules in the application cannot make the light-theme mark disappear. */
 .eltech-wordmark {
   display: block;
-  width: 112px;
-  height: 25px;
+  width: 72px;
+  height: 16px;
   max-width: 100%;
   flex: 0 0 auto;
   overflow: visible;
   color: #111827;
 }
 
+.eltech-wordmark path {
+  fill: #111827 !important;
+}
+
 .eltech-wordmark--on-dark {
   color: #F8FAFC;
 }
 
+.eltech-wordmark--on-dark path {
+  fill: #F8FAFC !important;
+}
+
 .pcg-auth-footer-attribution {
   display: inline-flex;
-  min-height: 36px;
+  min-height: 32px;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
   color: var(--auth-muted);
   line-height: 1.25;
@@ -29,60 +38,75 @@
 }
 
 .pcg-auth-footer-wordmark {
-  width: 92px;
-  height: 20px;
+  width: 72px;
+  height: 16px;
 }
 
-/* Auth theme can be applied at the document root; use a strong scoped rule so
-   global SVG/currentColor styles cannot wash out the mark on the light surface. */
-html:not([data-theme="dark"]) .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark {
+/* The sign-in footer follows the document theme. Set both the SVG text color
+   and its path fill explicitly; this remains reliable if global SVG rules exist. */
+.pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark,
+.pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark path {
   color: #111827 !important;
+  fill: #111827 !important;
   opacity: 1 !important;
 }
 
-html[data-theme="dark"] .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark {
+html[data-theme="dark"] .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark,
+html[data-theme="dark"] .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark path {
   color: #FFFFFF !important;
+  fill: #FFFFFF !important;
   opacity: 1 !important;
 }
 
-/* The workspace sidebar is navy in both themes, so its wordmark stays white. */
-.cmi-sidebar-attribution-powered .eltech-wordmark {
-  color: #F8FAFC !important;
-}
-
+/* The workspace sidebar is navy in both themes, so its mark stays white. */
 .cmi-sidebar-attribution-powered {
   display: flex;
-  min-height: 26px;
+  min-height: 24px;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   color: var(--cmi-copy-soft, #c0ccda);
   line-height: 1.2;
 }
 
 .cmi-sidebar-attribution-powered .eltech-wordmark {
-  width: 88px;
-  height: 19px;
+  width: 72px;
+  height: 16px;
+  color: #F8FAFC !important;
+}
+
+.cmi-sidebar-attribution-powered .eltech-wordmark path {
+  fill: #F8FAFC !important;
 }
 
 @media (max-width: 560px) {
-  .pcg-auth-footer-attribution {
-    gap: 7px;
-  }
-
-  .pcg-auth-footer-wordmark {
-    width: 88px;
-    height: 19px;
-  }
-}
-
-@media (max-width: 360px) {
   .pcg-auth-footer-attribution {
     gap: 6px;
   }
 
   .pcg-auth-footer-wordmark {
-    width: 82px;
-    height: 18px;
+    width: 68px;
+    height: 15px;
+  }
+
+  .cmi-sidebar-attribution-powered .eltech-wordmark {
+    width: 68px;
+    height: 15px;
+  }
+}
+
+@media (max-width: 360px) {
+  .pcg-auth-footer-attribution {
+    gap: 5px;
+  }
+
+  .pcg-auth-footer-wordmark {
+    width: 64px;
+    height: 14px;
+  }
+
+  .cmi-sidebar-attribution-powered .eltech-wordmark {
+    width: 64px;
+    height: 14px;
   }
 }
 
