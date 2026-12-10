@@ -4172,6 +4172,13 @@ function followupScopePredicate(
           OR (
             ${alias}.assignee_user_id IS NULL AND ${alias}.team_id IS NULL
             AND ${alias}.status IN ('open','in_progress')
+            AND NOT EXISTS (
+              SELECT 1 FROM contact_assignment current_assignment
+              WHERE current_assignment.contact_id = ${alias}.contact_id
+                AND current_assignment.branch_id = ${alias}.branch_id
+                AND current_assignment.starts_at <= ?
+                AND (current_assignment.ends_at IS NULL OR current_assignment.ends_at > ?)
+            )
             AND EXISTS (
               SELECT 1 FROM followup_task_assignment_removal_audit removal
               WHERE removal.task_id = ${alias}.id
@@ -4183,13 +4190,6 @@ function followupScopePredicate(
             )
           )
         )
-      AND NOT EXISTS (
-        SELECT 1 FROM contact_assignment current_assignment
-        WHERE current_assignment.contact_id = ${alias}.contact_id
-          AND current_assignment.branch_id = ${alias}.branch_id
-          AND current_assignment.starts_at <= ?
-          AND (current_assignment.ends_at IS NULL OR current_assignment.ends_at > ?)
-      )
     )`,
     values: [staffProfileId, now, now, now, now, now, now],
   };
