@@ -399,6 +399,51 @@ try {
   }
   await page.setViewportSize({ width: 414, height: 896 });
 
+  // Exercise every navigation destination this test account is authorised to see.
+  // Layout checks do not depend on whether each page currently has records.
+  await page.setViewportSize({ width: 360, height: 780 });
+  const mobileNav = page.getByRole("navigation", { name: "Primary navigation" });
+  const homeButton = mobileNav.getByRole("button", { name: "Home", exact: true });
+  const primaryRoutes = [
+    ["People", "Contacts"],
+    ["Tasks", "Follow-up tasks"],
+    ["Events", "Events"],
+  ];
+  for (const [navigationLabel, heading] of primaryRoutes) {
+    const destination = mobileNav.getByRole("button", { name: navigationLabel, exact: true });
+    if (await destination.count() === 0) continue;
+    await destination.click();
+    await page.locator(".cmi-topbar-heading h1").filter({ hasText: heading }).waitFor({ state: "visible", timeout: 15_000 });
+    await assertMobileViewportGeometry(page, heading + " workspace");
+    await homeButton.click();
+    await page.getByRole("heading", { name: "Overview", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+  }
+
+  const moreRoutes = [
+    ["Teams", "Teams"],
+    ["Prayer requests", "Prayer"],
+    ["Staff", "Staff"],
+    ["Access requests", "Access requests"],
+    ["SMS sandbox", "SMS sandbox"],
+    ["SMS", "SMS"],
+  ];
+  for (const [navigationLabel, heading] of moreRoutes) {
+    const moreButton = mobileNav.getByRole("button", { name: "More", exact: true });
+    await moreButton.click();
+    await page.locator("#cmi-mobile-more-list").waitFor({ state: "visible", timeout: 5_000 });
+    const destination = page.locator("#cmi-mobile-more-list").getByRole("button", { name: navigationLabel, exact: true });
+    if (await destination.count() === 0) {
+      await moreButton.click();
+      continue;
+    }
+    await destination.click();
+    await page.locator(".cmi-topbar-heading h1").filter({ hasText: heading }).waitFor({ state: "visible", timeout: 15_000 });
+    await assertMobileViewportGeometry(page, heading + " workspace");
+    await homeButton.click();
+    await page.getByRole("heading", { name: "Overview", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+  }
+  await assertMobileViewportGeometry(page, "Overview after workspace navigation");
+  await page.setViewportSize({ width: 414, height: 896 });
 
   const initialCookies = await context.cookies(baseUrl);
   assert(
