@@ -275,13 +275,18 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
       )}
       {open && (
         <>
-          <button className="cmi-notification-dismiss" type="button" aria-label="Close notifications" onClick={() => setOpen(false)} />
+          <button className="cmi-notification-dismiss" type="button" aria-label="Dismiss notification panel" onClick={() => setOpen(false)} />
           <section className="cmi-notification-panel" id="cmi-notification-panel" aria-label="Notifications">
             <header className="cmi-notification-heading">
               <div><strong>Notifications</strong><small>{unread ? `${unread} unread` : "You're all caught up"}</small></div>
-              <button type="button" onClick={() => void markAll()} disabled={!unread || !!savingId} aria-label="Mark all as read">
-                {savingId === "all" ? <LoaderCircle size={16} className="is-spinning" /> : <CheckCheck size={17} />}
-              </button>
+              <span className="cmi-notification-heading-actions">
+                <button type="button" onClick={() => void markAll()} disabled={!unread || !!savingId} aria-label="Mark all as read">
+                  {savingId === "all" ? <LoaderCircle size={16} className="is-spinning" /> : <CheckCheck size={17} />}
+                </button>
+                <button type="button" className="cmi-notification-close" onClick={() => setOpen(false)} aria-label="Close notifications">
+                  <X size={17} />
+                </button>
+              </span>
             </header>
             <div className="cmi-push-preferences">
               <div>
