@@ -26,6 +26,7 @@ describe("native contact communication", () => {
 
   it("lets staff review the draft and makes no delivery claim", () => {
     expect(contactDetail).toContain("Message draft");
+    expect(contactDetail).toContain("this is ${staffName || \"a member of the PCG Missions team\"}");
     expect(contactDetail).toContain("setSmsDraft(event.target.value)");
     expect(contactDetail).toContain("PCG Missions does not send SMS");
     expect(contactDetail).toContain("record the outcome in Follow-up reports");
