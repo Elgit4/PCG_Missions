@@ -365,9 +365,11 @@ export function ContactDetailDialog({
       setDeletingAssignmentId(null);
       setAssignmentDeletionReason("");
       setNotice(
-        result.data.unassigned_task_count > 0
-          ? `Assignment permanently deleted. ${result.data.unassigned_task_count} follow-up task(s) returned to the unassigned management queue.`
-          : "Assignment permanently deleted. Contact and historical follow-up records were retained.",
+        typeof result.data.unassigned_task_count !== "number"
+          ? "Assignment deleted. The open-task count could not be confirmed; refresh Follow-up to review the management queue. Contact and historical follow-up records were retained."
+          : result.data.unassigned_task_count > 0
+            ? `Assignment permanently deleted. ${result.data.unassigned_task_count} open follow-up task(s) returned to the unassigned management queue. Historical task records were retained.`
+            : "Assignment permanently deleted. No open follow-up tasks needed to return to the management queue; contact and historical records were retained.",
       );
       setRefreshKey((value) => value + 1);
     } catch (error) {
