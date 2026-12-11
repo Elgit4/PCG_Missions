@@ -617,3 +617,25 @@ describe('compact mobile top bar', () => {
     expect(workspace).toContain('aria-label={refreshing ? "Refreshing workspace" : "Refresh workspace"}');
   });
 });
+
+
+describe('contact capture retry accounting', () => {
+  it('keeps contact list upsert separate from new-contact totals on idempotent replay', () => {
+    const start = workspace.indexOf('const createContact =');
+    const end = workspace.indexOf('const createTask =', start);
+    const handler = workspace.slice(start, end);
+    expect(handler).toContain('result.idempotent_replay');
+    expect(handler).toContain('if (!result.idempotent_replay)');
+    expect(handler).toContain('setContacts((current) => [result.data, ...current.filter((item) => item.id !== result.data.id)])');
+    expect(apiClient).toContain('idempotent_replay?: boolean');
+  });
+
+  it('describes the password reset queue as authoritative even when alerts are not delivered', () => {
+    expect(workspace).toContain('Notifications are only an alert; this list remains the source of truth for pending reviews.');
+  });
+
+  it('hides password-reset review actions for the requester's own identity', () => {
+    expect(workspace).toContain('request.target_profile_id === session.staff.id');
+    expect(workspace).toContain('A different active Admin/Pastor must review it.');
+  });
+});
