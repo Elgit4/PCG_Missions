@@ -84,6 +84,13 @@ test("live SMS source enforces consent, branch scope, idempotency, limits and si
   assert.doesNotMatch(source, /INSERT INTO sms_live_send_audit[\s\S]{0,800}message_body/);
 });
 
+test("contact reads expose the latest phone-level consent decision, not stale per-record state", async () => {
+  const source = await readFile(new URL("../src/index.ts", import.meta.url), "utf8");
+  assert.match(source, /SELECT consent\.action FROM contact_sms_consent_event consent[\s\S]*?WHERE consent\.phone_e164_snapshot = c\.phone_e164[\s\S]*?ORDER BY consent\.rowid DESC LIMIT 1/);
+  assert.match(source, /\), 'unknown'\) AS sms_consent_status/);
+  assert.match(source, /CASE WHEN \? = 1 AND \(\$\{detailPredicate\.sql\}\) THEN COALESCE/);
+});
+
 test("migration defaults every existing contact to no SMS consent and protects immutable audit", async () => {
   const migration = await readFile(new URL("../migrations/0055_production_arkesel_sms_safety_foundation.sql", import.meta.url), "utf8");
   assert.match(migration, /sms_consent_status TEXT NOT NULL DEFAULT 'unknown'/);
