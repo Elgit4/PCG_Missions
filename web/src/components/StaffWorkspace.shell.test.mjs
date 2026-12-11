@@ -644,9 +644,11 @@ describe('contact capture retry accounting', () => {
 describe('contact activity retry and duplicate protection', () => {
   it('retains note and interaction request keys after uncertain failures and upserts successful replays', () => {
     expect(contactDetail).toContain('const noteRequest = useRef<{ fingerprint: string; id: string } | null>(null)');
-    expect(contactDetail).toContain('const interactionRequest = useRef<{ fingerprint: string; id: string } | null>(null)');
+    expect(contactDetail).toContain('const interactionRequest = useRef<{ fingerprint: string; id: string; occurredAt: string } | null>(null)');
     expect(contactDetail).toContain('api.createContactNote(branchId, contact.id, { body }, noteRequest.current.id)');
-    expect(contactDetail).toContain('api.createContactInteraction(branchId, contact.id, input, interactionRequest.current.id)');
+    expect(contactDetail).toContain('api.createContactInteraction(branchId, contact.id, stableInput, interactionRequest.current.id)');
+    expect(contactDetail).toContain('occurredAt: input.occurred_at ?? new Date().toISOString()');
+    expect(contactDetail).toContain('const stableInput = { ...input, occurred_at: interactionRequest.current.occurredAt }');
     expect(contactDetail).toContain('current.filter((item) => item.id !== result.data.id)');
     expect(contactDetail).toContain('No duplicate was created.');
     expect(apiClient).toContain('createContactNote(branchId: string, contactId: string, input: ContactNoteCreateInput, idempotencyKey: string)');
