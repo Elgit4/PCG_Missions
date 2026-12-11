@@ -747,16 +747,16 @@ async function listStaffPasswordResetRequests(request: Request, env: Env, reques
   }
   const now = new Date().toISOString();
   const rows = await env.DB.prepare(`
-    SELECT req.id, req.email_normalized AS email, sp.full_name, req.requested_at,
-           req.expires_at, req.status
+    SELECT req.id, req.target_profile_id, req.email_normalized AS email,
+           sp.full_name, req.requested_at, req.expires_at, req.status
     FROM staff_password_reset_request req
     JOIN staff_profile sp ON sp.id = req.target_profile_id
     WHERE req.branch_id = ? AND req.status IN ('pending','processing')
       AND req.expires_at > ?
     ORDER BY req.requested_at ASC LIMIT 100
   `).bind(access.activeBranch.branchId, now).all<{
-    id: string; email: string; full_name: string; requested_at: string;
-    expires_at: string; status: "pending" | "processing";
+    id: string; target_profile_id: string; email: string; full_name: string;
+    requested_at: string; expires_at: string; status: "pending" | "processing";
   }>();
   return json(200, { ok: true, data: rows.results ?? [] }, requestId, origin);
 }
