@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const workspace = readFileSync(new URL("./StaffWorkspace.tsx", import.meta.url), "utf8");
+const overview = readFileSync(new URL("./OverviewDashboard.tsx", import.meta.url), "utf8");
 const worker = readFileSync(new URL("../../../cloudflare/src/index.ts", import.meta.url), "utf8");
 const migration = readFileSync(
   new URL("../../../cloudflare/migrations/0058_restrict_manual_followup_task_creation.sql", import.meta.url),
@@ -17,6 +18,12 @@ describe("follow-up task creation permissions", () => {
     expect(workspace).not.toContain('taskCreateGrant.scope_mode === "assigned"');
     expect(workspace).toContain("{canCreateTaskFromWorkspace && <button");
     expect(workspace).toContain("{showTaskForm && canCreateTasks && <form");
+    expect(workspace).toContain("canCreateFollowUp={canCreateTaskFromWorkspace}");
+  });
+
+  it("keeps Overview and contact-record task entry points behind the same permission", () => {
+    expect(overview).toContain("canCreateTasks && canReadContacts && contacts.length > 0");
+    expect(overview).toContain("{canCreateTaskFromOverview && <button");
     expect(workspace).toContain("canCreateFollowUp={canCreateTaskFromWorkspace}");
   });
 
