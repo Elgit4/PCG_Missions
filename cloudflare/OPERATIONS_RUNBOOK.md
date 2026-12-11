@@ -1,11 +1,13 @@
 # PCG Missions — Production operations runbook
 
-> **Verified production checkpoint — 4 December 2026 (23:40 UTC):** Production D1 is schema 53 / 53 migration records (read-only query, EU primary region). Production Worker `pcg-missions-api-production` is version 27 and receives traffic. Cloudflare reports the production Cron trigger `*/15 * * * *`; preview has no registered Cron trigger. The Pages frontend release for PR #282 passed [run 47446475808](https://github.com/Elgit4/PCG_Missions/actions/runs/47446475808), including 227 tests across 33 files and production HTML/JS/API-proxy/Worker-health checks.
->
-> **Outstanding release evidence:** guarded backend workflow [run 47416321111](https://github.com/Elgit4/PCG_Missions/actions/runs/47416321111) passed owner/roster preflight; isolated schema-53 migration, authenticated six-role API/browser acceptance, Time Travel restore verification and scratch-database cleanup remain in progress. Cloudflare telemetry query on 4 December found 96 successful production scheduled invocations in the preceding 24 hours, with no recorded handler failures. All 96 reported zero due tasks and zero notifications created, consistent with the current empty follow-up-task table. Execution is verified; notification creation, idempotency and inbox visibility still need an isolated synthetic due-task test. SMS, email and push remain disabled. Automatic Pages Git integration remains disabled. Production-data clone/restore and all production mutations remain subject to the guarded workflow and explicit owner authorization.
+> **Current release evidence — 11 December 2026:** guarded production workflow [48780473054](https://github.com/Elgit4/PCG_Missions/actions/runs/48780473054) passed the schema-59 migration rehearsal, six-role authenticated API/browser acceptance, restore rehearsal, Worker/Pages release checks and cleanup gates. PR [#371](https://github.com/Elgit4/PCG_Missions/pull/371) subsequently retired the independent frontend-only production deployment workflow; its post-merge Worker typecheck and D1 foundation checks passed.
+
+> **Operational limits:** live production still needs authorized team setup, real staff sign-in and visitor follow-up acceptance, due-reminder creation/inbox verification, privacy governance and physical-device testing. SMS, email and push remain disabled. GitHub branch protection on `main` remains an owner action. Availability-monitor schedule delivery remains unreliable; track [issue #274](https://github.com/Elgit4/PCG_Missions/issues/274).
+
+> **Historical evidence:** the 4 December checkpoint and older run references below are preserved for traceability. They must not be treated as current release status. Re-query mutable Cloudflare inventory (Worker version, deployments, bindings and Cron registration) read-only before using those historical values operationally.
 
 **Applies to:** Cloudflare production  
-**Last verified:** 4 December 2026 (23:40 UTC), read-only D1, Worker version and Cron inventory plus GitHub Actions release evidence.
+**Current release evidence:** 11 December 2026 (UTC); mutable infrastructure inventory last independently documented 4 December 2026.
 
 ## 1. Production endpoints and resources
 
@@ -66,7 +68,7 @@ The workflow does not import credentials from Supabase. The one-time staff crede
 
 ## 5. Pages deployment
 
-Cloudflare Pages is Git-integrated. The configured production branch is `main`; automatic production deployments are currently **disabled**. The migration branch is a preview branch. The current canonical production Pages deployment remains unchanged. Do not re-enable automatic production deployments or create a production Pages deployment until the production cutover has explicit approval and the Worker/D1 release gates have passed. Root directory is `web`; build command is `npm run build`; output directory is `dist`; Node.js is 22. Production `PCG_MISSIONS_API_ORIGIN` must remain exactly:
+Cloudflare Pages is Git-integrated. The configured production branch is `main`; automatic production deployments remain **disabled**. The independent frontend-only production workflow has been retired. Production Pages deployments must occur only through the guarded production release workflow after the Worker/D1 gates pass. Do not re-enable automatic production deployments or deploy Pages separately to bypass a failed gate. Root directory is `web`; build command is `npm run build`; output directory is `dist`; Node.js is 22. Production `PCG_MISSIONS_API_ORIGIN` must remain exactly:
 
 `https://pcg-missions-api-production.pcg-missions-nonprod.workers.dev`
 
@@ -84,7 +86,7 @@ For the current release candidate, the guarded preview workflow builds and tests
 
 ### 6.1 D1 restore and authenticated acceptance rehearsal
 
-The `One-time Cloudflare D1 Restore and Expanded Authenticated Acceptance` workflow creates a temporary EU D1 database, applies the full ordered schema-52 migration chain, verifies its write budget, captures a pre-acceptance Time Travel bookmark, runs the authenticated API and browser acceptance suite against synthetic fixtures, restores to the bookmark, verifies synthetic writes are gone and the schema/migration ledger are intact, then deletes the temporary database. The current run is [46618512659](https://github.com/Elgit4/PCG_Missions/actions/runs/46618512659); its authenticated acceptance, restore and cleanup steps must all complete successfully before the release gate is closed.
+**Historical rehearsal description:** the earlier one-time restore workflow [46618512659](https://github.com/Elgit4/PCG_Missions/actions/runs/46618512659) used a schema-52 chain and is not the current release gate. The latest guarded production workflow [48780473054](https://github.com/Elgit4/PCG_Missions/actions/runs/48780473054) passed the schema-59 migration rehearsal, authenticated six-role API/browser acceptance, restore rehearsal and cleanup gates.
 
 The rehearsal uses remote temporary D1 with Wrangler's local KV emulator bound to `EVENT_MEDIA`; synthetic flyer objects do not enter the shared private event-media namespace. This test is not a production-data clone/restore rehearsal. Production-data exports contain staff identity data, are written only to ephemeral runner storage and require explicit owner approval plus the protected production environment before execution. Never restore production as a routine operation.
 
@@ -108,7 +110,7 @@ Do not create a secret in Pages. Never expose a secret through any `VITE_*` vari
 
 - Staff accounts are provisioned by authorized administrators; public self-sign-up remains disabled.
 - Staff must change temporary passwords during first use.
-- The 22 November 2026 production audit found one active profile with no effective role assignment and an expired first-login setup window. Do not extend the expired password window while retaining the old temporary password.
+- The 22 November profile-level finding below is historical and must not be used as the current roster state. The 11 December aggregate snapshot showed two active staff profiles; reconcile their current role and first-login state through the authorized Admin/Pastor workspace before operational use.
 - For that profile, the staff member should use **Forgot password?** on the sign-in screen. An Admin/Pastor reviews and approves the resulting request in **Access requests**, then privately hands over the one-time temporary credential shown by the application. The staff member must complete the forced password change before being assigned an operational role.
 - The Team Leader role assignment currently belongs to an inactive profile. Keep that profile inactive unless the church explicitly authorizes reactivation; its assignment does not give the inactive account access.
 - Password-reset requests must be reviewed by an authorized administrator.
@@ -123,7 +125,7 @@ Do not create a secret in Pages. Never expose a secret through any `VITE_*` vari
 - Prayer and care narratives are sensitive records. Do not use broad exports or screenshots for debugging; use request IDs and safe metadata.
 - Keep SMS/Arkesel disabled. Scheduled processing may create staff-only in-app due reminders only; no scheduled path may dispatch SMS, email or push.
 - The retired PII-bound `pcg-test-account-reset.yml` workflow and its two hardcoded SQL scripts are removed. Production uses only the non-destructive owner-audited reconciliation: it deactivates eligible orphan profiles and revokes the specifically audited stale role while preserving profile/user identity, credentials and ministry history. Those email addresses remain reserved; any later identity anonymization or email release requires a separate explicit owner decision and review.
-- The production Worker has a registered `*/15 * * * *` Cron trigger (verified from Cloudflare on 4 December); preview has no Cron trigger. The source `scheduled()` handler is intended to create generic, staff-only due-follow-up in-app reminders. Telemetry now confirms successful handler execution every 15 minutes with no observed scheduled failures. The current production data has no follow-up tasks, so no reminder notifications were expected or created. Verify notification creation, idempotency and inbox visibility with synthetic due tasks in isolated preview before claiming end-to-end reminder delivery. No scheduled path may dispatch SMS, email or push.
+- The production Worker Cron inventory and telemetry statement in this paragraph is a **4 December historical observation**, not a fresh 11 December infrastructure check. The source `scheduled()` handler is intended to create generic, staff-only due-follow-up in-app reminders. The 11 December guarded release passed its release/restore gates, but the live dataset had zero active follow-up tasks; that does not prove notification creation, deduplication or inbox visibility for a due task. Re-run an isolated synthetic due-task acceptance covering recipient scope, duplicate invocation, reschedule, reassignment and revoked/inactive staff before signing off reminders. Do not change the production Cron binding as part of this documentation work. No scheduled path may dispatch SMS, email or push.
 - Keep Transport, public self-registration and offline staff data disabled until their separate security and operational acceptance gates pass.
 
 ## 10. Incident response
@@ -138,21 +140,21 @@ Do not create a secret in Pages. Never expose a secret through any `VITE_*` vari
 
 ## 11. Release checklist
 
-- [ ] Preview Worker, D1 migrations, route tests and frontend CI pass on the exact release commit.
-- [ ] Authenticated tests cover login, forced password replacement, reset, session expiry and sign-out.
-- [ ] Six-role authorization, branch isolation and sensitive-record negative tests pass.
-- [ ] Production environment protection and required reviewers are enabled.
-- [ ] Production D1 bookmark captured and retained.
-- [ ] Production migration is forward-only and backwards-compatible.
-- [ ] Required production Worker secret names are present (values never printed).
-- [ ] Worker deployment and direct health/auth/CORS checks pass.
-- [ ] Pages deployment is on the reviewed commit; same-origin health/session checks pass.
-- [ ] Email sender tested or manual handoff procedure confirmed.
-- [ ] Privacy and retention approval recorded before real ministry data is entered.
-- [ ] Scheduled follow-up reminders pass the authenticated D1 tests for due selection, current assignee/branch scope, duplicate invocation, reschedule, reassignment and inactive/revoked staff exclusion. After production deployment, verify the 15-minute Cron Trigger is present and observe a successful scheduled invocation. Until then, reminders are not live.
+- [x] Guarded production release [48780473054](https://github.com/Elgit4/PCG_Missions/actions/runs/48780473054) passed schema-59 migration, six-role authenticated API/browser acceptance, restore rehearsal and cleanup gates.
+- [x] Post-merge repository checks for PR #371 passed Worker typecheck/Better Auth tests/Wrangler validation and D1 schema/security invariants.
+- [x] Independent frontend-only production workflow retired; automatic Pages production deployments remain disabled.
+- [ ] Repository owner configures required pull requests/checks and prohibits force-pushes on `main`.
+- [ ] Confirm current Cloudflare mutable inventory read-only before operational sign-off (deployed Worker version, Pages deployment, Cron registration and bindings); do not change production configuration during this check.
+- [ ] Reconcile the live authorized staff roster, effective role assignments and active teams; confirm first-login/password-reset state privately.
+- [ ] Complete a real staff sign-in, password-change, sign-out and visitor-to-assignment-to-follow-up walkthrough.
+- [ ] Run isolated synthetic due-task acceptance proving reminder creation, deduplication, correct assignee/branch scope, inbox visibility, reschedule and revoked/inactive staff exclusion.
+- [ ] Resolve the GitHub availability-monitor cadence issue [#274](https://github.com/Elgit4/PCG_Missions/issues/274) only after reliable scheduled-run evidence is observed; current schedule delivery remains unreliable.
+- [ ] Verify email sender/provider only if email delivery is explicitly approved; otherwise keep email delivery disabled and use the audited manual credential handoff.
+- [ ] Privacy notice, lawful purposes, retention/deletion, data-controller contact and pastoral-access policy approved before real ministry data is entered.
+- [ ] Physical Android/iOS acceptance covers login, responsive navigation, notifications, PWA install/update, call/SMS handoff and accessibility.
 - [ ] Event media acceptance proves Worker-mediated flyer upload, HMAC-signed readback, expiry rejection, replacement and object deletion against the private EU KV namespace.
-- [ ] Announcement drafts remain private; scheduled public announcement publishing is not part of this release and must not be implied by the follow-up reminder Cron.
-- [ ] SMS remains disabled.
+- [x] Announcement drafts remain private; scheduled public announcement publishing is not part of this release and must not be implied by the follow-up reminder Cron.
+- [x] SMS, email and push automation remain disabled.
 
 
 ## Current production-readiness addendum — 11 December 2026
