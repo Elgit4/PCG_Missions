@@ -49,6 +49,7 @@ interface ContactDetailDialogProps {
   canReadNotes: boolean;
   canCreateNotes: boolean;
   canRecordInteraction: boolean;
+  canManageSmsConsent: boolean;
   canCreateFollowUp: boolean;
   canAssignContact: boolean;
   staffMembers: StaffDirectoryEntry[];
@@ -144,6 +145,7 @@ export function ContactDetailDialog({
   canReadNotes,
   canCreateNotes,
   canRecordInteraction,
+  canManageSmsConsent,
   canCreateFollowUp,
   canAssignContact,
   staffMembers,
@@ -168,6 +170,10 @@ export function ContactDetailDialog({
   const [notice, setNotice] = useState("");
   const [noteBody, setNoteBody] = useState("");
   const [smsDraft, setSmsDraft] = useState("");
+  const [smsConsentDecision, setSmsConsentDecision] = useState<"" | "opted_in" | "opted_out">("");
+  const [smsConsentSource, setSmsConsentSource] = useState<"verbal" | "written" | "digital" | "import_verified" | "contact_request">("verbal");
+  const [smsConsentEvidence, setSmsConsentEvidence] = useState("");
+  const [savingSmsConsent, setSavingSmsConsent] = useState(false);
   const [showInteractionForm, setShowInteractionForm] = useState(false);
   const [savingNote, setSavingNote] = useState(false);
   const [savingInteraction, setSavingInteraction] = useState(false);
@@ -476,6 +482,47 @@ export function ContactDetailDialog({
     }
   };
 
+  const saveSmsConsent = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canManageSmsConsent || !nativePhoneNumber || !smsConsentDecision || savingSmsConsent) return;
+    const evidence = smsConsentEvidence.trim();
+    if (smsConsentDecision === "opted_in" && evidence.length < 4) {
+      setActionError("Record an evidence reference of at least 4 characters before confirming opt-in.");
+      return;
+    }
+    if (evidence.length > 160) {
+      setActionError("The consent evidence reference must be 160 characters or fewer.");
+      return;
+    }
+    if (smsConsentDecision === "opted_in" && smsConsentSource === "contact_request") {
+      setActionError("A contact-request source can only be used to record an opt-out.");
+      return;
+    }
+    setSavingSmsConsent(true);
+    setActionError("");
+    setNotice("");
+    try {
+      const result = await api.recordSmsConsent(branchId, contact.id, {
+        status: smsConsentDecision,
+        source: smsConsentSource,
+        evidence_reference: evidence || undefined,
+      });
+      const updatedContact = { ...contact, sms_consent_status: result.data.sms_consent_status };
+      setContact(updatedContact);
+      onContactUpdated(updatedContact);
+      setSmsConsentDecision("");
+      setSmsConsentEvidence("");
+      setNotice(result.data.sms_consent_status === "opted_in"
+        ? "SMS consent recorded. The assigned staff member can now prepare a message on their own phone."
+        : "SMS opt-out recorded. The SMS composer is now blocked for this contact.");
+    } catch (error) {
+      if (error instanceof CmiApiError && error.status === 401) onSessionExpired();
+      setActionError(actionErrorMessage(error));
+    } finally {
+      setSavingSmsConsent(false);
+    }
+  };
+
   const createInteraction = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!canRecordInteraction || savingInteraction) return;
@@ -643,6 +690,48 @@ export function ContactDetailDialog({
                 </div>
               )}
             </section>
+
+            {canManageSmsConsent && nativePhoneNumber && (
+              <section className="cmi-detail-section cmi-contact-sms-consent">
+                <div className="cmi-detail-section-heading">
+                  <div><p className="cmi-eyebrow">SMS PERMISSION</p><h3>Consent record</h3></div>
+                  <span className={`cmi-contact-consent-status is-${contact.sms_consent_status ?? "unknown"}`}>
+                    {contact.sms_consent_status === "opted_in" ? "Opted in" : contact.sms_consent_status === "opted_out" ? "Opted out" : "Not recorded"}
+                  </span>
+                </div>
+                <form className="cmi-detail-form" onSubmit={saveSmsConsent}>
+                  <div className="cmi-detail-form-grid">
+                    <label>Consent decision
+                      <select value={smsConsentDecision} onChange={(event) => setSmsConsentDecision(event.target.value as "" | "opted_in" | "opted_out")} required>
+                        <option value="">Choose a decision</option>
+                        <option value="opted_in">Visitor explicitly opted in</option>
+                        <option value="opted_out">Visitor opted out</option>
+                      </select>
+                    </label>
+                    <label>Evidence source
+                      <select value={smsConsentSource} onChange={(event) => setSmsConsentSource(event.target.value as typeof smsConsentSource)}>
+                        <option value="verbal">Verbal</option>
+                        <option value="written">Written</option>
+                        <option value="digital">Digital</option>
+                        <option value="import_verified">Verified import</option>
+                        {smsConsentDecision === "opted_out" && <option value="contact_request">Contact request</option>}
+                      </select>
+                    </label>
+                    <label className="cmi-detail-form-wide">Evidence reference
+                      <input value={smsConsentEvidence} onChange={(event) => setSmsConsentEvidence(event.target.value)} maxLength={160}
+                        placeholder={smsConsentDecision === "opted_in" ? "Required · at least 4 characters" : "Optional reference (max 160 characters)"} />
+                    </label>
+                  </div>
+                  <div className="cmi-detail-form-footer">
+                    <small>Only record consent the visitor actually gave. Opt-in requires an evidence reference; opt-out is enforced immediately. The decision is branch-scoped and written to an immutable consent history.</small>
+                    <button type="submit" className="cmi-button cmi-button-primary"
+                      disabled={!smsConsentDecision || savingSmsConsent || (smsConsentDecision === "opted_in" && smsConsentEvidence.trim().length < 4)}>
+                      {savingSmsConsent ? "Saving consent…" : "Save consent decision"}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            )}
 
             <section className="cmi-detail-section cmi-contact-assignment-history">
               <div className="cmi-detail-section-heading">
