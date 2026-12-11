@@ -1108,7 +1108,13 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         execution_roles = {"field_worker", "follow_up_volunteer", "prayer_intercessor"}
         expected = {
             grant for grant in expected
-            if not (grant[0] in execution_roles and grant[1] == "followup.task.create")
+            if not (
+                (grant[0] in execution_roles and grant[1] == "followup.task.create")
+                or (
+                    grant[0] == "follow_up_volunteer"
+                    and grant[1] in {"contact.note.create", "contact.note.read.scoped"}
+                )
+            )
         }
 
         capability_codes = sorted({code for _, code, _ in expected})
@@ -1168,7 +1174,10 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         execution_roles = {"field_worker", "follow_up_volunteer", "prayer_intercessor"}
         declared = {
             grant for grant in declared
-            if not (grant[0] in execution_roles and grant[1] == "followup.create")
+            if not (
+                (grant[0] in execution_roles and grant[1] == "followup.create")
+                or (grant[0] == "follow_up_volunteer" and grant[1] == "contacts.note.create")
+            )
         }
 
         capability_codes = sorted({code for _, code, _ in declared})
