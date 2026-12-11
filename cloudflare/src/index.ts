@@ -670,21 +670,47 @@ async function requestStaffPasswordReset(request: Request, env: Env, requestId: 
   ).bind(target.branch_id, requestedAt, requestedAt).all<{ auth_user_id: string }>();
 
   const requestStatements = [
+    // Repeat the account throttle in the write itself. The earlier read is a
+    // fast-path, not the concurrency boundary: two requests from different IPs
+    // can otherwise both pass the read before either inserts.
     env.DB.prepare(
       "INSERT INTO staff_password_reset_request " +
       "(id, target_profile_id, branch_id, email_normalized, email_fingerprint, ip_fingerprint, status, requested_at, expires_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
-    ).bind(requestIdValue, target.profile_id, target.branch_id, email, emailFingerprint, ipFingerprint, requestedAt, expiresAt),
+      "SELECT ?, ?, ?, ?, ?, ?, 'pending', ?, ? " +
+      "WHERE NOT EXISTS (" +
+      "  SELECT 1 FROM staff_password_reset_request active " +
+      "  WHERE active.target_profile_id = ? AND active.status IN ('pending','processing') " +
+      "    AND active.expires_at > ?" +
+      ") AND (" +
+      "  SELECT COUNT(*) FROM staff_password_reset_request recent " +
+      "  WHERE recent.target_profile_id = ? AND recent.requested_at > ?" +
+      ") < 3",
+    ).bind(
+      requestIdValue, target.profile_id, target.branch_id, email, emailFingerprint,
+      ipFingerprint, requestedAt, expiresAt,
+      target.profile_id, requestedAt, target.profile_id, accountWindowStart,
+    ),
     env.DB.prepare(
       "INSERT INTO staff_password_reset_audit " +
       "(id, request_id, branch_id, actor_profile_id, event_type, metadata, created_at) " +
-      "VALUES (?, ?, ?, NULL, 'requested', '{}', ?)",
-    ).bind(crypto.randomUUID(), requestIdValue, target.branch_id, requestedAt),
+      "SELECT ?, ?, ?, NULL, 'requested', '{}', ? " +
+      "WHERE EXISTS (SELECT 1 FROM staff_password_reset_request WHERE id = ? AND status = 'pending')",
+    ).bind(crypto.randomUUID(), requestIdValue, target.branch_id, requestedAt, requestIdValue),
   ];
   try {
     const results = await env.DB.batch(requestStatements);
     if (results.length !== requestStatements.length ||
-        results.some((result) => !result.success || (result.meta?.changes ?? 0) < 1)) {
+        results.some((result) => !result.success)) {
+      throw new Error("RESET_REQUEST_WRITE_FAILED");
+    }
+    if ((results[0]?.meta?.changes ?? 0) === 0 &&
+        (results[1]?.meta?.changes ?? 0) === 0) {
+      // Another request won the account-level admission race. This is
+      // intentionally indistinguishable from an unknown or throttled address.
+      return genericResetResponse();
+    }
+    if ((results[0]?.meta?.changes ?? 0) !== 1 ||
+        (results[1]?.meta?.changes ?? 0) !== 1) {
       throw new Error("RESET_REQUEST_WRITE_FAILED");
     }
   } catch (error) {
