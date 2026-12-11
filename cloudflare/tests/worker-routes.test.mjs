@@ -499,6 +499,11 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
               assigned_by_name: "Test Staff",
             };
           }
+          if (this.sql.includes("SELECT tm.team_id") &&
+              this.sql.includes("FROM staff_team_membership tm") &&
+              this.sql.includes("JOIN contact_assignment ca")) {
+            return roleCode === "team_leader" ? { team_id: OWN_TEAM_ID } : null;
+          }
           if (this.sql.includes("SELECT ca.team_id") && this.sql.includes("FROM contact_assignment ca")) {
             return roleCode === "team_leader" ? { team_id: OWN_TEAM_ID } : null;
           }
@@ -2043,6 +2048,48 @@ test("Admin/Pastor cannot hand off a follow-up task to staff without active foll
   assert.match(targetLookup.sql, /target_update_capability.code = 'followup.update'/);
   assert.equal(fixture.batches.length, 0);
   assert.equal(fixture.writes, 0);
+});
+
+test("Team Leader can create a follow-up task only within the leader's active team scope", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("team_leader", [
+    ["followup.read", "team"],
+    ["followup.task.create", "team"],
+    ["followup.assign", "team"],
+    ["followup.update", "team"],
+  ]);
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/followup/tasks", {
+    method: "POST",
+    headers: {
+      Cookie: "better-auth.session_token=verified-test-token",
+      "X-Branch-Id": BRANCH_ID,
+      "Idempotency-Key": "team-leader-create-own-team-001",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      contact_id: CONTACT_ID,
+      team_id: OWN_TEAM_ID,
+      priority: 2,
+      task_note: "Coordinate the assigned Welcome Team follow-up.",
+    }),
+  }), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 201);
+  assert.equal(payload.data.branch_id, BRANCH_ID);
+  assert.equal(payload.data.contact_id, CONTACT_ID);
+  assert.equal(payload.data.team_id, OWN_TEAM_ID);
+  assert.equal(payload.data.assignee_user_id, null);
+  assert.equal(fixture.writes, 3);
+  assert.ok(fixture.calls.some((call) =>
+    call.kind === "first" &&
+    call.sql.includes("JOIN contact_assignment ca") &&
+    call.sql.includes("membership_role = 'leader'")
+  ));
 });
 
 test("Admin/Pastor can create an idempotent branch-scoped follow-up task assigned by Auth user ID", async (t) => {
