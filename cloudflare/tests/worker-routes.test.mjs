@@ -1754,6 +1754,46 @@ test("Follow-up Volunteer can read and update assigned work but cannot manually 
   assert.equal(fixture.calls.some((call) => call.kind === "batch" || call.kind === "run"), false);
 });
 
+test("execution-only roles cannot manually create queue tasks even with over-broad branch grants", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+
+  for (const roleCode of ["field_worker", "follow_up_volunteer", "prayer_intercessor"]) {
+    const fixture = authorizedDirectoryEnv(roleCode, [
+      ["contacts.read", "branch"],
+      ["followup.task.create", "branch"],
+      ["followup.assign", "branch"],
+      ["followup.task.read.scoped", "branch"],
+      ["followup.task.update.scoped", "branch"],
+    ]);
+    const response = await worker.fetch(new Request("https://worker.example/api/v1/followup/tasks", {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Idempotency-Key": roleCode + "-over-broad-create-denied",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        contact_id: CONTACT_ID,
+        assignee_user_id: AUTH_USER_ID,
+        priority: 2,
+        task_note: "A capability scope alone must not turn an execution role into a queue manager.",
+      }),
+    }), fixture.env);
+    const payload = await response.json();
+
+    assert.equal(response.status, 403, roleCode + " must not create manual follow-up queue work");
+    assert.equal(payload.error.code, "FOLLOWUP_CREATE_NOT_AUTHORIZED");
+    assert.equal(fixture.batches.length, 0);
+    assert.equal(fixture.writes, 0);
+    assert.equal(fixture.calls.some((call) => call.kind === "run" || call.kind === "batch"), false);
+  }
+});
+
 test("Field Workers and Follow-up Volunteers cannot rewrite assigned task priority, deadline or instructions", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
