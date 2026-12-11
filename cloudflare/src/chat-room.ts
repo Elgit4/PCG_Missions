@@ -122,7 +122,7 @@ export class ChatRoom {
       conversationId: ticket.conversation_id,
       branchId: ticket.branch_id,
       profileId: ticket.profile_id,
-    } satisfies SocketAttachment);
+    } as SocketAttachment);
     return new Response(null, { status: 101, webSocket: client });
   }
 
