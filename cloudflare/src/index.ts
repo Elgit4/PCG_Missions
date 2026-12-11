@@ -567,6 +567,19 @@ async function sha256Hex(value: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+async function hmacSha256Hex(value: string, secret: string): Promise<string> {
+  if (secret.length < 32) throw new Error("IDEMPOTENCY_DIGEST_KEY_UNAVAILABLE");
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function createTemporaryPassword(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(36));
   let binary = "";
@@ -4023,7 +4036,7 @@ async function createContactInteraction(
     summary,
     next_action_at: nextActionAt,
   };
-  const digestHex = await sha256Hex(JSON.stringify(digestPayload));
+  const digestHex = await hmacSha256Hex(JSON.stringify(digestPayload), env.BETTER_AUTH_SECRET ?? "");
   const digestBytes = new Uint8Array(digestHex.match(/.{2}/g)!.map((pair) => parseInt(pair, 16)));
   const respondWithInteraction = async (id: string, status: 200 | 201, replay: boolean): Promise<Response> => {
     const created = await env.DB.prepare(`
@@ -4213,7 +4226,7 @@ async function createContactNote(
     visibility,
     team_id: teamId,
   };
-  const digestHex = await sha256Hex(JSON.stringify(digestPayload));
+  const digestHex = await hmacSha256Hex(JSON.stringify(digestPayload), env.BETTER_AUTH_SECRET ?? "");
   const digestBytes = new Uint8Array(digestHex.match(/.{2}/g)!.map((pair) => parseInt(pair, 16)));
   const respondWithNote = async (id: string, status: 200 | 201, replay: boolean): Promise<Response> => {
     const created = await env.DB.prepare(`
