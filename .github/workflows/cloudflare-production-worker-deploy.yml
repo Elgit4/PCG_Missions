@@ -444,7 +444,7 @@ jobs:
           walk(root);
           const row = candidates[0];
           if (!row || row.environment !== "production" ||
-              ![45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56].includes(Number(row.schema_version)) ||
+              ![45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57].includes(Number(row.schema_version)) ||
               Number(row.schema_version) !== Number(row.latest_migration_id) ||
               Number(row.migration_count) !== Number(row.schema_version) ||
               Number(row.first_migration_id) !== 1 ||
