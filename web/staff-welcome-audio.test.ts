@@ -16,6 +16,19 @@ describe("staff welcome audio experience", () => {
     expect(standaloneSource).not.toContain("YOUR FIRST VISIT");
   });
 
+  it("shows a restrained animated waveform only while audio is playing", () => {
+    expect(standaloneSource).toContain('class="visualizer"');
+    expect(standaloneSource).toContain('id="visualizer"');
+    expect(standaloneSource).toContain("visualizer.classList.toggle(\"is-playing\", playing)");
+    expect(standaloneSource).toContain("@keyframes voice-beat");
+    expect(standaloneSource).toContain("@media(prefers-reduced-motion:reduce)");
+    expect(standaloneSource).toContain("length: 56");
+    expect(standaloneSource).toContain('class="sound-stage"');
+    expect(standaloneSource).toContain('class="sound-orbit"');
+    expect(standaloneSource).toContain("@keyframes orbit-turn");
+    expect(standaloneSource).toContain("@keyframes halo-breathe");
+  });
+
   it("uses exactly one play-pause icon that changes with playback state", () => {
     expect(standaloneSource).toContain('id="toggle-icon"');
     expect(standaloneSource).toContain("icon.innerHTML = playing ? pauseMarkup : playMarkup");

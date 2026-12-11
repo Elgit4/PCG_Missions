@@ -15,8 +15,24 @@
     .brand{margin:0 0 28px;font-size:14px;font-weight:700;letter-spacing:.01em}
     h1{margin:0;font-size:23px;line-height:1.2;font-weight:650;letter-spacing:-.035em}
     .subtitle{margin:7px 0 25px;color:var(--muted);font-size:14px}
-    .play{width:64px;height:64px;margin:0 auto 24px;display:grid;place-items:center;border:0;border-radius:50%;background:var(--blue);color:#fff;cursor:pointer;transition:background .15s,transform .15s}
-    .play:hover{background:#1c478c;transform:scale(1.04)}
+    .sound-stage{position:relative;width:224px;height:224px;margin:2px auto 18px;display:grid;place-items:center;isolation:isolate}
+    .sound-stage:before,.sound-stage:after{content:"";position:absolute;inset:12px;border:1px solid rgba(36,86,166,.12);border-radius:50%;pointer-events:none}
+    .sound-stage:after{inset:0;border-color:rgba(36,86,166,.08);box-shadow:0 0 0 12px rgba(36,86,166,.025),0 0 36px rgba(36,86,166,.08)}
+    .sound-orbit{position:absolute;inset:22px;border:1px dashed rgba(36,86,166,.18);border-radius:50%;pointer-events:none}
+    .sound-orbit:before,.sound-orbit:after{content:"";position:absolute;width:6px;height:6px;border-radius:50%;background:#78a8ed;box-shadow:0 0 12px rgba(36,86,166,.4)}
+    .sound-orbit:before{top:18px;left:23px}.sound-orbit:after{right:14px;bottom:34px;width:4px;height:4px;background:#d4a94e}
+    .visualizer{position:absolute;inset:0;border-radius:50%;color:var(--blue);pointer-events:none}
+    .visualizer span{position:absolute;top:50%;left:50%;width:3px;height:15px;margin:-7.5px 0 0 -1.5px;border-radius:99px;background:linear-gradient(to bottom,#83b7ff,#2456a6 65%,#173b77);opacity:.48;transform:rotate(var(--angle)) translateY(-83px) scaleY(var(--peak,.3));transform-origin:center;transition:opacity .25s ease}
+    .visualizer.is-playing span{opacity:1;animation:voice-beat var(--speed,720ms) ease-in-out infinite alternate;animation-delay:var(--delay,0ms)}
+    .visualizer.is-playing span:nth-child(3n){--speed:520ms}.visualizer.is-playing span:nth-child(3n + 1){--speed:810ms}.visualizer.is-playing span:nth-child(4n){--speed:640ms}
+    .sound-stage:has(.visualizer.is-playing) .sound-orbit{animation:orbit-turn 18s linear infinite}
+    .sound-stage:has(.visualizer.is-playing):after{animation:halo-breathe 2.8s ease-in-out infinite}
+    .play{position:relative;z-index:2;width:68px;height:68px;margin:0;display:grid;place-items:center;border:1px solid rgba(255,255,255,.75);border-radius:50%;background:linear-gradient(145deg,#3476d4,#1d4d9a);color:#fff;box-shadow:0 10px 28px rgba(36,86,166,.28),inset 0 1px 0 rgba(255,255,255,.25);cursor:pointer;transition:transform .2s,box-shadow .2s}
+    .play:hover{transform:scale(1.05);box-shadow:0 14px 34px rgba(36,86,166,.34),inset 0 1px 0 rgba(255,255,255,.25)}
+    @keyframes voice-beat{0%{transform:rotate(var(--angle)) translateY(-83px) scaleY(.35)}55%{transform:rotate(var(--angle)) translateY(-83px) scaleY(1.15)}100%{transform:rotate(var(--angle)) translateY(-83px) scaleY(.52)}}
+    @keyframes orbit-turn{to{transform:rotate(360deg)}}
+    @keyframes halo-breathe{0%,100%{box-shadow:0 0 0 12px rgba(36,86,166,.025),0 0 26px rgba(36,86,166,.05)}50%{box-shadow:0 0 0 18px rgba(36,86,166,.035),0 0 42px rgba(36,86,166,.12)}}
+    @media(prefers-reduced-motion:reduce){.sound-orbit,.sound-stage:after,.visualizer.is-playing span{animation:none!important}.visualizer.is-playing span{opacity:.9}}
     .play:focus-visible,.seek:focus-visible,a:focus-visible{outline:3px solid #8bb8ff;outline-offset:4px}
     .play:disabled{opacity:.5;cursor:not-allowed;transform:none}
     .seek{display:block;width:100%;height:5px;margin:0;appearance:none;border-radius:99px;background:linear-gradient(to right,var(--blue) 0 var(--progress,0%),#e5e7eb var(--progress,0%) 100%);cursor:pointer}
@@ -30,7 +46,6 @@
     .back:hover{text-decoration:underline}
     .status{min-height:18px;margin:14px 0 0;color:#9b3b32;font-size:12px;line-height:1.4;text-align:center}
     @media(max-width:480px){body{padding:12px}.player{padding:23px 20px;border-radius:15px}}
-    @media(prefers-reduced-motion:reduce){.play{transition:none}}
   </style>
 </head>
 <body>
@@ -38,12 +53,16 @@
     <p class="brand">PCG Missions</p>
     <h1 id="title">Welcome</h1>
     <p class="subtitle">Staff welcome message</p>
+    <div class="sound-stage" aria-label="Animated audio visualizer">
+      <div class="sound-orbit" aria-hidden="true"></div>
+      <div class="visualizer" id="visualizer" aria-hidden="true"></div>
+      <button class="play" id="toggle" type="button" aria-label="Play welcome message">
+        <svg id="toggle-icon" width="25" height="25" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.8c0-.8.9-1.3 1.6-.9l10 6.2a1 1 0 0 1 0 1.7l-10 6.2c-.7.4-1.6-.1-1.6-.9V5.8z"/></svg>
+      </button>
+    </div>
     <audio id="audio" preload="metadata">
       <source src="/audio/staff-welcome.mp3" type="audio/mpeg">
     </audio>
-    <button class="play" id="toggle" type="button" aria-label="Play welcome message">
-      <svg id="toggle-icon" width="25" height="25" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.8c0-.8.9-1.3 1.6-.9l10 6.2a1 1 0 0 1 0 1.7l-10 6.2c-.7.4-1.6-.1-1.6-.9V5.8z"/></svg>
-    </button>
     <label for="seek" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap">Audio progress</label>
     <input class="seek" id="seek" type="range" min="0" max="0" step="0.1" value="0" disabled>
     <div class="times"><span id="elapsed">0:00</span><span id="duration">0:00</span></div>
@@ -62,6 +81,12 @@
       const elapsed = document.getElementById("elapsed");
       const duration = document.getElementById("duration");
       const status = document.getElementById("status");
+      const visualizer = document.getElementById("visualizer");
+      visualizer.innerHTML = Array.from({ length: 56 }, (_, index) => {
+        const angle = (360 / 56) * index;
+        const peak = 0.34 + (Math.sin(index * 1.71) + 1) * 0.32;
+        return '<span style="--angle:' + angle + 'deg;--peak:' + peak.toFixed(2) + ';--delay:' + ((index % 14) * -53) + 'ms"></span>';
+      }).join("");
       const playMarkup = '<path d="M8 5.8c0-.8.9-1.3 1.6-.9l10 6.2a1 1 0 0 1 0 1.7l-10 6.2c-.7.4-1.6-.1-1.6-.9V5.8z"/>';
       const pauseMarkup = '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>';
       const format = (seconds) => {
@@ -77,6 +102,7 @@
         icon.innerHTML = playing ? pauseMarkup : playMarkup;
         toggle.setAttribute("aria-label", playing ? "Pause welcome message" : "Play welcome message");
         toggle.setAttribute("aria-pressed", String(playing));
+        visualizer.classList.toggle("is-playing", playing);
       };
       const update = () => {
         const length = Number.isFinite(audio.duration) ? audio.duration : 0;
