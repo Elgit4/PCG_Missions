@@ -1991,5 +1991,11 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertIn("client_request_id", message_sql)
         self.assertIn("length(trim(body)) BETWEEN 1 AND 4000", message_sql)
 
+        sender_guard = self.db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='chat_message_sender_must_be_active_member'"
+        ).fetchone()[0]
+        self.assertIn("sp.account_status = 'active'", sender_guard)
+        self.assertIn("cm.left_at IS NULL", sender_guard)
+
 if __name__ == "__main__":
     unittest.main()
