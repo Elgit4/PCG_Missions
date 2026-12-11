@@ -356,16 +356,21 @@ async function sendMessage(request: Request, env: ChatEnvironment, conversationI
           AND cm.branch_id = ? AND cm.staff_profile_id = ? AND cm.left_at IS NULL)`)
         .bind(messageId, conversationId, auth.access.branchId, auth.access.profileId, idempotencyKey,
           body.body.trim(), body.reply_to_message_id ?? null, now, conversationId, auth.access.branchId, auth.access.profileId),
-      env.DB.prepare(`UPDATE chat_conversation SET last_message_at = ?, updated_at = ?
-        WHERE id = ? AND branch_id = ? AND status = 'active'`)
-        .bind(now, now, conversationId, auth.access.branchId),
+      env.DB.prepare(`UPDATE chat_conversation SET
+        last_message_at = (SELECT MAX(created_at) FROM chat_message WHERE conversation_id = ? AND branch_id = ?),
+        updated_at = ?
+        WHERE id = ? AND branch_id = ? AND status = 'active'
+          AND EXISTS (SELECT 1 FROM chat_message WHERE id = ? AND conversation_id = ? AND branch_id = ?)`)
+        .bind(conversationId, auth.access.branchId, now, conversationId, auth.access.branchId, messageId, conversationId, auth.access.branchId),
       env.DB.prepare(`INSERT OR IGNORE INTO chat_message_receipt
         (message_id, chat_member_id, conversation_id, branch_id, delivered_at)
-        SELECT ?, cm.id, cm.conversation_id, cm.branch_id, ?
-        FROM chat_member cm
-        WHERE cm.conversation_id = ? AND cm.branch_id = ? AND cm.left_at IS NULL
-          AND cm.staff_profile_id <> ?`)
-        .bind(messageId, now, conversationId, auth.access.branchId, auth.access.profileId),
+        SELECT msg.id, cm.id, cm.conversation_id, cm.branch_id, ?
+        FROM chat_message msg JOIN chat_member cm
+          ON cm.conversation_id = msg.conversation_id AND cm.branch_id = msg.branch_id
+        WHERE msg.conversation_id = ? AND msg.branch_id = ?
+          AND msg.sender_profile_id = ? AND msg.client_request_id = ?
+          AND cm.left_at IS NULL AND cm.staff_profile_id <> ?`)
+        .bind(now, conversationId, auth.access.branchId, auth.access.profileId, idempotencyKey, auth.access.profileId),
     ]);
     if (results.some((item) => !item.success)) throw new Error("CHAT_MESSAGE_BATCH_FAILED");
     const message = await env.DB.prepare(`SELECT id, conversation_id, branch_id, sender_profile_id, body,
@@ -412,10 +417,11 @@ async function manageMembers(
 ): Promise<Response> {
   const access = await accessFor(request, env, requestId);
   if ("response" in access) return access.response;
-  const permission = await authorizeRequestCapability(request, env, "chat.group.manage");
-  if (permission.state !== "authorized") return fail(permission.state === "unauthenticated" ? 401 : 403, "GROUP_MANAGEMENT_NOT_AUTHORIZED", requestId);
   const actorMember = await activeMember(env, conversationId, access.access);
   if (!actorMember || !await groupManager(env, conversationId, access.access)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const permission = await authorizeRequestCapability(request, env, "chat.group.manage",
+    { type: "chat_conversation", recordId: conversationId, ...(actorMember.team_id ? { teamId: actorMember.team_id } : {}) });
+  if (permission.state !== "authorized") return fail(permission.state === "unauthenticated" ? 401 : 403, "GROUP_MANAGEMENT_NOT_AUTHORIZED", requestId);
   const target = await env.DB.prepare(`SELECT sp.id FROM staff_profile sp
     WHERE sp.id = ? AND sp.account_status = 'active'
       AND EXISTS (SELECT 1 FROM staff_role_assignment sra JOIN role r ON r.id=sra.role_id AND r.is_active=1
@@ -426,28 +432,41 @@ async function manageMembers(
   const now = isoNow();
   try {
     if (action === "add") {
-      const conversation = await env.DB.prepare("SELECT team_id FROM chat_conversation WHERE id=? AND branch_id=? AND status='active'")
-        .bind(conversationId, access.access.branchId).first<{ team_id: string | null }>();
+      const conversation = await env.DB.prepare("SELECT team_id, history_policy FROM chat_conversation WHERE id=? AND branch_id=? AND status='active'")
+        .bind(conversationId, access.access.branchId).first<{ team_id: string | null; history_policy: string }>();
       if (!conversation) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
-      await env.DB.prepare(`INSERT INTO chat_member
-        (id, conversation_id, branch_id, staff_profile_id, member_role, joined_at, added_by, created_at)
-        VALUES (?, ?, ?, ?, 'member', ?, ?, ?)`)
-        .bind(uuid(), conversationId, access.access.branchId, targetProfileId, now, access.access.profileId, now).run();
-      await env.DB.prepare(`INSERT INTO chat_audit
-        (id, branch_id, conversation_id, actor_profile_id, target_profile_id, action, metadata, created_at)
-        VALUES (?, ?, ?, ?, ?, 'member_added', json_object('history_policy','from_joined_at'), ?)`)
-        .bind(uuid(), access.access.branchId, conversationId, access.access.profileId, targetProfileId, now).run();
+      const results = await env.DB.batch([
+        env.DB.prepare(`INSERT INTO chat_member
+          (id, conversation_id, branch_id, staff_profile_id, member_role, joined_at, added_by, created_at)
+          VALUES (?, ?, ?, ?, 'member', ?, ?, ?)`)
+          .bind(uuid(), conversationId, access.access.branchId, targetProfileId, now, access.access.profileId, now),
+        env.DB.prepare(`INSERT INTO chat_audit
+          (id, branch_id, conversation_id, actor_profile_id, target_profile_id, action, metadata, created_at)
+          SELECT ?, ?, ?, ?, ?, 'member_added', json_object('history_policy',?), ?
+          WHERE EXISTS (SELECT 1 FROM chat_member WHERE conversation_id=? AND branch_id=?
+            AND staff_profile_id=? AND left_at IS NULL)`)
+          .bind(uuid(), access.access.branchId, conversationId, access.access.profileId, targetProfileId,
+            conversation.history_policy, now, conversationId, access.access.branchId, targetProfileId),
+      ]);
+      if (results.some((result) => !result.success) || (results[0]?.meta?.changes ?? 0) !== 1 ||
+          (results[1]?.meta?.changes ?? 0) !== 1) throw new Error("CHAT_MEMBER_ADD_AUDIT_FAILED");
     } else {
       if (!isId(targetProfileId)) return fail(400, "INVALID_MEMBER_ID", requestId);
-      const result = await env.DB.prepare(`UPDATE chat_member SET left_at = ?
-        WHERE conversation_id = ? AND branch_id = ? AND staff_profile_id = ? AND left_at IS NULL
-          AND member_role <> 'owner'`)
-        .bind(now, conversationId, access.access.branchId, targetProfileId).run();
-      if ((result.meta?.changes ?? 0) !== 1) return fail(404, "ACTIVE_GROUP_MEMBER_NOT_FOUND", requestId);
-      await env.DB.prepare(`INSERT INTO chat_audit
-        (id, branch_id, conversation_id, actor_profile_id, target_profile_id, action, metadata, created_at)
-        VALUES (?, ?, ?, ?, ?, 'member_removed', json_object('access_revoked',true), ?)`)
-        .bind(uuid(), access.access.branchId, conversationId, access.access.profileId, targetProfileId, now).run();
+      const results = await env.DB.batch([
+        env.DB.prepare(`UPDATE chat_member SET left_at = ?
+          WHERE conversation_id = ? AND branch_id = ? AND staff_profile_id = ? AND left_at IS NULL
+            AND member_role <> 'owner'`)
+          .bind(now, conversationId, access.access.branchId, targetProfileId),
+        env.DB.prepare(`INSERT INTO chat_audit
+          (id, branch_id, conversation_id, actor_profile_id, target_profile_id, action, metadata, created_at)
+          SELECT ?, ?, ?, ?, ?, 'member_removed', json_object('access_revoked',true), ?
+          WHERE EXISTS (SELECT 1 FROM chat_member WHERE conversation_id=? AND branch_id=?
+            AND staff_profile_id=? AND left_at=?)`)
+          .bind(uuid(), access.access.branchId, conversationId, access.access.profileId, targetProfileId,
+            now, conversationId, access.access.branchId, targetProfileId, now),
+      ]);
+      if (results.some((result) => !result.success) || (results[0]?.meta?.changes ?? 0) !== 1 ||
+          (results[1]?.meta?.changes ?? 0) !== 1) return fail(404, "ACTIVE_GROUP_MEMBER_NOT_FOUND", requestId);
     }
     return json(200, { ok: true, data: { conversation_id: conversationId, staff_profile_id: targetProfileId, action, changed_at: now } }, requestId);
   } catch {
