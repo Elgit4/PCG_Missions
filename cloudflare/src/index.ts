@@ -3365,26 +3365,31 @@ async function deleteContactAssignment(
   // queue. Completed/cancelled task rows are also detached from the deleted
   // assignment, but they are historical records and must not inflate this count.
   let unassignedTaskCount: number | null = null;
+  let affectedHistoricalTaskCount: number | null = null;
   try {
-    const count = await env.DB.prepare("SELECT COUNT(*) AS count " +
-      "FROM followup_task_assignment_removal_audit " +
-      "WHERE assignment_id = ? AND branch_id = ? " +
-      "AND previous_status IN ('open','in_progress')")
-      .bind(assignmentId, access.activeBranch.branchId)
-      .first<{ count: number }>();
-    if (count && Number.isFinite(Number(count.count))) {
-      unassignedTaskCount = Number(count.count);
+    const counts = await env.DB.prepare(
+      "SELECT " +
+      "COALESCE(SUM(CASE WHEN previous_status IN ('open','in_progress') THEN 1 ELSE 0 END), 0) AS unassigned_count, " +
+      "COALESCE(SUM(CASE WHEN previous_status NOT IN ('open','in_progress') THEN 1 ELSE 0 END), 0) AS historical_count " +
+      "FROM followup_task_assignment_removal_audit WHERE assignment_id = ? AND branch_id = ?",
+    ).bind(assignmentId, access.activeBranch.branchId)
+      .first<{ unassigned_count: number; historical_count: number }>();
+    if (counts &&
+        Number.isFinite(Number(counts.unassigned_count)) &&
+        Number.isFinite(Number(counts.historical_count))) {
+      unassignedTaskCount = Number(counts.unassigned_count);
+      affectedHistoricalTaskCount = Number(counts.historical_count);
     }
   } catch {
-    // The assignment deletion is already committed. Return a null count so the
-    // UI can report that it needs a refresh rather than misreporting the deletion.
+    // The assignment deletion is already committed. Return null counts so the
+    // UI can report that a refresh is required instead of inventing a breakdown.
   }
   return json(200, {
     ok: true,
     data: {
       deleted_assignment_id: assignmentId,
       unassigned_task_count: unassignedTaskCount,
-      affected_historical_task_count: batchSummary.taskUpdateChanges - (unassignedTaskCount ?? 0),
+      affected_historical_task_count: affectedHistoricalTaskCount,
     },
   }, requestId, origin);
 }
