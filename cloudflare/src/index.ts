@@ -5303,6 +5303,16 @@ async function updateFollowupTask(
       Object.keys(payload).length === 0 || Object.keys(payload).some((key) => !allowed.has(key))) {
     return json(400, { ok: false, error: { code: "INVALID_FOLLOWUP_UPDATE" } }, requestId, origin);
   }
+  // Assigned execution roles can update the work state, not rewrite the queue
+  // manager's priority, deadline or task instructions.
+  const managesTaskQueue = access.decision.scopeMode === "branch" || access.decision.scopeMode === "team";
+  if (!managesTaskQueue &&
+      (payload.priority !== undefined || payload.due_at !== undefined || payload.task_note !== undefined)) {
+    return json(403, {
+      ok: false,
+      error: { code: "FOLLOWUP_TASK_DETAILS_MANAGEMENT_REQUIRED" },
+    }, requestId, origin);
+  }
   // Lifecycle transitions belong to the person currently responsible for the work.
   // Branch-level administrators may manage assignments/details, but must not start
   // or complete a task assigned to someone else.
