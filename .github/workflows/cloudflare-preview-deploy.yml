@@ -84,6 +84,18 @@ jobs:
           fi
           echo "Dedicated Pages deployment credential is available; its value is not printed."
 
+      - name: Require dedicated preview chat ticket signing secret
+        env:
+          CHAT_TICKET_SECRET_PREVIEW: ${{ secrets.CHAT_TICKET_SECRET_PREVIEW }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${CHAT_TICKET_SECRET_PREVIEW:-}" || "${#CHAT_TICKET_SECRET_PREVIEW}" -lt 32 ]]; then
+            echo "::error title=Preview chat ticket secret unavailable::Add CHAT_TICKET_SECRET_PREVIEW as a GitHub Actions secret with at least 32 characters. Do not use a production secret."
+            exit 1
+          fi
+          echo "Dedicated preview chat ticket secret is available; its value is not printed."
+
       # Build once and retain the exact artifact so a Cloudflare-connector
       # deployment can reuse this tested bundle without rebuilding from source.
       - name: Build the Better Auth preview Worker bundle
@@ -143,6 +155,23 @@ jobs:
 
       - name: Deploy Better Auth Worker to preview only
         run: npx wrangler deploy --env preview
+
+      - name: Provision the dedicated chat ticket secret on the preview Worker
+        env:
+          CHAT_TICKET_SECRET_PREVIEW: ${{ secrets.CHAT_TICKET_SECRET_PREVIEW }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # This step is preview-only. Keep the secret out of source, logs and command arguments.
+          printf '%s' "$CHAT_TICKET_SECRET_PREVIEW" | npx wrangler secret put CHAT_TICKET_SECRET --env preview
+          npx wrangler secret list --env preview | node -e '
+            let input = "";
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              const secrets = JSON.parse(input);
+              if (!Array.isArray(secrets) || !secrets.some(item => item.name === "CHAT_TICKET_SECRET")) process.exit(1);
+            });
+          '
 
       - name: Deploy the matching Pages build and Functions to the non-production preview branch
         working-directory: web
