@@ -1,5 +1,5 @@
 .pcg-welcome-overlay{position:fixed;inset:0;z-index:1000;background:rgba(5,12,30,.76);backdrop-filter:blur(7px);animation:pcg-welcome-fade .2s ease both}
-.pcg-welcome-dialog{position:fixed;z-index:1001;left:50%;top:50%;translate:-50% -50%;width:min(500px,calc(100vw - 32px));max-height:min(92dvh,820px);overflow:auto;background:#fff;border-radius:26px;box-shadow:0 40px 100px rgba(0,0,0,.38);outline:none;animation:pcg-welcome-rise .35s cubic-bezier(.2,.8,.2,1) both;color:#101b37}
+.pcg-welcome-dialog{position:fixed;z-index:1001;left:50%;top:50%;translate:-50% -50%;box-sizing:border-box;width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;background:#fff;border-radius:26px;box-shadow:0 40px 100px rgba(0,0,0,.38);outline:none;animation:pcg-welcome-rise .35s cubic-bezier(.2,.8,.2,1) both;color:#101b37}
 .pcg-welcome-stage{height:270px;position:relative;overflow:hidden;background:radial-gradient(110% 90% at 50% 35%,#304da5 0%,#192b78 48%,#0b1636 100%);color:white}
 .pcg-welcome-brand{position:absolute;top:20px;left:24px;display:flex;align-items:center;gap:10px;font-size:15px;font-weight:650;letter-spacing:.01em}
 .pcg-welcome-brand-mark{width:27px;height:27px;border:1.5px solid #e6b450;border-radius:50%;display:grid;place-items:center;color:#e6b450;font-size:18px}
@@ -42,7 +42,7 @@
 .pcg-welcome-audio-note{display:flex;align-items:flex-start;gap:8px;color:#66728c;font-size:12px;line-height:1.45}
 .pcg-welcome-audio-note svg{flex:none;margin-top:1px}
 .pcg-welcome-fallback{margin:0;padding:10px 12px;border-radius:9px;background:#fff5e2;color:#6d4a12;font-size:12px;line-height:1.45}
-.pcg-welcome-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:4px}
+.pcg-welcome-actions{position:sticky;bottom:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:auto;padding:12px 0 0;background:#fff}
 .pcg-welcome-skip,.pcg-welcome-continue{min-height:44px;border:0;border-radius:11px;font-family:inherit;font-size:13px;font-weight:650;line-height:1;cursor:pointer}
 .pcg-welcome-skip{padding:0 10px;background:transparent;color:#1b2f66}
 .pcg-welcome-skip:hover{background:#f0f3f9}
@@ -54,5 +54,5 @@
 @keyframes pcg-welcome-rise{from{opacity:0;translate:0 12px}to{opacity:1;translate:0 0}}
 @keyframes pcg-welcome-pulse{0%{transform:scale(.8);opacity:.75}100%{transform:scale(1.65);opacity:0}}
 @keyframes pcg-welcome-float{0%{transform:translateY(0);opacity:0}25%{opacity:.8}100%{transform:translateY(-70px);opacity:0}}
-@media(max-width:520px){.pcg-welcome-dialog{width:calc(100vw - 20px);border-radius:20px;max-height:94dvh}.pcg-welcome-stage{height:258px}.pcg-welcome-player{top:63px}.pcg-welcome-body{padding:21px 20px 19px;gap:13px}.pcg-welcome-title{font-size:25px}.pcg-welcome-chapters li{min-height:42px;font-size:13px}.pcg-welcome-actions{gap:5px}.pcg-welcome-continue{padding:0 12px}}
+@media(max-width:520px){.pcg-welcome-dialog{width:calc(100vw - 16px);max-height:calc(100dvh - 16px);border-radius:20px}.pcg-welcome-stage{height:clamp(190px,32dvh,258px)}.pcg-welcome-player{top:clamp(51px,8dvh,63px)}.pcg-welcome-body{padding:19px 18px 16px;gap:12px}.pcg-welcome-title{font-size:25px}.pcg-welcome-chapters li{min-height:40px;font-size:13px}.pcg-welcome-actions{gap:5px;padding:10px 0 0}.pcg-welcome-continue{padding:0 12px}}@media(max-height:640px){.pcg-welcome-stage{height:180px}.pcg-welcome-player{top:46px;gap:5px}.pcg-welcome-transport{min-height:60px}.pcg-welcome-play{width:54px;height:54px}.pcg-welcome-rewind{width:38px;height:38px}.pcg-welcome-body{padding-top:14px;gap:9px}.pcg-welcome-chapters li{min-height:34px}.pcg-welcome-audio-note{font-size:11px}}
 @media(prefers-reduced-motion:reduce){.pcg-welcome-overlay,.pcg-welcome-dialog,.pcg-welcome-pulse.is-playing,.pcg-welcome-sparks i{animation:none!important}.pcg-welcome-seek{scroll-behavior:auto}}
