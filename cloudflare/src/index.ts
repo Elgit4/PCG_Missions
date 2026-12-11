@@ -4937,9 +4937,12 @@ async function createFollowupTask(
   const assignScope = bestScope(context.activeBranch.capabilities
     .filter((grant) => grant.code === "followup.assign")
     .map((grant) => grant.scopeMode));
-  const canSelfAssign = createScope === "assigned" && (assignScope === null || assignScope === "assigned");
-  const canManageAssignments = !!assignScope && assignScope !== "assigned" && createScope === assignScope;
-  if (!createScope || (!canSelfAssign && !canManageAssignments)) {
+  // Manual task creation belongs to supervisors who can assign work at
+  // branch/team scope. Assigned staff execute and report on work; a report may
+  // still create its linked next-action task through the dedicated report flow.
+  const canManageAssignments = !!assignScope &&
+    assignScope !== "assigned" && createScope === assignScope;
+  if (!createScope || !canManageAssignments) {
     return json(403, { ok: false, error: { code: "FOLLOWUP_CREATE_NOT_AUTHORIZED" } }, requestId, origin);
   }
 
@@ -4969,9 +4972,7 @@ async function createFollowupTask(
   ) || (
     requestedAssigneeProfileId === context.staff.profileId && !assigneeAuthUserId && !requestedTeamId
   );
-  if (canSelfAssign && !isSelfAssignment) {
-    return json(403, { ok: false, error: { code: "FOLLOWUP_SELF_ASSIGNMENT_ONLY" } }, requestId, origin);
-  }
+
   const listId = typeof payload.list_id === "string" ? payload.list_id.trim() || null : null;
   const priority = payload.priority === undefined ? 3 : payload.priority;
   const dueAt = payload.due_at === undefined || payload.due_at === null || payload.due_at === ""
@@ -5172,10 +5173,8 @@ async function createFollowupTask(
       AND (actor_assignment.ends_at IS NULL OR actor_assignment.ends_at > ?)
       AND actor_grant.scope_mode = '${createScope}'
   )`;
-  const assignmentCapabilityPredicate = canSelfAssign ? "? = ?" : actorCapabilityPredicate("followup.assign");
-  const assignmentCapabilityValues = canSelfAssign
-    ? [assigneeUserId, context.staff.userId]
-    : [context.staff.userId, now, now];
+  const assignmentCapabilityPredicate = actorCapabilityPredicate("followup.assign");
+  const assignmentCapabilityValues = [context.staff.userId, now, now];
   try {
     const statements: D1PreparedStatement[] = [
       env.DB.prepare(`
