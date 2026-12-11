@@ -148,6 +148,15 @@
       const caption = document.getElementById("caption");
       const fallback = document.getElementById("fallback");
       const chapters = Array.from(document.querySelectorAll("#chapters li"));
+      const radial = document.getElementById("radial");
+      for (let i = 0; i < 48; i += 1) {
+        const bar = document.createElement("i");
+        bar.style.transform = "rotate(" + (i * 7.5) + "deg)";
+        bar.style.setProperty("--m", (0.45 + (((i * 41) % 13) / 13) * 0.55).toFixed(2));
+        bar.style.animationDuration = (0.7 + ((i * 29) % 11) / 14).toFixed(2) + "s";
+        bar.style.animationDelay = "-" + (((i * 53) % 17) / 10).toFixed(1) + "s";
+        radial.appendChild(bar);
+      }
       const marks = [0, 0.34, 0.68];
       const fmt = value => {
         if (!Number.isFinite(value) || value < 0) return "0:00";
