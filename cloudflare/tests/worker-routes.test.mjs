@@ -1733,6 +1733,53 @@ test("Field Workers and Follow-up Volunteers cannot rewrite assigned task priori
   }
 });
 
+test("assigned-scope and legacy task-create grants cannot authorise manual task creation", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const grantCases = [
+    [
+      ["followup.task.create", "assigned"],
+      ["followup.assign", "assigned"],
+      ["followup.task.read.scoped", "assigned"],
+      ["followup.task.update.scoped", "assigned"],
+    ],
+    [
+      ["followup.create", "assigned"],
+      ["followup.assign", "assigned"],
+      ["followup.task.read.scoped", "assigned"],
+      ["followup.task.update.scoped", "assigned"],
+    ],
+  ];
+  for (const [index, grants] of grantCases.entries()) {
+    const fixture = authorizedDirectoryEnv("field_worker", grants);
+    const response = await worker.fetch(new Request("https://worker.example/api/v1/followup/tasks", {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Idempotency-Key": "assigned-scope-create-denied-" + index,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        contact_id: CONTACT_ID,
+        assignee_user_id: AUTH_USER_ID,
+        priority: 2,
+        task_note: "Assigned-scope and legacy grants do not manage the task queue.",
+      }),
+    }), fixture.env);
+    const payload = await response.json();
+
+    assert.equal(response.status, 403);
+    assert.equal(payload.error.code, "FOLLOWUP_CREATE_NOT_AUTHORIZED");
+    assert.equal(fixture.batches.length, 0);
+    assert.equal(fixture.writes, 0);
+    assert.equal(fixture.calls.some((call) => call.kind === "run" || call.kind === "batch"), false);
+  }
+});
+
 test("Admin/Pastor cannot create a follow-up task assigned to active staff without follow-up read and update access", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
