@@ -1963,7 +1963,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         }
         self.assertTrue({
             "chat_conversation", "chat_member", "chat_message",
-            "chat_message_receipt", "chat_audit",
+            "chat_message_receipt", "chat_audit", "chat_rate_limit",
         }.issubset(tables))
 
         indexes = {
@@ -2011,6 +2011,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         ).fetchone()[0]
         self.assertIn("CHAT_MEMBER_NOT_ACTIVE_IN_CONVERSATION_TEAM", member_guard)
         self.assertIn("staff_team_membership", member_guard)
+        self.assertIn("c.code = 'chat.use'", member_guard)
 
 if __name__ == "__main__":
     unittest.main()
