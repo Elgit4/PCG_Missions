@@ -112,6 +112,8 @@ BEGIN
     FROM staff_profile sp
     JOIN staff_role_assignment sra ON sra.staff_profile_id = sp.id
     JOIN role r ON r.id = sra.role_id AND r.is_active = 1
+    JOIN role_capability rc ON rc.role_id = r.id
+    JOIN capability c ON c.id = rc.capability_id AND c.code = 'chat.use' AND c.is_active = 1
     JOIN branch b ON b.id = sra.branch_id AND b.is_active = 1
     WHERE sp.id = NEW.staff_profile_id
       AND sp.account_status = 'active'
