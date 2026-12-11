@@ -2,7 +2,7 @@
 
 > **Current release evidence — 11 December 2026:** guarded production workflow [48780473054](https://github.com/Elgit4/PCG_Missions/actions/runs/48780473054) passed the schema-59 migration rehearsal, six-role authenticated API/browser acceptance, restore rehearsal, Worker/Pages release checks and cleanup gates. PR [#371](https://github.com/Elgit4/PCG_Missions/pull/371) subsequently retired the independent frontend-only production deployment workflow; its post-merge Worker typecheck and D1 foundation checks passed.
 
-> **Operational limits:** live production still needs authorized team setup, real staff sign-in and visitor follow-up acceptance, due-reminder creation/inbox verification, privacy governance and physical-device testing. SMS, email and push remain disabled. GitHub branch protection on `main` remains an owner action. Availability-monitor schedule delivery remains unreliable; track [issue #274](https://github.com/Elgit4/PCG_Missions/issues/274).
+> **Operational limits:** live production still needs authorized team setup, real staff sign-in and visitor follow-up acceptance, fresh production Cron registration/execution verification (synthetic due-reminder creation/inbox acceptance already passed), privacy governance and physical-device testing. SMS, email and push remain disabled. GitHub branch protection on `main` remains an owner action. Availability-monitor schedule delivery remains unreliable; track [issue #274](https://github.com/Elgit4/PCG_Missions/issues/274).
 
 > **Historical evidence:** the 4 December checkpoint and older run references below are preserved for traceability. They must not be treated as current release status. Re-query mutable Cloudflare inventory (Worker version, deployments, bindings and Cron registration) read-only before using those historical values operationally.
 
@@ -147,7 +147,8 @@ Do not create a secret in Pages. Never expose a secret through any `VITE_*` vari
 - [ ] Confirm current Cloudflare mutable inventory read-only before operational sign-off (deployed Worker version, Pages deployment, Cron registration and bindings); do not change production configuration during this check.
 - [ ] Reconcile the live authorized staff roster, effective role assignments and active teams; confirm first-login/password-reset state privately.
 - [ ] Complete a real staff sign-in, password-change, sign-out and visitor-to-assignment-to-follow-up walkthrough.
-- [ ] Run isolated synthetic due-task acceptance proving reminder creation, deduplication, correct assignee/branch scope, inbox visibility, reschedule and revoked/inactive staff exclusion.
+- [x] Isolated synthetic due-task acceptance passed in guarded run [48780473054](https://github.com/Elgit4/PCG_Missions/actions/runs/48780473054): reminder creation, duplicate replay, reschedule, reassignment, team recipients, inactive/revoked staff suppression and recipient-specific inbox visibility.
+- [ ] Re-query the deployed production Worker's Cron registration and scheduled execution read-only; the last separately documented Cloudflare Cron inventory is from 4 December 2026.
 - [ ] Resolve the GitHub availability-monitor cadence issue [#274](https://github.com/Elgit4/PCG_Missions/issues/274) only after reliable scheduled-run evidence is observed; current schedule delivery remains unreliable.
 - [ ] Verify email sender/provider only if email delivery is explicitly approved; otherwise keep email delivery disabled and use the audited manual credential handoff.
 - [ ] Privacy notice, lawful purposes, retention/deletion, data-controller contact and pastoral-access policy approved before real ministry data is entered.
