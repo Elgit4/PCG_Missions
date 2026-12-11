@@ -1,0 +1,184 @@
+/* Compact, aligned staff top bar for phone widths. Desktop navigation is unchanged. */
+@media (max-width: 820px) {
+  .cmi-telegram-shell .cmi-topbar {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    grid-template-areas:
+      "brand actions"
+      "title title" !important;
+    align-items: center !important;
+    column-gap: 10px !important;
+    row-gap: 7px !important;
+    width: 100% !important;
+    min-width: 0;
+    padding: max(8px, env(safe-area-inset-top)) 12px 10px !important;
+    border-bottom: 1px solid var(--cmi-stroke);
+  }
+
+  .cmi-telegram-shell .cmi-topbar-heading {
+    display: contents !important;
+  }
+
+  .cmi-telegram-shell .cmi-topbar-brand-row {
+    grid-area: brand !important;
+    min-width: 0;
+    align-self: center;
+    gap: 7px !important;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-brand {
+    min-width: 0;
+    gap: 7px !important;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-brand img {
+    width: 30px !important;
+    height: 30px !important;
+    flex: 0 0 30px !important;
+    border-radius: 8px !important;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-brand span {
+    min-width: 0;
+    gap: 1px !important;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-brand strong {
+    max-width: 112px;
+    font-size: 11px !important;
+    line-height: 1.2;
+    letter-spacing: .02em !important;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-brand small {
+    font-size: 7px !important;
+    line-height: 1.2;
+    letter-spacing: .075em !important;
+  }
+
+  .cmi-telegram-shell .cmi-breadcrumb {
+    display: none !important;
+  }
+
+  .cmi-telegram-shell .cmi-topbar-heading > h1 {
+    display: block !important;
+    grid-area: title !important;
+    min-width: 0;
+    margin: 0 !important;
+    padding: 0 !important;
+    font-size: clamp(18px, 4.8vw, 21px) !important;
+    line-height: 1.2 !important;
+    letter-spacing: -.025em;
+    overflow-wrap: anywhere;
+  }
+
+  .cmi-telegram-shell .cmi-topbar-actions {
+    grid-area: actions !important;
+    display: flex !important;
+    width: auto !important;
+    min-width: 0;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    flex: 0 0 auto;
+    flex-wrap: nowrap !important;
+    gap: 5px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .cmi-telegram-shell .cmi-topbar-action-group {
+    display: inline-flex !important;
+    min-width: 0;
+    min-height: 0 !important;
+    flex: 0 0 auto;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    flex-wrap: nowrap !important;
+    gap: 4px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  /* The notification bell is the live activity entry point; hide the redundant
+     manual refresh control on phones to keep the action row short. */
+  .cmi-telegram-shell .cmi-topbar-action-group-activity > .cmi-icon-action {
+    display: none !important;
+  }
+
+  .cmi-telegram-shell .cmi-topbar .cmi-notification-trigger,
+  .cmi-telegram-shell .cmi-topbar .cmi-theme-toggle,
+  .cmi-telegram-shell .cmi-topbar .cmi-icon-action {
+    display: inline-grid !important;
+    width: 42px !important;
+    min-width: 42px !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    flex: 0 0 42px !important;
+    padding: 0 !important;
+    place-items: center;
+    border-radius: 11px !important;
+  }
+
+  .cmi-telegram-shell .cmi-topbar .pcg-pwa-install-trigger,
+  .cmi-telegram-shell .cmi-topbar .pcg-pwa-install-trigger-compact {
+    display: inline-grid !important;
+    width: 42px !important;
+    min-width: 42px !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    flex: 0 0 42px !important;
+    padding: 0 !important;
+    place-items: center;
+    border-radius: 11px !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .cmi-telegram-shell .cmi-topbar {
+    column-gap: 6px !important;
+    padding-right: 9px !important;
+    padding-left: 9px !important;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-brand {
+    gap: 5px !important;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-brand img {
+    width: 28px !important;
+    height: 28px !important;
+    flex-basis: 28px !important;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-brand strong {
+    max-width: 94px;
+    font-size: 10px !important;
+  }
+
+  .cmi-telegram-shell .cmi-topbar-actions,
+  .cmi-telegram-shell .cmi-topbar-action-group {
+    gap: 3px !important;
+  }
+
+  .cmi-telegram-shell .cmi-topbar .cmi-notification-trigger,
+  .cmi-telegram-shell .cmi-topbar .cmi-theme-toggle,
+  .cmi-telegram-shell .cmi-topbar .pcg-pwa-install-trigger,
+  .cmi-telegram-shell .cmi-topbar .pcg-pwa-install-trigger-compact {
+    width: 40px !important;
+    min-width: 40px !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    flex-basis: 40px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cmi-telegram-shell .cmi-topbar,
+  .cmi-telegram-shell .cmi-topbar-actions,
+  .cmi-telegram-shell .cmi-topbar-action-group {
+    transition: none !important;
+  }
+}

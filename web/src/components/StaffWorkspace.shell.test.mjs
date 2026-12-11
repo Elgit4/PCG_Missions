@@ -8,9 +8,11 @@ const contactDetail = readFileSync(new URL('./ContactDetailDialog.tsx', import.m
 const theme = readFileSync(new URL('../lib/theme.tsx', import.meta.url), 'utf8');
 const styles = readFileSync(new URL('../../production.css', import.meta.url), 'utf8');
 const sourceStyles = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+const globalFeedbackStyles = readFileSync(new URL('../global-success-feedback.css', import.meta.url), 'utf8');
 const sidebarRedesignStyles = readFileSync(new URL('../sidebar-redesign.css', import.meta.url), 'utf8');
 const mobileUsabilityStyles = readFileSync(new URL('../mobile-usability-final.css', import.meta.url), 'utf8');
 const mobileWorkspaceStyles = readFileSync(new URL('../mobile-workspace-stability.css', import.meta.url), 'utf8');
+const mobileTopbarStyles = readFileSync(new URL('../mobile-topbar-polish.css', import.meta.url), 'utf8');
 const refinementStyles = readFileSync(new URL('../staff-workspace-refinement.css', import.meta.url), 'utf8');
 const appEntry = readFileSync(new URL('../main.tsx', import.meta.url), 'utf8');
 const smsLiveWorkspace = readFileSync(new URL('./SmsLiveWorkspace.tsx', import.meta.url), 'utf8');
@@ -555,5 +557,53 @@ describe('staff account directory responsive alignment', () => {
     expect(refinementStyles).toContain('grid-template-columns:minmax(0,1fr)');
     expect(refinementStyles).toContain('html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-role-item');
     expect(appEntry).toContain('./staff-workspace-refinement.css');
+  });
+});
+
+
+describe('mobile scrollbar and app-wide success feedback', () => {
+  it('hides mobile scrollbar tracks without disabling native scrolling', () => {
+    expect(globalFeedbackStyles).toContain('@media (max-width: 820px)');
+    expect(globalFeedbackStyles).toContain('scrollbar-width: none !important');
+    expect(globalFeedbackStyles).toContain('::-webkit-scrollbar');
+    expect(globalFeedbackStyles).not.toContain('overflow: hidden;');
+    expect(globalFeedbackStyles).not.toContain('overflow-x: hidden;');
+    expect(globalFeedbackStyles).not.toContain('overflow-y: hidden;');
+  });
+
+  it('applies one animated success treatment to staff and authentication feedback', () => {
+    for (const selector of [
+      '.cmi-success-note',
+      '.cmi-feedback-card.is-success',
+      '.cmi-detail-notice',
+      '.pcg-auth-message.pcg-auth-notice',
+      '.cmi-sms-sandbox-feedback.is-success',
+      '.cmi-credential-copy-success',
+    ]) {
+      expect(globalFeedbackStyles).toContain(selector);
+    }
+    expect(globalFeedbackStyles).toContain('@keyframes pcg-success-enter');
+    expect(globalFeedbackStyles).toContain('@keyframes pcg-success-check');
+    expect(globalFeedbackStyles).toContain('@media (prefers-reduced-motion: reduce)');
+  });
+});
+
+
+
+describe('compact mobile top bar', () => {
+  it('keeps the ministry brand and utility actions on a single aligned row', () => {
+    expect(mobileTopbarStyles).toContain('grid-template-areas:');
+    expect(mobileTopbarStyles).toContain('"brand actions"');
+    expect(mobileTopbarStyles).toContain('"title title"');
+    expect(mobileTopbarStyles).toContain('flex-wrap: nowrap !important');
+    expect(mobileTopbarStyles).toContain('background: transparent !important');
+    expect(mobileTopbarStyles).toContain('.cmi-topbar-action-group-activity > .cmi-icon-action');
+  });
+
+  it('retains the notification, PWA install and theme controls while removing redundant mobile refresh', () => {
+    expect(mobileTopbarStyles).toContain('.cmi-notification-trigger');
+    expect(mobileTopbarStyles).toContain('.pcg-pwa-install-trigger-compact');
+    expect(mobileTopbarStyles).toContain('.cmi-theme-toggle');
+    expect(workspace).toContain('aria-label={refreshing ? "Refreshing workspace" : "Refresh workspace"}');
   });
 });
