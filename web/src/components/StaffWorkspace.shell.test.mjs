@@ -634,7 +634,7 @@ describe('contact capture retry accounting', () => {
     expect(workspace).toContain('Notifications are only an alert; this list remains the source of truth for pending reviews.');
   });
 
-  it('hides password-reset review actions for the requester's own identity', () => {
+  it("hides password-reset review actions for the requester's own identity", () => {
     expect(workspace).toContain('request.target_profile_id === session.staff.id');
     expect(workspace).toContain('A different active Admin/Pastor must review it.');
   });
