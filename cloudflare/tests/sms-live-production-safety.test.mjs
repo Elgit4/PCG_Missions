@@ -92,6 +92,8 @@ test("contact reads expose the latest phone-level consent decision, not stale pe
   assert.match(source, /ft\.assignee_user_id = \? AND ft\.status IN \('open', 'in_progress'\)/);
   assert.match(source, /contactScopePredicate\(detailScope, "c", context\.staff\.userId, context\.activeBranch\.branchId, now, true\)/);
   assert.match(source, /includeDetails \? details\.decision\.scopeMode as ContactScopeMode : null,[\s\S]*?now, true/);
+  assert.match(source, /const followupAssignmentRow = followupPredicate[\s\S]*?ft\.status IN \('open', 'in_progress'\)/);
+  assert.match(source, /current_followup_assignment: currentFollowupAssignment/);
 });
 
 test("migration defaults every existing contact to no SMS consent and protects immutable audit", async () => {
