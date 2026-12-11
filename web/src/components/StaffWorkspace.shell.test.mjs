@@ -136,6 +136,9 @@ it('uses a one-time private credential handoff and never emails staff invitation
   expect(workspace).toContain('<Dialog.Title asChild>');
   expect(workspace).toContain('<Dialog.Description asChild>');
   expect(workspace).toContain('Close & clear credential');
+  expect(workspace).toContain('Copy password');
+  expect(workspace.indexOf('cmi-credential-copy-success')).toBeLessThan(workspace.indexOf('cmi-credential-actions'));
+  expect(sourceStyles).toContain('min-height: 38px');
   expect(workspace).toContain('setCredentialHandoff(null)');
   expect(workspace).toContain('Clipboard access is unavailable');
   expect(workspace).toContain('role="status"');
