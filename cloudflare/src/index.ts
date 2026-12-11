@@ -4125,6 +4125,10 @@ async function createContactNote(
     type: "contact", recordId: contactId, teamId: resource.teamId,
   });
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() ?? "";
+  if (!/^[A-Za-z0-9:_-]{8,128}$/.test(idempotencyKey)) {
+    return json(400, { ok: false, error: { code: "IDEMPOTENCY_KEY_REQUIRED" } }, requestId, origin);
+  }
   const body = await readJsonBody(request);
   if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
   const payload = body.value as { body?: unknown; visibility?: unknown };
@@ -4150,37 +4154,83 @@ async function createContactNote(
   ) {
     return json(403, { ok: false, error: { code: "NOTE_VISIBILITY_EXCEEDS_ACCESS_SCOPE" } }, requestId, origin);
   }
-  const noteId = crypto.randomUUID();
   const now = new Date().toISOString();
-  const predicate = contactScopePredicate(scope as ContactScopeMode, "c", access.staff.userId, access.activeBranch.branchId, now, true);
-  const result = await env.DB.prepare(`
-    INSERT INTO contact_note
-      (id, contact_id, branch_id, author_user_id, body, visibility, team_id, created_at, updated_at)
-    SELECT ?, c.id, c.branch_id, ?, ?, ?, ?, ?, ?
+  const teamId = visibility === "team_scope" ? resource.teamId : null;
+  const digestPayload = {
+    branch_id: access.activeBranch.branchId,
+    contact_id: contactId,
+    author_user_id: access.staff.userId,
+    body: noteBody,
+    visibility,
+    team_id: teamId,
+  };
+  const digestHex = await sha256Hex(JSON.stringify(digestPayload));
+  const digestBytes = new Uint8Array(digestHex.match(/.{2}/g)!.map((pair) => parseInt(pair, 16)));
+  const respondWithNote = async (id: string, status: 200 | 201, replay: boolean): Promise<Response> => {
+    const created = await env.DB.prepare(`
+      SELECT n.id, n.body, n.created_at, n.updated_at, author.full_name AS author_name
+      FROM contact_note n
+      JOIN staff_profile author ON author.auth_user_id = n.author_user_id
+      WHERE n.id = ? AND n.contact_id = ? AND n.branch_id = ? AND n.author_user_id = ?
+      LIMIT 1
+    `).bind(id, contactId, access.activeBranch.branchId, access.staff.userId).first<{
+      id: string; body: string; created_at: string; updated_at: string; author_name: string;
+    }>();
+    if (!created) return json(500, { ok: false, error: { code: "CONTACT_NOTE_READBACK_FAILED" } }, requestId, origin);
+    return json(status, { ok: true, data: created, idempotent_replay: replay }, requestId, origin);
+  };
+  const existing = await env.DB.prepare(
+    "SELECT id, hex(request_digest) AS digest_hex FROM contact_note " +
+    "WHERE branch_id = ? AND author_user_id = ? AND client_request_id = ? LIMIT 1",
+  ).bind(access.activeBranch.branchId, access.staff.userId, idempotencyKey)
+    .first<{ id: string; digest_hex: string }>();
+  if (existing) {
+    if (existing.digest_hex.toLowerCase() !== digestHex) {
+      return json(409, { ok: false, error: { code: "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD" } }, requestId, origin);
+    }
+    return respondWithNote(existing.id, 200, true);
+  }
+  const predicate = contactScopePredicate(
+    scope as ContactScopeMode, "c", access.staff.userId, access.activeBranch.branchId, now, true,
+  );
+  const inserted = await env.DB.prepare(`
+    INSERT OR IGNORE INTO contact_note
+      (id, contact_id, branch_id, author_user_id, body, visibility, team_id,
+       created_at, updated_at, client_request_id, request_digest)
+    SELECT ?, c.id, c.branch_id, ?, ?, ?, ?, ?, ?, ?, ?
     FROM contact c
     WHERE c.id = ? AND c.branch_id = ? AND c.contact_status <> 'merged'
       AND (${predicate.sql})
   `).bind(
-    noteId, access.staff.userId, noteBody, visibility,
-    visibility === "team_scope" ? resource.teamId : null,
-    now, now, contactId, access.activeBranch.branchId, ...predicate.values,
+    crypto.randomUUID(), access.staff.userId, noteBody, visibility, teamId,
+    now, now, idempotencyKey, digestBytes,
+    contactId, access.activeBranch.branchId, ...predicate.values,
   ).run();
-  if (!result.success || (result.meta?.changes ?? 0) !== 1) {
-    return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND" } }, requestId, origin);
+  if (!inserted.success) {
+    return json(503, { ok: false, error: { code: "CONTACT_NOTE_SAVE_FAILED" } }, requestId, origin);
   }
-  const created = await env.DB.prepare(`
-    SELECT n.id, n.body, n.created_at, n.updated_at, author.full_name AS author_name
-    FROM contact_note n
-    JOIN staff_profile author ON author.auth_user_id = n.author_user_id
-    WHERE n.id = ? AND n.contact_id = ? AND n.branch_id = ?
-    LIMIT 1
-  `).bind(noteId, contactId, access.activeBranch.branchId).first<{
-    id: string; body: string; created_at: string; updated_at: string; author_name: string;
-  }>();
-  if (!created) return json(500, { ok: false, error: { code: "CONTACT_NOTE_READBACK_FAILED" } }, requestId, origin);
-  return json(201, { ok: true, data: created }, requestId, origin);
+  if ((inserted.meta?.changes ?? 0) === 1) {
+    const created = await env.DB.prepare(
+      "SELECT id FROM contact_note WHERE branch_id = ? AND author_user_id = ? AND client_request_id = ? LIMIT 1",
+    ).bind(access.activeBranch.branchId, access.staff.userId, idempotencyKey).first<{ id: string }>();
+    if (!created) return json(500, { ok: false, error: { code: "CONTACT_NOTE_READBACK_FAILED" } }, requestId, origin);
+    return respondWithNote(created.id, 201, false);
+  }
+  // A concurrent retry can lose the unique-key race. Return the committed note
+  // only when its digest matches this exact request; otherwise reject the key.
+  const raced = await env.DB.prepare(
+    "SELECT id, hex(request_digest) AS digest_hex FROM contact_note " +
+    "WHERE branch_id = ? AND author_user_id = ? AND client_request_id = ? LIMIT 1",
+  ).bind(access.activeBranch.branchId, access.staff.userId, idempotencyKey)
+    .first<{ id: string; digest_hex: string }>();
+  if (raced) {
+    if (raced.digest_hex.toLowerCase() !== digestHex) {
+      return json(409, { ok: false, error: { code: "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD" } }, requestId, origin);
+    }
+    return respondWithNote(raced.id, 200, true);
+  }
+  return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND" } }, requestId, origin);
 }
-
 
 type FollowupScopeMode = "branch" | "team" | "assigned";
 
