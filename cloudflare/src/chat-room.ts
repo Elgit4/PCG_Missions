@@ -206,14 +206,46 @@ export class ChatRoom {
     const previousTime = this.typingAt.get(socket) ?? 0;
     if (currentTime - previousTime < 300) return;
     this.typingAt.set(socket, currentTime);
+    // A socket can outlive a membership change. Rebuild the authorized recipient
+    // set for every typing event; never trust the socket attachment as current access.
+    const activeMembers = await this.env.DB.prepare(`
+      SELECT cm.staff_profile_id, cm.branch_id
+      FROM chat_member cm
+      JOIN staff_profile sp ON sp.id = cm.staff_profile_id
+      JOIN chat_conversation cc ON cc.id = cm.conversation_id AND cc.branch_id = cm.branch_id
+      WHERE cm.conversation_id = ? AND cm.branch_id = ? AND cm.left_at IS NULL
+        AND cc.status = 'active' AND sp.account_status = 'active'
+        AND EXISTS (SELECT 1 FROM staff_role_assignment sra JOIN role r
+          ON r.id = sra.role_id AND r.is_active = 1
+          JOIN role_capability rc ON rc.role_id = r.id
+          JOIN capability cap ON cap.id = rc.capability_id
+            AND cap.code = 'chat.use' AND cap.is_active = 1
+          JOIN branch b ON b.id = sra.branch_id AND b.is_active = 1
+          WHERE sra.staff_profile_id = sp.id AND sra.branch_id = cc.branch_id
+            AND sra.revoked_at IS NULL AND sra.starts_at <= ?
+            AND (sra.ends_at IS NULL OR sra.ends_at > ?))
+        AND (cc.team_id IS NULL OR EXISTS (SELECT 1 FROM staff_team_membership tm
+          JOIN team t ON t.id = tm.team_id AND t.branch_id = tm.branch_id AND t.is_active = 1
+          WHERE tm.staff_profile_id = sp.id AND tm.team_id = cc.team_id
+            AND tm.branch_id = cc.branch_id AND tm.revoked_at IS NULL
+            AND tm.starts_at <= ? AND (tm.ends_at IS NULL OR tm.ends_at > ?)))
+    `).bind(attachment.conversationId, attachment.branchId, now, now, now, now)
+      .all<{ staff_profile_id: string; branch_id: string }>();
+    const allowed = new Set((activeMembers.results ?? [])
+      .map((member) => member.staff_profile_id + ":" + member.branch_id));
     const payload = JSON.stringify({ type: "typing", profile_id: attachment.profileId, active: event.active, at: now });
     for (const peer of this.state.getWebSockets()) {
       if (peer === socket) continue;
       const peerAttachment = peer.deserializeAttachment() as SocketAttachment | null;
-      if (peerAttachment?.conversationId === attachment.conversationId &&
-          peerAttachment.branchId === attachment.branchId) {
-        try { peer.send(payload); } catch { try { peer.close(1011, "Delivery failed"); } catch { /* closed */ } }
+      if (!peerAttachment || peerAttachment.conversationId !== attachment.conversationId ||
+          peerAttachment.branchId !== attachment.branchId ||
+          !allowed.has(peerAttachment.profileId + ":" + peerAttachment.branchId)) {
+        if (peerAttachment?.conversationId === attachment.conversationId) {
+          try { peer.close(1008, "Membership revoked"); } catch { /* already closed */ }
+        }
+        continue;
       }
+      try { peer.send(payload); } catch { try { peer.close(1011, "Delivery failed"); } catch { /* closed */ } }
     }
   }
 
