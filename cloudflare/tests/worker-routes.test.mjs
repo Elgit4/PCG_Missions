@@ -354,7 +354,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
   };
   let writes = 0;
   const batches = [];
-  const resetRequest = { id: "90000000-0000-4000-8000-000000000002", target_profile_id: COVERED_STAFF_ID, branch_id: BRANCH_ID, status: "pending", expires_at: "2099-01-01T00:00:00.000Z", auth_user_id: "10000000-0000-4000-8000-000000000002", email: "reset-target@example.test" };
+  const resetRequest = { id: "90000000-0000-4000-8000-000000000002", target_profile_id: COVERED_STAFF_ID, branch_id: BRANCH_ID, status: "pending", expires_at: "2099-01-01T00:00:00.000Z", auth_user_id: "10000000-0000-4000-8000-000000000002", email: "reset-target@example.test", account_status: "active", deleted_at: null };
   let followupTaskStatus = "open";
   let activeFollowupWorkCount = 0;
   let followupTaskAssigneeUserId = AUTH_USER_ID;
@@ -1437,6 +1437,10 @@ test("Coordinator records a contact interaction idempotently and rejects a chang
   assert.equal(replayPayload.data.id, firstPayload.data.id);
   assert.equal(fixture.interactionRows.size, 1);
   const storedInteraction = [...fixture.interactionRows.values()][0];
+  const hmacKey = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(fixture.env.BETTER_AUTH_SECRET),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
   const expectedInteractionDigest = new Uint8Array(await crypto.subtle.sign(
     "HMAC",
     hmacKey,
