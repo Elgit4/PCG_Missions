@@ -23,6 +23,9 @@ describe("follow-up task creation permissions", () => {
 
   it("keeps Overview and contact-record task entry points behind the same permission", () => {
     expect(overview).toContain("canCreateTasks && canReadContacts && contacts.length > 0");
+    expect(workspace).toContain("canCreateTasks={canCreateTaskFromWorkspace}");
+    expect(workspace).toContain("!canCreateTaskFromWorkspace || !canReadContacts");
+    expect(workspace).toContain("showTaskForm && canCreateTasks && canCreateTaskFromWorkspace");
     expect(overview).toContain("{canCreateTaskFromOverview && <button");
     expect(workspace).toContain("canCreateFollowUp={canCreateTaskFromWorkspace}");
   });
