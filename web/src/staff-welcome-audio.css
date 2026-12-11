@@ -33,7 +33,7 @@
 .pcg-welcome-audio-note svg{flex:none;margin-top:1px}
 .pcg-welcome-fallback{margin:0;padding:9px 11px;border-radius:9px;background:#fff5e2;color:#6d4a12;font-size:12px;line-height:1.4}
 .pcg-welcome-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:4px}
-.pcg-welcome-skip,.pcg-welcome-replay,.pcg-welcome-continue{height:44px;border:0;border-radius:11px;font:650 13px/1 inherit;cursor:pointer}
+.pcg-welcome-skip,.pcg-welcome-replay,.pcg-welcome-continue{height:44px;border:0;border-radius:11px;font-family:inherit;font-size:13px;font-weight:650;line-height:1;cursor:pointer}
 .pcg-welcome-skip{padding:0 10px;background:transparent;color:#1b2f66}
 .pcg-welcome-skip:hover{background:#f0f3f9}
 .pcg-welcome-action-group{display:flex;align-items:center;gap:8px}
