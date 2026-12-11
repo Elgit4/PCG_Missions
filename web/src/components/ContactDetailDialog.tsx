@@ -148,6 +148,8 @@ export function ContactDetailDialog({
   const [showFollowUpReportForm, setShowFollowUpReportForm] = useState(false);
   const [savingFollowUpReport, setSavingFollowUpReport] = useState(false);
   const followUpReportRequest = useRef<{ fingerprint: string; id: string } | null>(null);
+  const noteRequest = useRef<{ fingerprint: string; id: string } | null>(null);
+  const interactionRequest = useRef<{ fingerprint: string; id: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -306,14 +308,21 @@ export function ContactDetailDialog({
     event.preventDefault();
     const body = noteBody.trim();
     if (!canCreateNotes || !body || savingNote) return;
+    const fingerprint = JSON.stringify({ branchId, contactId: contact.id, body });
+    if (!noteRequest.current || noteRequest.current.fingerprint !== fingerprint) {
+      noteRequest.current = { fingerprint, id: crypto.randomUUID() };
+    }
     setSavingNote(true);
     setActionError("");
     setNotice("");
     try {
-      const result = await api.createContactNote(branchId, contact.id, { body });
-      setNotes((current) => [result.data, ...current]);
+      const result = await api.createContactNote(branchId, contact.id, { body }, noteRequest.current.id);
+      setNotes((current) => [result.data, ...current.filter((item) => item.id !== result.data.id)]);
+      noteRequest.current = null;
       setNoteBody("");
-      setNotice("Note saved.");
+      setNotice(result.idempotent_replay
+        ? "This note was already saved. No duplicate was created."
+        : "Note saved.");
     } catch (error) {
       if (error instanceof CmiApiError && error.status === 401) onSessionExpired();
       setActionError(actionErrorMessage(error));
@@ -460,14 +469,21 @@ export function ContactDetailDialog({
       summary: String(form.get("summary") ?? "").trim() || null,
       next_action_at: nextActionDate ? nextActionDate.toISOString() : null,
     };
+    const fingerprint = JSON.stringify({ branchId, contactId: contact.id, ...input });
+    if (!interactionRequest.current || interactionRequest.current.fingerprint !== fingerprint) {
+      interactionRequest.current = { fingerprint, id: crypto.randomUUID() };
+    }
     setSavingInteraction(true);
     setActionError("");
     setNotice("");
     try {
-      const result = await api.createContactInteraction(branchId, contact.id, input);
-      setInteractions((current) => [result.data, ...current]);
+      const result = await api.createContactInteraction(branchId, contact.id, input, interactionRequest.current.id);
+      setInteractions((current) => [result.data, ...current.filter((item) => item.id !== result.data.id)]);
+      interactionRequest.current = null;
       setShowInteractionForm(false);
-      setNotice("Interaction recorded.");
+      setNotice(result.idempotent_replay
+        ? "This interaction was already recorded. No duplicate was created."
+        : "Interaction recorded.");
       formElement.reset();
     } catch (error) {
       if (error instanceof CmiApiError && error.status === 401) onSessionExpired();
