@@ -1,0 +1,182 @@
+import type { ChatEnvironment } from "./chat.ts";
+
+interface Ticket {
+  aud: string;
+  conversation_id: string;
+  branch_id: string;
+  profile_id: string;
+  exp: number;
+  nonce: string;
+}
+interface SocketAttachment {
+  conversationId: string;
+  branchId: string;
+  profileId: string;
+}
+function base64UrlDecode(value: string): Uint8Array {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+function base64UrlEncode(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+async function verifyHmac(secret: string, value: string, signature: string): Promise<boolean> {
+  try {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    return await crypto.subtle.verify("HMAC", key, base64UrlDecode(signature), new TextEncoder().encode(value));
+  } catch { return false; }
+}
+export class ChatRoom {
+  private readonly sockets: WebSocket[] = [];
+  constructor(private readonly state: DurableObjectState, private readonly env: ChatEnvironment) {}
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === "/join" && request.method === "GET") return this.join(request);
+    if (url.pathname === "/internal/broadcast" && request.method === "POST") return this.broadcast(request);
+    return new Response("Not found", { status: 404 });
+  }
+
+  private async currentMember(ticket: Ticket): Promise<boolean> {
+    const now = new Date().toISOString();
+    const row = await this.env.DB.prepare(`
+      SELECT 1 AS ok
+      FROM chat_member cm
+      JOIN chat_conversation cc ON cc.id=cm.conversation_id AND cc.branch_id=cm.branch_id
+      JOIN staff_profile sp ON sp.id=cm.staff_profile_id
+      WHERE cm.conversation_id=? AND cm.branch_id=? AND cm.staff_profile_id=?
+        AND cm.left_at IS NULL AND cc.status='active' AND sp.account_status='active'
+        AND EXISTS (SELECT 1 FROM staff_role_assignment sra JOIN role r
+          ON r.id=sra.role_id AND r.is_active=1 JOIN branch b
+          ON b.id=sra.branch_id AND b.is_active=1
+          WHERE sra.staff_profile_id=sp.id AND sra.branch_id=cc.branch_id
+            AND sra.revoked_at IS NULL AND sra.starts_at<=?
+            AND (sra.ends_at IS NULL OR sra.ends_at>?))
+        AND (cc.team_id IS NULL OR EXISTS (SELECT 1 FROM staff_team_membership tm
+          JOIN team t ON t.id=tm.team_id AND t.branch_id=tm.branch_id AND t.is_active=1
+          WHERE tm.staff_profile_id=sp.id AND tm.team_id=cc.team_id
+            AND tm.branch_id=cc.branch_id AND tm.revoked_at IS NULL
+            AND tm.starts_at<=? AND (tm.ends_at IS NULL OR tm.ends_at>?)))
+      LIMIT 1
+    `).bind(ticket.conversation_id,ticket.branch_id,ticket.profile_id,now,now,now,now)
+      .first<{ok:number}>();
+    return !!row;
+  }
+
+  private async join(request: Request): Promise<Response> {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket" || !this.env.CHAT_TICKET_SECRET) {
+      return new Response("Upgrade required", { status: 426 });
+    }
+    const token = new URL(request.url).searchParams.get("ticket") ?? "";
+    const [encoded, signature, extra] = token.split(".");
+    if (!encoded || !signature || extra !== undefined ||
+        !await verifyHmac(this.env.CHAT_TICKET_SECRET, encoded, signature)) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+    let ticket: Ticket;
+    try { ticket = JSON.parse(new TextDecoder().decode(base64UrlDecode(encoded))) as Ticket; }
+    catch { return new Response("Unauthorized", { status: 401 }); }
+    const now = Math.floor(Date.now() / 1000);
+    if (ticket.aud !== "pcg-chat-room" || !ticket.nonce ||
+        !ticket.conversation_id || !ticket.branch_id || !ticket.profile_id ||
+        !Number.isInteger(ticket.exp) || ticket.exp < now || ticket.exp > now + 65 ||
+        !await this.currentMember(ticket)) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+    const consumed = await this.state.storage.transaction(async (txn) => {
+      const key = "ticket:" + ticket.nonce;
+      if (await txn.get<boolean>(key)) return false;
+      await txn.put(key, true, { expirationTtl: 120 });
+      return true;
+    });
+    if (!consumed) return new Response("Unauthorized", { status: 401 });
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+    this.state.acceptWebSocket(server);
+    server.serializeAttachment({
+      conversationId: ticket.conversation_id,
+      branchId: ticket.branch_id,
+      profileId: ticket.profile_id,
+    } satisfies SocketAttachment);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  private async broadcast(request: Request): Promise<Response> {
+    if (!this.env.CHAT_TICKET_SECRET) return new Response("Unavailable", { status: 503 });
+    const body = await request.text();
+    if (body.length > 12000 || !await verifyHmac(
+      this.env.CHAT_TICKET_SECRET, body, request.headers.get("x-chat-internal-signature") ?? "",
+    )) return new Response("Unauthorized", { status: 401 });
+    let event: { type?: string; conversation_id?: string; message?: Record<string, unknown> };
+    try { event = JSON.parse(body) as typeof event; } catch { return new Response("Bad request", { status: 400 }); }
+    if (event.type !== "message" || !event.conversation_id || !event.message ||
+        event.message.conversation_id !== event.conversation_id) return new Response("Bad request", { status: 400 });
+    const now = new Date().toISOString();
+    const active = await this.env.DB.prepare(`
+      SELECT cm.staff_profile_id, cm.branch_id
+      FROM chat_member cm JOIN staff_profile sp ON sp.id=cm.staff_profile_id
+      JOIN chat_conversation cc ON cc.id=cm.conversation_id AND cc.branch_id=cm.branch_id
+      WHERE cm.conversation_id=? AND cm.left_at IS NULL AND cc.status='active'
+        AND sp.account_status='active'
+        AND EXISTS (SELECT 1 FROM staff_role_assignment sra JOIN role r
+          ON r.id=sra.role_id AND r.is_active=1 JOIN branch b
+          ON b.id=sra.branch_id AND b.is_active=1
+          WHERE sra.staff_profile_id=sp.id AND sra.branch_id=cm.branch_id
+            AND sra.revoked_at IS NULL AND sra.starts_at<=?
+            AND (sra.ends_at IS NULL OR sra.ends_at>?))
+    `).bind(event.conversation_id, now, now).all<{staff_profile_id:string;branch_id:string}>();
+    const allowed = new Set((active.results ?? []).map((row) => row.staff_profile_id + ":" + row.branch_id));
+    const payload = JSON.stringify({ type: "message", data: event.message });
+    for (const socket of this.state.getWebSockets()) {
+      const attachment = socket.deserializeAttachment() as SocketAttachment | null;
+      if (!attachment || !allowed.has(attachment.profileId + ":" + attachment.branchId) ||
+          attachment.conversationId !== event.conversation_id) {
+        try { socket.close(1008, "Membership revoked"); } catch { /* already closed */ }
+        continue;
+      }
+      try { socket.send(payload); } catch { try { socket.close(1011, "Delivery failed"); } catch { /* closed */ } }
+    }
+    return new Response(JSON.stringify({ ok: true }), { headers: { "content-type": "application/json" } });
+  }
+
+  async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const attachment = socket.deserializeAttachment() as SocketAttachment | null;
+    if (!attachment || typeof message !== "string" || message.length > 512) {
+      socket.close(1008, "Invalid event"); return;
+    }
+    let event: { type?: string; active?: boolean };
+    try { event = JSON.parse(message) as typeof event; } catch { socket.close(1008, "Invalid event"); return; }
+    if (event.type !== "typing" || typeof event.active !== "boolean") {
+      socket.close(1008, "Unsupported event"); return;
+    }
+    const now = new Date().toISOString();
+    const member = await this.env.DB.prepare(`
+      SELECT 1 AS ok FROM chat_member cm JOIN staff_profile sp ON sp.id=cm.staff_profile_id
+      JOIN chat_conversation cc ON cc.id=cm.conversation_id AND cc.branch_id=cm.branch_id
+      WHERE cm.conversation_id=? AND cm.branch_id=? AND cm.staff_profile_id=?
+        AND cm.left_at IS NULL AND sp.account_status='active' AND cc.status='active'
+    `).bind(attachment.conversationId,attachment.branchId,attachment.profileId).first<{ok:number}>();
+    if (!member) { socket.close(1008, "Membership revoked"); return; }
+    const payload = JSON.stringify({ type: "typing", profile_id: attachment.profileId, active: event.active, at: now });
+    for (const peer of this.state.getWebSockets()) {
+      if (peer === socket) continue;
+      const peerAttachment = peer.deserializeAttachment() as SocketAttachment | null;
+      if (peerAttachment?.conversationId === attachment.conversationId &&
+          peerAttachment.branchId === attachment.branchId) {
+        try { peer.send(payload); } catch { try { peer.close(1011, "Delivery failed"); } catch { /* closed */ } }
+      }
+    }
+  }
+
+  webSocketClose(socket: WebSocket): void {
+    try { socket.close(1000, "Closed"); } catch { /* already closed */ }
+  }
+  webSocketError(socket: WebSocket): void {
+    try { socket.close(1011, "Socket error"); } catch { /* already closed */ }
+  }
+}
