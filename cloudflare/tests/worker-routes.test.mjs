@@ -334,6 +334,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
           ["team.read", "branch"],
           ["staff.directory.read", "branch"], ["contacts.read", "branch"],
           ["contacts.interaction.create", "branch"],
+          ["contact.note.read.scoped", "branch"],
         ]
       : roleCode === "team_leader"
         ? [["team.read", "team"], ["contacts.read", "team"]]
