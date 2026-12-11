@@ -35,7 +35,16 @@ function makeEnv(options = {}) {
         async first() {
           statements.push({ kind: "first", sql: this.sql, values: this.values });
           if (this.sql.includes("FROM app_meta")) return { schema_version: 44, environment: "non-production" };
-          if (this.sql.includes("SELECT COUNT(*) AS count")) return { count: options.rateLimited ? 5 : 0 };
+          if (this.sql.includes("SELECT COUNT(*) AS count") && this.sql.includes("ip_fingerprint")) {
+            return { count: options.rateLimited ? 5 : 0 };
+          }
+          if (this.sql.includes("SELECT COUNT(*) AS count") && this.sql.includes("target_profile_id")) {
+            return { count: options.accountRateLimited ? 3 : 0 };
+          }
+          if (this.sql.includes("status IN ('pending','processing')") &&
+              this.sql.includes("FROM staff_password_reset_request")) {
+            return options.pendingRequest ? { id: "existing-pending-reset" } : null;
+          }
           if (this.sql.includes("SELECT sp.id AS profile_id, sra.branch_id")) {
             return options.knownEmail === false ? null : { profile_id: STAFF_ID, branch_id: BRANCH_ID };
           }
@@ -120,6 +129,29 @@ test("public reset request is non-enumerating and persists a branch-scoped reque
   assert.match(notificationWrites[0].sql, /INSERT INTO staff_notification/);
   assert.equal(notificationWrites[0].values[2], ADMIN_AUTH_ID);
   assert.equal(unknown.batches.length, 0);
+});
+
+test("password recovery keeps generic responses while suppressing per-account floods and duplicate pending requests", async () => {
+  const unknown = makeEnv({ knownEmail: false });
+  const known = makeEnv({ accountRateLimited: true });
+  const alreadyPending = makeEnv({ pendingRequest: true });
+
+  const [unknownResponse, limitedResponse, pendingResponse] = await Promise.all([
+    worker.fetch(post("/api/v1/auth/password-reset-requests", { email: "unknown@example.test" })),
+    worker.fetch(post("/api/v1/auth/password-reset-requests", { email: "staff@example.test" }), known.env),
+    worker.fetch(post("/api/v1/auth/password-reset-requests", { email: "staff@example.test" }), alreadyPending.env),
+  ]);
+  const [unknownBody, limitedBody, pendingBody] = await Promise.all([
+    unknownResponse.json(), limitedResponse.json(), pendingResponse.json(),
+  ]);
+
+  assert.equal(unknownResponse.status, 200);
+  assert.equal(limitedResponse.status, 200);
+  assert.equal(pendingResponse.status, 200);
+  assert.equal(limitedBody.message, unknownBody.message);
+  assert.equal(pendingBody.message, unknownBody.message);
+  assert.equal(known.batches.length, 0);
+  assert.equal(alreadyPending.batches.length, 0);
 });
 
 test("reset request remains accepted and audited when optional Admin/Pastor notification fails", async () => {
