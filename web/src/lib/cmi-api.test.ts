@@ -462,7 +462,14 @@ describe("Cloudflare Worker API client", () => {
 
 
   it("sends stable idempotency keys for contact notes and interactions", async () => {
-    const fetcher = vi.fn(async () => response({ id: "activity-1", idempotent_replay: true }));
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({
+      data: { id: "activity-1" },
+      request_id: "cloudflare-test",
+      idempotent_replay: true,
+    }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }));
     const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
 
     const note = await api.createContactNote(
