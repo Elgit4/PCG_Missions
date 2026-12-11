@@ -427,10 +427,33 @@ async function sendMessage(request: Request, env: ChatEnvironment, conversationI
       env.DB.prepare(`INSERT OR IGNORE INTO chat_message
         (id, conversation_id, branch_id, sender_profile_id, client_request_id, message_type, body, reply_to_message_id, created_at)
         SELECT ?, ?, ?, ?, ?, 'text', ?, ?, ?
-        WHERE EXISTS (SELECT 1 FROM chat_member cm WHERE cm.conversation_id = ?
-          AND cm.branch_id = ? AND cm.staff_profile_id = ? AND cm.left_at IS NULL)`)
+        WHERE EXISTS (
+          SELECT 1 FROM chat_member cm
+          JOIN chat_conversation cc ON cc.id = cm.conversation_id AND cc.branch_id = cm.branch_id
+          JOIN staff_profile sp ON sp.id = cm.staff_profile_id AND sp.account_status = 'active'
+          WHERE cm.conversation_id = ? AND cm.branch_id = ? AND cm.staff_profile_id = ?
+            AND cm.left_at IS NULL AND cc.status = 'active'
+            AND EXISTS (
+              SELECT 1 FROM staff_role_assignment sra
+              JOIN role r ON r.id = sra.role_id AND r.is_active = 1
+              JOIN role_capability rc ON rc.role_id = r.id
+              JOIN capability cap ON cap.id = rc.capability_id AND cap.code = 'chat.use' AND cap.is_active = 1
+              JOIN branch b ON b.id = sra.branch_id AND b.is_active = 1
+              WHERE sra.staff_profile_id = sp.id AND sra.branch_id = cc.branch_id
+                AND sra.revoked_at IS NULL AND sra.starts_at <= ?
+                AND (sra.ends_at IS NULL OR sra.ends_at > ?)
+            )
+            AND (cc.team_id IS NULL OR EXISTS (
+              SELECT 1 FROM staff_team_membership tm
+              JOIN team t ON t.id = tm.team_id AND t.branch_id = tm.branch_id AND t.is_active = 1
+              WHERE tm.staff_profile_id = sp.id AND tm.team_id = cc.team_id
+                AND tm.branch_id = cc.branch_id AND tm.revoked_at IS NULL
+                AND tm.starts_at <= ? AND (tm.ends_at IS NULL OR tm.ends_at > ?)
+            ))
+        )`)
         .bind(messageId, conversationId, auth.access.branchId, auth.access.profileId, idempotencyKey,
-          body.body.trim(), body.reply_to_message_id ?? null, now, conversationId, auth.access.branchId, auth.access.profileId),
+          body.body.trim(), body.reply_to_message_id ?? null, now, conversationId, auth.access.branchId, auth.access.profileId,
+          now, now, now, now),
       env.DB.prepare(`UPDATE chat_conversation SET
         last_message_at = (SELECT MAX(created_at) FROM chat_message WHERE conversation_id = ? AND branch_id = ?),
         updated_at = ?
