@@ -3981,6 +3981,10 @@ async function createContactInteraction(
     type: "contact", recordId: contactId, teamId: resource.teamId,
   });
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() ?? "";
+  if (!/^[A-Za-z0-9:_-]{8,128}$/.test(idempotencyKey)) {
+    return json(400, { ok: false, error: { code: "IDEMPOTENCY_KEY_REQUIRED" } }, requestId, origin);
+  }
   const body = await readJsonBody(request);
   if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
   const payload = body.value as {
@@ -4008,40 +4012,85 @@ async function createContactInteraction(
   ) {
     return json(400, { ok: false, error: { code: "INVALID_INTERACTION_DETAILS" } }, requestId, origin);
   }
-  const interactionId = crypto.randomUUID();
   const now = new Date().toISOString();
-  const predicate = contactScopePredicate(access.decision.scopeMode as ContactScopeMode, "c", access.staff.userId, access.activeBranch.branchId, now, true);
-  const result = await env.DB.prepare(`
-    INSERT INTO contact_interaction
+  const digestPayload = {
+    branch_id: access.activeBranch.branchId,
+    contact_id: contactId,
+    actor_user_id: access.staff.userId,
+    interaction_type: type,
+    occurred_at: occurredAt,
+    outcome_code: outcome,
+    summary,
+    next_action_at: nextActionAt,
+  };
+  const digestHex = await sha256Hex(JSON.stringify(digestPayload));
+  const digestBytes = new Uint8Array(digestHex.match(/.{2}/g)!.map((pair) => parseInt(pair, 16)));
+  const respondWithInteraction = async (id: string, status: 200 | 201, replay: boolean): Promise<Response> => {
+    const created = await env.DB.prepare(`
+      SELECT i.id, i.interaction_type, i.occurred_at, i.outcome_code,
+             i.summary, i.next_action_at, i.created_at, actor.full_name AS actor_name
+      FROM contact_interaction i
+      JOIN staff_profile actor ON actor.auth_user_id = i.actor_user_id
+      WHERE i.id = ? AND i.contact_id = ? AND i.branch_id = ? AND i.actor_user_id = ?
+      LIMIT 1
+    `).bind(id, contactId, access.activeBranch.branchId, access.staff.userId).first<{
+      id: string; interaction_type: "call" | "visit" | "message" | "meeting" | "other";
+      occurred_at: string; outcome_code: string | null; summary: string | null;
+      next_action_at: string | null; created_at: string; actor_name: string;
+    }>();
+    if (!created) return json(500, { ok: false, error: { code: "CONTACT_INTERACTION_READBACK_FAILED" } }, requestId, origin);
+    return json(status, { ok: true, data: created, idempotent_replay: replay }, requestId, origin);
+  };
+  const existing = await env.DB.prepare(
+    "SELECT id, hex(request_digest) AS digest_hex FROM contact_interaction " +
+    "WHERE branch_id = ? AND actor_user_id = ? AND client_request_id = ? LIMIT 1",
+  ).bind(access.activeBranch.branchId, access.staff.userId, idempotencyKey)
+    .first<{ id: string; digest_hex: string }>();
+  if (existing) {
+    if (existing.digest_hex.toLowerCase() !== digestHex) {
+      return json(409, { ok: false, error: { code: "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD" } }, requestId, origin);
+    }
+    return respondWithInteraction(existing.id, 200, true);
+  }
+  const predicate = contactScopePredicate(
+    access.decision.scopeMode as ContactScopeMode, "c", access.staff.userId, access.activeBranch.branchId, now, true,
+  );
+  const inserted = await env.DB.prepare(`
+    INSERT OR IGNORE INTO contact_interaction
       (id, contact_id, branch_id, actor_user_id, interaction_type, occurred_at,
-       outcome_code, summary, next_action_at, created_at)
-    SELECT ?, c.id, c.branch_id, ?, ?, ?, ?, ?, ?, ?
+       outcome_code, summary, next_action_at, created_at, client_request_id, request_digest)
+    SELECT ?, c.id, c.branch_id, ?, ?, ?, ?, ?, ?, ?, ?, ?
     FROM contact c
     WHERE c.id = ? AND c.branch_id = ? AND c.contact_status <> 'merged'
       AND (${predicate.sql})
   `).bind(
-    interactionId, access.staff.userId, type, occurredAt, outcome, summary,
-    nextActionAt, now, contactId, access.activeBranch.branchId, ...predicate.values,
+    crypto.randomUUID(), access.staff.userId, type, occurredAt, outcome, summary,
+    nextActionAt, now, idempotencyKey, digestBytes,
+    contactId, access.activeBranch.branchId, ...predicate.values,
   ).run();
-  if (!result.success || (result.meta?.changes ?? 0) !== 1) {
-    return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND_OR_NOT_ACCESSIBLE" } }, requestId, origin);
+  if (!inserted.success) {
+    return json(503, { ok: false, error: { code: "CONTACT_INTERACTION_SAVE_FAILED" } }, requestId, origin);
   }
-  const created = await env.DB.prepare(`
-    SELECT i.id, i.interaction_type, i.occurred_at, i.outcome_code,
-           i.summary, i.next_action_at, i.created_at, actor.full_name AS actor_name
-    FROM contact_interaction i
-    JOIN staff_profile actor ON actor.auth_user_id = i.actor_user_id
-    WHERE i.id = ? AND i.contact_id = ? AND i.branch_id = ?
-    LIMIT 1
-  `).bind(interactionId, contactId, access.activeBranch.branchId).first<{
-    id: string; interaction_type: "call" | "visit" | "message" | "meeting" | "other";
-    occurred_at: string; outcome_code: string | null; summary: string | null;
-    next_action_at: string | null; created_at: string; actor_name: string;
-  }>();
-  if (!created) return json(500, { ok: false, error: { code: "CONTACT_INTERACTION_READBACK_FAILED" } }, requestId, origin);
-  return json(201, { ok: true, data: created }, requestId, origin);
+  if ((inserted.meta?.changes ?? 0) === 1) {
+    const created = await env.DB.prepare(
+      "SELECT id FROM contact_interaction WHERE branch_id = ? AND actor_user_id = ? AND client_request_id = ? LIMIT 1",
+    ).bind(access.activeBranch.branchId, access.staff.userId, idempotencyKey).first<{ id: string }>();
+    if (!created) return json(500, { ok: false, error: { code: "CONTACT_INTERACTION_READBACK_FAILED" } }, requestId, origin);
+    return respondWithInteraction(created.id, 201, false);
+  }
+  const raced = await env.DB.prepare(
+    "SELECT id, hex(request_digest) AS digest_hex FROM contact_interaction " +
+    "WHERE branch_id = ? AND actor_user_id = ? AND client_request_id = ? LIMIT 1",
+  ).bind(access.activeBranch.branchId, access.staff.userId, idempotencyKey)
+    .first<{ id: string; digest_hex: string }>();
+  if (raced) {
+    if (raced.digest_hex.toLowerCase() !== digestHex) {
+      return json(409, { ok: false, error: { code: "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD" } }, requestId, origin);
+    }
+    return respondWithInteraction(raced.id, 200, true);
+  }
+  return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND_OR_NOT_ACCESSIBLE" } }, requestId, origin);
 }
-
 
 
 async function listContactNotes(
