@@ -124,7 +124,8 @@ jobs:
                   AND EXISTS (SELECT 1 FROM staff_access_audit aa WHERE aa.target_profile_id=s.id
                     AND aa.action='account_deactivated'
                     AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset')) AS owner_directed_stale_assignments,
-              (SELECT COUNT(*) FROM event WHERE flyer_key IS NOT NULL AND trim(flyer_key)<>'') AS production_event_flyer_references,
+              (SELECT COUNT(*) FROM event WHERE flyer_key IS NOT NULL AND trim(flyer_key)<>''
+                AND (lower(flyer_key) LIKE '%supabase%' OR lower(flyer_key) LIKE '%storage/v1/object%')) AS production_event_flyer_references,
               (SELECT COUNT(DISTINCT aa.target_profile_id) FROM staff_access_audit aa
                 WHERE aa.action='account_deactivated'
                   AND json_extract(aa.metadata,'$.operation')='owner_directed_account_reset') AS owner_directed_targets,
