@@ -1,0 +1,93 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { ChatRoom } from "../src/chat-room.ts";
+
+const secret = "pcg-chat-test-secret-with-at-least-32-characters";
+const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+const signTicket = (payload) => {
+  const encoded = encode(payload);
+  const signature = createHmac("sha256", secret).update("ticket:v1:" + encoded).digest("base64url");
+  return encoded + "." + signature;
+};
+const makeRoom = ({ first = async () => null } = {}) => {
+  let dbCalls = 0;
+  const state = {
+    storage: {
+      transaction: async (callback) => callback({
+        get: async () => undefined,
+        put: async () => undefined,
+      }),
+      getAlarm: async () => null,
+      setAlarm: async () => undefined,
+      list: async () => new Map(),
+      delete: async () => undefined,
+    },
+    getWebSockets: () => [],
+    acceptWebSocket: () => undefined,
+  };
+  const env = {
+    CHAT_TICKET_SECRET: secret,
+    DB: {
+      prepare: () => {
+        dbCalls += 1;
+        return {
+          bind() { return this; },
+          first,
+          all: async () => ({ results: [] }),
+          run: async () => ({ success: true, meta: { changes: 0 } }),
+        };
+      },
+      batch: async () => [],
+    },
+  };
+  return { room: new ChatRoom(state, env), getDbCalls: () => dbCalls };
+};
+const joinRequest = (ticket) => new Request(
+  "https://chat-room.internal/join" + (ticket ? "?ticket=" + encodeURIComponent(ticket) : ""),
+  { headers: { Upgrade: "websocket" } },
+);
+
+test("rejects a missing or unsigned chat socket ticket before querying D1", async () => {
+  const { room, getDbCalls } = makeRoom();
+  const missing = await room.fetch(joinRequest(""));
+  const unsigned = await room.fetch(joinRequest(encode({ aud: "pcg-chat-room" }) + ".invalid"));
+  assert.equal(missing.status, 401);
+  assert.equal(unsigned.status, 401);
+  assert.equal(getDbCalls(), 0);
+});
+
+test("rejects an expired signed socket ticket before querying membership", async () => {
+  const { room, getDbCalls } = makeRoom();
+  const ticket = signTicket({
+    aud: "pcg-chat-room", conversation_id: "conversation-123",
+    branch_id: "branch-123", profile_id: "profile-123",
+    exp: Math.floor(Date.now() / 1000) - 1, nonce: "nonce-expired",
+  });
+  const response = await room.fetch(joinRequest(ticket));
+  assert.equal(response.status, 401);
+  assert.equal(getDbCalls(), 0);
+});
+
+test("rejects a valid signed ticket when current D1 membership is absent", async () => {
+  const { room, getDbCalls } = makeRoom({ first: async () => null });
+  const ticket = signTicket({
+    aud: "pcg-chat-room", conversation_id: "conversation-123",
+    branch_id: "branch-123", profile_id: "profile-123",
+    exp: Math.floor(Date.now() / 1000) + 60, nonce: "nonce-no-member",
+  });
+  const response = await room.fetch(joinRequest(ticket));
+  assert.equal(response.status, 401);
+  assert.equal(getDbCalls(), 1);
+});
+
+test("rejects an unsigned internal broadcast before reading conversation membership", async () => {
+  const { room, getDbCalls } = makeRoom();
+  const response = await room.fetch(new Request("https://chat-room.internal/internal/broadcast", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-chat-internal-signature": "invalid" },
+    body: JSON.stringify({ type: "message", conversation_id: "conversation-123", message: { id: "message-123" } }),
+  }));
+  assert.equal(response.status, 401);
+  assert.equal(getDbCalls(), 0);
+});
