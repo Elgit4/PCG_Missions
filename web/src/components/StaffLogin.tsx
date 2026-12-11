@@ -146,12 +146,10 @@ export function StaffLogin({
     onChange: (next: string) => void,
     autoComplete: "current-password" | "new-password",
     withToggle: boolean,
-    labelAction?: ReactNode,
   ) => (
     <div className="pcg-auth-field">
       <div className="pcg-auth-label-row">
         <label htmlFor={id}>{label}</label>
-        {labelAction}
       </div>
       <div className="pcg-auth-control">
         <input
@@ -235,7 +233,13 @@ export function StaffLogin({
 
             {view === "sign-in" && passwordInput(
               "password", "Password", password, setPassword, "current-password", true,
-              <button type="button" className="pcg-auth-link" onClick={() => goTo("forgot-password")}>Forgot password?</button>,
+            )}
+            {view === "sign-in" && (
+              <div className="pcg-auth-forgot-row">
+                <button type="button" className="pcg-auth-link" onClick={() => goTo("forgot-password")}>
+                  Forgot password?
+                </button>
+              </div>
             )}
 
             {isPasswordSetup && (
