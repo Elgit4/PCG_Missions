@@ -1693,6 +1693,46 @@ test("Follow-up Volunteer can read and update assigned work but cannot manually 
   assert.equal(fixture.calls.some((call) => call.kind === "batch" || call.kind === "run"), false);
 });
 
+test("Field Workers and Follow-up Volunteers cannot rewrite assigned task priority, deadline or instructions", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+
+  for (const roleCode of ["field_worker", "follow_up_volunteer"]) {
+    for (const update of [
+      { priority: 5 },
+      { due_at: "2026-12-12T10:00:00.000Z" },
+      { task_note: "Replace supervisor instructions." },
+    ]) {
+      const fixture = authorizedDirectoryEnv(roleCode, [
+        ["followup.read", "assigned"],
+        ["followup.update", "assigned"],
+      ]);
+      const response = await worker.fetch(new Request(
+        "https://worker.example/api/v1/followup/tasks/90000000-0000-4000-8000-000000000001",
+        {
+          method: "PATCH",
+          headers: {
+            Cookie: "better-auth.session_token=verified-test-token",
+            "X-Branch-Id": BRANCH_ID,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(update),
+        },
+      ), fixture.env);
+      const payload = await response.json();
+
+      assert.equal(response.status, 403, roleCode + " must not manage task scheduling/details");
+      assert.equal(payload.error.code, "FOLLOWUP_TASK_DETAILS_MANAGEMENT_REQUIRED");
+      assert.equal(fixture.batches.length, 0);
+      assert.equal(fixture.writes, 0);
+      assert.equal(fixture.calls.some((call) => call.kind === "run" || call.kind === "batch"), false);
+    }
+  }
+});
+
 test("Admin/Pastor cannot create a follow-up task assigned to active staff without follow-up read and update access", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
