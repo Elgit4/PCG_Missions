@@ -1689,6 +1689,73 @@ test("Field Worker cannot reassign a contact with an assigned-scope grant", asyn
   ), false);
 });
 
+test("execution-only roles cannot assign contacts or reassign tasks even with over-broad branch grants", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+
+  for (const roleCode of ["field_worker", "follow_up_volunteer", "prayer_intercessor"]) {
+    const fixture = authorizedDirectoryEnv(roleCode, [
+      ["contacts.read", "branch"],
+      ["contacts.assign", "branch"],
+      ["followup.read", "branch"],
+      ["followup.assign", "branch"],
+      ["followup.task.read.scoped", "branch"],
+      ["followup.task.update.scoped", "branch"],
+    ]);
+    const headers = {
+      Cookie: "better-auth.session_token=verified-test-token",
+      "X-Branch-Id": BRANCH_ID,
+      "Content-Type": "application/json",
+    };
+    const assignContactResponse = await worker.fetch(new Request(
+      "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/assign",
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          assignee_profile_id: COVERED_STAFF_ID,
+          reason: "Execution-only roles cannot manage contact responsibility.",
+        }),
+      },
+    ), fixture.env);
+    const deleteAssignmentResponse = await worker.fetch(new Request(
+      "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/assignments/assignment-1",
+      {
+        method: "DELETE",
+        headers,
+        body: JSON.stringify({ reason: "Execution-only roles cannot revoke contact responsibility." }),
+      },
+    ), fixture.env);
+    const reassignTaskResponse = await worker.fetch(new Request(
+      "https://worker.example/api/v1/followup/tasks/90000000-0000-4000-8000-000000000001/assign",
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          assignee_profile_id: COVERED_STAFF_ID,
+          reason: "Execution-only roles cannot transfer queue responsibility.",
+        }),
+      },
+    ), fixture.env);
+
+    assert.equal(assignContactResponse.status, 403, roleCode + " cannot assign a contact");
+    assert.equal((await assignContactResponse.json()).error.code, "CONTACT_ASSIGNMENT_MANAGEMENT_REQUIRED");
+    assert.equal(deleteAssignmentResponse.status, 403, roleCode + " cannot delete a contact assignment");
+    assert.equal((await deleteAssignmentResponse.json()).error.code, "CONTACT_ASSIGNMENT_MANAGEMENT_REQUIRED");
+    assert.equal(reassignTaskResponse.status, 403, roleCode + " cannot reassign a follow-up task");
+    assert.equal((await reassignTaskResponse.json()).error.code, "FOLLOWUP_ASSIGNMENT_MANAGEMENT_REQUIRED");
+    assert.equal(fixture.batches.length, 0);
+    assert.equal(fixture.writes, 0);
+    assert.equal(fixture.calls.some((call) =>
+      call.kind === "run" || call.kind === "batch" ||
+      call.sql?.includes("SELECT id, status, team_id, assignee_user_id")
+    ), false);
+  }
+});
+
 test("Field Worker can read and update assigned work but cannot manually create follow-up tasks", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
