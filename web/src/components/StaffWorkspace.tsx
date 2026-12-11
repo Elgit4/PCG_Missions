@@ -293,9 +293,9 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const taskCreateGrant = session.capabilities.find((grant) =>
     grant.code === "followup.task.create" && grant.branch_id === branchId
   );
-  const canCreateTasks = !!taskCreateGrant;
-  const canSelfAssignTask = !!taskCreateGrant &&
-    (taskCreateGrant.scope_mode === "assigned" || taskCreateGrant.scope_mode === "branch");
+  const canCreateTasks = !!taskCreateGrant &&
+    (taskCreateGrant.scope_mode === "branch" || taskCreateGrant.scope_mode === "team");
+  const canSelfAssignTask = !!taskCreateGrant && taskCreateGrant.scope_mode === "branch";
   const canUpdateTasks = hasCapability(session, "followup.task.update.scoped", branchId);
   const canManagePasswordResets = hasCapability(session, "staff.password_reset.manage", branchId);
   const canTestSmsSandbox = hasCapability(session, "sms.sandbox.test", branchId);
@@ -1865,7 +1865,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         canCreateNotes={canCreateContactNotes}
         canRecordInteraction={canRecordContactInteraction}
         canManageSmsConsent={canManageSmsConsent}
-        canCreateFollowUp={canCreateTasks && canSelfAssignTask}
+        canCreateFollowUp={canCreateTaskFromWorkspace}
         canAssignContact={canAssignContacts}
         staffMembers={staffMembers}
         teams={teams}
