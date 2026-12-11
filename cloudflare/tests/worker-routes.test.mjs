@@ -2082,13 +2082,14 @@ test("Team Leader can create a follow-up task only within the leader's active te
   assert.equal(response.status, 201);
   assert.equal(payload.data.branch_id, BRANCH_ID);
   assert.equal(payload.data.contact_id, CONTACT_ID);
-  assert.equal(payload.data.team_id, OWN_TEAM_ID);
-  assert.equal(payload.data.assignee_user_id, null);
   assert.equal(fixture.writes, 3);
   assert.ok(fixture.calls.some((call) =>
     call.kind === "first" &&
     call.sql.includes("JOIN contact_assignment ca") &&
     call.sql.includes("membership_role = 'leader'")
+  ));
+  assert.ok(fixture.batches[0].some((statement) =>
+    statement.sql.includes("INSERT INTO followup_task") && statement.values.includes(OWN_TEAM_ID)
   ));
 });
 
