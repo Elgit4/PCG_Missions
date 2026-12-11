@@ -17,7 +17,7 @@ describe("follow-up task creation permissions", () => {
     );
     expect(workspace).not.toContain('taskCreateGrant.scope_mode === "assigned"');
     expect(workspace).toContain("{canCreateTaskFromWorkspace && <button");
-    expect(workspace).toContain("{showTaskForm && canCreateTasks && <form");
+    expect(workspace).toContain("{showTaskForm && canCreateTasks && canCreateTaskFromWorkspace && <form");
     expect(workspace).toContain("canCreateFollowUp={canCreateTaskFromWorkspace}");
   });
 
