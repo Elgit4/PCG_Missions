@@ -142,6 +142,7 @@ export class ChatRoom {
     `).bind(event.conversation_id, now, now, now, now).all<{staff_profile_id:string;branch_id:string}>();
     const allowed = new Set((active.results ?? []).map((row) => row.staff_profile_id + ":" + row.branch_id));
     const payload = JSON.stringify({ type: "message", data: event.message });
+    const delivered: Array<{ profileId: string; branchId: string }> = [];
     for (const socket of this.state.getWebSockets()) {
       const attachment = socket.deserializeAttachment() as SocketAttachment | null;
       if (!attachment || !allowed.has(attachment.profileId + ":" + attachment.branchId) ||
@@ -149,7 +150,20 @@ export class ChatRoom {
         try { socket.close(1008, "Membership revoked"); } catch { /* already closed */ }
         continue;
       }
-      try { socket.send(payload); } catch { try { socket.close(1011, "Delivery failed"); } catch { /* closed */ } }
+      try {
+        socket.send(payload);
+        delivered.push({ profileId: attachment.profileId, branchId: attachment.branchId });
+      } catch { try { socket.close(1011, "Delivery failed"); } catch { /* closed */ } }
+    }
+    if (delivered.length && typeof event.message.id === "string") {
+      const deliveredAt = new Date().toISOString();
+      await this.env.DB.batch(delivered.map((recipient) => this.env.DB.prepare(`
+        UPDATE chat_message_receipt SET delivered_at = COALESCE(delivered_at, ?)
+        WHERE message_id = ? AND conversation_id = ? AND branch_id = ?
+          AND chat_member_id = (SELECT id FROM chat_member WHERE conversation_id = ?
+            AND branch_id = ? AND staff_profile_id = ? AND left_at IS NULL LIMIT 1)
+      `).bind(deliveredAt, event.message?.id, event.conversation_id, recipient.branchId,
+        event.conversation_id, recipient.branchId, recipient.profileId)));
     }
     return new Response(JSON.stringify({ ok: true }), { headers: { "content-type": "application/json" } });
   }
