@@ -23,6 +23,21 @@ CREATE UNIQUE INDEX contact_interaction_branch_actor_request_unique
   ON contact_interaction(branch_id, actor_user_id, client_request_id)
   WHERE client_request_id IS NOT NULL;
 
+-- Staff who own follow-up work need the contact phone/email, but only inside
+-- their existing assignment scope. Private care fields remain Admin/Pastor-only.
+WITH scoped_contact_detail_grants(role_code, scope_mode) AS (
+  VALUES
+    ('coordinator', 'branch'),
+    ('field_worker', 'assigned'),
+    ('follow_up_volunteer', 'assigned'),
+    ('team_leader', 'team')
+)
+INSERT OR IGNORE INTO role_capability (role_id, capability_id, scope_mode, created_at)
+SELECT role.id, capability.id, grant.scope_mode, strftime('%Y-%m-%dT%H:%M:%fZ','now')
+FROM scoped_contact_detail_grants grant
+JOIN role ON role.code = grant.role_code
+JOIN capability ON capability.code = 'contacts.contact_details.read';
+
 CREATE TRIGGER contact_note_idempotency_guard_insert
 BEFORE INSERT ON contact_note
 WHEN (NEW.client_request_id IS NULL AND NEW.request_digest IS NOT NULL)
@@ -60,6 +75,12 @@ SELECT CASE WHEN
   AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'contact_interaction_branch_actor_request_unique')
   AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'trigger' AND name = 'contact_note_idempotency_guard_insert')
   AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'trigger' AND name = 'contact_interaction_idempotency_guard_insert')
+  AND EXISTS (SELECT 1 FROM role_capability rc JOIN role r ON r.id = rc.role_id JOIN capability c ON c.id = rc.capability_id
+    WHERE r.code = 'field_worker' AND c.code = 'contacts.contact_details.read' AND rc.scope_mode = 'assigned')
+  AND EXISTS (SELECT 1 FROM role_capability rc JOIN role r ON r.id = rc.role_id JOIN capability c ON c.id = rc.capability_id
+    WHERE r.code = 'follow_up_volunteer' AND c.code = 'contacts.contact_details.read' AND rc.scope_mode = 'assigned')
+  AND EXISTS (SELECT 1 FROM role_capability rc JOIN role r ON r.id = rc.role_id JOIN capability c ON c.id = rc.capability_id
+    WHERE r.code = 'team_leader' AND c.code = 'contacts.contact_details.read' AND rc.scope_mode = 'team')
 THEN 1 ELSE 0 END;
 
 DROP TABLE contact_activity_idempotency_v57_guard;
