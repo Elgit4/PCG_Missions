@@ -27,7 +27,7 @@ Multiple roles are additive only for the verified actor in the selected branch. 
 
 ## Follow-up queue management
 
-Manual task creation is a queue-management privilege, not a task-execution privilege. Admin/Pastor and Coordinators may create and allocate tasks within their active branch. Team Leaders may create and allocate tasks only within their active team, with an eligible recipient. Each action requires matching active followup.task.create and followup.assign grants at the same branch/team scope.
+Manual task creation is a queue-management privilege, not a task-execution privilege. Admin/Pastor and Coordinators may create and allocate tasks within their active branch. Team Leaders may create and allocate tasks only within their active team, with an eligible recipient. Each action requires matching active followup.task.create and followup.assign grants at the same branch/team scope. Creating, deleting/revoking or transferring a contact assignment, and reassigning an existing follow-up task, use the same supervisory role allowlist and matching branch/team scope. Assigned executors cannot change who owns the contact or move queue work to another staff member/team.
 
 Field Workers and Follow-up Volunteers cannot manually create arbitrary queue items, self-assign new tasks, or reassign work to another person or team. They may read and update the status of tasks currently assigned to them, and record permitted interactions. They cannot change supervisor-controlled priority, due date or task instructions.
 
