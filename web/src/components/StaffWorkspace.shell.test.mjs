@@ -113,6 +113,22 @@ it('invalidates in-flight pagination before a manual workspace refresh', () => {
   expect(refresh).toContain('setLoadingMore(false)');
 });
 
+it('shows only staff names until a directory entry is selected', () => {
+  const listStart = workspace.indexOf('{staffMembers.map((member) => {');
+  const listEnd = workspace.indexOf('{!staffMembers.length', listStart);
+  const directory = workspace.slice(listStart, listEnd);
+  expect(directory).toContain('className="cmi-staff-name-trigger"');
+  expect(directory).toContain('aria-expanded={isExpanded}');
+  expect(directory).toContain('{isExpanded && (');
+  expect(directory).toContain('{member.full_name}');
+  expect(directory).not.toContain('cmi-task-status');
+  expect(directory).not.toContain('cmi-staff-account-role-count');
+  expect(directory).toContain('Assign another role');
+  expect(directory).toContain('Delete staff account');
+  expect(sourceStyles).toContain('.cmi-staff-name-trigger');
+  expect(sourceStyles).toContain('.cmi-staff-detail-panel');
+});
+
 it('uses a one-time private credential handoff and never emails staff invitations', () => {
   const createHandler = workspace.slice(
     workspace.indexOf('const createStaffAccount ='),
