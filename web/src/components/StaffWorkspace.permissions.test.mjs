@@ -77,12 +77,12 @@ it("keeps assigned staff out of contact reassignment and task reassignment contr
   expect(workspace).toContain("canAssignFollowUp = canManageTaskQueue && hasCapability(session, \"followup.assign\", branchId)");
   expect(worker).toContain("function canManageOperationalAssignments(roles: readonly string[]): boolean");
   const contactAssignStart = worker.indexOf("async function assignContact(");
-  const contactAssignEnd = worker.indexOf("\\nasync function ", contactAssignStart + 1);
+  const contactAssignEnd = worker.indexOf("\nasync function ", contactAssignStart + 1);
   expect(worker.slice(contactAssignStart, contactAssignEnd)).toContain("canManageOperationalAssignments(access.activeBranch.roles)");
   const contactDeleteStart = worker.indexOf("async function deleteContactAssignment(");
-  const contactDeleteEnd = worker.indexOf("\\nasync function ", contactDeleteStart + 1);
+  const contactDeleteEnd = worker.indexOf("\nasync function ", contactDeleteStart + 1);
   expect(worker.slice(contactDeleteStart, contactDeleteEnd)).toContain("canManageOperationalAssignments(access.activeBranch.roles)");
   const taskReassignStart = worker.indexOf("async function reassignFollowupTask(");
-  const taskReassignEnd = worker.indexOf("\\nasync function ", taskReassignStart + 1);
+  const taskReassignEnd = worker.indexOf("\nasync function ", taskReassignStart + 1);
   expect(worker.slice(taskReassignStart, taskReassignEnd)).toContain("canManageOperationalAssignments(context.activeBranch.roles)");
 });
