@@ -82,6 +82,14 @@ function displayContactName(contact: ContactRecord): string {
     [contact.first_name, contact.last_name].filter(Boolean).join(" ");
 }
 
+function nativeSmsComposerHref(phone: string, message: string): string {
+  const isAppleMobile = typeof navigator !== "undefined" && (
+    /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+  return `sms:${phone}${isAppleMobile ? "&" : "?"}body=${encodeURIComponent(message)}`;
+}
+
 function interactionLabel(value: ContactInteraction["interaction_type"]): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
@@ -610,12 +618,12 @@ export function ContactDetailDialog({
                       <PhoneCall size={15} /> Call contact
                     </a>
                     {contact.sms_consent_status === "opted_in" ? (
-                      <a className="cmi-button cmi-button-secondary" href={`sms:${nativePhoneNumber}?body=${encodeURIComponent(smsMessage)}`}>
+                      <a className="cmi-button cmi-button-secondary" href={nativeSmsComposerHref(nativePhoneNumber, smsMessage)}>
                         <MessageCircle size={15} /> Open messages
                       </a>
                     ) : (
                       <span className="cmi-contact-sms-unavailable">
-{contact.sms_consent_status === "opted_out"
+                        {contact.sms_consent_status === "opted_out"
                           ? "SMS unavailable · visitor opted out"
                           : "SMS unavailable · consent is not recorded"}
                       </span>
