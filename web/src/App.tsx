@@ -86,7 +86,7 @@ import { formatApplicationError } from "./lib/error-messages";
 import { hasSingleWorkspaceBranch } from "./lib/workspace-context";
 
 function StaffApp() {
-  const signInInstallAction = <PwaInstallButton />;
+  const signInInstallAction = <PwaInstallButton compact />;
   const workspaceInstallAction = <PwaInstallButton autoPromptOnFirstUse compact />;
   const configurationError = "";
   const auth = useMemo(() => new PcgAuthClient(), []);
