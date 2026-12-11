@@ -174,7 +174,7 @@ export function ContactDetailDialog({
   const assignedToCurrentStaff = contact.current_assignment?.assigned_to_me === true ||
     contact.current_followup_assignment?.assigned_to_me === true;
   const nativePhoneNumber = identityVisible && typeof contact.phone_e164 === "string" &&
-    /^\\+[1-9][0-9]{7,14}$/.test(contact.phone_e164) ? contact.phone_e164 : null;
+    /^\+[1-9][0-9]{7,14}$/.test(contact.phone_e164) ? contact.phone_e164 : null;
   const canInitiateNativeContact = assignedToCurrentStaff && Boolean(nativePhoneNumber);
   const defaultSmsMessage = `Hello ${displayContactName(contact) || "there"}, this is the PCG Missions team. We are following up to see how you are doing and whether there is anything we can assist you with. Please let us know a convenient time to talk. Thank you.`;
   const smsMessage = smsDraft.trim() || defaultSmsMessage;
