@@ -4,7 +4,7 @@
 **Scope authority:** [Document 49 — Owner-Directed Product Scope](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md)  
 **Functional baseline:** [Functional Requirements & Workflows](01_FUNCTIONAL_REQUIREMENTS_AND_WORKFLOWS.md)
 
-This is the active architecture reference. Older CMI v2.1/Supabase/Vercel plans are historical and must not be used to reintroduce the seven retired product areas.
+This is the active architecture reference. Retired CMI v2.1 provider plans are not part of the supported application architecture.
 
 ## 1. Product surfaces
 
@@ -37,7 +37,7 @@ Keep public and staff route groups, data services and authorization boundaries s
 - **Private event media:** private EU Cloudflare Workers KV namespace accessed through the Worker binding and short-lived signed delivery URLs.
 - **PWA:** installable application shell. Operational data remains online-only; no staff/contact/prayer/attendance records are cached for offline use.
 
-Supabase Auth, Supabase Edge Functions, Supabase PostgreSQL and Vercel are not part of the active PCG Missions runtime. Older Supabase-era source and design documents are historical migration artifacts, not deployment instructions.
+Supabase Auth, Supabase Edge Functions, Supabase PostgreSQL and Vercel are not part of the active PCG Missions runtime. Superseded provider-specific implementation artifacts have been removed; Cloudflare is the only supported deployment platform.
 
 Production and preview are separate environments. The production database and Worker must only be changed through the guarded production release process. A PR or preview result is not production approval.
 

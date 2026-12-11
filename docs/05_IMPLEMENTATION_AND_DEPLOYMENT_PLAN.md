@@ -4,7 +4,7 @@
 **Scope authority:** [Document 49 — Owner-Directed Product Scope](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md)  
 **Runtime guide:** [Cloudflare Runtime](../cloudflare/README.md)
 
-This is the active implementation and release plan. Earlier Supabase/Vercel deployment plans are historical and must not be executed.
+This is the active implementation and release plan. Cloudflare is the only supported deployment platform; retired provider deployment plans are not maintained.
 
 ## 1. Delivery rules
 

@@ -47,7 +47,7 @@ The active application uses:
 - **Cloudflare D1 (EU)** as the primary application and identity database.
 - **Private Cloudflare Workers KV (EU)** for event-flyer media, delivered through the Worker-controlled signed path.
 
-Supabase Auth, Supabase Edge Functions, Supabase PostgreSQL and Vercel are not part of the active runtime. Older Supabase-era documents and source trees are historical migration artifacts; they are not deployment instructions.
+PCG Missions is operated exclusively on Cloudflare. Supabase and Vercel runtime code, deployment configuration, CI workflows and obsolete provider documentation are removed from this repository. Cloudflare Pages, Workers, D1 and private Workers KV are the only supported production platform.
 
 ## Release and environment status
 
@@ -88,4 +88,4 @@ Read in this order:
 7. [Staff Guide](docs/CMI_FOLLOW_UP_APP_GUIDE.md)
 8. [Documentation Index](docs/README.md)
 
-Historical specifications, API contracts and delivery plans remain available for traceability. They must be treated as historical wherever they conflict with the 29 November 2026 scope baseline or the active Cloudflare runtime.
+Only current PCG Missions product, workflow and Cloudflare operating documentation is maintained here. Retired Supabase/Vercel implementation guides and provider-specific artifacts are not retained as active project documentation.

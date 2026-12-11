@@ -4,7 +4,7 @@
 **Scope authority:** [Document 49 — Owner-Directed Product Scope](49_OWNER_DIRECTED_PRODUCT_SCOPE_SIMPLIFICATION_2026-11-29.md)  
 **Runtime reference:** [Cloudflare Runtime](../cloudflare/README.md)
 
-This document describes the current PCG Missions data domains and their dependency boundaries. Older logical/physical PostgreSQL proposals remain historical design artifacts. They are not executable migrations and must not be applied to the active Cloudflare D1 database.
+This document describes the current PCG Missions data domains and their dependency boundaries. Cloudflare D1 is the sole operational database. Retired PostgreSQL/Supabase proposals and migration sources are not part of this repository's active implementation.
 
 ## 1. Active data architecture
 
