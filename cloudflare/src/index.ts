@@ -1750,7 +1750,7 @@ function contactScopePredicate(
     };
   }
   if (mode === "assigned") return {
-    sql: `EXISTS (
+    sql: `(EXISTS (
       SELECT 1 FROM contact_assignment ca
       WHERE ca.contact_id = ${alias}.id
         AND ca.branch_id = ${alias}.branch_id
@@ -1762,8 +1762,19 @@ function contactScopePredicate(
             AND caa.reason = 'Auto-assigned to the capturing staff member'
         )
         AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
-    )`,
-    values: [staffUserId, now, now],
+    ) ${includeFollowupTaskAssignments ? `OR EXISTS (
+      SELECT 1 FROM followup_task ft
+      WHERE ft.contact_id = ${alias}.id AND ft.branch_id = ${alias}.branch_id
+        AND ft.assignee_user_id = ? AND ft.status IN ('open', 'in_progress')
+        AND NOT EXISTS (
+          SELECT 1 FROM contact_assignment active_assignment
+          WHERE active_assignment.contact_id = ft.contact_id
+            AND active_assignment.branch_id = ft.branch_id
+            AND active_assignment.starts_at <= ?
+            AND (active_assignment.ends_at IS NULL OR active_assignment.ends_at > ?)
+        )
+    )` : ""})`,
+    values: [staffUserId, now, now, ...(includeFollowupTaskAssignments ? [staffUserId, now, now] : [])],
   };
   return { sql: "0 = 1", values: [] };
 }
@@ -1886,7 +1897,7 @@ async function listContacts(
     ? followupScopePredicate(followupReadScope, "ft", context.staff.profileId, context.staff.userId, now)
     : null;
   const readPredicate = contactScopePredicate(readScope, "c", context.staff.userId, context.activeBranch.branchId, now, true);
-  const detailPredicate = contactScopePredicate(detailScope, "c", context.staff.userId, context.activeBranch.branchId, now);
+  const detailPredicate = contactScopePredicate(detailScope, "c", context.staff.userId, context.activeBranch.branchId, now, true);
   const privatePredicate = contactScopePredicate(privateScope, "c", context.staff.userId, context.activeBranch.branchId, now);
   const url = new URL(request.url);
   const search = (url.searchParams.get("search") ?? "").trim().slice(0, 100);
@@ -2456,7 +2467,7 @@ async function getContact(
   );
   const detailPredicate = contactScopePredicate(
     includeDetails ? details.decision.scopeMode as ContactScopeMode : null,
-    "c", access.staff.userId, access.activeBranch.branchId, now,
+    "c", access.staff.userId, access.activeBranch.branchId, now, true,
   );
   const row = await env.DB.prepare(`
     SELECT c.id, c.branch_id, c.first_name, c.last_name, c.preferred_name,
