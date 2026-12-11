@@ -15,6 +15,11 @@
     .brand{margin:0 0 28px;font-size:14px;font-weight:700;letter-spacing:.01em}
     h1{margin:0;font-size:23px;line-height:1.2;font-weight:650;letter-spacing:-.035em}
     .subtitle{margin:7px 0 25px;color:var(--muted);font-size:14px}
+    .visualizer{height:56px;margin:0 auto 12px;display:flex;align-items:center;justify-content:center;gap:3px;overflow:hidden;max-width:270px;color:var(--blue)}
+    .visualizer span{width:3px;height:5px;border-radius:99px;background:currentColor;opacity:.55;transform-origin:center;transition:height .2s ease,opacity .2s ease}
+    .visualizer.is-playing span{opacity:.95;animation:sound-wave var(--speed,680ms) ease-in-out infinite alternate;animation-delay:var(--delay,0ms)}
+    .visualizer.is-playing span:nth-child(3n){--speed:510ms}.visualizer.is-playing span:nth-child(3n + 1){--speed:760ms}.visualizer.is-playing span:nth-child(4n){--speed:590ms}
+    @keyframes sound-wave{0%{transform:scaleY(.22)}35%{transform:scaleY(.55)}70%{transform:scaleY(1)}100%{transform:scaleY(.35)}}
     .play{width:64px;height:64px;margin:0 auto 24px;display:grid;place-items:center;border:0;border-radius:50%;background:var(--blue);color:#fff;cursor:pointer;transition:background .15s,transform .15s}
     .play:hover{background:#1c478c;transform:scale(1.04)}
     .play:focus-visible,.seek:focus-visible,a:focus-visible{outline:3px solid #8bb8ff;outline-offset:4px}
@@ -30,7 +35,7 @@
     .back:hover{text-decoration:underline}
     .status{min-height:18px;margin:14px 0 0;color:#9b3b32;font-size:12px;line-height:1.4;text-align:center}
     @media(max-width:480px){body{padding:12px}.player{padding:23px 20px;border-radius:15px}}
-    @media(prefers-reduced-motion:reduce){.play{transition:none}}
+    @media(prefers-reduced-motion:reduce){.play{transition:none}.visualizer.is-playing span{animation:none;height:14px;opacity:.8}}
   </style>
 </head>
 <body>
@@ -38,6 +43,7 @@
     <p class="brand">PCG Missions</p>
     <h1 id="title">Welcome</h1>
     <p class="subtitle">Staff welcome message</p>
+    <div class="visualizer" id="visualizer" aria-hidden="true"></div>
     <audio id="audio" preload="metadata">
       <source src="/audio/staff-welcome.mp3" type="audio/mpeg">
     </audio>
@@ -62,6 +68,10 @@
       const elapsed = document.getElementById("elapsed");
       const duration = document.getElementById("duration");
       const status = document.getElementById("status");
+      const visualizer = document.getElementById("visualizer");
+      visualizer.innerHTML = Array.from({ length:  fortyEight = 40 }, (_, index) =>
+        '<span style="--delay:' + ((index % 13) * -47) + 'ms"></span>'
+      ).join("");
       const playMarkup = '<path d="M8 5.8c0-.8.9-1.3 1.6-.9l10 6.2a1 1 0 0 1 0 1.7l-10 6.2c-.7.4-1.6-.1-1.6-.9V5.8z"/>';
       const pauseMarkup = '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>';
       const format = (seconds) => {
@@ -77,6 +87,7 @@
         icon.innerHTML = playing ? pauseMarkup : playMarkup;
         toggle.setAttribute("aria-label", playing ? "Pause welcome message" : "Play welcome message");
         toggle.setAttribute("aria-pressed", String(playing));
+        visualizer.classList.toggle("is-playing", playing);
       };
       const update = () => {
         const length = Number.isFinite(audio.duration) ? audio.duration : 0;
