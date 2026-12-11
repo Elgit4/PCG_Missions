@@ -12,6 +12,7 @@ const globalFeedbackStyles = readFileSync(new URL('../global-success-feedback.cs
 const sidebarRedesignStyles = readFileSync(new URL('../sidebar-redesign.css', import.meta.url), 'utf8');
 const mobileUsabilityStyles = readFileSync(new URL('../mobile-usability-final.css', import.meta.url), 'utf8');
 const mobileWorkspaceStyles = readFileSync(new URL('../mobile-workspace-stability.css', import.meta.url), 'utf8');
+const mobileTopbarStyles = readFileSync(new URL('../mobile-topbar-polish.css', import.meta.url), 'utf8');
 const refinementStyles = readFileSync(new URL('../staff-workspace-refinement.css', import.meta.url), 'utf8');
 const appEntry = readFileSync(new URL('../main.tsx', import.meta.url), 'utf8');
 const smsLiveWorkspace = readFileSync(new URL('./SmsLiveWorkspace.tsx', import.meta.url), 'utf8');
@@ -584,5 +585,25 @@ describe('mobile scrollbar and app-wide success feedback', () => {
     expect(globalFeedbackStyles).toContain('@keyframes pcg-success-enter');
     expect(globalFeedbackStyles).toContain('@keyframes pcg-success-check');
     expect(globalFeedbackStyles).toContain('@media (prefers-reduced-motion: reduce)');
+  });
+});
+
+
+
+describe('compact mobile top bar', () => {
+  it('keeps the ministry brand and utility actions on a single aligned row', () => {
+    expect(mobileTopbarStyles).toContain('grid-template-areas:');
+    expect(mobileTopbarStyles).toContain('"brand actions"');
+    expect(mobileTopbarStyles).toContain('"title title"');
+    expect(mobileTopbarStyles).toContain('flex-wrap: nowrap !important');
+    expect(mobileTopbarStyles).toContain('background: transparent !important');
+    expect(mobileTopbarStyles).toContain('.cmi-topbar-action-group-activity > .cmi-icon-action');
+  });
+
+  it('retains the notification, PWA install and theme controls while removing redundant mobile refresh', () => {
+    expect(mobileTopbarStyles).toContain('.cmi-notification-trigger');
+    expect(mobileTopbarStyles).toContain('.pcg-pwa-install-trigger-compact');
+    expect(mobileTopbarStyles).toContain('.cmi-theme-toggle');
+    expect(workspace).toContain('aria-label="Refresh workspace"');
   });
 });
