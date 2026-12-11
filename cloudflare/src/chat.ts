@@ -353,7 +353,10 @@ async function sendMessage(request: Request, env: ChatEnvironment, conversationI
   if ("response" in auth) return auth.response;
   const member = await activeMember(env, conversationId, auth.access);
   if (!member) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
-  if (!await rateAllowed(env, auth.access, "message_send", 30, 60)) return fail(429, "CHAT_RATE_LIMITED", requestId);
+  if (!await rateAllowed(env, auth.access, "message_send", 30, 60) ||
+      !await rateAllowed(env, auth.access, "message_send:" + conversationId, 10, 60)) {
+    return fail(429, "CHAT_RATE_LIMITED", requestId);
+  }
   const body = await readBody(request, 8192);
   const idempotencyKey = request.headers.get("Idempotency-Key") ?? "";
   if (!body || Object.keys(body).some((key) => key !== "body" && key !== "reply_to_message_id") ||
