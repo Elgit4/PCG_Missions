@@ -283,7 +283,7 @@ jobs:
           const row=rows[0];
           if(!row||Number(row.schema_version)!==58||row.environment!=="production"||
              Number(row.migration_count)!==58||Number(row.first_migration_id)!==1||
-             Number(row.latest_migration_id)!==58||Number(row.migration_id_sum)!==1653) {
+             Number(row.latest_migration_id)!==58||Number(row.migration_id_sum)!==1711) {
             throw new Error("The migrated production-data clone did not reach the exact schema-58 migration ledger.");
           }
           console.log("Production-data clone migrated from the live production schema to schema 58 with a consistent 58-entry ledger.");
