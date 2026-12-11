@@ -985,9 +985,13 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       const result = await api.createContact(input);
       setContacts((current) => [result.data, ...current.filter((item) => item.id !== result.data.id)]);
       if (canReadContacts) {
-        setContactsTotal((count) => count + 1);
+        // A network retry can return the already-committed record. Keep the
+        // visible list idempotent and never inflate capture totals on a replay.
+        if (!result.idempotent_replay) {
+          setContactsTotal((count) => count + 1);
+          setRecentContactsTotal((count) => count + 1);
+        }
         setRecentContacts((current) => [result.data, ...current.filter((item) => item.id !== result.data.id)].slice(0, 5));
-        setRecentContactsTotal((count) => count + 1);
       }
       contactRequestRef.current = null;
       setShowContactForm(false); setPage("Contacts");
@@ -1726,7 +1730,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                 <div className="cmi-reset-empty">
                   <ShieldCheck size={22} />
                   <strong>No pending password-reset requests</strong>
-                  <p>New staff requests will appear here after the notification is sent to administrators.</p>
+                  <p>Requests are saved to this secure approval queue. Notifications are only an alert; this list remains the source of truth for pending reviews.</p>
                 </div>
               )}
             </div>
