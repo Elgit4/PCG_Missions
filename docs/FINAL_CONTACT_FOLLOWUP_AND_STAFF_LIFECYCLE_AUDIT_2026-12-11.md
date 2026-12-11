@@ -42,10 +42,10 @@ The audit identified and addressed the defects listed below. It added schema-57 
 
 - Manual task creation is a queue-management action, not an automatic consequence of having a contact or a follow-up assignment.
 - Admin/Pastor and Coordinators can create tasks within their active branch and assign them to eligible staff or teams. Team Leaders can create and assign tasks only within their active team.
-- Field Workers and Follow-up Volunteers can read and update tasks already assigned to them, start/complete their work, and submit contact follow-up reports. They cannot create manual tasks, change task ownership or distribute work.
+- Field Workers and Follow-up Volunteers can read and update the status of tasks already assigned to them and submit contact follow-up reports. They cannot create manual tasks, change task ownership, reprioritise the queue, move due dates or rewrite supervisor instructions.
 - Prayer Intercessors do not receive ordinary visitor follow-up task access.
 - A report submitted against a currently assigned contact may create a linked next-action task in the same transaction. This preserves the operational “report what happened and schedule the agreed next step” workflow without granting manual task-queue creation to execution roles.
-- The API enforces these rules independently of the browser: the create route requires matching non-assigned `followup.task.create` and `followup.assign` scopes. The browser hides task-creation entry points unless the active capability is branch/team scoped.
+- The API enforces these rules independently of the browser: the create route requires matching non-assigned `followup.task.create` and `followup.assign` scopes. The update route reserves task priority, deadline and instruction changes for branch/team supervisors. The browser hides task-creation entry points unless the active capability is branch/team scoped.
 
 ### 3. Contact assignment and deletion
 
@@ -63,17 +63,17 @@ The audit identified and addressed the defects listed below. It added schema-57 
 - The client retains a request key after an uncertain network/server response, upserts returned rows by ID and only clears the key after a confirmed write.
 - The UI does not treat a second submit as a new activity if the server returns a replay.
 
-### 4. Follow-up reports, tasks and handoffs
+### 5. Follow-up reports, tasks and handoffs
 
 - A follow-up report is tied to the current explicit contact assignment; the creator's historical capture action is not sufficient to grant follow-up responsibility.
 - A report's actor must have the appropriate contact and interaction permissions and the current contact scope. D1 independently rechecks assignment at the write boundary.
 - Outcomes that require further contact must include a next action and its due date. The report flow creates the scheduled task with the report in a single D1 batch; it does not leave an untracked next-action date.
-- New tasks require exactly one valid staff or team target, correct branch/scope, an eligible target, valid priority and a valid branch-timezone due date. The API requires an idempotency key.
-- Task changes create append-only task events. The UI exposes start, complete, cancel and reopen. Cancel is not a hard delete.
+- New tasks require exactly one valid staff or team target, correct branch/scope, an eligible target, valid priority and a valid branch-timezone due date. Only branch/team supervisors can create them; execution roles cannot self-create by relying on an assigned-scope grant. The API requires an idempotency key.
+- Assigned staff can change the task lifecycle status, while only branch/team supervisors can change priority, deadline or task instructions. Task changes create append-only task events. The UI exposes start, complete, cancel and reopen for the responsible assignee. Cancel is not a hard delete.
 - Reassignment requires a reason, checks the new target and writes the handoff in a transaction. The added prior-owner/status comparison prevents a stale or concurrent request from recording a second handoff.
 - Scheduled reminders use a separate idempotent notification path; reassignment, rescheduling, completed work and revoked assignees are part of its acceptance assertions. Notifications contain generic text and point to the protected record, not the private report narrative.
 
-### 5. Staff provisioning
+### 6. Staff provisioning
 
 - Staff account creation is limited to an Admin/Pastor with the required account-management and role-assignment capabilities in the active branch.
 - The Worker prevents direct assignment of the Admin/Pastor role through ordinary staff creation; that role uses the independent approval path.
@@ -82,7 +82,7 @@ The audit identified and addressed the defects listed below. It added schema-57 
 - Duplicate email checks run before provisioning and the unique identity constraint remains the final race guard. The UI warns operators not to submit a second account after an ambiguous network response and to refresh Staff before retrying.
 - If the create succeeded but the credential response was lost, the safe recovery route is the approved password-reset process; the original one-time password cannot be recovered.
 
-### 6. Password reset and password change
+### 7. Password reset and password change
 
 - Password-reset requests are non-enumerating: valid, unknown and account-throttled inputs do not disclose whether a staff account exists.
 - The Admin/Pastor Access requests list is the source of truth. Notification delivery is best-effort and must not make a stored request disappear.
@@ -91,13 +91,13 @@ The audit identified and addressed the defects listed below. It added schema-57 
 - The staff member must meet the password policy and complete the forced change before returning to the workspace. The password setup expiry is checked by the Worker.
 - **Known cross-system boundary:** Better Auth password hashing/session revocation and application D1 approval state are not a single cross-service transaction. If the authentication password update succeeds and the following D1 approval batch fails, the Worker does not expose the temporary password; it attempts to retain the forced-change gate and return the request to a recoverable pending state. This must remain covered by fault-injection acceptance. An independent Admin/Pastor can then reissue recovery safely.
 
-### 7. Role approvals and staff deletion
+### 8. Role approvals and staff deletion
 
 - Admin/Pastor privilege elevation/revocation uses distinct reviewers and audit reasons. Self-review is prohibited.
 - Staff deletion requires the explicit confirmation token and a reason. The Worker and D1 guards prevent deletion while active roles, memberships, assigned follow-up work, contact assignments, event/prayer/care duties or active record shares remain.
 - The deleted profile is anonymized; historical task, report, contact and audit records remain linked through durable identifiers/snapshots. Deletion is not used as a substitute for ending live responsibilities first.
 
-### 8. Branch isolation, privacy and notifications
+### 9. Branch isolation, privacy and notifications
 
 - Branch identity is derived from the authenticated active-branch context and checked against any requested branch ID.
 - Contact identity read/write, notes, reports, tasks and staff administration each use capability and record-level scope checks; team/assigned scopes are not treated as branch-wide access.
