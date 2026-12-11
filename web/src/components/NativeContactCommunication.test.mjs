@@ -15,7 +15,10 @@ describe("native contact communication", () => {
 
   it("opens the device dialler and SMS composer instead of sending through an API", () => {
     expect(contactDetail).toContain('href={`tel:${nativePhoneNumber}`}');
-    expect(contactDetail).toContain('href={`sms:${nativePhoneNumber}?body=${encodeURIComponent(smsMessage)}`}');
+    expect(contactDetail).toContain("function nativeSmsComposerHref(phone: string, message: string): string");
+    expect(contactDetail).toContain('isAppleMobile ? "&" : "?"');
+    expect(contactDetail).toContain("encodeURIComponent(message)");
+    expect(contactDetail).toContain("href={nativeSmsComposerHref(nativePhoneNumber, smsMessage)}");
     expect(contactDetail).toContain('contact.sms_consent_status === "opted_in"');
     expect(contactDetail).not.toContain("api.sendSms");
     expect(contactDetail).not.toContain("api.sendSmsLive");
