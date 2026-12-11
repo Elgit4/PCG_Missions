@@ -40,6 +40,7 @@ interface ContactDetailDialogProps {
   onOpenChange: (open: boolean) => void;
   branchId: string;
   timeZone: string;
+  staffName: string;
   contact: ContactRecord;
   api: CmiApiClient;
   canReadIdentity: boolean;
@@ -134,6 +135,7 @@ export function ContactDetailDialog({
   onOpenChange,
   branchId,
   timeZone,
+  staffName,
   contact: initialContact,
   api,
   canReadIdentity,
@@ -184,7 +186,7 @@ export function ContactDetailDialog({
   const nativePhoneNumber = identityVisible && typeof contact.phone_e164 === "string" &&
     /^\+[1-9][0-9]{7,14}$/.test(contact.phone_e164) ? contact.phone_e164 : null;
   const canInitiateNativeContact = assignedToCurrentStaff && Boolean(nativePhoneNumber);
-  const defaultSmsMessage = `Hello ${displayContactName(contact) || "there"}, this is the PCG Missions team. We are following up to see how you are doing and whether there is anything we can assist you with. Please let us know a convenient time to talk. Thank you.`;
+  const defaultSmsMessage = `Hello ${displayContactName(contact) || "there"}, this is ${staffName || "a member of the PCG Missions team"}. I am following up to see how you are doing and whether there is anything I can assist you with. Please let me know a convenient time to talk. Thank you.`;
   const smsMessage = smsDraft.trim() || defaultSmsMessage;
 
   useEffect(() => {
