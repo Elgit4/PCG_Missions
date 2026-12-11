@@ -485,6 +485,16 @@ describe('follow-up task card responsive actions', () => {
     expect(mobileWorkspaceStyles).toContain('grid-area: handoff');
   });
 
+  it('exposes the complete assigned-task lifecycle in the workspace', () => {
+    expect(workspace).toContain('updateTaskStatus(task, "cancelled")');
+    expect(workspace).toContain('updateTaskStatus(task, "open")');
+    expect(workspace).toContain('Cancel task');
+    expect(workspace).toContain('Reopen task');
+    expect(workspace).toContain('Cancel this follow-up task?');
+    expect(workspace).toContain('Follow-up task cancelled. Its history has been retained.');
+    expect(workspace).toContain('Follow-up task reopened and returned to the active queue.');
+  });
+
   it('allows long task notes and assignment metadata to wrap without widening the card', () => {
     expect(mobileWorkspaceStyles).toContain('white-space: normal');
     expect(mobileWorkspaceStyles).toContain('overflow-wrap: anywhere');
