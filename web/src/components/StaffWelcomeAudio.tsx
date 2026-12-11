@@ -21,7 +21,7 @@ function formatTime(seconds: number) {
 }
 
 export function StaffWelcomeAudio({ staffName, onComplete }: { staffName: string; onComplete: () => void }) {
-  const firstName = staffName.trim().split(/\\s+/)[0] || "there";
+  const firstName = staffName.trim().split(/\s+/)[0] || "there";
   const [playback, setPlayback] = useState<Playback>("idle");
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
