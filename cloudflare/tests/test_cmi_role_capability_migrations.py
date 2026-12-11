@@ -980,12 +980,11 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         }
         self.assertEqual(set(actual_counts), self.role_codes())
         self.assertTrue(all(count > 0 for count in actual_counts.values()))
-        # Schema 52 retires removed standalone product grants. The retained
-        # schema-54 contact-report capability is deliberately not a general
-        # Ministry Reports capability and does not revive those retired grants.
+        # Retired product grants stay inactive; the four chat capabilities are
+        # additive and are included in the active catalogue count.
         self.assertEqual(
             self.db.execute("SELECT COUNT(*) FROM capability WHERE is_active = 1").fetchone()[0],
-            73,
+            77,
         )
         retired_standalone_capabilities = (
             "announcement.create.scoped", "announcement.publish.scoped", "announcement.read.scoped",
