@@ -185,7 +185,7 @@ export function StaffWelcomeAudio({ staffName, onComplete }: { staffName: string
                 </li>
               ))}
             </ol>
-            <div className="pcg-welcome-audio-note"><Volume2 size={16} /><span>Listen to the recorded welcome message. Headphones are recommended if you are somewhere busy.</span></div>
+            <div className="pcg-welcome-audio-note"><Volume2 size={16} /><span>Listen to the recorded welcome message. Headphones are recommended if you are somewhere busy.</span><a className="pcg-welcome-open-player" href="/staff-welcome-audio/" target="_blank" rel="noreferrer">Open full player</a></div>
             {isUnavailable ? <p className="pcg-welcome-fallback" role="status">The recorded welcome message could not be played. You can still read the guide topics above and continue.</p> : null}
             <div className="pcg-welcome-actions">
               <button type="button" className="pcg-welcome-skip" onClick={complete}>Skip for now</button>
