@@ -10,7 +10,7 @@ const signTicket = (payload) => {
   const signature = createHmac("sha256", secret).update("ticket:v1:" + encoded).digest("base64url");
   return encoded + "." + signature;
 };
-const makeRoom = ({ first = async () => null } = {}) => {
+const makeRoom = ({ first = async () => null, all = async () => ({ results: [] }), sockets = [] } = {}) => {
   let dbCalls = 0;
   const state = {
     storage: {
@@ -23,7 +23,7 @@ const makeRoom = ({ first = async () => null } = {}) => {
       list: async () => new Map(),
       delete: async () => undefined,
     },
-    getWebSockets: () => [],
+    getWebSockets: () => sockets,
     acceptWebSocket: () => undefined,
   };
   const env = {
@@ -34,7 +34,7 @@ const makeRoom = ({ first = async () => null } = {}) => {
         return {
           bind() { return this; },
           first,
-          all: async () => ({ results: [] }),
+          all,
           run: async () => ({ success: true, meta: { changes: 0 } }),
         };
       },
@@ -90,4 +90,37 @@ test("rejects an unsigned internal broadcast before reading conversation members
   }));
   assert.equal(response.status, 401);
   assert.equal(getDbCalls(), 0);
+});
+
+
+test("typing events are not delivered to sockets whose membership has been revoked", async () => {
+  const makeSocket = (profileId) => ({
+    sent: [],
+    closed: [],
+    deserializeAttachment: () => ({
+      conversationId: "conversation-123",
+      branchId: "branch-123",
+      profileId,
+    }),
+    send(value) { this.sent.push(value); },
+    close(code, reason) { this.closed.push({ code, reason }); },
+  });
+  const sender = makeSocket("profile-sender");
+  const activePeer = makeSocket("profile-active");
+  const removedPeer = makeSocket("profile-removed");
+  const { room } = makeRoom({
+    first: async () => ({ ok: 1 }),
+    all: async () => ({ results: [
+      { staff_profile_id: "profile-sender", branch_id: "branch-123" },
+      { staff_profile_id: "profile-active", branch_id: "branch-123" },
+    ] }),
+    sockets: [sender, activePeer, removedPeer],
+  });
+
+  await room.webSocketMessage(sender, JSON.stringify({ type: "typing", active: true }));
+
+  assert.equal(activePeer.sent.length, 1);
+  assert.equal(JSON.parse(activePeer.sent[0]).type, "typing");
+  assert.equal(removedPeer.sent.length, 0);
+  assert.deepEqual(removedPeer.closed, [{ code: 1008, reason: "Membership revoked" }]);
 });
