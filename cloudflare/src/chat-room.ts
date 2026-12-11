@@ -134,14 +134,15 @@ export class ChatRoom {
     )) return new Response("Unauthorized", { status: 401 });
     let event: { type?: string; conversation_id?: string; message?: Record<string, unknown> };
     try { event = JSON.parse(body) as typeof event; } catch { return new Response("Bad request", { status: 400 }); }
-    if (event.type !== "message" || !event.conversation_id || !event.message ||
+    const branchId = typeof event.message?.branch_id === "string" ? event.message.branch_id : "";
+    if (event.type !== "message" || !event.conversation_id || !event.message || !branchId ||
         event.message.conversation_id !== event.conversation_id) return new Response("Bad request", { status: 400 });
     const now = new Date().toISOString();
     const active = await this.env.DB.prepare(`
       SELECT cm.staff_profile_id, cm.branch_id
       FROM chat_member cm JOIN staff_profile sp ON sp.id=cm.staff_profile_id
       JOIN chat_conversation cc ON cc.id=cm.conversation_id AND cc.branch_id=cm.branch_id
-      WHERE cm.conversation_id=? AND cm.left_at IS NULL AND cc.status='active'
+      WHERE cm.conversation_id=? AND cm.branch_id=? AND cm.left_at IS NULL AND cc.status='active'
         AND sp.account_status='active'
         AND EXISTS (SELECT 1 FROM staff_role_assignment sra JOIN role r
           ON r.id=sra.role_id AND r.is_active=1
@@ -156,7 +157,7 @@ export class ChatRoom {
           WHERE tm.staff_profile_id=sp.id AND tm.team_id=cc.team_id
             AND tm.branch_id=cc.branch_id AND tm.revoked_at IS NULL
             AND tm.starts_at<=? AND (tm.ends_at IS NULL OR tm.ends_at>?)))
-    `).bind(event.conversation_id, now, now, now, now).all<{staff_profile_id:string;branch_id:string}>();
+    `).bind(event.conversation_id, branchId, now, now, now, now).all<{staff_profile_id:string;branch_id:string}>();
     const allowed = new Set((active.results ?? []).map((row) => row.staff_profile_id + ":" + row.branch_id));
     const payload = JSON.stringify({ type: "message", data: event.message });
     const delivered: Array<{ profileId: string; branchId: string }> = [];
