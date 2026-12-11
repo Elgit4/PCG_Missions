@@ -79,7 +79,7 @@ export class ChatRoom {
     const token = new URL(request.url).searchParams.get("ticket") ?? "";
     const [encoded, signature, extra] = token.split(".");
     if (!encoded || !signature || extra !== undefined ||
-        !await verifyHmac(this.env.CHAT_TICKET_SECRET, encoded, signature)) {
+        !await verifyHmac(this.env.CHAT_TICKET_SECRET, "ticket:v1:" + encoded, signature)) {
       return new Response("Unauthorized", { status: 401 });
     }
     let ticket: Ticket;
@@ -125,7 +125,7 @@ export class ChatRoom {
     if (!this.env.CHAT_TICKET_SECRET) return new Response("Unavailable", { status: 503 });
     const body = await request.text();
     if (body.length > 12000 || !await verifyHmac(
-      this.env.CHAT_TICKET_SECRET, body, request.headers.get("x-chat-internal-signature") ?? "",
+      this.env.CHAT_TICKET_SECRET, "broadcast:v1:" + body, request.headers.get("x-chat-internal-signature") ?? "",
     )) return new Response("Unauthorized", { status: 401 });
     let event: { type?: string; conversation_id?: string; message?: Record<string, unknown> };
     try { event = JSON.parse(body) as typeof event; } catch { return new Response("Bad request", { status: 400 }); }
