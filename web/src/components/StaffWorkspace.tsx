@@ -1028,7 +1028,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
 
   const createTask = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!canCreateTasks || !branchId) return;
+    if (!canCreateTasks || !canCreateTaskFromWorkspace || !canReadContacts || !branchId) return;
     const form = new FormData(event.currentTarget);
     const contactId = taskContactId || String(form.get("contact_id") ?? "");
     const taskNote = String(form.get("task_note") ?? "").trim();
@@ -1361,7 +1361,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               canReadContacts={canReadContacts}
               canCreateContacts={canCreateContacts}
               canReadTasks={canReadTasks}
-              canCreateTasks={canCreateTasks}
+              canCreateTasks={canCreateTaskFromWorkspace}
               canReadStaffDirectory={canReadStaffDirectory}
               canManagePasswordResets={canManagePasswordResets}
               canAccessTeams={availablePages.includes("Teams")}
@@ -1573,7 +1573,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               </div>}
               {canCreateTasks && !canCreateTaskFromWorkspace && <span className="cmi-scope-note">Task creation is granted, but no active assignment target is available in your current scope. Ask an authorised team leader to confirm team membership.</span>}
             </div>
-            {showTaskForm && canCreateTasks && <form className="cmi-form-grid" onSubmit={createTask}>
+            {showTaskForm && canCreateTasks && canCreateTaskFromWorkspace && <form className="cmi-form-grid" onSubmit={createTask}>
               <div className="cmi-field-wide cmi-task-contact-picker">
                 <label htmlFor="cmi-task-contact-search">Contact</label>
                 <input id="cmi-task-contact-search" type="search" role="combobox"
