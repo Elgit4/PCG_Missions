@@ -1,6 +1,6 @@
 # PCG Chat — Phase 1 Architecture and Security Foundation
 
-**Status:** Phase 1 design baseline  
+**Status:** Phase 1 foundation in progress — architecture, D1 schema and migration gates committed to the feature branch  
 **Target runtime:** Cloudflare Pages + Cloudflare Workers + D1 + Durable Objects  
 **Repository baseline:** `main`; D1 schema baseline documented as version 59  
 **Initial audience:** provisioned, active PCG Missions staff only  
@@ -92,7 +92,7 @@ Do not put chat files in `EVENT_MEDIA`. A later attachment implementation should
 
 ## 5. Initial data model to implement
 
-The migration should be additive and forward-only, with a new migration after schema 59. Proposed tables:
+Migration `0060_pcg_chat_foundation.sql` is now added after schema 59. It is additive and forward-only; it creates the following tables:
 
 - `chat_conversation`: ID, branch, type (`direct` or `group` initially), title/description for groups, creator, status, history policy, created/updated timestamps, last-message timestamp, and a canonical direct-pair key with a partial unique index.
 - `chat_member`: conversation + branch + staff profile, membership role (`owner`, `admin`, `member`), join/leave timestamps, notification preference and last-read cursor. Use membership intervals; do not overwrite history on removal/rejoin.
@@ -164,8 +164,8 @@ Chat is not the system of record for contacts, follow-up tasks, assignments, eve
 
 Before Phase 2 UI/message rollout:
 - [ ] Verify current main head, active migration ledger and preview D1 schema using read-only/isolated checks.
-- [ ] Add a forward-only schema migration after 0059; replay the complete chain in SQLite and isolated preview.
-- [ ] Add chat capabilities and least-privilege role grants; prove the exact six-role grant matrix in migration tests.
+- [x] Add forward-only migration `0060_pcg_chat_foundation.sql` after 0059; complete-chain SQLite and isolated preview replay are pending CI.
+- [x] Add chat capabilities and least-privilege role grants; migration tests assert the six-role grant matrix, with execution pending CI.
 - [ ] Implement shared authorization helpers that derive staff identity from Better Auth and require active membership.
 - [ ] Add Durable Object class/binding and short-lived join-ticket verification; keep it non-production until isolated acceptance passes.
 - [ ] Add tests for anonymous access, inactive staff, expired password setup, missing branch, missing capability, cross-branch IDs, non-members, removed members, unauthorized member changes, direct-pair races and idempotency.
@@ -174,6 +174,6 @@ Before Phase 2 UI/message rollout:
 - [ ] Validate preview Worker/Pages integration and mobile WebSocket reconnection before any production release.
 - [ ] Obtain separate explicit approval for the guarded production migration/deployment workflow.
 
-## 11. Explicit non-goals for Phase 1
+## 11. Current implementation status\n\nThe feature branch currently contains the architecture/security decision record, migration 0060, migration-chain and six-role grant tests, and schema-60 updates to the guarded preview/production release checks. These changes are source-only. No migration has been applied to preview or production D1, no Durable Object binding has been added to a deployed Worker, and no Cloudflare resource or production data has been changed.\n\n## 12. Explicit non-goals for Phase 1
 
 No production migration/deployment, no live Cloudflare binding edits, no R2 provisioning, no SMS/email/push enablement, no channels, no voice/video calls, no E2EE claim, no public/member accounts, and no integration that bypasses existing contact/follow-up authorization.
