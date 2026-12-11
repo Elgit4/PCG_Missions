@@ -430,7 +430,7 @@ function StaffApp() {
   if (staffSession && !staffSession.must_change_password && api) {
     return (
       <>
-        {welcomeAudioOpen ? <StaffWelcomeAudio onComplete={completeWelcomeAudio} /> : null}
+        {welcomeAudioOpen ? <StaffWelcomeAudio staffName={staffSession.staff.full_name} onComplete={completeWelcomeAudio} /> : null}
         <LazyChunkRecoveryBoundary>
           <Suspense fallback={<CrestOutlineLoader />}>
             <StaffWorkspace api={api} session={staffSession} onSignOut={async () => await signOut()} installAction={workspaceInstallAction} />
