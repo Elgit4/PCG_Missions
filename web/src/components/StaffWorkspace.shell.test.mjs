@@ -532,19 +532,20 @@ describe('staff account directory responsive alignment', () => {
   const staffEnd = workspace.indexOf('{page === "Contacts"', staffStart);
   const staffView = workspace.slice(staffStart, staffEnd);
 
-  it('separates identity, role summary, account state and destructive actions', () => {
+  it('shows only staff names in the collapsed directory and opens profile actions on selection', () => {
     const cardStart = staffView.indexOf('{staffMembers.map((member)');
     const cardEnd = staffView.indexOf('{!staffMembers.length', cardStart);
     const staffCards = staffView.slice(cardStart, cardEnd);
 
     expect(staffView).toContain('cmi-staff-accounts-panel');
-    expect(staffCards).toContain('cmi-staff-account-summary');
-    expect(staffCards).toContain('cmi-staff-account-person');
-    expect(staffCards).toContain('cmi-staff-account-identity');
-    expect(staffCards).toContain('cmi-staff-account-state');
-    expect(staffCards).toContain('cmi-staff-account-role-count');
-    expect(staffCards).not.toContain('className="cmi-task-copy"');
-    expect(staffCards).toContain('aria-label={`Delete ${member.full_name} account`}');
+    expect(staffView).toContain('cmi-staff-name-list');
+    expect(staffCards).toContain('cmi-staff-name-trigger');
+    expect(staffCards).toContain('aria-expanded={isExpanded}');
+    expect(staffCards).toContain('hidden={!isExpanded}');
+    expect(staffCards).toContain('cmi-staff-detail-panel');
+    expect(staffCards).not.toContain('cmi-staff-account-summary');
+    expect(staffCards).not.toContain('cmi-staff-account-role-count');
+    expect(staffCards).toContain('aria-label={`${isExpanded ? "Hide actions for" : "Manage"} ${member.full_name}`}');
   });
 
   it('keeps role assignment, role removal, elevation review and account deletion wired', () => {
@@ -558,14 +559,13 @@ describe('staff account directory responsive alignment', () => {
     expect(staffView).toContain('Permanently delete account');
   });
 
-  it('uses a desktop-first card grid with tablet and narrow-phone layout rules', () => {
-    expect(refinementStyles).toContain('.cmi-staff-directory-row{display:grid!important');
-    expect(refinementStyles).toContain('.cmi-staff-account-summary{display:grid;grid-template-columns:minmax(0,1fr) auto');
+  it('styles the name-first directory for desktop, mobile and dark theme', () => {
+    expect(refinementStyles).toContain('.cmi-telegram-shell .cmi-content .cmi-staff-name-list');
+    expect(refinementStyles).toContain('.cmi-telegram-shell .cmi-content .cmi-staff-name-trigger:focus-visible');
+    expect(refinementStyles).toContain('.cmi-telegram-shell .cmi-content .cmi-staff-detail-panel[hidden]');
     expect(refinementStyles).toContain('@media(max-width:820px)');
-    expect(refinementStyles).toContain('@media(max-width:520px)');
     expect(refinementStyles).toContain('@media(max-width:360px)');
-    expect(refinementStyles).toContain('grid-template-columns:minmax(0,1fr)');
-    expect(refinementStyles).toContain('html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-role-item');
+    expect(refinementStyles).toContain('html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-name-trigger');
     expect(appEntry).toContain('./staff-workspace-refinement.css');
   });
 });
@@ -664,4 +664,7 @@ describe('contact activity retry and duplicate protection', () => {
     expect(interaction.indexOf('interactionRequest.current = null')).toBeGreaterThan(interaction.indexOf('await api.createContactInteraction'));
     expect(interaction.indexOf('interactionRequest.current = null')).toBeLessThan(interaction.indexOf('} catch (error)'));
   });
+
+
+
 });
