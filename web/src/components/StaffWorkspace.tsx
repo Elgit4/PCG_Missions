@@ -1855,6 +1855,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         onOpenChange={(open) => { if (!open) setSelectedContact(null); }}
         branchId={branchId}
         timeZone={branchTimeZone}
+        staffName={session.staff.full_name}
         contact={selectedContact}
         api={api}
         canReadIdentity={canReadIdentity}
