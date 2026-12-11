@@ -957,7 +957,7 @@ export class CmiApiClient {
     if (normalizedReason.length < 10 || normalizedReason.length > 500) {
       throw new TypeError("Provide a reason of 10–500 characters before permanently deleting this assignment.");
     }
-    return this.request<{ deleted_assignment_id: string; unassigned_task_count: number }>(
+    return this.request<{ deleted_assignment_id: string; unassigned_task_count: number | null; affected_historical_task_count: number }>(
       "staff-operations",
       `/contacts/${encodeURIComponent(contactId)}/assignments/${encodeURIComponent(assignmentId)}`,
       { method: "DELETE", query: { branch_id: branchId }, body: { reason: normalizedReason } },
