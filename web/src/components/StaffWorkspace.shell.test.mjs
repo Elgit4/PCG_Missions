@@ -513,3 +513,43 @@ describe('broader mobile card and action layouts', () => {
     expect(mobileWorkspaceStyles).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
   });
 });
+
+
+describe('staff account directory responsive alignment', () => {
+  const staffStart = workspace.indexOf('{page === "Staff" && canReadStaffDirectory');
+  const staffEnd = workspace.indexOf('{page === "Contacts"', staffStart);
+  const staffView = workspace.slice(staffStart, staffEnd);
+
+  it('separates identity, role summary, account state and destructive actions', () => {
+    expect(staffView).toContain('cmi-staff-accounts-panel');
+    expect(staffView).toContain('cmi-staff-account-summary');
+    expect(staffView).toContain('cmi-staff-account-person');
+    expect(staffView).toContain('cmi-staff-account-identity');
+    expect(staffView).toContain('cmi-staff-account-state');
+    expect(staffView).toContain('cmi-staff-account-role-count');
+    expect(staffView).not.toContain('className="cmi-task-copy"');
+    expect(staffView).toContain('aria-label={`Delete ${member.full_name} account`}');
+  });
+
+  it('keeps role assignment, role removal, elevation review and account deletion wired', () => {
+    expect(staffView).toContain('cmi-staff-role-management');
+    expect(staffView).toContain('cmi-staff-role-list');
+    expect(staffView).toContain('setRoleAction({ profileId: member.id, action: role.code === "admin_pastor" ? "revoke_admin" : "revoke"');
+    expect(staffView).toContain('action: "assign"');
+    expect(staffView).toContain('action: "elevate"');
+    expect(staffView).toContain('onSubmit={submitStaffRoleAction}');
+    expect(staffView).toContain('onSubmit={deleteStaffAccount}');
+    expect(staffView).toContain('Permanently delete account');
+  });
+
+  it('uses a desktop-first card grid with tablet and narrow-phone layout rules', () => {
+    expect(refinementStyles).toContain('.cmi-staff-directory-row{display:grid!important');
+    expect(refinementStyles).toContain('.cmi-staff-account-summary{display:grid;grid-template-columns:minmax(0,1fr) auto');
+    expect(refinementStyles).toContain('@media(max-width:820px)');
+    expect(refinementStyles).toContain('@media(max-width:520px)');
+    expect(refinementStyles).toContain('@media(max-width:360px)');
+    expect(refinementStyles).toContain('grid-template-columns:minmax(0,1fr)');
+    expect(refinementStyles).toContain('html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-role-item');
+    expect(appEntry).toContain('./staff-workspace-refinement.css');
+  });
+});
