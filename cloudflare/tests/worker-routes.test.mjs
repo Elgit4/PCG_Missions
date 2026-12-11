@@ -1335,14 +1335,14 @@ test("Coordinator contact note and interaction history identify the recording st
   assert.equal(interactionsPayload.data[0].actor_name, "Coordinator");
 });
 
-test("Coordinator creates a contact note and receives the author name for the activity timeline", async (t) => {
+test("Coordinator creates a contact note idempotently and rejects a changed retry payload", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
     assert.equal(url.pathname, "/auth/v1/user");
     return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
   });
   const fixture = authorizedDirectoryEnv("coordinator", [["contacts.note.create", "branch"]]);
-  const response = await worker.fetch(new Request(
+  const send = (body) => worker.fetch(new Request(
     "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/notes",
     {
       method: "POST",
@@ -1350,28 +1350,38 @@ test("Coordinator creates a contact note and receives the author name for the ac
         Cookie: "better-auth.session_token=verified-test-token",
         "X-Branch-Id": BRANCH_ID,
         "Content-Type": "application/json",
+        "Idempotency-Key": "contact-note-request-001",
       },
-      body: JSON.stringify({ body: "Arranged a follow-up call." }),
+      body: JSON.stringify({ body }),
     },
   ), fixture.env);
-  const payload = await response.json();
+  const first = await send("Arranged a follow-up call.");
+  const firstPayload = await first.json();
+  const replay = await send("Arranged a follow-up call.");
+  const replayPayload = await replay.json();
+  const changed = await send("Changed note content after submission.");
 
-  assert.equal(response.status, 201);
-  assert.equal(payload.data.author_name, "Coordinator");
-  assert.equal(payload.data.body, "Arranged a follow-up call.");
-  assert.ok(fixture.calls.some((call) =>
-    call.kind === "run" && call.sql.includes("INSERT INTO contact_note")
-  ));
+  assert.equal(first.status, 201);
+  assert.equal(firstPayload.idempotent_replay, false);
+  assert.equal(firstPayload.data.author_name, "Coordinator");
+  assert.equal(firstPayload.data.body, "Arranged a follow-up call.");
+  assert.equal(replay.status, 200);
+  assert.equal(replayPayload.idempotent_replay, true);
+  assert.equal(replayPayload.data.id, firstPayload.data.id);
+  assert.equal(fixture.noteRows.size, 1);
+  assert.equal(changed.status, 409);
+  assert.equal((await changed.json()).error.code, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD");
+  assert.equal(fixture.calls.filter((call) => call.kind === "run" && call.sql.includes("INSERT OR IGNORE INTO contact_note")).length, 1);
 });
 
-test("Coordinator can record a scoped contact interaction through the D1 Worker", async (t) => {
+test("Coordinator records a contact interaction idempotently and rejects a changed retry payload", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
     assert.equal(url.pathname, "/auth/v1/user");
     return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
   });
   const fixture = authorizedDirectoryEnv("coordinator");
-  const response = await worker.fetch(new Request(
+  const send = (summary) => worker.fetch(new Request(
     "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/interactions",
     {
       method: "POST",
@@ -1379,24 +1389,34 @@ test("Coordinator can record a scoped contact interaction through the D1 Worker"
         Cookie: "better-auth.session_token=verified-test-token",
         "X-Branch-Id": BRANCH_ID,
         "Content-Type": "application/json",
+        "Idempotency-Key": "contact-interaction-request-001",
       },
       body: JSON.stringify({
         interaction_type: "call",
         occurred_at: "2026-11-21T12:00:00.000Z",
         outcome_code: "answered",
-        summary: "Spoke with visitor",
+        summary,
       }),
     },
   ), fixture.env);
-  const payload = await response.json();
+  const first = await send("Spoke with visitor");
+  const firstPayload = await first.json();
+  const replay = await send("Spoke with visitor");
+  const replayPayload = await replay.json();
+  const changed = await send("Changed interaction summary after submit");
 
-  assert.equal(response.status, 201);
-  assert.equal(payload.data.interaction_type, "call");
-  assert.equal(payload.data.outcome_code, "answered");
-  assert.equal(payload.data.actor_name, "Coordinator");
-  assert.ok(fixture.calls.some((call) =>
-    call.kind === "run" && call.sql.includes("INSERT INTO contact_interaction")
-  ));
+  assert.equal(first.status, 201);
+  assert.equal(firstPayload.idempotent_replay, false);
+  assert.equal(firstPayload.data.interaction_type, "call");
+  assert.equal(firstPayload.data.outcome_code, "answered");
+  assert.equal(firstPayload.data.actor_name, "Coordinator");
+  assert.equal(replay.status, 200);
+  assert.equal(replayPayload.idempotent_replay, true);
+  assert.equal(replayPayload.data.id, firstPayload.data.id);
+  assert.equal(fixture.interactionRows.size, 1);
+  assert.equal(changed.status, 409);
+  assert.equal((await changed.json()).error.code, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD");
+  assert.equal(fixture.calls.filter((call) => call.kind === "run" && call.sql.includes("INSERT OR IGNORE INTO contact_interaction")).length, 1);
 });
 
 test("Prayer Intercessor cannot write visitor contact interactions", async (t) => {
