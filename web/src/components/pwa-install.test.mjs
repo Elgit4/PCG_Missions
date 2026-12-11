@@ -48,7 +48,7 @@ describe("PCG Missions install experience", () => {
 
   it("makes the install action available on sign-in and authenticated staff screens", () => {
     expect(app).toContain("PwaInstallButton");
-    expect(app).toContain("const signInInstallAction = <PwaInstallButton />;");
+    expect(app).toContain("const signInInstallAction = <PwaInstallButton compact />;");
     expect(app).toContain("const workspaceInstallAction = <PwaInstallButton autoPromptOnFirstUse compact />;");
     expect(app).toContain("installAction={workspaceInstallAction}");
     expect(app).toContain("installAction={signInInstallAction}");
