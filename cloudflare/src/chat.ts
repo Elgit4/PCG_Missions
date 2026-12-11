@@ -217,9 +217,16 @@ async function listConversations(request: Request, env: ChatEnvironment, request
     JOIN chat_conversation cc ON cc.id = cm.conversation_id AND cc.branch_id = cm.branch_id
     WHERE cm.staff_profile_id = ? AND cm.branch_id = ? AND cm.left_at IS NULL
       AND cc.status = 'active'
+      AND (cc.team_id IS NULL OR EXISTS (
+        SELECT 1 FROM staff_team_membership tm
+        JOIN team t ON t.id = tm.team_id AND t.branch_id = tm.branch_id AND t.is_active = 1
+        WHERE tm.staff_profile_id = cm.staff_profile_id AND tm.team_id = cc.team_id
+          AND tm.branch_id = cc.branch_id AND tm.revoked_at IS NULL
+          AND tm.starts_at <= ? AND (tm.ends_at IS NULL OR tm.ends_at > ?)
+      ))
     ORDER BY COALESCE(cc.last_message_at, cc.created_at) DESC, cc.id DESC
     LIMIT 100
-  `).bind(auth.access.profileId, auth.access.branchId).all<Record<string, unknown>>();
+  `).bind(auth.access.profileId, auth.access.branchId, isoNow(), isoNow()).all<Record<string, unknown>>();
   return json(200, { ok: true, data: rows.results ?? [] }, requestId);
 }
 async function createDirect(request: Request, env: ChatEnvironment, requestId: string): Promise<Response> {
