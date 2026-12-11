@@ -8,7 +8,7 @@
 
 The review covered the workflow from the first contact record through assignment, follow-up activity and closure, then the administrator paths required to provision, recover and retire staff accounts. It also examined the Worker and D1 boundaries behind those screens, because client-side controls alone are not an authorization boundary.
 
-The audit identified and addressed the defects listed below. It added schema-57 idempotency for contact activity and schema-58 authorization corrections for manual follow-up task creation, advanced the release gates to schema 58, and expanded UI, Worker, migration and authenticated acceptance coverage. This is a code-level audit and change set; **it is not a claim that production has already migrated to schema 58 or that the final authenticated acceptance run has passed.** Those are release gates and must be verified against the final commit before the work is considered shipped.
+The audit identified and addressed the defects listed below. It added schema-59 idempotency for contact activity and schema-59 authorization corrections for manual follow-up task creation, advanced the release gates to schema 59, and expanded UI, Worker, migration and authenticated acceptance coverage. This is a code-level audit and change set; **it is not a claim that production has already migrated to schema 59 or that the final authenticated acceptance run has passed.** Those are release gates and must be verified against the final commit before the work is considered shipped.
 
 ## Findings and corrections
 
@@ -58,7 +58,7 @@ The audit identified and addressed the defects listed below. It added schema-57 
 ### 4. Notes and interactions
 
 - Notes and ordinary interaction records preserve author/actor attribution and current contact-scope checks.
-- New schema-57 columns and unique indexes give each staff actor a durable retry receipt per branch. Existing records are preserved with null legacy keys.
+- New schema-59 columns and unique indexes give each staff actor a durable retry receipt per branch. Existing records are preserved with null legacy keys.
 - The Worker stores a 32-byte HMAC digest using the stable Better Auth secret, not a plain hash of free-text pastoral content. A replay with the same key and same canonical payload returns the saved record. Reusing the key for changed content returns HTTP 409.
 - The client retains a request key after an uncertain network/server response, upserts returned rows by ID and only clears the key after a confirmed write.
 - The UI does not treat a second submit as a new activity if the server returns a replay.
@@ -106,9 +106,9 @@ The audit identified and addressed the defects listed below. It added schema-57 
 
 ## Migration and release controls
 
-Migrations `0057_contact_activity_idempotency.sql` and `0058_restrict_manual_followup_task_creation.sql` add activity retry protection and the supervisory task-creation grant boundary. The full app schema now advances to 58. The branch updates full-chain tests, preview health checks, production preflight and restore rehearsal gates to require schema 58 and 58 migration-ledger entries.
+Migrations `0057_contact_activity_idempotency.sql` and `0058_restrict_manual_followup_task_creation.sql` add activity retry protection and the supervisory task-creation grant boundary. The full app schema now advances to 58. The branch updates full-chain tests, preview health checks, production preflight and restore rehearsal gates to require schema 59 and 58 migration-ledger entries.
 
-The schema-58 migration chain must be applied by the guarded Cloudflare migration workflow. A frontend-only Pages deploy is not sufficient for this change. Production deployment is not complete until the Worker and production D1 migration are verified at schema 58, and the authenticated API/browser acceptance and restore/cleanup gates have succeeded.
+The schema-59 migration chain must be applied by the guarded Cloudflare migration workflow. A frontend-only Pages deploy is not sufficient for this change. Production deployment is not complete until the Worker and production D1 migration are verified at schema 59, and the authenticated API/browser acceptance and restore/cleanup gates have succeeded.
 
 ## Verification checklist
 
@@ -117,7 +117,7 @@ The branch adds or extends:
 - API client tests for the Idempotency-Key header and invalid-key rejection.
 - UI contract tests for capture counters, activity retry retention, own-reset review guidance, cancel/reopen controls and saved-mutation/refresh messaging.
 - Authenticated synthetic D1/browser acceptance for independent reset review and duplicate-safe contact notes/interactions.
-- Full schema-58 migration-chain checks, D1 integrity checks and release-gate expectations.
+- Full schema-59 migration-chain checks, D1 integrity checks and release-gate expectations.
 
 **Final CI result:** to be populated from the final PR-head workflow run.  
 **Authenticated API/browser acceptance:** to be populated from the final run, including migration, browser tests, diagnostics upload and cleanup.  
@@ -126,4 +126,13 @@ The branch adds or extends:
 
 ## Release decision
 
-This work is ready for review only when frontend typecheck/lint/tests/build, Worker typecheck/tests, schema-58 migration tests, authenticated API/browser acceptance and cleanup all pass on the same PR head. Production rollout additionally requires the guarded production D1/Worker workflow and a direct schema-58 health/migration-ledger check. Do not skip those controls or claim production readiness based on static tests alone.
+This work is ready for review only when frontend typecheck/lint/tests/build, Worker typecheck/tests, schema-59 migration tests, authenticated API/browser acceptance and cleanup all pass on the same PR head. Production rollout additionally requires the guarded production D1/Worker workflow and a direct schema-59 health/migration-ledger check. Do not skip those controls or claim production readiness based on static tests alone.
+
+
+## Additional access-control corrections — schema 59
+
+The post-audit role review found that Follow-up Volunteers still carried legacy note-create and canonical note-read grants that contradicted the approved role matrix. The notes-list Worker route also treated contacts.read as sufficient authority to read contact-note history. Schema 59 removes those Volunteer note grants; the Worker now requires the independent contact.note.read.scoped capability before returning note history.
+
+The same review found that the live role grant matrix did not consistently provide the documented, scope-limited phone/email projection needed by native device call and SMS actions. Schema 59 grants contacts.contact_details.read only at the role's authorised scope: Admin/Pastor and Coordinators at branch scope, Team Leaders at team scope, and Field Workers and Follow-up Volunteers at assigned scope. It does not grant contacts.private_fields.read.
+
+Contact reassignment and follow-up-task reassignment now explicitly require branch or team management scope in the Worker. Assigned-scope grants cannot be used to move contact ownership or hand tasks to another person, even if stale or accidentally added. Manual task creation remains restricted to branch/team supervisors; assigned staff can still progress their own work and create a linked next action only through an authorised follow-up report.
