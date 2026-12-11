@@ -2760,6 +2760,12 @@ async function assignContact(
     teamId: resource.teamId,
   });
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  if (access.decision.scopeMode !== "branch" && access.decision.scopeMode !== "team") {
+    return json(403, {
+      ok: false,
+      error: { code: "CONTACT_ASSIGNMENT_MANAGEMENT_REQUIRED" },
+    }, requestId, origin);
+  }
   const body = await readJsonBody(request);
   if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
   const payload = body.value as { assignee_profile_id?: unknown; team_id?: unknown; reason?: unknown };
@@ -4199,8 +4205,15 @@ async function listContactNotes(
     type: "contact", recordId: contactId, teamId: resource.teamId,
   });
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  // Contact visibility does not automatically include note-history access.
+  // Require the dedicated note-read grant so assigned task roles cannot browse
+  // ordinary contact notes merely because they can view the contact projection.
+  const noteAccess = await authorizeRequestCapability(request, env, "contact.note.read.scoped", {
+    type: "contact", recordId: contactId, teamId: resource.teamId,
+  });
+  if (noteAccess.state !== "authorized") return mapCapabilityFailure(noteAccess.state, requestId, origin);
   const now = new Date().toISOString();
-  const scope = access.decision.scopeMode;
+  const scope = noteAccess.decision.scopeMode;
   const rows = await env.DB.prepare(`
     SELECT n.id, n.author_user_id, author.full_name AS author_name,
            n.body, n.visibility, n.team_id, n.created_at, n.updated_at
@@ -5493,6 +5506,12 @@ async function reassignFollowupTask(
     type: "followup_task", recordId: taskId, teamId,
   });
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  if (access.decision.scopeMode !== "branch" && access.decision.scopeMode !== "team") {
+    return json(403, {
+      ok: false,
+      error: { code: "FOLLOWUP_ASSIGNMENT_MANAGEMENT_REQUIRED" },
+    }, requestId, origin);
+  }
 
   const body = await readJsonBody(request);
   if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
