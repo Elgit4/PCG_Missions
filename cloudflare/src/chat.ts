@@ -175,6 +175,7 @@ async function listConversations(request: Request, env: ChatEnvironment, request
 async function createDirect(request: Request, env: ChatEnvironment, requestId: string): Promise<Response> {
   const auth = await accessFor(request, env, requestId);
   if ("response" in auth) return auth.response;
+  if (!await rateAllowed(env, auth.access, "direct_create", 20, 3600)) return fail(429, "CHAT_RATE_LIMITED", requestId);
   const body = await readBody(request, 2048);
   if (!body || Object.keys(body).some((key) => key !== "target_profile_id") ||
       !isId(body.target_profile_id) || body.target_profile_id === auth.access.profileId) {
@@ -250,6 +251,7 @@ async function createGroup(request: Request, env: ChatEnvironment, requestId: st
     profileId: capability.staff.profileId, userId: capability.staff.userId,
     branchId: capability.activeBranch.branchId,
   };
+  if (!await rateAllowed(env, access, "group_create", 5, 3600)) return fail(429, "CHAT_RATE_LIMITED", requestId);
   const ids = [...new Set([access.profileId, ...((body.member_profile_ids as string[] | undefined) ?? [])])];
   if (teamId) {
     const team = await env.DB.prepare("SELECT id FROM team WHERE id = ? AND branch_id = ? AND is_active = 1")
@@ -337,6 +339,7 @@ async function sendMessage(request: Request, env: ChatEnvironment, conversationI
   if ("response" in auth) return auth.response;
   const member = await activeMember(env, conversationId, auth.access);
   if (!member) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  if (!await rateAllowed(env, auth.access, "message_send", 30, 60)) return fail(429, "CHAT_RATE_LIMITED", requestId);
   const body = await readBody(request, 8192);
   const idempotencyKey = request.headers.get("Idempotency-Key") ?? "";
   if (!body || Object.keys(body).some((key) => key !== "body" && key !== "reply_to_message_id") ||
@@ -363,14 +366,14 @@ async function sendMessage(request: Request, env: ChatEnvironment, conversationI
           AND EXISTS (SELECT 1 FROM chat_message WHERE id = ? AND conversation_id = ? AND branch_id = ?)`)
         .bind(conversationId, auth.access.branchId, now, conversationId, auth.access.branchId, messageId, conversationId, auth.access.branchId),
       env.DB.prepare(`INSERT OR IGNORE INTO chat_message_receipt
-        (message_id, chat_member_id, conversation_id, branch_id, delivered_at)
-        SELECT msg.id, cm.id, cm.conversation_id, cm.branch_id, ?
+        (message_id, chat_member_id, conversation_id, branch_id)
+        SELECT msg.id, cm.id, cm.conversation_id, cm.branch_id
         FROM chat_message msg JOIN chat_member cm
           ON cm.conversation_id = msg.conversation_id AND cm.branch_id = msg.branch_id
         WHERE msg.conversation_id = ? AND msg.branch_id = ?
           AND msg.sender_profile_id = ? AND msg.client_request_id = ?
           AND cm.left_at IS NULL AND cm.staff_profile_id <> ?`)
-        .bind(now, conversationId, auth.access.branchId, auth.access.profileId, idempotencyKey, auth.access.profileId),
+        .bind(conversationId, auth.access.branchId, auth.access.profileId, idempotencyKey, auth.access.profileId),
     ]);
     if (results.some((item) => !item.success)) throw new Error("CHAT_MESSAGE_BATCH_FAILED");
     const message = await env.DB.prepare(`SELECT id, conversation_id, branch_id, sender_profile_id, body,
@@ -419,6 +422,7 @@ async function manageMembers(
   if ("response" in access) return access.response;
   const actorMember = await activeMember(env, conversationId, access.access);
   if (!actorMember || !await groupManager(env, conversationId, access.access)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  if (!await rateAllowed(env, access.access, "membership_change", 20, 3600)) return fail(429, "CHAT_RATE_LIMITED", requestId);
   const permission = await authorizeRequestCapability(request, env, "chat.group.manage",
     { type: "chat_conversation", recordId: conversationId, ...(actorMember.team_id ? { teamId: actorMember.team_id } : {}) });
   if (permission.state !== "authorized") return fail(permission.state === "unauthenticated" ? 401 : 403, "GROUP_MANAGEMENT_NOT_AUTHORIZED", requestId);
