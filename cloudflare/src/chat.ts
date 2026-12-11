@@ -100,6 +100,28 @@ Promise<{ access: StaffAccess } | { response: Response }> {
     branchId: result.activeBranch.branchId,
   } };
 }
+async function rateAllowed(
+  env: ChatEnvironment, access: StaffAccess, operation: string, maximum: number, windowSeconds: number,
+): Promise<boolean> {
+  const now = Math.floor(Date.now() / 1000);
+  const windowStart = now - windowSeconds;
+  const bucket = access.branchId + ":" + access.profileId + ":" + operation;
+  try {
+    const row = await env.DB.prepare(`
+      INSERT INTO chat_rate_limit (bucket_key, window_started_at, hit_count, expires_at)
+      VALUES (?, ?, 1, ?)
+      ON CONFLICT(bucket_key) DO UPDATE SET
+        hit_count = CASE WHEN chat_rate_limit.window_started_at <= ? THEN 1 ELSE chat_rate_limit.hit_count + 1 END,
+        window_started_at = CASE WHEN chat_rate_limit.window_started_at <= ? THEN ? ELSE chat_rate_limit.window_started_at END,
+        expires_at = CASE WHEN chat_rate_limit.window_started_at <= ? THEN ? ELSE chat_rate_limit.expires_at END
+      RETURNING hit_count
+    `).bind(bucket, now, now + windowSeconds, windowStart, windowStart, now, windowStart, now + windowSeconds)
+      .first<{ hit_count: number }>();
+    return !!row && row.hit_count <= maximum;
+  } catch {
+    return false;
+  }
+}
 async function activeMember(
   env: ChatEnvironment, conversationId: string, access: StaffAccess,
 ): Promise<{ member_id: string; member_role: string; joined_at: string; history_policy: string; team_id: string | null } | null> {
