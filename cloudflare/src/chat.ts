@@ -332,7 +332,15 @@ async function listMessages(request: Request, env: ChatEnvironment, conversation
     ORDER BY msg.created_at DESC, msg.id DESC LIMIT ?
   `).bind(conversationId, auth.access.branchId, ...joinValues, ...cursorValues, limit)
     .all<ChatMessage>();
-  return json(200, { ok: true, data: (rows.results ?? []).reverse(), has_more: (rows.results ?? []).length === limit }, requestId);
+  const descending = rows.results ?? [];
+  const oldest = descending[descending.length - 1];
+  const hasMore = descending.length === limit;
+  return json(200, {
+    ok: true,
+    data: descending.reverse(),
+    has_more: hasMore,
+    next_cursor: hasMore && oldest ? { before: oldest.created_at, cursor_id: oldest.id } : null,
+  }, requestId);
 }
 async function sendMessage(request: Request, env: ChatEnvironment, conversationId: string, requestId: string): Promise<Response> {
   const auth = await accessFor(request, env, requestId);
