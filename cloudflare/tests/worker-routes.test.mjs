@@ -363,6 +363,8 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
   let contactTargetEligible = true;
   let contactTeamTargetEligible = true;
   let eventRow = { id: "40000000-0000-4000-8000-000000000001", branch_id: BRANCH_ID, title: "Missions Conference", starts_at: "2026-12-01T09:00:00.000Z", ends_at: "2026-12-01T17:00:00.000Z", status: "draft", visibility: "private", registration_state: "closed", capacity: 100 };
+  const noteRows = new Map();
+  const interactionRows = new Map();
   let eventStaffAssignment = null;
   let eventTeamAssignment = null;
 
@@ -375,6 +377,53 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
         async first() {
           calls.push({ kind: "first", sql: this.sql, values: this.values });
           if (this.sql.includes("SELECT req.id, req.target_profile_id") && this.sql.includes("FROM staff_password_reset_request")) return resetRequest;
+          if (this.sql.includes("FROM contact_note") && this.sql.includes("client_request_id") &&
+              this.sql.includes("hex(request_digest)")) {
+            const [branchId, actorId, key] = this.values;
+            return [...noteRows.values()].find((row) =>
+              row.branch_id === branchId && row.author_user_id === actorId && row.client_request_id === key
+            ) ? {
+              id: [...noteRows.values()].find((row) =>
+                row.branch_id === branchId && row.author_user_id === actorId && row.client_request_id === key
+              ).id,
+              digest_hex: Buffer.from([...noteRows.values()].find((row) =>
+                row.branch_id === branchId && row.author_user_id === actorId && row.client_request_id === key
+              ).request_digest).toString("hex"),
+            } : null;
+          }
+          if (this.sql.includes("SELECT id FROM contact_note") && this.sql.includes("client_request_id")) {
+            const [branchId, actorId, key] = this.values;
+            return [...noteRows.values()].find((row) =>
+              row.branch_id === branchId && row.author_user_id === actorId && row.client_request_id === key
+            ) ? { id: [...noteRows.values()].find((row) =>
+              row.branch_id === branchId && row.author_user_id === actorId && row.client_request_id === key
+            ).id } : null;
+          }
+          if (this.sql.includes("FROM contact_note n") && this.sql.includes("SELECT n.id, n.body")) {
+            const row = noteRows.get(this.values[0]);
+            return row ? { id: row.id, body: row.body, created_at: row.created_at, updated_at: row.updated_at, author_name: "Coordinator" } : null;
+          }
+          if (this.sql.includes("FROM contact_interaction") && this.sql.includes("client_request_id") &&
+              this.sql.includes("hex(request_digest)")) {
+            const [branchId, actorId, key] = this.values;
+            const row = [...interactionRows.values()].find((item) =>
+              item.branch_id === branchId && item.actor_user_id === actorId && item.client_request_id === key
+            );
+            return row ? { id: row.id, digest_hex: Buffer.from(row.request_digest).toString("hex") } : null;
+          }
+          if (this.sql.includes("SELECT id FROM contact_interaction") && this.sql.includes("client_request_id")) {
+            const [branchId, actorId, key] = this.values;
+            const row = [...interactionRows.values()].find((item) =>
+              item.branch_id === branchId && item.actor_user_id === actorId && item.client_request_id === key
+            );
+            return row ? { id: row.id } : null;
+          }
+          if (this.sql.includes("FROM contact_interaction i") && this.sql.includes("SELECT i.id, i.interaction_type")) {
+            const row = interactionRows.get(this.values[0]);
+            return row ? { id: row.id, interaction_type: row.interaction_type, occurred_at: row.occurred_at,
+              outcome_code: row.outcome_code, summary: row.summary, next_action_at: row.next_action_at,
+              created_at: row.created_at, actor_name: "Coordinator" } : null;
+          }
           if (this.sql.includes("SELECT id,branch_id,title,starts_at,ends_at,status") && this.sql.includes("FROM event")) return eventRow;
           if (this.sql.includes("SELECT id,account_status FROM staff_profile")) return { id: STAFF_PROFILE_ID, account_status: "active" };
           if (this.sql.includes("SELECT sra.id FROM staff_role_assignment")) return { id: "active-role-assignment" };
@@ -665,7 +714,23 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
         },
         async run() {
           calls.push({ kind: "run", sql: this.sql, values: this.values });
-          if (this.sql.includes("INSERT INTO event_staff_assignment")) {
+          if (this.sql.includes("INSERT OR IGNORE INTO contact_note")) {
+            const [id, author_user_id, body, visibility, team_id, created_at, updated_at, client_request_id,
+              request_digest, contact_id, branch_id] = this.values;
+            const existing = [...noteRows.values()].find((row) =>
+              row.branch_id === branch_id && row.author_user_id === author_user_id && row.client_request_id === client_request_id
+            );
+            if (!existing) noteRows.set(id, { id, author_user_id, body, visibility, team_id, created_at, updated_at,
+              client_request_id, request_digest, contact_id, branch_id });
+          } else if (this.sql.includes("INSERT OR IGNORE INTO contact_interaction")) {
+            const [id, actor_user_id, interaction_type, occurred_at, outcome_code, summary, next_action_at,
+              created_at, client_request_id, request_digest, contact_id, branch_id] = this.values;
+            const existing = [...interactionRows.values()].find((row) =>
+              row.branch_id === branch_id && row.actor_user_id === actor_user_id && row.client_request_id === client_request_id
+            );
+            if (!existing) interactionRows.set(id, { id, actor_user_id, interaction_type, occurred_at, outcome_code,
+              summary, next_action_at, created_at, client_request_id, request_digest, contact_id, branch_id });
+          } else if (this.sql.includes("INSERT INTO event_staff_assignment")) {
             const [id,event_id,branch_id,staff_auth_user_id,assignment_role,assigned_by,starts_at,ends_at,created_at] = this.values;
             eventStaffAssignment = { id,event_id,branch_id,staff_auth_user_id,assignment_role,starts_at,ends_at,revoked_at:null,created_at };
           } else if (this.sql.includes("INSERT INTO event_team_assignment")) {
@@ -721,6 +786,8 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
     setFollowupTeamTargetEligible(value) { followupTeamTargetEligible = value; },
     setContactTargetEligible(value) { contactTargetEligible = value; },
     setContactTeamTargetEligible(value) { contactTeamTargetEligible = value; },
+    noteRows,
+    interactionRows,
     env: {
       DB,
       APP_ENV: "non-production",
