@@ -48,4 +48,18 @@ END;
 UPDATE app_meta SET schema_version = 57
 WHERE id = 1 AND schema_version = 56;
 
+DELETE FROM contact_activity_idempotency_v57_guard;
+INSERT INTO contact_activity_idempotency_v57_guard (ok)
+SELECT CASE WHEN
+  (SELECT schema_version FROM app_meta WHERE id = 1) = 57
+  AND EXISTS (SELECT 1 FROM pragma_table_info('contact_note') WHERE name = 'client_request_id')
+  AND EXISTS (SELECT 1 FROM pragma_table_info('contact_note') WHERE name = 'request_digest')
+  AND EXISTS (SELECT 1 FROM pragma_table_info('contact_interaction') WHERE name = 'client_request_id')
+  AND EXISTS (SELECT 1 FROM pragma_table_info('contact_interaction') WHERE name = 'request_digest')
+  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'contact_note_branch_author_request_unique')
+  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'contact_interaction_branch_actor_request_unique')
+  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'trigger' AND name = 'contact_note_idempotency_guard_insert')
+  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'trigger' AND name = 'contact_interaction_idempotency_guard_insert')
+THEN 1 ELSE 0 END;
+
 DROP TABLE contact_activity_idempotency_v57_guard;
