@@ -6,8 +6,10 @@ import {
   Check,
   Clock3,
   FileText,
+  MessageCircle,
   MessageSquareText,
   Phone,
+  PhoneCall,
   Plus,
   Pencil,
   RefreshCw,
@@ -155,6 +157,7 @@ export function ContactDetailDialog({
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
   const [noteBody, setNoteBody] = useState("");
+  const [smsDraft, setSmsDraft] = useState("");
   const [showInteractionForm, setShowInteractionForm] = useState(false);
   const [savingNote, setSavingNote] = useState(false);
   const [savingInteraction, setSavingInteraction] = useState(false);
@@ -168,10 +171,21 @@ export function ContactDetailDialog({
   const [assignmentReason, setAssignmentReason] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const identityVisible = canReadIdentity && !contact.identity_redacted;
+  const assignedToCurrentStaff = contact.current_assignment?.assigned_to_me === true ||
+    contact.current_followup_assignment?.assigned_to_me === true;
+  const nativePhoneNumber = identityVisible && typeof contact.phone_e164 === "string" &&
+    /^\\+[1-9][0-9]{7,14}$/.test(contact.phone_e164) ? contact.phone_e164 : null;
+  const canInitiateNativeContact = assignedToCurrentStaff && Boolean(nativePhoneNumber);
+  const defaultSmsMessage = `Hello ${displayContactName(contact) || "there"}, this is the PCG Missions team. We are following up to see how you are doing and whether there is anything we can assist you with. Please let us know a convenient time to talk. Thank you.`;
+  const smsMessage = smsDraft.trim() || defaultSmsMessage;
 
   useEffect(() => {
     setContact(initialContact);
   }, [initialContact]);
+
+  useEffect(() => {
+    setSmsDraft("");
+  }, [contact.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -581,6 +595,40 @@ export function ContactDetailDialog({
                 </div>
               ) : (
                 <p className="cmi-detail-muted">{loading ? "Checking the current assignment…" : "No active assignment is recorded for this contact."}</p>
+              )}
+              {canInitiateNativeContact && nativePhoneNumber && (
+                <div className="cmi-contact-communication">
+                  <div className="cmi-contact-communication-head">
+                    <div>
+                      <strong>Reach this contact</strong>
+                      <p>Use your own phone and SIM to make the call or prepare a text.</p>
+                    </div>
+                    <span className="cmi-contact-device-label">YOUR DEVICE</span>
+                  </div>
+                  <div className="cmi-contact-communication-actions">
+                    <a className="cmi-button cmi-button-primary" href={`tel:${nativePhoneNumber}`}>
+                      <PhoneCall size={15} /> Call contact
+                    </a>
+                    {contact.sms_consent_status === "opted_in" ? (
+                      <a className="cmi-button cmi-button-secondary" href={`sms:${nativePhoneNumber}?body=${encodeURIComponent(smsMessage)}`}>
+                        <MessageCircle size={15} /> Open messages
+                      </a>
+                    ) : (
+                      <span className="cmi-contact-sms-unavailable">
+                        SMS unavailable · visitor consent is not recorded
+                      </span>
+                    )}
+                  </div>
+                  {contact.sms_consent_status === "opted_in" && (
+                    <label className="cmi-contact-sms-draft">
+                      Message draft
+                      <textarea value={smsDraft || defaultSmsMessage} onChange={(event) => setSmsDraft(event.target.value)} rows={3} maxLength={1000} />
+                    </label>
+                  )}
+                  <small className="cmi-contact-communication-note">
+                    Calls and texts open in your device apps. PCG Missions does not send SMS, use an SMS API, or claim delivery. After the contact attempt, return here to record the outcome in Follow-up reports.
+                  </small>
+                </div>
               )}
             </section>
 
