@@ -473,9 +473,10 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
           if (this.sql.includes("SELECT COUNT(*) AS count") && this.sql.includes("FROM followup_task_assignment_removal_audit")) {
             return { count: activeFollowupWorkCount };
           }
-          if (this.sql.includes("SELECT COUNT(*) AS count") &&
+          if (this.sql.includes("AS unassigned_count") &&
+              this.sql.includes("AS historical_count") &&
               this.sql.includes("FROM followup_task_assignment_removal_audit")) {
-            return { count: activeFollowupWorkCount };
+            return { unassigned_count: activeFollowupWorkCount, historical_count: 0 };
           }
           if (this.sql.includes("SELECT COUNT(*) AS count") && this.sql.includes("FROM followup_task")) {
             return { count: activeFollowupWorkCount };
