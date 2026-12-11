@@ -295,7 +295,6 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   );
   const canCreateTasks = !!taskCreateGrant &&
     (taskCreateGrant.scope_mode === "branch" || taskCreateGrant.scope_mode === "team");
-  const canSelfAssignTask = !!taskCreateGrant && taskCreateGrant.scope_mode === "branch";
   const canUpdateTasks = hasCapability(session, "followup.task.update.scoped", branchId);
   const canManagePasswordResets = hasCapability(session, "staff.password_reset.manage", branchId);
   const canTestSmsSandbox = hasCapability(session, "sms.sandbox.test", branchId);
@@ -306,10 +305,16 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const canReadTeams = hasCapability(session, "team.read", branchId);
   const canAssignFollowUp = hasCapability(session, "followup.assign", branchId) && (canReadStaffDirectory || canReadTeams);
   const followUpAssignGrant = session.capabilities.find((grant) => grant.code === "followup.assign" && grant.branch_id === branchId);
+  const canSelfAssignTask = !!taskCreateGrant && taskCreateGrant.scope_mode === "branch" &&
+    followUpAssignGrant?.scope_mode === "branch";
   const canAssignFollowUpToStaff = canAssignFollowUp && followUpAssignGrant?.scope_mode === "branch" && canReadStaffDirectory;
   const canAssignContacts = hasCapability(session, "contacts.assign", branchId) && (canReadStaffDirectory || canReadTeams);
   const eligibleFollowupTeams = teams.filter(isEligibleFollowupTaskTeam);
-  const canCreateTaskFromWorkspace = canSelfAssignTask || (canAssignFollowUp && eligibleFollowupTeams.length > 0);
+  const canCreateTaskFromWorkspace = !!taskCreateGrant && !!followUpAssignGrant &&
+    taskCreateGrant.scope_mode === followUpAssignGrant.scope_mode &&
+    canAssignFollowUp && canReadContacts &&
+    (taskCreateGrant.scope_mode === "branch" ||
+      (taskCreateGrant.scope_mode === "team" && eligibleFollowupTeams.length > 0));
   const canAssignStaffRoles = hasCapability(session, "staff.role.assign", branchId);
   const canApproveStaffRoles = hasCapability(session, "staff.role.approve", branchId);
   const canManageStaffAccounts = hasCapability(session, "staff.account.manage", branchId);
