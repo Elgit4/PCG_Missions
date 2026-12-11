@@ -421,6 +421,9 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
           if (this.sql.includes("SELECT id FROM contact") && this.sql.includes("WHERE id = ? AND branch_id = ?")) {
             return this.values[0] === CONTACT_ID && this.values[1] === BRANCH_ID ? { id: CONTACT_ID } : null;
           }
+          if (this.sql.includes("SELECT COUNT(*) AS count") && this.sql.includes("FROM followup_task_assignment_removal_audit")) {
+            return { count: activeFollowupWorkCount };
+          }
           if (this.sql.includes("SELECT COUNT(*) AS count") && this.sql.includes("FROM followup_task")) {
             return { count: activeFollowupWorkCount };
           }
@@ -1159,6 +1162,7 @@ test("Coordinator permanently deletes an active assignment in an audited D1 batc
     return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
   });
   const fixture = authorizedDirectoryEnv("coordinator", [["contacts.assign", "branch"]]);
+  fixture.setActiveFollowupWorkCount(1);
   const reason = "Remove the obsolete contact responsibility after reviewing the handoff.";
   const response = await worker.fetch(new Request(
     "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/assignments/assignment-1",
