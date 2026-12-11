@@ -5,24 +5,23 @@ const componentSource = readFileSync(new URL("./src/components/StaffWelcomeAudio
 const standaloneSource = readFileSync(new URL("./public/staff-welcome-audio/index.html", import.meta.url), "utf8");
 const popupStyles = readFileSync(new URL("./src/staff-welcome-audio.css", import.meta.url), "utf8");
 
-function extractComponentTopics(source: string) {
-  const match = source.match(/const guideTopics = \[([\s\S]*?)\];/);
-  if (!match) throw new Error("The staff welcome topic list is missing.");
-  return Array.from(match[1].matchAll(/"([^"]+)"/g), (item) => item[1]);
-}
-
-function extractStandaloneTopics(source: string) {
-  const match = source.match(/<ul class="topics"[\s\S]*?<\/ul>/);
-  if (!match) throw new Error("The standalone welcome topic list is missing.");
-  return Array.from(
-    match[0].matchAll(/<li><span class="topic-dot" aria-hidden="true"><\/span><span>([^<]+)<\/span><\/li>/g),
-    (item) => item[1],
-  );
-}
-
 describe("staff welcome audio experience", () => {
-  it("keeps the popup and standalone player topics identical", () => {
-    expect(extractStandaloneTopics(standaloneSource)).toEqual(extractComponentTopics(componentSource));
+  it("keeps the standalone player focused on essential playback controls", () => {
+    expect(standaloneSource).toContain('id="toggle"');
+    expect(standaloneSource).toContain('id="seek"');
+    expect(standaloneSource).toContain('id="elapsed"');
+    expect(standaloneSource).toContain('id="duration"');
+    expect(standaloneSource).not.toContain('class="topics"');
+    expect(standaloneSource).not.toContain("Headphones are recommended");
+    expect(standaloneSource).not.toContain("YOUR FIRST VISIT");
+  });
+
+  it("uses exactly one play-pause icon that changes with playback state", () => {
+    expect(standaloneSource).toContain('id="toggle-icon"');
+    expect(standaloneSource).toContain("icon.innerHTML = playing ? pauseMarkup : playMarkup");
+    expect(standaloneSource).toContain('aria-label", playing ? "Pause welcome message" : "Play welcome message"');
+    expect(standaloneSource).not.toContain('id="play-icon"');
+    expect(standaloneSource).not.toContain('id="pause-icon"');
   });
 
   it("does not claim chapter completion from guessed percentages", () => {
@@ -32,10 +31,10 @@ describe("staff welcome audio experience", () => {
     expect(componentSource).not.toContain("pcg-welcome-step");
   });
 
-  it("provides a visually hidden accessible label for the standalone seek control", () => {
-    expect(standaloneSource).toContain(".visually-hidden{");
-    expect(standaloneSource).toContain('for="seek" class="visually-hidden"');
+  it("provides an accessible label for the standalone seek control", () => {
+    expect(standaloneSource).toContain('for="seek"');
     expect(standaloneSource).toContain('id="seek"');
+    expect(standaloneSource).toContain("clip:rect(0,0,0,0)");
   });
 
   it("enforces 1.25x playback after audio metadata loads and when playback starts", () => {
@@ -45,12 +44,12 @@ describe("staff welcome audio experience", () => {
   });
 
   it("uses a single primary return action on the standalone player", () => {
-    expect(standaloneSource).toContain("Return to PCG Missions");
+    expect(standaloneSource).toContain("Back to PCG Missions");
     expect(standaloneSource).not.toContain("Skip for now");
     expect(standaloneSource).not.toContain("Go to dashboard");
   });
 
-  it("styles the new topic list instead of the removed stepper", () => {
+  it("styles the popup's topic list without the removed stepper", () => {
     expect(popupStyles).toContain(".pcg-welcome-topics{");
     expect(popupStyles).not.toContain(".pcg-welcome-chapters");
     expect(popupStyles).not.toContain(".pcg-welcome-skip");
