@@ -4950,10 +4950,16 @@ async function createFollowupTask(
   const assignScope = bestScope(context.activeBranch.capabilities
     .filter((grant) => grant.code === "followup.assign")
     .map((grant) => grant.scopeMode));
-  // Manual task creation belongs to supervisors who can assign work at
-  // branch/team scope. Assigned staff execute and report on work; a report may
-  // still create its linked next-action task through the dedicated report flow.
-  const canManageAssignments = !!assignScope &&
+  // Manual task creation is a queue-management privilege, not a consequence
+  // of a broad or accidentally mis-scoped capability grant. Only these three
+  // supervisory roles may create and allocate queue work in this branch.
+  // Multi-role staff remain eligible when they hold one of these active roles.
+  const canManageTaskQueue = context.activeBranch.roles.some((role) =>
+    ["admin_pastor", "coordinator", "team_leader"].includes(role)
+  );
+  // The capability scopes must still agree: branch managers create/assign at
+  // branch scope; Team Leaders create/assign only within their active team.
+  const canManageAssignments = canManageTaskQueue && !!assignScope &&
     assignScope !== "assigned" && createScope === assignScope;
   if (!createScope || !canManageAssignments) {
     return json(403, { ok: false, error: { code: "FOLLOWUP_CREATE_NOT_AUTHORIZED" } }, requestId, origin);
