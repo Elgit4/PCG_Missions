@@ -1114,6 +1114,14 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 capability_codes,
             )
         }
+        approved_contact_detail_scopes = {
+            ("coordinator", "contacts.contact_details.read", "branch"),
+            ("field_worker", "contacts.contact_details.read", "assigned"),
+            ("follow_up_volunteer", "contacts.contact_details.read", "assigned"),
+            ("team_leader", "contacts.contact_details.read", "team"),
+        }
+        self.assertTrue(approved_contact_detail_scopes <= actual)
+        actual -= approved_contact_detail_scopes
         self.assertEqual(actual, declared, "Worker aliases must not gain unreviewed roles or wider scopes")
 
         sandbox_grants = {
