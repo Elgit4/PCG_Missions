@@ -963,14 +963,20 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertIn(("contact.read.scoped", "team"), team_leader)
         self.assertIn(("contacts.read", "team"), team_leader)
 
-        # Contact identity/private details remain Admin/Pastor-only.
+        # Phone/email details are readable only in each role's active work scope.
+        self.assertIn(("contacts.contact_details.read", "branch"), admin)
+        self.assertIn(("contacts.contact_details.read", "branch"), coordinator)
+        self.assertIn(("contacts.contact_details.read", "assigned"), field_worker)
+        self.assertIn(("contacts.contact_details.read", "assigned"), follow_up)
+        self.assertIn(("contacts.contact_details.read", "team"), team_leader)
         for grants in (coordinator, field_worker, follow_up, team_leader, prayer):
             self.assertFalse(
                 grants
                 & {
                     ("contact.identity.read.scoped", "branch"),
-                    ("contacts.contact_details.read", "branch"),
                     ("contacts.private_fields.read", "branch"),
+                    ("contacts.private_fields.read", "assigned"),
+                    ("contacts.private_fields.read", "team"),
                 }
             )
 
