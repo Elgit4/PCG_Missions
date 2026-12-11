@@ -139,7 +139,7 @@ test("password recovery keeps generic responses while suppressing per-account fl
   const alreadyPending = makeEnv({ pendingRequest: true });
 
   const [unknownResponse, limitedResponse, pendingResponse] = await Promise.all([
-    worker.fetch(post("/api/v1/auth/password-reset-requests", { email: "unknown@example.test" })),
+    worker.fetch(post("/api/v1/auth/password-reset-requests", { email: "unknown@example.test" }), unknown.env),
     worker.fetch(post("/api/v1/auth/password-reset-requests", { email: "staff@example.test" }), known.env),
     worker.fetch(post("/api/v1/auth/password-reset-requests", { email: "staff@example.test" }), alreadyPending.env),
   ]);
