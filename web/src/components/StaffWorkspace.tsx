@@ -1864,6 +1864,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         canReadNotes={canReadContactNotes}
         canCreateNotes={canCreateContactNotes}
         canRecordInteraction={canRecordContactInteraction}
+        canManageSmsConsent={canManageSmsConsent}
         canCreateFollowUp={canCreateTasks && canSelfAssignTask}
         canAssignContact={canAssignContacts}
         staffMembers={staffMembers}
