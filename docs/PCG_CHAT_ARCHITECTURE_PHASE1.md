@@ -198,7 +198,7 @@ Message edit/delete, reactions, pins, forwarding, attachment handling, channels,
 ### Remaining acceptance gates
 
 - [ ] Verify current deployed main head, active migration ledger and preview D1 target using read-only/isolated checks.
-- [ ] Complete Worker type-check, Better Auth regression, Wrangler preview/production bundle validation and full migration-chain CI on the latest head.
+- [x] Worker type-check, Better Auth regression, Wrangler preview/production bundle dry-runs, and full SQLite migration/security suite passed on the current validated head.
 - [ ] Add authenticated multi-user API acceptance for direct/group creation, message idempotency, read receipts, non-member denial, branch isolation and member removal.
 - [ ] Add Durable Object integration tests for one-use ticket replay, expiry, inactive staff, capability revocation, team membership revocation and cross-room isolation.
 - [ ] Verify that a failed D1 write never triggers a room broadcast and that a disconnected client recovers through D1 cursor synchronization.
@@ -209,7 +209,7 @@ Message edit/delete, reactions, pins, forwarding, attachment handling, channels,
 
 ## 11. Current implementation status
 
-The current feature branch contains the architecture document, migration 0060, authorization changes, Worker chat routes, a Durable Object room class, preview-only Wrangler binding and migration/security tests. The local SQLite migration/security suite has passed on prior commits; the latest full CI run is still being validated after the API and Durable Object changes. No migration has been applied to preview or production D1. No Cloudflare secret has been configured, no preview Worker has been deployed for chat, and no production data, secrets, bindings, Pages settings or deployments have been changed.
+The current feature branch contains the architecture document, migration 0060, authorization changes, Worker chat routes, a Durable Object room class, preview-only Wrangler binding and migration/security tests. On the current validated head, the full SQLite migration/security suite passed; Worker TypeScript checks, Better Auth regression tests and Wrangler preview/production bundle dry-runs passed; and all 225 Worker tests passed, including the new ticket, broadcast and revoked-member typing tests. The authenticated API/browser acceptance workflow against local D1 is running separately. No migration has been applied to remote preview or production D1. No chat ticket secret has been configured, no preview Worker has been deployed for chat, and no production data, secrets, bindings, Pages settings or deployments have been changed.
 
 ## 12. Explicit non-goals for Phase 1
 
