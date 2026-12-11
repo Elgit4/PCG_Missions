@@ -1072,6 +1072,14 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             "report.export.scoped", "report.read.scoped", "report.review.scoped", "report.submit.scoped",
         }
         expected = {grant for grant in expected if grant[1] not in retired_codes}
+        # Schema 58 supersedes the original seed grant for execution-only roles:
+        # manual task creation is supervisory, even if the earlier baseline seed
+        # still records the historical grant in migration 0041.
+        execution_roles = {"field_worker", "follow_up_volunteer", "prayer_intercessor"}
+        expected = {
+            grant for grant in expected
+            if not (grant[0] in execution_roles and grant[1] == "followup.task.create")
+        }
 
         capability_codes = sorted({code for _, code, _ in expected})
         placeholders = ",".join("?" for _ in capability_codes)
@@ -1126,6 +1134,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             "report.export.scoped", "report.read.scoped", "report.review.scoped", "report.submit.scoped",
         }
         declared = {grant for grant in declared if grant[1] not in retired_codes}
+        # Schema 58 removes the legacy create alias from execution-only roles.
+        execution_roles = {"field_worker", "follow_up_volunteer", "prayer_intercessor"}
+        declared = {
+            grant for grant in declared
+            if not (grant[0] in execution_roles and grant[1] == "followup.create")
+        }
 
         capability_codes = sorted({code for _, code, _ in declared})
         placeholders = ",".join("?" for _ in capability_codes)
