@@ -23,9 +23,17 @@ Multiple roles are additive only for the verified actor in the selected branch. 
 | **Team Leader** | Team-scoped contacts and follow-up; team directory; assigned event check-in; read-only calendar, announcements and content. | No branch-wide search, staff administration, team/area administration, private contact fields, cross-team records, prayer or pastoral records. |
 | **Field Worker** | Create contacts in the active branch; read/update contacts assigned to the worker; record field interactions and ordinary notes; update assigned follow-up tasks; check in only at assigned events. | No contact reassignment, branch-wide contact browsing, private contact fields, staff/team administration, prayer or pastoral records. |
 | **Follow-up Volunteer** | Read/update assigned follow-up tasks; record task-related interactions; see only the minimum contact projection required for the task. | No general contact browsing, private fields, general contact notes, contact creation/reassignment, staff/team administration, prayer or pastoral records. |
-
-Manual task creation and assignment are queue-management privileges, not task-execution privileges. Only Admin/Pastor and Coordinators may create and allocate tasks at branch scope; Team Leaders may do so within their own team. Field Workers and Follow-up Volunteers cannot manually create, self-assign, or reassign queue items. They may update the status of work currently assigned to them, record permitted interactions, and submit an assigned-contact follow-up report. A report may create one linked next-action task when the worker records a required next action and due time; this report-driven path is not a general task-creation endpoint.
 | **Prayer Intercessor** | Read and update prayer workflow only for requests explicitly assigned/shared with the intercessor. | No visitor/contact CRM, follow-up tasks, staff directory, event operations, general branch records or pastoral-care cases by default. |
+
+## Follow-up queue management
+
+Manual task creation is a queue-management privilege, not a task-execution privilege. Admin/Pastor and Coordinators may create and allocate tasks within their active branch. Team Leaders may create and allocate tasks only within their active team, with an eligible recipient. Each action requires matching active followup.task.create and followup.assign grants at the same branch/team scope.
+
+Field Workers and Follow-up Volunteers cannot manually create arbitrary queue items, self-assign new tasks, or reassign work to another person or team. They may read and update the status of tasks currently assigned to them, and record permitted interactions. They cannot change supervisor-controlled priority, due date or task instructions.
+
+A narrowly scoped exception supports continuity of care: an assigned worker may submit a follow-up report for a contact currently assigned to them. When the report requires another action and includes a due time, the report transaction may create one linked next-action task. That task stays with the contact's current assignee/team and is traceable to the report. This is not a general task-creation endpoint and cannot be used to create work for another contact or recipient.
+
+A staff member with multiple active roles may manage the queue only when at least one active role in the selected branch is Admin/Pastor, Coordinator or Team Leader and the matching capability/scope checks also pass. A Field Worker or Volunteer grant alone never confers queue-management authority.
 
 ## Sensitive data boundaries
 
