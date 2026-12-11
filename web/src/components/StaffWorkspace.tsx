@@ -1388,9 +1388,15 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
           )}
 
           {page === "Staff" && canReadStaffDirectory && <div className="cmi-panel cmi-staff-accounts-panel">
-            <div className="cmi-panel-heading">
-              <div><p className="cmi-eyebrow">TEAM & ACCESS</p><h3>Staff accounts</h3><p>Select a staff name to review account status and manage access. Account creation is restricted to authorised administrators.</p></div>
-              {canCreateStaffAccounts && <button className="cmi-button cmi-button-primary" type="button" onClick={() => setShowStaffForm((value) => !value)}><Plus size={16} />Create staff account</button>}
+            <div className="cmi-panel-heading cmi-staff-accounts-heading">
+              <div className="cmi-staff-accounts-heading-copy">
+                <p className="cmi-eyebrow">TEAM & ACCESS</p>
+                <div className="cmi-staff-accounts-title-row">
+                  <h3>Staff accounts</h3>
+                  {canCreateStaffAccounts && <button className="cmi-button cmi-button-primary" type="button" onClick={() => setShowStaffForm((value) => !value)}><Plus size={16} />Create staff account</button>}
+                </div>
+                <p>Select a staff name to review account status and manage access. Account creation is restricted to authorised administrators.</p>
+              </div>
             </div>
             {showStaffForm && canCreateStaffAccounts && <form className="cmi-form-grid" onSubmit={createStaffAccount}>
               <label>Full name<input name="full_name" required minLength={2} maxLength={180} autoComplete="name" /></label>
