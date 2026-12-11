@@ -2079,7 +2079,7 @@ html[data-theme="dark"] .activity-panel { background-image: none !important; }
 }
 .cmi-credential-actions {
   position: sticky;
-  bottom: calc(-1 * clamp(18px, 4vw, 26px));
+  bottom: -26px;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -2111,6 +2111,8 @@ html[data-theme="dark"] .activity-panel { background-image: none !important; }
     transform: none;
     max-height: calc(100dvh - 20px);
     border-radius: 20px 20px 14px 14px;
+  }
+  .cmi-credential-actions { bottom: -18px;
   }
   .cmi-credential-actions { gap: 7px; }
   .cmi-credential-actions .cmi-button { min-height: 38px; padding-inline: 7px; font-size: 11px; }
