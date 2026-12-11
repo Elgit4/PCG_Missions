@@ -1652,6 +1652,16 @@ function bestScope(scopes: string[]): ContactScopeMode | null {
   return null;
 }
 
+const OPERATIONAL_ASSIGNMENT_MANAGER_ROLES = new Set([
+  "admin_pastor",
+  "coordinator",
+  "team_leader",
+]);
+
+function canManageOperationalAssignments(roles: readonly string[]): boolean {
+  return roles.some((role) => OPERATIONAL_ASSIGNMENT_MANAGER_ROLES.has(role));
+}
+
 function contactScopePredicate(
   mode: ContactScopeMode | null, alias: string, staffUserId: string, branchId: string, now: string,
   includeFollowupTaskAssignments = false,
@@ -2760,7 +2770,8 @@ async function assignContact(
     teamId: resource.teamId,
   });
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
-  if (access.decision.scopeMode !== "branch" && access.decision.scopeMode !== "team") {
+  if (!canManageOperationalAssignments(access.activeBranch.roles) ||
+      (access.decision.scopeMode !== "branch" && access.decision.scopeMode !== "team")) {
     return json(403, {
       ok: false,
       error: { code: "CONTACT_ASSIGNMENT_MANAGEMENT_REQUIRED" },
@@ -3229,6 +3240,10 @@ async function deleteContactAssignment(
     type: "contact", recordId: contactId, teamId: resource.teamId,
   });
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  if (!canManageOperationalAssignments(access.activeBranch.roles) ||
+      (access.decision.scopeMode !== "branch" && access.decision.scopeMode !== "team")) {
+    return json(403, { ok: false, error: { code: "CONTACT_ASSIGNMENT_MANAGEMENT_REQUIRED" } }, requestId, origin);
+  }
 
   const body = await readJsonBody(request);
   if (!body.ok) {
@@ -4954,9 +4969,7 @@ async function createFollowupTask(
   // of a broad or accidentally mis-scoped capability grant. Only these three
   // supervisory roles may create and allocate queue work in this branch.
   // Multi-role staff remain eligible when they hold one of these active roles.
-  const canManageTaskQueue = context.activeBranch.roles.some((role) =>
-    ["admin_pastor", "coordinator", "team_leader"].includes(role)
-  );
+  const canManageTaskQueue = canManageOperationalAssignments(context.activeBranch.roles);
   // The capability scopes must still agree: branch managers create/assign at
   // branch scope; Team Leaders create/assign only within their active team.
   const canManageAssignments = canManageTaskQueue && !!assignScope &&
@@ -5277,6 +5290,9 @@ async function updateFollowupTask(
   const context = await resolveStaffContext(request, env);
   if (context.state !== "authenticated") return mapCapabilityFailure(context.state, requestId, origin);
   if (!context.activeBranch) return mapCapabilityFailure("branch_required", requestId, origin);
+  if (!canManageOperationalAssignments(context.activeBranch.roles)) {
+    return json(403, { ok: false, error: { code: "FOLLOWUP_ASSIGNMENT_MANAGEMENT_REQUIRED" } }, requestId, origin);
+  }
   const now = new Date().toISOString();
   const task = await env.DB.prepare(`
     SELECT id, status, team_id, assignee_user_id, completed_at
