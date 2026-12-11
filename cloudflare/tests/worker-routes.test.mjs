@@ -1369,6 +1369,27 @@ test("Coordinator creates a contact note idempotently and rejects a changed retr
   assert.equal(replayPayload.idempotent_replay, true);
   assert.equal(replayPayload.data.id, firstPayload.data.id);
   assert.equal(fixture.noteRows.size, 1);
+  const storedNote = [...fixture.noteRows.values()][0];
+  const hmacKey = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(fixture.env.BETTER_AUTH_SECRET),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const expectedNoteDigest = new Uint8Array(await crypto.subtle.sign(
+    "HMAC",
+    hmacKey,
+    new TextEncoder().encode(JSON.stringify({
+      branch_id: BRANCH_ID,
+      contact_id: CONTACT_ID,
+      author_user_id: AUTH_USER_ID,
+      body: "Arranged a follow-up call.",
+      visibility: "branch_scope",
+      team_id: null,
+    })),
+  ));
+  assert.deepEqual(Buffer.from(storedNote.request_digest), Buffer.from(expectedNoteDigest));
   assert.equal(changed.status, 409);
   assert.equal((await changed.json()).error.code, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD");
   assert.equal(fixture.calls.filter((call) => call.kind === "run" && call.sql.includes("INSERT OR IGNORE INTO contact_note")).length, 1);
@@ -1414,6 +1435,22 @@ test("Coordinator records a contact interaction idempotently and rejects a chang
   assert.equal(replayPayload.idempotent_replay, true);
   assert.equal(replayPayload.data.id, firstPayload.data.id);
   assert.equal(fixture.interactionRows.size, 1);
+  const storedInteraction = [...fixture.interactionRows.values()][0];
+  const expectedInteractionDigest = new Uint8Array(await crypto.subtle.sign(
+    "HMAC",
+    hmacKey,
+    new TextEncoder().encode(JSON.stringify({
+      branch_id: BRANCH_ID,
+      contact_id: CONTACT_ID,
+      actor_user_id: AUTH_USER_ID,
+      interaction_type: "call",
+      occurred_at: "2026-11-21T12:00:00.000Z",
+      outcome_code: "answered",
+      summary: "Spoke with visitor",
+      next_action_at: null,
+    })),
+  ));
+  assert.deepEqual(Buffer.from(storedInteraction.request_digest), Buffer.from(expectedInteractionDigest));
   assert.equal(changed.status, 409);
   assert.equal((await changed.json()).error.code, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD");
   assert.equal(fixture.calls.filter((call) => call.kind === "run" && call.sql.includes("INSERT OR IGNORE INTO contact_interaction")).length, 1);
