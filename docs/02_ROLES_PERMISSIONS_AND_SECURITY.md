@@ -40,7 +40,7 @@ Manual creation of a follow-up queue item is a supervisory queue-management acti
 | Follow-up Volunteer | Not allowed | Executes currently assigned work |
 | Prayer Intercessor | Not allowed | No visitor follow-up task access |
 
-The Worker requires an active supervisory role and matching create/assign capabilities at the same scope. A stale or over-broad capability grant alone must not elevate an execution-only role. A staff member with multiple active roles may use supervisory actions only when the supervisory role is active in the selected branch and the scope checks pass.
+The Worker requires an active supervisory role and matching create/assign capabilities at the same scope. A stale or over-broad capability grant alone must not elevate an execution-only role. A staff member with multiple active roles may use supervisory actions only when the supervisory role is active in the selected branch and the scope checks pass. Contact assignment creation, assignment deletion/revocation and follow-up task reassignment use the same active supervisory-role boundary and record scope. An execution-only role cannot transfer responsibility, even if an over-broad capability grant appears in its session.
 
 Field Workers and Follow-up Volunteers may update the permitted status of work already assigned to them and record task-related interactions. They cannot create arbitrary queue items, self-assign new queue work, reassign another person, or change supervisor-controlled priority, due date or task instructions.
 
