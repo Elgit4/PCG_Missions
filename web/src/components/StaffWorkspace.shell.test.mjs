@@ -604,6 +604,6 @@ describe('compact mobile top bar', () => {
     expect(mobileTopbarStyles).toContain('.cmi-notification-trigger');
     expect(mobileTopbarStyles).toContain('.pcg-pwa-install-trigger-compact');
     expect(mobileTopbarStyles).toContain('.cmi-theme-toggle');
-    expect(workspace).toContain('aria-label="Refresh workspace"');
+    expect(workspace).toContain('aria-label={refreshing ? "Refreshing workspace" : "Refresh workspace"}');
   });
 });
