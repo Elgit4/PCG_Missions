@@ -61,6 +61,7 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("Number(row.schema_version)!==58", workflow)
         self.assertIn("Number(r.schema_version)!==58", workflow)
         self.assertIn("Number(r.migration_count)!==58", workflow)
+        self.assertIn("Number(row.migration_id_sum)!==1711", workflow)
         self.assertIn("Preflight owner-directed deletion on the migrated production-data clone", workflow)
         self.assertIn("Rehearse the exact owner-directed permanent-deletion SQL on the clone", workflow)
         self.assertIn("--file scripts/reconcile_owner_directed_staff_cleanup.sql", workflow)
