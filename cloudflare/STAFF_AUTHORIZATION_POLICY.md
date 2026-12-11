@@ -1,6 +1,6 @@
 # Staff roles and authorization policy
 
-**Track:** Cloudflare/D1 non-production. **Catalogue:** exactly six fixed roles. **Default:** deny unless an active role assignment grants the capability and the record satisfies its scope predicate.
+**Track:** Cloudflare production authorization baseline (schema 59; verified guarded release 11 December 2026). **Catalogue:** exactly six fixed roles. **Default:** deny unless an active role assignment grants the capability and the record satisfies its scope predicate.
 
 ## Authorization decision
 
@@ -72,6 +72,6 @@ The current Worker must remain closed to business routes until these controls ar
 - The `sms.sandbox.test` capability is available only in non-production and is granted to Admin/Pastor and Coordinator. Its single-recipient Worker route hard-codes Arkesel `sandbox: true`, applies a per-staff rate limit and writes masked append-only audit events. It is not a live dispatch permission. No `sms.dispatch` or bulk-send capability is seeded or granted; production does not enable the sandbox route.
 Delete, merge, export, publish, SMS send, bulk import, cross-branch administration, prayer/pastoral narratives and capability-catalogue editing are deliberately absent. Add them only as separately reviewed capabilities with negative tests.
 
-## Verification gate
+## Verification status
 
-This migration seeds the catalogue and grant matrix; it does not yet implement runtime authorization. Do not expose protected Worker routes until session resolution, scope-aware SQL helpers, audit writes and negative authorization tests are implemented and pass against D1.
+The schema-59 guarded production release on 11 December 2026 passed isolated authenticated API/browser acceptance across all six roles, including negative branch/team/assignment boundaries. This verifies the tested runtime authorization paths against isolated D1 fixtures; it does not replace operational roster configuration or real-staff acceptance. Keep the Worker as the authorization authority, retain deny-by-default behavior, and require the same negative authorization suite for changes to session resolution, scope-aware SQL, audit writes or capability grants.
