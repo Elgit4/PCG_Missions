@@ -63,7 +63,8 @@ export function getAvailableStaffPages(session: StaffSession, branchId?: string)
 }
 
 export function hasIdentityRead(session: StaffSession, branchId?: string): boolean {
-  return hasCapability(session, "contact.identity.read.scoped", branchId);
+  return hasCapability(session, "contact.identity.read.scoped", branchId) ||
+    hasCapability(session, "contacts.contact_details.read", branchId);
 }
 
 export function hasIdentityCapture(session: StaffSession, branchId?: string): boolean {
