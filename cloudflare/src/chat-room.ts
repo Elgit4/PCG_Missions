@@ -31,7 +31,7 @@ async function verifyHmac(secret: string, value: string, signature: string): Pro
   } catch { return false; }
 }
 export class ChatRoom {
-  private readonly sockets: WebSocket[] = [];
+  private readonly typingAt = new WeakMap<WebSocket, number>();
   constructor(private readonly state: DurableObjectState, private readonly env: ChatEnvironment) {}
 
   async fetch(request: Request): Promise<Response> {
@@ -129,7 +129,12 @@ export class ChatRoom {
           WHERE sra.staff_profile_id=sp.id AND sra.branch_id=cm.branch_id
             AND sra.revoked_at IS NULL AND sra.starts_at<=?
             AND (sra.ends_at IS NULL OR sra.ends_at>?))
-    `).bind(event.conversation_id, now, now).all<{staff_profile_id:string;branch_id:string}>();
+        AND (cc.team_id IS NULL OR EXISTS (SELECT 1 FROM staff_team_membership tm
+          JOIN team t ON t.id=tm.team_id AND t.branch_id=tm.branch_id AND t.is_active=1
+          WHERE tm.staff_profile_id=sp.id AND tm.team_id=cc.team_id
+            AND tm.branch_id=cc.branch_id AND tm.revoked_at IS NULL
+            AND tm.starts_at<=? AND (tm.ends_at IS NULL OR tm.ends_at>?)))
+    `).bind(event.conversation_id, now, now, now, now).all<{staff_profile_id:string;branch_id:string}>();
     const allowed = new Set((active.results ?? []).map((row) => row.staff_profile_id + ":" + row.branch_id));
     const payload = JSON.stringify({ type: "message", data: event.message });
     for (const socket of this.state.getWebSockets()) {
@@ -155,13 +160,16 @@ export class ChatRoom {
       socket.close(1008, "Unsupported event"); return;
     }
     const now = new Date().toISOString();
-    const member = await this.env.DB.prepare(`
-      SELECT 1 AS ok FROM chat_member cm JOIN staff_profile sp ON sp.id=cm.staff_profile_id
-      JOIN chat_conversation cc ON cc.id=cm.conversation_id AND cc.branch_id=cm.branch_id
-      WHERE cm.conversation_id=? AND cm.branch_id=? AND cm.staff_profile_id=?
-        AND cm.left_at IS NULL AND sp.account_status='active' AND cc.status='active'
-    `).bind(attachment.conversationId,attachment.branchId,attachment.profileId).first<{ok:number}>();
-    if (!member) { socket.close(1008, "Membership revoked"); return; }
+    const current = await this.currentMember({
+      aud: "pcg-chat-room", conversation_id: attachment.conversationId,
+      branch_id: attachment.branchId, profile_id: attachment.profileId,
+      exp: Math.floor(Date.now() / 1000) + 1, nonce: "live",
+    });
+    if (!current) { socket.close(1008, "Membership revoked"); return; }
+    const currentTime = Date.now();
+    const previousTime = this.typingAt.get(socket) ?? 0;
+    if (currentTime - previousTime < 300) return;
+    this.typingAt.set(socket, currentTime);
     const payload = JSON.stringify({ type: "typing", profile_id: attachment.profileId, active: event.active, at: now });
     for (const peer of this.state.getWebSockets()) {
       if (peer === socket) continue;
