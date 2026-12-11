@@ -97,6 +97,19 @@ class BetterAuthMigrationTests(unittest.TestCase):
             ).fetchall()
             self.assertEqual(grants, [("admin_pastor",), ("coordinator",)])
         self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+        for table in ("contact_note", "contact_interaction"):
+            columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+            self.assertTrue({"client_request_id", "request_digest"}.issubset(columns))
+        for object_type, object_name in (
+            ("index", "contact_note_branch_author_request_unique"),
+            ("index", "contact_interaction_branch_actor_request_unique"),
+            ("trigger", "contact_note_idempotency_guard_insert"),
+            ("trigger", "contact_interaction_idempotency_guard_insert"),
+        ):
+            self.assertIsNotNone(db.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type=? AND name=?",
+                (object_type, object_name),
+            ).fetchone())
         db.close()
 
 
