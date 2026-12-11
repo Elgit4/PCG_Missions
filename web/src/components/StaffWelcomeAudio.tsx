@@ -20,7 +20,8 @@ function formatTime(seconds: number) {
   return `${Math.floor(wholeSeconds / 60)}:${String(wholeSeconds % 60).padStart(2, "0")}`;
 }
 
-export function StaffWelcomeAudio({ onComplete }: { onComplete: () => void }) {
+export function StaffWelcomeAudio({ staffName, onComplete }: { staffName: string; onComplete: () => void }) {
+  const firstName = staffName.trim().split(/\\s+/)[0] || "there";
   const [playback, setPlayback] = useState<Playback>("idle");
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -173,8 +174,8 @@ export function StaffWelcomeAudio({ onComplete }: { onComplete: () => void }) {
           <div className="pcg-welcome-body">
             <div className="pcg-welcome-heading">
               <p className="pcg-welcome-eyebrow">YOUR FIRST VISIT</p>
-              <Dialog.Title className="pcg-welcome-title">Welcome to PCG Missions</Dialog.Title>
-              <Dialog.Description id="pcg-welcome-description" className="pcg-welcome-description">Take a moment to learn how to use your staff workspace safely and confidently.</Dialog.Description>
+              <Dialog.Title className="pcg-welcome-title">Welcome, {firstName}</Dialog.Title>
+              <Dialog.Description id="pcg-welcome-description" className="pcg-welcome-description">We're glad you're here. Take a moment to learn how to use your PCG Missions staff workspace safely and confidently.</Dialog.Description>
             </div>
             <ol className="pcg-welcome-chapters" aria-label="Welcome guide topics">
               {guideTopics.map((title, index) => (
