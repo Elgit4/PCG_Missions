@@ -1102,8 +1102,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const updateTaskStatus = async (task: FollowUpTask, status: FollowUpTask["status"]) => {
     if (
       taskMutationInFlight.current || !canUpdateTasks || !branchId ||
-      task.status === status || task.status === "completed" ||
-      task.status === "cancelled" ||
+      task.status === status ||
       !isTaskAssignedToStaff(task, session.user.id, session.staff.id, teams)
     ) return;
     taskMutationInFlight.current = true;
@@ -1112,7 +1111,13 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     try {
       const result = await api.updateFollowUpTask(branchId, task.id, { status });
       setTasks((current) => current.map((item) => item.id === task.id ? result.data : item));
-      setActionNotice(status === "completed" ? "Follow-up task completed." : "Follow-up task started.");
+      setActionNotice(
+        status === "completed" ? "Follow-up task completed."
+          : status === "cancelled" ? "Follow-up task cancelled. Its history has been retained."
+            : task.status === "completed" || task.status === "cancelled"
+              ? "Follow-up task reopened and returned to the active queue."
+              : "Follow-up task started.",
+      );
     } catch (error) {
       handleActionError(error);
       if (error instanceof CmiApiError && (error.status === 409 || error.status === 0)) {
@@ -1628,9 +1633,17 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               return <article className="cmi-task-row cmi-followup-task-row" key={task.id}><div className="cmi-task-symbol"><CalendarClock size={18} /></div>
                 <div className="cmi-task-copy"><strong>{taskContactName}</strong><p>{task.task_note || "No operational note"}</p><small>{formatDate(task.due_at, branchTimeZone)} · {priorityLabel(task.priority)} priority · {taskOwner}</small>{task.completed_at && <small>Completed {formatDate(task.completed_at, branchTimeZone)}</small>}</div>
                 <span className={`cmi-task-status status-${isOverdue(task) ? "overdue" : task.status}`}>{isOverdue(task) ? "Overdue" : statusLabel(task.status)}</span>
-                {canUpdateTasks && isTaskAssignedToStaff(task, session.user.id, session.staff.id, teams) && (task.status === "open" || task.status === "in_progress") && <div className="cmi-task-actions">
-                  {task.status === "open" && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => void updateTaskStatus(task, "in_progress")} disabled={updatingTaskId !== null}>{updatingTaskId === task.id ? "Saving…" : "Start"}</button>}
-                  <button type="button" className="cmi-button cmi-button-primary" onClick={() => void updateTaskStatus(task, "completed")} disabled={updatingTaskId !== null}>{updatingTaskId === task.id ? "Saving…" : <><CheckCircle2 size={14} /> Complete</>}</button>
+                {canUpdateTasks && isTaskAssignedToStaff(task, session.user.id, session.staff.id, teams) && <div className="cmi-task-actions">
+                  {(task.status === "open" || task.status === "in_progress") && <>
+                    {task.status === "open" && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => void updateTaskStatus(task, "in_progress")} disabled={updatingTaskId !== null}>{updatingTaskId === task.id ? "Saving…" : "Start"}</button>}
+                    <button type="button" className="cmi-button cmi-button-primary" onClick={() => void updateTaskStatus(task, "completed")} disabled={updatingTaskId !== null}>{updatingTaskId === task.id ? "Saving…" : <><CheckCircle2 size={14} /> Complete</>}</button>
+                    <button type="button" className="cmi-button cmi-button-secondary" onClick={() => {
+                      if (window.confirm("Cancel this follow-up task? Its audit history will be retained, and you can reopen it later.")) {
+                        void updateTaskStatus(task, "cancelled");
+                      }
+                    }} disabled={updatingTaskId !== null}>{updatingTaskId === task.id ? "Saving…" : "Cancel task"}</button>
+                  </>}
+                  {(task.status === "completed" || task.status === "cancelled") && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => void updateTaskStatus(task, "open")} disabled={updatingTaskId !== null}>{updatingTaskId === task.id ? "Saving…" : "Reopen task"}</button>}
                 </div>}
                 {canAssignFollowUp && (task.status === "open" || task.status === "in_progress") && <div className="cmi-task-handoff">
                   <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setReassigningTaskId((current) => current === task.id ? null : task.id)} aria-expanded={reassigningTaskId === task.id}> {reassigningTaskId === task.id ? "Close handoff" : "Reassign"}</button>
