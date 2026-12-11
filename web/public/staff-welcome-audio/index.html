@@ -12,6 +12,7 @@
   <style>
     :root{color-scheme:light;--navy:#0e1a3a;--blue:#1b2f66;--gold:#e6b450;--ink:#101b37;--muted:#58647d;--line:#e1e6f0}
     *{box-sizing:border-box}
+    .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
     body{margin:0;min-height:100vh;padding:24px;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 0%,#e9edf6 0%,#f4f6fa 58%,#eef1f6 100%);color:var(--ink);font-family:Figtree,Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
     button,input,a{font:inherit}
     button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #e6b450;outline-offset:3px}
@@ -19,8 +20,6 @@
     .stage{height:300px;position:relative;overflow:hidden;background:radial-gradient(110% 80% at 50% 36%,#2f4ba3 0%,#17297a 46%,#0b1636 100%);color:#fff}
     .brand{position:absolute;z-index:4;top:21px;left:25px;display:flex;align-items:center;gap:10px;font-size:15px;font-weight:650;letter-spacing:.01em}
     .brand-mark{width:27px;height:27px;border:1.5px solid var(--gold);border-radius:50%;display:grid;place-items:center;color:var(--gold);font-size:17px}
-    .close{position:absolute;z-index:4;right:18px;top:17px;width:42px;height:42px;border:0;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.1);color:#fff;text-decoration:none;font-size:22px;cursor:pointer}
-    .close:hover{background:rgba(255,255,255,.22)}
     .orbit{position:absolute;left:50%;top:124px;width:var(--size);height:var(--size);border:1px solid rgba(255,255,255,.1);border-radius:50%;transform:translate(-50%,-50%);animation:orbit var(--speed) linear infinite;pointer-events:none}
     .orbit:after{content:"";position:absolute;left:50%;top:-3px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--gold);box-shadow:0 0 10px 2px rgba(230,180,80,.55)}
     .orbit.one{--size:190px;--speed:38s;border-color:rgba(230,180,80,.22)}
@@ -45,12 +44,9 @@
     .eyebrow{margin:0 0 6px;color:#66728c;font-size:10px;font-weight:750;letter-spacing:.13em}
     h1{margin:0;color:var(--navy);font:600 30px/1.14 Newsreader,Georgia,serif;letter-spacing:-.02em}
     .intro{margin:8px 0 0;color:var(--muted);font-size:14px;line-height:1.55}
-    .chapters{position:relative;list-style:none;margin:0;padding:0}
-    .chapters:before{content:"";position:absolute;left:10px;top:18px;bottom:18px;width:2px;border-radius:2px;background:#dde3f0}
-    .chapters li{position:relative;display:flex;align-items:center;gap:13px;min-height:43px;color:#68738b;font-size:14px}
-    .step{position:relative;z-index:1;width:22px;height:22px;flex:none;display:grid;place-items:center;border:1.5px solid #c7cfdf;border-radius:50%;background:#fff;font-size:11px;font-weight:700}
-    .chapters li.active{color:var(--blue);font-weight:650}.chapters li.active .step{border-color:var(--blue);background:var(--blue);color:white;box-shadow:0 0 0 4px rgba(27,47,102,.1)}
-    .chapters li.done{color:#27395f}.chapters li.done .step{border-color:var(--blue);background:var(--blue);color:#fff}
+    .topics{display:grid;gap:10px;list-style:none;margin:0;padding:0}
+    .topics li{display:flex;align-items:center;gap:11px;min-height:30px;color:#58647d;font-size:13px}
+    .topic-dot{width:8px;height:8px;flex:none;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px rgba(27,47,102,.08)}
     .transport{display:flex;align-items:center;gap:8px}
     .minor{width:44px;height:44px;flex:none;display:grid;place-items:center;border:0;border-radius:50%;background:transparent;color:var(--blue);cursor:pointer}
     .minor:hover{background:#eef1f8}.minor:disabled{opacity:.35;cursor:not-allowed}
@@ -64,13 +60,11 @@
     .notice{display:flex;align-items:flex-start;gap:8px;color:#66728c;font-size:12px;line-height:1.45}
     .notice svg{flex:none;margin-top:1px;color:var(--blue)}
     .fallback{margin:0;padding:11px 13px;border-radius:10px;background:#fff5e2;color:#754f12;font-size:12px;line-height:1.5}
-    .actions{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:3px}
-    .skip,.continue{min-height:46px;padding:0 18px;border:0;border-radius:11px;font-size:13px;font-weight:650;cursor:pointer}
-    .skip{background:transparent;color:var(--blue)}.skip:hover{background:#eef1f8}
-    .continue{background:var(--blue);color:#fff;box-shadow:0 8px 20px -8px rgba(27,47,102,.7)}.continue:hover{background:#142654}
+    .actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;padding-top:3px}
+    .continue{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 18px;border:0;border-radius:11px;background:var(--blue);color:#fff;text-decoration:none;font-size:13px;font-weight:650;cursor:pointer;box-shadow:0 8px 20px -8px rgba(27,47,102,.7)}.continue:hover{background:#142654}
     .footer-note{margin:0;color:#8490a6;font-size:11px;line-height:1.4;text-align:center}
-    .playing .ring{opacity:1}.playing .radial i,.playing .orbit,.playing .glow,.playing .spark,.playing .wave{animation-play-state:running}
-    .radial i,.orbit,.glow,.spark,.wave{animation-play-state:paused}
+    .playing .ring{opacity:1;animation-play-state:running}.playing .radial i,.playing .orbit,.playing .glow,.playing .spark,.playing .wave{animation-play-state:running}
+    .radial i,.orbit,.glow,.spark,.wave,.ring{animation-play-state:paused}
     @keyframes rise{from{opacity:0;transform:translateY(16px) scale(.98)}to{opacity:1;transform:none}}
     @keyframes orbit{to{transform:translate(-50%,-50%) rotate(360deg)}}
     @keyframes breathe{0%,100%{scale:.9;opacity:.7}50%{scale:1.12;opacity:1}}
@@ -78,7 +72,7 @@
     @keyframes ring{0%{transform:scale(.62);opacity:.5}100%{transform:scale(1.7);opacity:0}}
     @keyframes wave{to{transform:translateX(-500px)}}
     @keyframes spark{0%{transform:translateY(0);opacity:0}25%{opacity:.85}100%{transform:translateY(-70px);opacity:0}}
-    @media(max-width:540px){body{padding:9px;background:#f4f6fa}.player{border-radius:20px}.stage{height:270px}.content{padding:21px 18px 19px;gap:15px}h1{font-size:26px}.chapters li{min-height:39px;font-size:13px}.times{font-size:10px}.actions{gap:6px}.skip,.continue{padding:0 13px}.caption{font-size:15px}}
+    @media(max-width:540px){body{padding:9px;background:#f4f6fa}.player{border-radius:20px}.stage{height:270px}.content{padding:21px 18px 19px;gap:15px}h1{font-size:26px}.topics li{min-height:30px;font-size:13px}.times{font-size:10px}.actions{gap:6px}.skip,.continue{padding:0 13px}.caption{font-size:15px}}
     @media(max-height:720px) and (min-width:541px){body{padding:12px}.stage{height:250px}.content{padding-top:20px;padding-bottom:18px;gap:13px}.chapters li{min-height:36px}}
     @media(prefers-reduced-motion:reduce){.player,.ring,.radial i,.orbit,.glow,.spark,.wave{animation:none!important}.seek{scroll-behavior:auto}}
   </style>
@@ -87,7 +81,6 @@
   <main class="player" aria-labelledby="page-title">
     <section class="stage" id="stage">
       <div class="brand"><span class="brand-mark" aria-hidden="true">✚</span><span>PCG Missions</span></div>
-      <a class="close" href="/" aria-label="Return to PCG Missions">×</a>
       <div class="orbit one" aria-hidden="true"></div><div class="orbit two" aria-hidden="true"></div><div class="orbit three" aria-hidden="true"></div>
       <div class="glow" aria-hidden="true"></div>
       <div class="radial" id="radial" aria-hidden="true"></div>
@@ -110,11 +103,12 @@
         <h1 id="page-title">Welcome to PCG Missions</h1>
         <p class="intro">Listen to a short guide before you start. It covers your role, follow-up responsibilities and where to get help.</p>
       </header>
-      <ol class="chapters" id="chapters" aria-label="Welcome guide chapters">
-        <li><span class="step">1</span><span>Your role in the ministry</span></li>
-        <li><span class="step">2</span><span>Following up with people</span></li>
-        <li><span class="step">3</span><span>Privacy and safe ministry</span></li>
-      </ol>
+      <ul class="topics" aria-label="Topics covered in the welcome recording">
+        <li><span class="topic-dot" aria-hidden="true"></span><span>Your role in the ministry</span></li>
+        <li><span class="topic-dot" aria-hidden="true"></span><span>Following up with people</span></li>
+        <li><span class="topic-dot" aria-hidden="true"></span><span>Privacy and safe ministry</span></li>
+        <li><span class="topic-dot" aria-hidden="true"></span><span>Getting help</span></li>
+      </ul>
       <div class="transport" aria-label="Audio playback controls">
         <button class="minor" id="rewind" type="button" disabled aria-label="Go back 10 seconds" title="Back 10 seconds">↶<small style="font-size:8px;margin-left:-8px;margin-top:14px">10</small></button>
         <div class="seek-wrap">
@@ -127,8 +121,7 @@
       <div class="notice"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg><span>Recorded welcome message. Headphones are recommended if you are somewhere busy.</span></div>
       <p class="fallback" id="fallback" role="alert" hidden>The welcome recording could not be loaded. You can still review the guide topics and return to your workspace.</p>
       <div class="actions">
-        <a class="skip" href="/">Skip for now</a>
-        <a class="continue" href="/">Go to dashboard</a>
+        <a class="continue" href="/">Return to PCG Missions</a>
       </div>
       <p class="footer-note">Playback starts when you press play. The recording runs at 1.25× speed.</p>
     </section>
@@ -147,7 +140,6 @@
       const total = document.getElementById("total");
       const caption = document.getElementById("caption");
       const fallback = document.getElementById("fallback");
-      const chapters = Array.from(document.querySelectorAll("#chapters li"));
       const radial = document.getElementById("radial");
       for (let i = 0; i < 48; i += 1) {
         const bar = document.createElement("i");
@@ -157,7 +149,6 @@
         bar.style.animationDelay = "-" + (((i * 53) % 17) / 10).toFixed(1) + "s";
         radial.appendChild(bar);
       }
-      const marks = [0, 0.34, 0.68];
       const fmt = value => {
         if (!Number.isFinite(value) || value < 0) return "0:00";
         const whole = Math.floor(value);
@@ -175,16 +166,7 @@
         seek.max = duration;
         seek.value = Math.min(current, duration);
         seek.style.setProperty("--progress", duration > 0 ? (current / duration * 100) + "%" : "0%");
-        rewind.disabled = current <= 0;
-        const ratio = duration > 0 ? current / duration : 0;
-        chapters.forEach((item, index) => {
-          const active = index === 0 ? ratio < marks[1] : index === 1 ? ratio >= marks[1] && ratio < marks[2] : ratio >= marks[2];
-          const done = index === 0 ? ratio >= marks[1] : index === 1 ? ratio >= marks[2] : audio.ended;
-          item.classList.toggle("active", active && !audio.ended);
-          item.classList.toggle("done", done);
-          const step = item.querySelector(".step");
-          step.textContent = done ? "✓" : String(index + 1);
-        });
+        rewind.disabled = current <= 0 || duration <= 0;
       };
       const setPlaying = playing => {
         stage.classList.toggle("playing", playing);
@@ -198,8 +180,9 @@
           await audio.play();
         } catch (error) {
           if (error && error.name !== "AbortError") {
+            setPlaying(false);
             fallback.hidden = false;
-            caption.textContent = "Audio could not be played";
+            caption.textContent = "Audio could not be started. Please try again.";
           }
         }
       };
@@ -216,12 +199,14 @@
         update();
       });
       seek.addEventListener("input", () => {
-        audio.currentTime = Number(seek.value);
+        if (!Number.isFinite(audio.duration)) return;
+        audio.currentTime = Math.max(0, Math.min(audio.duration, Number(seek.value)));
         update();
       });
       audio.addEventListener("loadedmetadata", () => {
         setSpeed();
         seek.disabled = false;
+        fallback.hidden = true;
         update();
       });
       audio.addEventListener("durationchange", update);
@@ -234,7 +219,7 @@
       });
       audio.addEventListener("pause", () => {
         setPlaying(false);
-        if (audio.currentTime > 0 && !audio.ended) caption.textContent = "Welcome message paused";
+        if (!audio.ended) caption.textContent = "Welcome message paused";
       });
       audio.addEventListener("ended", () => {
         setPlaying(false);
@@ -243,6 +228,9 @@
       });
       audio.addEventListener("error", () => {
         setPlaying(false);
+        toggle.disabled = true;
+        seek.disabled = true;
+        rewind.disabled = true;
         fallback.hidden = false;
         caption.textContent = "Welcome message unavailable";
       });

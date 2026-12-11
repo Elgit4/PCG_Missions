@@ -14,6 +14,11 @@ const guideTopics = [
 
 type Playback = "idle" | "playing" | "paused" | "finished" | "unavailable";
 
+function applyWelcomePlaybackRate(audio: HTMLAudioElement) {
+  audio.defaultPlaybackRate = 1.25;
+  audio.playbackRate = 1.25;
+}
+
 function formatTime(seconds: number) {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
   const wholeSeconds = Math.floor(seconds);
@@ -30,8 +35,7 @@ export function StaffWelcomeAudio({ staffName, onComplete }: { staffName: string
   const startPlayback = useCallback(async () => {
     const audio = audioRef.current;
     if (!audio) return;
-    audio.defaultPlaybackRate = 1.25;
-    audio.playbackRate = 1.25;
+    applyWelcomePlaybackRate(audio);
     try {
       await audio.play();
     } catch (error) {
@@ -44,15 +48,18 @@ export function StaffWelcomeAudio({ staffName, onComplete }: { staffName: string
   useEffect(() => {
     const audio = new Audio(WELCOME_AUDIO_SRC);
     audio.preload = "metadata";
-    audio.defaultPlaybackRate = 1.25;
-    audio.playbackRate = 1.25;
+    applyWelcomePlaybackRate(audio);
     audioRef.current = audio;
 
     const syncDuration = () => {
+      applyWelcomePlaybackRate(audio);
       if (Number.isFinite(audio.duration)) setDuration(audio.duration);
     };
     const syncTime = () => setCurrentTime(audio.currentTime);
-    const onPlay = () => setPlayback("playing");
+    const onPlay = () => {
+      applyWelcomePlaybackRate(audio);
+      setPlayback("playing");
+    };
     const onPause = () => setPlayback((current) => current === "playing" ? "paused" : current);
     const onEnded = () => {
       setCurrentTime(Number.isFinite(audio.duration) ? audio.duration : 0);
@@ -181,21 +188,18 @@ export function StaffWelcomeAudio({ staffName, onComplete }: { staffName: string
               <Dialog.Title className="pcg-welcome-title">Welcome, {firstName}</Dialog.Title>
               <Dialog.Description id="pcg-welcome-description" className="pcg-welcome-description">We're glad you're here. Take a moment to learn how to use your PCG Missions staff workspace safely and confidently.</Dialog.Description>
             </div>
-            <ol className="pcg-welcome-chapters" aria-label="Welcome guide topics">
-              {guideTopics.map((title, index) => (
-                <li key={title} className={isFinished ? "is-done" : ""}>
-                  <span className="pcg-welcome-step" aria-hidden="true">{isFinished ? "✓" : index + 1}</span>
+            <ul className="pcg-welcome-topics" aria-label="Topics covered in the welcome recording">
+              {guideTopics.map((title) => (
+                <li key={title}>
+                  <span className="pcg-welcome-topic-dot" aria-hidden="true" />
                   <span>{title}</span>
                 </li>
               ))}
-            </ol>
+            </ul>
             <div className="pcg-welcome-audio-note"><Volume2 size={16} /><span>Listen to the recorded welcome message. Headphones are recommended if you are somewhere busy.</span><a className="pcg-welcome-open-player" href="/staff-welcome-audio/" target="_blank" rel="noreferrer">Open full player</a></div>
             {isUnavailable ? <p className="pcg-welcome-fallback" role="status">The recorded welcome message could not be played. You can still read the guide topics above and continue.</p> : null}
             <div className="pcg-welcome-actions">
-              <button type="button" className="pcg-welcome-skip" onClick={complete}>Skip for now</button>
-              <div className="pcg-welcome-action-group">
-                <button type="button" className="pcg-welcome-continue" onClick={complete}>Go to dashboard</button>
-              </div>
+              <button type="button" className="pcg-welcome-continue" onClick={complete}>Go to dashboard</button>
             </div>
           </div>
         </Dialog.Content>
