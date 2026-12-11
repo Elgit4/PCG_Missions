@@ -22,7 +22,11 @@ describe("staff welcome audio experience", () => {
     expect(standaloneSource).toContain("visualizer.classList.toggle(\"is-playing\", playing)");
     expect(standaloneSource).toContain("@keyframes sound-wave");
     expect(standaloneSource).toContain("@media(prefers-reduced-motion:reduce)");
-    expect(standaloneSource).toContain("length: 40");
+    expect(standaloneSource).toContain("length: 56");
+    expect(standaloneSource).toContain('class="sound-stage"');
+    expect(standaloneSource).toContain('class="sound-orbit"');
+    expect(standaloneSource).toContain("@keyframes orbit-turn");
+    expect(standaloneSource).toContain("@keyframes halo-breathe");
   });
 
   it("uses exactly one play-pause icon that changes with playback state", () => {
