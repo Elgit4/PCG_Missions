@@ -886,11 +886,14 @@ export class CmiApiClient {
       { query: { branch_id: branchId } },
     );
   }
-  createContactNote(branchId: string, contactId: string, input: ContactNoteCreateInput) {
+  createContactNote(branchId: string, contactId: string, input: ContactNoteCreateInput, idempotencyKey: string) {
+    if (!/^[A-Za-z0-9:_-]{8,128}$/.test(idempotencyKey)) {
+      throw new TypeError("A valid note idempotency key is required.");
+    }
     return this.request<ContactNote>(
       "staff-operations",
       `/contacts/${encodeURIComponent(contactId)}/notes`,
-      { method: "POST", query: { branch_id: branchId }, body: input },
+      { method: "POST", query: { branch_id: branchId }, body: input, idempotencyKey },
     );
   }
   listContactInteractions(branchId: string, contactId: string) {
@@ -904,11 +907,15 @@ export class CmiApiClient {
     branchId: string,
     contactId: string,
     input: ContactInteractionCreateInput,
+    idempotencyKey: string,
   ) {
+    if (!/^[A-Za-z0-9:_-]{8,128}$/.test(idempotencyKey)) {
+      throw new TypeError("A valid interaction idempotency key is required.");
+    }
     return this.request<ContactInteraction>(
       "staff-operations",
       `/contacts/${encodeURIComponent(contactId)}/interactions`,
-      { method: "POST", query: { branch_id: branchId }, body: input },
+      { method: "POST", query: { branch_id: branchId }, body: input, idempotencyKey },
     );
   }
 
