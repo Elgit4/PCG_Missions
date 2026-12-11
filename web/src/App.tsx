@@ -2,6 +2,7 @@ import { CrestOutlineLoader } from "./components/CrestOutlineLoader";
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { StaffLogin, type StaffAuthView } from "./components/StaffLogin";
 import { PwaInstallButton } from "./components/PwaInstallButton";
+import { StaffWelcomeAudio } from "./components/StaffWelcomeAudio";
 
 const CHUNK_RECOVERY_PREFIX = "pcg-missions:chunk-recovery:";
 
@@ -99,6 +100,7 @@ function StaffApp() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [workspaceRetryAvailable, setWorkspaceRetryAvailable] = useState(false);
+  const [welcomeAudioOpen, setWelcomeAudioOpen] = useState(false);
 
   const messageFor = useCallback((cause: unknown): string => cause instanceof AuthClientError ? cause.message : formatApplicationError(cause, "We could not complete the sign-in request. Please try again."), []);
 
@@ -128,7 +130,7 @@ function StaffApp() {
       setStaffSession(next);
       setView("change-password");
       setNotice("");
-      return;
+      return next;
     }
     if (!next.branches.length) {
       setStaffSession(null);
@@ -138,6 +140,7 @@ function StaffApp() {
     setView("sign-in");
     setError("");
     setNotice("");
+    return next;
   }, [api]);
 
   useEffect(() => {
@@ -301,7 +304,15 @@ function StaffApp() {
     setNotice("");
     try {
       await auth.completePasswordChange(password);
-      await loadStaffSession();
+      const updatedSession = await loadStaffSession();
+      const seenKey = "pcg-missions:staff-welcome:v1:" + updatedSession.staff.id;
+      const pendingKey = "pcg-missions:staff-welcome-pending:" + updatedSession.staff.id;
+      try {
+        window.sessionStorage.setItem(pendingKey, "1");
+        setWelcomeAudioOpen(window.localStorage.getItem(seenKey) !== "1");
+      } catch {
+        setWelcomeAudioOpen(true);
+      }
     } catch (cause) {
       if (cause instanceof CmiApiError && cause.code === "PASSWORD_SETUP_EXPIRED") {
         // The temporary credential is no longer eligible for first-login
@@ -318,6 +329,20 @@ function StaffApp() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const completeWelcomeAudio = () => {
+    if (staffSession?.staff.id) {
+      const seenKey = "pcg-missions:staff-welcome:v1:" + staffSession.staff.id;
+      const pendingKey = "pcg-missions:staff-welcome-pending:" + staffSession.staff.id;
+      try {
+        window.localStorage.setItem(seenKey, "1");
+        window.sessionStorage.removeItem(pendingKey);
+      } catch {
+        // Keep the completion in this mounted app even when browser storage is unavailable.
+      }
+    }
+    setWelcomeAudioOpen(false);
   };
 
   const signOut = async () => {
@@ -395,11 +420,14 @@ function StaffApp() {
 
   if (staffSession && !staffSession.must_change_password && api) {
     return (
-      <LazyChunkRecoveryBoundary>
-        <Suspense fallback={<CrestOutlineLoader />}>
-          <StaffWorkspace api={api} session={staffSession} onSignOut={async () => await signOut()} installAction={workspaceInstallAction} />
-        </Suspense>
-      </LazyChunkRecoveryBoundary>
+      <>
+        {welcomeAudioOpen ? <StaffWelcomeAudio onComplete={completeWelcomeAudio} /> : null}
+        <LazyChunkRecoveryBoundary>
+          <Suspense fallback={<CrestOutlineLoader />}>
+            <StaffWorkspace api={api} session={staffSession} onSignOut={async () => await signOut()} installAction={workspaceInstallAction} />
+          </Suspense>
+        </LazyChunkRecoveryBoundary>
+      </>
     );
   }
 
