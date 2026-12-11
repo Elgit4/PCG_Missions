@@ -637,8 +637,28 @@ async function requestStaffPasswordReset(request: Request, env: Env, requestId: 
   ).bind(email, requestedAt, requestedAt)
     .first<{ profile_id: string; branch_id: string }>();
 
-  // Keep the response identical for unknown, inactive, and valid staff addresses.
-  if (!target) return json(200, { ok: true, message: "If this address belongs to an active staff account, an administrator will review the request." }, requestId, origin);
+  // Keep the response identical for unknown, inactive, throttled, and valid staff
+  // addresses. The IP limit above is complemented by an account limit here so a
+  // distributed caller cannot flood one staff member's Admin/Pastor queue.
+  const genericResetResponse = () => json(200, {
+    ok: true,
+    message: "If this address belongs to an active staff account, an administrator will review the request.",
+  }, requestId, origin);
+  if (!target) return genericResetResponse();
+
+  const accountWindowStart = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+  const [recentTargetRequests, activeTargetRequest] = await Promise.all([
+    env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM staff_password_reset_request WHERE target_profile_id = ? AND requested_at > ?",
+    ).bind(target.profile_id, accountWindowStart).first<{ count: number }>(),
+    env.DB.prepare(
+      "SELECT id FROM staff_password_reset_request WHERE target_profile_id = ? " +
+      "AND status IN ('pending','processing') AND expires_at > ? ORDER BY requested_at DESC LIMIT 1",
+    ).bind(target.profile_id, requestedAt).first<{ id: string }>(),
+  ]);
+  if ((recentTargetRequests?.count ?? 0) >= 3 || activeTargetRequest) {
+    return genericResetResponse();
+  }
 
   const requestIdValue = crypto.randomUUID();
   const adminRows = await env.DB.prepare(
@@ -760,16 +780,31 @@ async function reviewStaffPasswordReset(
   const now = new Date().toISOString();
   const reset = await env.DB.prepare(`
     SELECT req.id, req.target_profile_id, req.branch_id, req.status, req.expires_at,
-           sp.auth_user_id, sp.email
+           sp.auth_user_id, sp.email, sp.account_status, sp.deleted_at
     FROM staff_password_reset_request req
     JOIN staff_profile sp ON sp.id = req.target_profile_id
     WHERE req.id = ? AND req.branch_id = ? LIMIT 1
   `).bind(resetId, access.activeBranch.branchId).first<{
     id: string; target_profile_id: string; branch_id: string; status: string;
     expires_at: string; auth_user_id: string; email: string;
+    account_status: string; deleted_at: string | null;
   }>();
   if (!reset || reset.status !== "pending" || reset.expires_at <= now) {
     return json(409, { ok: false, error: { code: "RESET_REQUEST_NOT_PENDING" } }, requestId, origin);
+  }
+  if (reset.account_status !== "active" || reset.deleted_at !== null) {
+    return json(409, { ok: false, error: { code: "RESET_TARGET_NOT_ACTIVE" } }, requestId, origin);
+  }
+  // Password-reset approval and denial both require an independent Admin/Pastor.
+  // Enforce this at the Worker boundary; hiding the buttons is not authorization.
+  if (reset.auth_user_id === access.staff.userId) {
+    return json(403, {
+      ok: false,
+      error: {
+        code: "RESET_SELF_REVIEW_FORBIDDEN",
+        message: "A different active Admin/Pastor must review this password-reset request.",
+      },
+    }, requestId, origin);
   }
   if (decision === "deny") {
     const results = await env.DB.batch([
@@ -781,11 +816,21 @@ async function reviewStaffPasswordReset(
       env.DB.prepare(`
         INSERT INTO staff_password_reset_audit
           (id, request_id, branch_id, actor_profile_id, event_type, metadata, created_at)
-        VALUES (?, ?, ?, ?, 'denied', ?, ?)
-      `).bind(crypto.randomUUID(), resetId, reset.branch_id, access.staff.profileId,
-        JSON.stringify({ reason }), now),
+        SELECT ?, ?, ?, ?, 'denied', ?, ?
+        WHERE EXISTS (
+          SELECT 1 FROM staff_password_reset_request req
+          WHERE req.id = ? AND req.branch_id = ? AND req.status = 'denied'
+            AND req.reviewed_by_profile_id = ? AND req.reviewed_at = ? AND req.review_reason = ?
+        )
+      `).bind(
+        crypto.randomUUID(), resetId, reset.branch_id, access.staff.profileId,
+        JSON.stringify({ reason }), now,
+        resetId, reset.branch_id, access.staff.profileId, now, reason,
+      ),
     ]);
-    if (results.some((result) => !result.success) || (results[0]?.meta?.changes ?? 0) !== 1) {
+    if (results.some((result) => !result.success) ||
+        (results[0]?.meta?.changes ?? 0) !== 1 ||
+        (results[1]?.meta?.changes ?? 0) < 1) {
       return json(409, { ok: false, error: { code: "RESET_REQUEST_NOT_PENDING" } }, requestId, origin);
     }
     return json(200, { ok: true, data: { status: "denied" } }, requestId, origin);
@@ -824,12 +869,22 @@ async function reviewStaffPasswordReset(
       env.DB.prepare(`
         INSERT INTO staff_password_reset_audit
           (id, request_id, branch_id, actor_profile_id, event_type, metadata, created_at)
-        VALUES (?, ?, ?, ?, 'approved', ?, ?)
-      `).bind(crypto.randomUUID(), resetId, reset.branch_id, access.staff.profileId,
-        JSON.stringify({ reason, credential_handoff: "one_time_manual", expires_in_hours: 24 }), now),
+        SELECT ?, ?, ?, ?, 'approved', ?, ?
+        WHERE EXISTS (
+          SELECT 1 FROM staff_password_reset_request req
+          WHERE req.id = ? AND req.branch_id = ? AND req.status = 'approved'
+            AND req.reviewed_by_profile_id = ? AND req.reviewed_at = ? AND req.review_reason = ?
+        )
+      `).bind(
+        crypto.randomUUID(), resetId, reset.branch_id, access.staff.profileId,
+        JSON.stringify({ reason, credential_handoff: "one_time_manual", expires_in_hours: 24 }), now,
+        resetId, reset.branch_id, access.staff.profileId, now, reason,
+      ),
     ]);
     if (results.some((result) => !result.success) ||
-        (results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1) {
+        (results[0]?.meta?.changes ?? 0) !== 1 ||
+        (results[1]?.meta?.changes ?? 0) !== 1 ||
+        (results[2]?.meta?.changes ?? 0) < 1) {
       throw new Error("RESET_APPROVAL_COMMIT_FAILED");
     }
   } catch {
