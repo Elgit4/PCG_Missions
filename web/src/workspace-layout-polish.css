@@ -469,3 +469,49 @@
   .cmi-sms-live-search .cmi-button { width: 100%; }
   .cmi-sms-live-actions .cmi-button { flex: 1 1 100%; }
 }
+
+/* Keep staff account creation adjacent to its section title instead of
+   separating it from the introduction with the generic panel-header layout. */
+.cmi-staff-accounts-panel > .cmi-staff-accounts-heading {
+  justify-content: flex-start;
+  gap: 0;
+  margin-bottom: 14px;
+}
+.cmi-staff-accounts-heading-copy {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+}
+.cmi-staff-accounts-heading-copy > .cmi-eyebrow,
+.cmi-staff-accounts-heading-copy > p:not(.cmi-eyebrow) {
+  margin: 0;
+}
+.cmi-staff-accounts-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  min-width: 0;
+}
+.cmi-staff-accounts-title-row h3 {
+  margin: 0;
+}
+.cmi-staff-accounts-title-row .cmi-button {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding-inline: 12px;
+}
+.cmi-staff-accounts-heading-copy > p:not(.cmi-eyebrow) {
+  margin-top: 3px;
+  line-height: 1.5;
+}
+@media (max-width: 560px) {
+  .cmi-staff-accounts-title-row {
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .cmi-staff-accounts-title-row .cmi-button {
+    min-height: 38px;
+  }
+}
