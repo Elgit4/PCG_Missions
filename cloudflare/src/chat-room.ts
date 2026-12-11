@@ -35,7 +35,12 @@ async function verifyHmac(secret: string, value: string, signature: string): Pro
 }
 export class ChatRoom {
   private readonly typingAt = new WeakMap<WebSocket, number>();
-  constructor(private readonly state: DurableObjectState, private readonly env: ChatEnvironment) {}
+  private readonly state: DurableObjectState;
+  private readonly env: ChatEnvironment;
+  constructor(state: DurableObjectState, env: ChatEnvironment) {
+    this.state = state;
+    this.env = env;
+  }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
