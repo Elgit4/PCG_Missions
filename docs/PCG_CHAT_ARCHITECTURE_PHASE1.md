@@ -94,7 +94,7 @@ Do not put chat files in `EVENT_MEDIA`. A later attachment implementation should
 
 Migration `0060_pcg_chat_foundation.sql` is now added after schema 59. It is additive and forward-only; it creates the following tables:
 
-- `chat_conversation`: ID, branch, type (`direct` or `group` initially), title/description for groups, creator, status, history policy, created/updated timestamps, last-message timestamp, and a canonical direct-pair key with a partial unique index.
+- `chat_conversation`: ID, branch, type (`direct` or `group` initially), title/description for groups, optional linked team ID, creator, status, history policy, created/updated timestamps, last-message timestamp, and a canonical direct-pair key with a partial unique index.
 - `chat_member`: conversation + branch + staff profile, membership role (`owner`, `admin`, `member`), join/leave timestamps, notification preference and last-read cursor. Use membership intervals; do not overwrite history on removal/rejoin.
 - `chat_message`: ID, conversation + branch, sender profile, client idempotency key, plain-text body, optional same-conversation reply reference, created/edited/deleted timestamps and deletion actor. Add a unique sender/idempotency constraint and bounded body check.
 - `chat_message_receipt`: message + recipient profile, delivered/read timestamps, unique per recipient/message. Receipt writes must require current membership.
@@ -118,7 +118,7 @@ Introduce distinct capabilities rather than role-name conditionals:
 - `chat.group.manage` — add/remove members and update group metadata; granted only to authorized group owners/admins and policy-approved supervisory roles.
 - `chat.moderate` — reserved for explicitly approved moderation authority; not implicitly granted to all Admin/Pastor accounts.
 
-The capability check is necessary but not sufficient. Conversation membership, branch equality and active staff status are mandatory additional predicates. Prayer Intercessor membership in a chat does not grant access to prayer request records; chat content and ministry record access remain separate authorization domains.
+The capability check is necessary but not sufficient. Conversation membership, branch equality and active staff status are mandatory additional predicates. For team-bound groups, active team membership is also required; Team Leader scope must be checked using the server-derived conversation team ID. Prayer Intercessor membership in a chat does not grant access to prayer request records; chat content and ministry record access remain separate authorization domains.
 
 ## 6. API and event contract
 
@@ -164,7 +164,7 @@ Chat is not the system of record for contacts, follow-up tasks, assignments, eve
 
 Before Phase 2 UI/message rollout:
 - [ ] Verify current main head, active migration ledger and preview D1 schema using read-only/isolated checks.
-- [x] Add forward-only migration `0060_pcg_chat_foundation.sql` after 0059; complete-chain SQLite and isolated preview replay are pending CI.
+- [x] Add forward-only migration `0060_pcg_chat_foundation.sql` after 0059, including branch/team-bound group records; complete-chain SQLite and isolated preview replay are pending final CI.
 - [x] Add chat capabilities and least-privilege role grants; migration tests assert the six-role grant matrix, with execution pending CI.
 - [ ] Implement shared authorization helpers that derive staff identity from Better Auth and require active membership.
 - [ ] Add Durable Object class/binding and short-lived join-ticket verification; keep it non-production until isolated acceptance passes.
