@@ -50,12 +50,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
 
-    def test_full_migration_chain_reaches_schema_58(self):
+    def test_full_migration_chain_reaches_schema_59(self):
         self.assertEqual(
             self.db.execute(
                 "SELECT schema_version, environment FROM app_meta WHERE id = 1"
             ).fetchone(),
-            (58, "non-production"),
+            (59, "non-production"),
         )
         self.assertEqual(
             self.role_codes(),
@@ -98,10 +98,40 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             self.assertIn(("followup.task.update.scoped", "assigned"), grants)
             self.assertFalse(any(code in {"followup.task.assign.scoped", "followup.assign"} for code, _ in grants))
 
+
+    def test_contact_detail_grants_are_scoped_and_followup_volunteers_cannot_read_notes(self):
+        expected_detail_scopes = {
+            "admin_pastor": "branch",
+            "coordinator": "branch",
+            "team_leader": "team",
+            "field_worker": "assigned",
+            "follow_up_volunteer": "assigned",
+        }
+        for role, scope in expected_detail_scopes.items():
+            self.assertIn(
+                ("contacts.contact_details.read", scope),
+                self.grants(role),
+                f"{role} must receive contact detail access only at its approved scope",
+            )
+        self.assertFalse(
+            any(code == "contacts.contact_details.read" for code, _scope in self.grants("prayer_intercessor")),
+            "Prayer Intercessors must not receive visitor identity access",
+        )
+
+        volunteer_grants = self.grants("follow_up_volunteer")
+        for forbidden in ("contact.note.create", "contact.note.read.scoped", "contacts.note.create"):
+            self.assertFalse(
+                any(code == forbidden for code, _scope in volunteer_grants),
+                f"Follow-up Volunteers must not receive {forbidden}",
+            )
+        self.assertIn(("contacts.interaction.create", "assigned"), volunteer_grants)
+        self.assertIn(("followup.read", "assigned"), volunteer_grants)
+        self.assertIn(("followup.update", "assigned"), volunteer_grants)
+
     def test_permanent_assignment_deletion_keeps_history_and_allows_unassigned_tasks(self):
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id=1").fetchone()[0],
-            58,
+            59,
         )
 
         for table in ("contact_assignment_audit", "contact_followup_report"):
