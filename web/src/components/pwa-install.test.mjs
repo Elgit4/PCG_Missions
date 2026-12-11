@@ -11,7 +11,7 @@ describe("PCG Missions install experience", () => {
   it("captures the browser install prompt and marks the app installed", () => {
     expect(button).toContain('"beforeinstallprompt"');
     expect(button).toContain("event.preventDefault()");
-    expect(button).toContain("installPrompt.prompt()");
+    expect(button).toContain("prompt.prompt()");
     expect(button).toContain('"appinstalled"');
     expect(button).toContain('if (installed) return null');
     expect(button).toContain('localStorage.setItem(key, "1")');
