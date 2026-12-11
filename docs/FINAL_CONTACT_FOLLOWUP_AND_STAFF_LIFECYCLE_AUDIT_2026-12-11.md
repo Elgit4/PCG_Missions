@@ -8,7 +8,7 @@
 
 The review covered the workflow from the first contact record through assignment, follow-up activity and closure, then the administrator paths required to provision, recover and retire staff accounts. It also examined the Worker and D1 boundaries behind those screens, because client-side controls alone are not an authorization boundary.
 
-The audit identified and addressed the defects listed below. It added schema-59 idempotency for contact activity and schema-59 authorization corrections for manual follow-up task creation, advanced the release gates to schema 59, and expanded UI, Worker, migration and authenticated acceptance coverage. This is a code-level audit and change set; **it is not a claim that production has already migrated to schema 59 or that the final authenticated acceptance run has passed.** Those are release gates and must be verified against the final commit before the work is considered shipped.
+The audit identified and addressed the defects listed below. It added schema-59 idempotency for contact activity and schema-59 authorization corrections for manual follow-up task creation, advanced the release gates to schema 59, and expanded UI, Worker, migration and authenticated acceptance coverage. **At the time this audit was first drafted, production rollout and authenticated acceptance were still release gates.** The later guarded production workflow [48780473054](https://github.com/Elgit4/PCG_Missions/actions/runs/48780473054) subsequently passed schema-59 migration rehearsal, six-role authenticated API/browser acceptance, restore rehearsal and cleanup. Live operational sign-off remains separate and pending.
 
 ## Findings and corrections
 
@@ -106,9 +106,9 @@ The audit identified and addressed the defects listed below. It added schema-59 
 
 ## Migration and release controls
 
-Migrations `0057_contact_activity_idempotency.sql` and `0058_restrict_manual_followup_task_creation.sql` add activity retry protection and the supervisory task-creation grant boundary. The full app schema now advances to 58. The branch updates full-chain tests, preview health checks, production preflight and restore rehearsal gates to require schema 59 and 58 migration-ledger entries.
+Migrations `0057_contact_activity_idempotency.sql` and `0058_restrict_manual_followup_task_creation.sql` add activity retry protection and the supervisory task-creation grant boundary. The subsequent schema-59 migration adds the final role-scope corrections described below. The full ordered migration chain and release gates require schema 59 and the corresponding migration-ledger entry count.
 
-The schema-59 migration chain must be applied by the guarded Cloudflare migration workflow. A frontend-only Pages deploy is not sufficient for this change. Production deployment is not complete until the Worker and production D1 migration are verified at schema 59, and the authenticated API/browser acceptance and restore/cleanup gates have succeeded.
+The schema-59 migration chain was applied through the guarded Cloudflare production release process. Run [48780473054](https://github.com/Elgit4/PCG_Missions/actions/runs/48780473054) passed the migration, authenticated API/browser acceptance and restore/cleanup gates. A frontend-only Pages deployment is not an acceptable release path; PR #371 retired that independent workflow.
 
 ## Verification checklist
 
@@ -119,10 +119,10 @@ The branch adds or extends:
 - Authenticated synthetic D1/browser acceptance for independent reset review and duplicate-safe contact notes/interactions.
 - Full schema-59 migration-chain checks, D1 integrity checks and release-gate expectations.
 
-**Final CI result:** to be populated from the final PR-head workflow run.  
-**Authenticated API/browser acceptance:** to be populated from the final run, including migration, browser tests, diagnostics upload and cleanup.  
-**Preview/production D1 schema:** not inferred from source; must be read from the actual target database.  
-**Production deployment status:** not inferred from merge or a frontend build; must be verified against the exact deployed Worker and Pages deployment.
+**Code review and CI:** implementation and regression coverage were merged in PR [#366](https://github.com/Elgit4/PCG_Missions/pull/366); subsequent schema-59 release validation is recorded in guarded run [48780473054](https://github.com/Elgit4/PCG_Missions/actions/runs/48780473054).  
+**Authenticated API/browser acceptance:** passed for the six synthetic roles in guarded run [48780473054](https://github.com/Elgit4/PCG_Missions/actions/runs/48780473054); live staff walkthrough remains outstanding.  
+**Production D1 schema:** schema-59 migration and release gates passed in guarded run [48780473054](https://github.com/Elgit4/PCG_Missions/actions/runs/48780473054); this document does not replace a fresh read-only database inventory.
+**Production deployment status:** the guarded schema-59 production release is verified by run [48780473054](https://github.com/Elgit4/PCG_Missions/actions/runs/48780473054). This is not equivalent to live ministry operational sign-off.
 
 ## Release decision
 
