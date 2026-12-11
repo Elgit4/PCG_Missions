@@ -804,16 +804,30 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       }
       setRoleAction(null);
       setRoleActionReason("");
-      const directory = await api.listStaffDirectory(branchId, { limit: 50, offset: 0 });
-      setStaffMembers(directory.data);
-      if (canApproveStaffRoles) {
-        const [elevations, revocations] = await Promise.all([
-          api.listAdminElevationRequests(branchId), api.listAdminRevocationRequests(branchId),
-        ]);
-        setElevationRequests(elevations.data);
-        setRevocationRequests(revocations.data);
+      // The mutation has committed at this point. Refreshes are secondary reads:
+      // a failed list reload must never make the saved role change look rejected.
+      try {
+        const directory = await api.listStaffDirectory(branchId, { limit: 50, offset: 0 });
+        setStaffMembers(directory.data);
+        if (canApproveStaffRoles) {
+          const [elevations, revocations] = await Promise.all([
+            api.listAdminElevationRequests(branchId), api.listAdminRevocationRequests(branchId),
+          ]);
+          setElevationRequests(elevations.data);
+          setRevocationRequests(revocations.data);
+        }
+      } catch {
+        setActionNotice((current) =>
+          (current ? current + " " : "") +
+          "The change was saved, but the staff or approval list could not refresh. Use Refresh workspace before taking another action.",
+        );
       }
-    } catch (error) { handleActionError(error); }
+    } catch (error) {
+      handleActionError(error);
+      if (error instanceof CmiApiError && (error.status === 0 || error.status >= 500)) {
+        setActionNotice("The role change may have reached the server even though its response was not received. Refresh the Staff list and approval queue before retrying.");
+      }
+    }
     finally {
       staffMutationInFlight.current = false;
       setSaving(false);
@@ -845,15 +859,28 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         ? (kind === "elevation" ? "Admin/Pastor role elevation approved and applied." : "Admin/Pastor role revocation approved and applied.")
         : "The role request was rejected.");
       setRoleReviewReasons((current) => { const next = { ...current }; delete next[request.id]; return next; });
-      const [directory, elevations, revocations] = await Promise.all([
-        api.listStaffDirectory(branchId, { limit: 50, offset: 0 }),
-        api.listAdminElevationRequests(branchId),
-        api.listAdminRevocationRequests(branchId),
-      ]);
-      setStaffMembers(directory.data);
-      setElevationRequests(elevations.data);
-      setRevocationRequests(revocations.data);
-    } catch (error) { handleActionError(error); }
+      // Keep approval outcome separate from list refresh so the reviewer is not
+      // prompted to repeat an already-committed two-person decision.
+      try {
+        const [directory, elevations, revocations] = await Promise.all([
+          api.listStaffDirectory(branchId, { limit: 50, offset: 0 }),
+          api.listAdminElevationRequests(branchId),
+          api.listAdminRevocationRequests(branchId),
+        ]);
+        setStaffMembers(directory.data);
+        setElevationRequests(elevations.data);
+        setRevocationRequests(revocations.data);
+      } catch {
+        setActionNotice((current) =>
+          current + " The decision was saved, but the approval lists could not refresh. Use Refresh workspace before reviewing another request.",
+        );
+      }
+    } catch (error) {
+      handleActionError(error);
+      if (error instanceof CmiApiError && (error.status === 0 || error.status >= 500)) {
+        setActionNotice("The review decision may have reached the server. Refresh the approval queue before trying again.");
+      }
+    }
     finally {
       staffMutationInFlight.current = false;
       setProcessingRoleRequestId(null);
