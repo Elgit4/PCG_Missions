@@ -685,7 +685,7 @@ export function ContactDetailDialog({
                     </label>
                   )}
                   <small className="cmi-contact-communication-note">
-                    Calls and texts open in your device apps. PCG Missions does not send SMS, use an SMS API, or claim delivery. After the contact attempt, return here to record the outcome in Follow-up reports.
+                    Calls and texts open in your device apps. PCG Missions does not send SMS, use an SMS API, or claim delivery. After the contact attempt, return here to record the outcome in Contact activity.
                   </small>
                 </div>
               )}
