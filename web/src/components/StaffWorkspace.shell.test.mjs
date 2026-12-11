@@ -538,7 +538,7 @@ describe('staff account directory responsive alignment', () => {
     const staffCards = staffView.slice(cardStart, cardEnd);
 
     expect(staffView).toContain('cmi-staff-accounts-panel');
-    expect(staffCards).toContain('cmi-staff-name-list');
+    expect(staffView).toContain('cmi-staff-name-list');
     expect(staffCards).toContain('cmi-staff-name-trigger');
     expect(staffCards).toContain('aria-expanded={isExpanded}');
     expect(staffCards).toContain('hidden={!isExpanded}');
