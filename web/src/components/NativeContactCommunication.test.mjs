@@ -24,6 +24,14 @@ describe("native contact communication", () => {
     expect(contactDetail).not.toContain("api.sendSmsLive");
   });
 
+  it("allows only consent managers to record an evidence-backed opt-in or opt-out", () => {
+    expect(contactDetail).toContain("canManageSmsConsent && nativePhoneNumber");
+    expect(contactDetail).toContain("api.recordSmsConsent(branchId, contact.id");
+    expect(contactDetail).toContain("smsConsentDecision === \"opted_in\" && evidence.length < 4");
+    expect(contactDetail).toContain("contact_request");
+    expect(contactDetail).toContain("immutable consent history");
+  });
+
   it("lets staff review the draft and makes no delivery claim", () => {
     expect(contactDetail).toContain("Message draft");
     expect(contactDetail).toContain("this is ${staffName || \"a member of the PCG Missions team\"}");
