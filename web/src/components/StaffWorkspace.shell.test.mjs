@@ -664,4 +664,24 @@ describe('contact activity retry and duplicate protection', () => {
     expect(interaction.indexOf('interactionRequest.current = null')).toBeGreaterThan(interaction.indexOf('await api.createContactInteraction'));
     expect(interaction.indexOf('interactionRequest.current = null')).toBeLessThan(interaction.indexOf('} catch (error)'));
   });
+
+  it('shows staff names first and reveals account actions only when a name is selected', () => {
+    const staffPage = workspace.slice(
+      workspace.indexOf('{page === "Staff" && canReadStaffDirectory'),
+      workspace.indexOf('{page === "Contacts"'),
+    );
+
+    expect(staffPage).toContain('className="cmi-staff-name-list"');
+    expect(staffPage).toContain('className="cmi-staff-name-trigger"');
+    expect(staffPage).toContain('aria-expanded={isExpanded}');
+    expect(staffPage).toContain('aria-controls={`staff-detail-${member.id}`}');
+    expect(staffPage).toContain('hidden={!isExpanded}');
+    expect(staffPage).toContain('Assign another role');
+    expect(staffPage).toContain('Request Admin/Pastor access');
+    expect(staffPage).toContain('Delete staff account');
+    expect(staffPage).not.toContain('cmi-staff-account-summary');
+    expect(refinementStyles).toContain('.cmi-telegram-shell .cmi-content .cmi-staff-name-list');
+    expect(refinementStyles).toContain('.cmi-telegram-shell .cmi-content .cmi-staff-detail-panel[hidden]');
+  });
+
 });
