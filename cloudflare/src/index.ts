@@ -3322,11 +3322,30 @@ async function deleteContactAssignment(
     return json(409, { ok: false, error: { code: "CONTACT_ASSIGNMENT_DELETE_CONFLICT" } }, requestId, origin);
   }
 
+  // Only open/in-progress tasks are moved back into the actionable management
+  // queue. Completed/cancelled task rows are also detached from the deleted
+  // assignment, but they are historical records and must not inflate this count.
+  let unassignedTaskCount: number | null = null;
+  try {
+    const count = await env.DB.prepare("SELECT COUNT(*) AS count " +
+      "FROM followup_task_assignment_removal_audit " +
+      "WHERE assignment_id = ? AND branch_id = ? " +
+      "AND previous_status IN ('open','in_progress')")
+      .bind(assignmentId, access.activeBranch.branchId)
+      .first<{ count: number }>();
+    if (count && Number.isFinite(Number(count.count))) {
+      unassignedTaskCount = Number(count.count);
+    }
+  } catch {
+    // The assignment deletion is already committed. Return a null count so the
+    // UI can report that it needs a refresh rather than misreporting the deletion.
+  }
   return json(200, {
     ok: true,
     data: {
       deleted_assignment_id: assignmentId,
-      unassigned_task_count: batchSummary.taskUpdateChanges,
+      unassigned_task_count: unassignedTaskCount,
+      affected_historical_task_count: batchSummary.taskUpdateChanges - (unassignedTaskCount ?? 0),
     },
   }, requestId, origin);
 }
@@ -5138,7 +5157,10 @@ async function updateFollowupTask(
   );
   const eventType = nextStatus !== task.status
     ? nextStatus === "completed" ? "completed"
-      : task.status === "completed" && nextStatus === "open" ? "reopened" : "status_changed"
+      : nextStatus === "cancelled" ? "cancelled"
+        : (task.status === "completed" || task.status === "cancelled") && nextStatus === "open"
+          ? "reopened"
+          : "status_changed"
     : taskNote !== undefined ? "note_added" : "details_updated";
   const eventId = crypto.randomUUID();
   const details = JSON.stringify({
@@ -5209,6 +5231,9 @@ async function reassignFollowupTask(
     id: string; status: string; team_id: string | null; assignee_user_id: string | null;
   }>();
   if (!task) return json(404, { ok: false, error: { code: "FOLLOWUP_TASK_NOT_FOUND" } }, requestId, origin);
+  if (task.status !== "open" && task.status !== "in_progress") {
+    return json(409, { ok: false, error: { code: "FOLLOWUP_TASK_NOT_ACTIVE" } }, requestId, origin);
+  }
 
   let teamId = task.team_id ?? undefined;
   if (!teamId && task.assignee_user_id) {
@@ -5365,7 +5390,9 @@ async function reassignFollowupTask(
       env.DB.prepare(`
         UPDATE followup_task AS ft
         SET assignee_user_id = ?, team_id = ?, updated_at = ?
-        WHERE ft.id = ? AND ft.branch_id = ? AND (${predicate.sql})
+        WHERE ft.id = ? AND ft.branch_id = ? AND ft.status = ?
+          AND ft.assignee_user_id IS ? AND ft.team_id IS ?
+          AND (${predicate.sql})
           AND (${targetPredicate})
           AND EXISTS (
             SELECT 1
@@ -5385,6 +5412,7 @@ async function reassignFollowupTask(
           )
       `).bind(
         nextAssignee, nextTeam, now, taskId, context.activeBranch.branchId,
+        task.status, task.assignee_user_id, task.team_id,
         ...predicate.values, ...targetValues,
         access.staff.userId, now, now,
       ),
