@@ -33,9 +33,9 @@ WITH scoped_contact_detail_grants(role_code, scope_mode) AS (
     ('team_leader', 'team')
 )
 INSERT OR IGNORE INTO role_capability (role_id, capability_id, scope_mode, created_at)
-SELECT role.id, capability.id, grant.scope_mode, strftime('%Y-%m-%dT%H:%M:%fZ','now')
-FROM scoped_contact_detail_grants grant
-JOIN role ON role.code = grant.role_code
+SELECT role.id, capability.id, g.scope_mode, strftime('%Y-%m-%dT%H:%M:%fZ','now')
+FROM scoped_contact_detail_grants g
+JOIN role ON role.code = g.role_code
 JOIN capability ON capability.code = 'contacts.contact_details.read';
 
 CREATE TRIGGER contact_note_idempotency_guard_insert
