@@ -137,6 +137,15 @@ function StaffApp() {
       throw new CmiApiError(403, "NO_ACTIVE_BRANCH", "Your account has no active branch assignment. Contact an administrator.", null);
     }
     setStaffSession(next);
+    try {
+      const seenKey = "pcg-missions:staff-welcome:v1:" + next.staff.id;
+      const pendingKey = "pcg-missions:staff-welcome-pending:" + next.staff.id;
+      if (window.sessionStorage.getItem(pendingKey) === "1" && window.localStorage.getItem(seenKey) !== "1") {
+        setWelcomeAudioOpen(true);
+      }
+    } catch {
+      // The password-change handler still opens the guide in the current session.
+    }
     setView("sign-in");
     setError("");
     setNotice("");
