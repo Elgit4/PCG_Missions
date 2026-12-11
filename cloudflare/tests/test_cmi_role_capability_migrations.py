@@ -50,12 +50,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
 
-    def test_full_migration_chain_reaches_schema_59(self):
+    def test_full_migration_chain_reaches_schema_60(self):
         self.assertEqual(
             self.db.execute(
                 "SELECT schema_version, environment FROM app_meta WHERE id = 1"
             ).fetchone(),
-            (59, "non-production"),
+            (60, "non-production"),
         )
         self.assertEqual(
             self.role_codes(),
@@ -131,7 +131,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
     def test_permanent_assignment_deletion_keeps_history_and_allows_unassigned_tasks(self):
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id=1").fetchone()[0],
-            59,
+            60,
         )
 
         for table in ("contact_assignment_audit", "contact_followup_report"):
@@ -1468,7 +1468,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            59,
+            60,
         )
 
     def test_worker_authorization_query_enforces_team_leader_membership_for_directory_read(self):
@@ -1577,7 +1577,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            59,
+            60,
         )
 
     
@@ -1661,7 +1661,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         isolated.execute("PRAGMA foreign_keys = ON")
         try:
             for migration_file in sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql")):
-                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql", "0050_arkesel_sandbox_sms_test.sql", "0051_arkesel_signed_delivery_callbacks.sql", "0052_retire_removed_module_capabilities.sql", "0054_contact_followup_reports.sql", "0056_permanent_contact_assignment_deletion.sql", "0057_contact_activity_idempotency.sql", "0058_restrict_manual_followup_task_creation.sql", "0059_align_contact_details_and_note_permissions.sql"}:
+                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql", "0050_arkesel_sandbox_sms_test.sql", "0051_arkesel_signed_delivery_callbacks.sql", "0052_retire_removed_module_capabilities.sql", "0054_contact_followup_reports.sql", "0056_permanent_contact_assignment_deletion.sql", "0057_contact_activity_idempotency.sql", "0058_restrict_manual_followup_task_creation.sql", "0059_align_contact_details_and_note_permissions.sql", "0060_pcg_chat_foundation.sql"}:
                     continue
                 isolated.executescript(migration_file.read_text(encoding="utf-8"))
             isolated.execute("UPDATE app_meta SET schema_version = 38 WHERE id = 1")
@@ -1927,6 +1927,69 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                WHERE c.code IN ('sms.live.send','sms.consent.manage')"""
         ).fetchall()
         self.assertEqual(grants, [])
+
+
+    def test_chat_capabilities_follow_the_six_role_least_privilege_matrix(self):
+        expected_roles = {
+            "admin_pastor", "coordinator", "team_leader",
+            "field_worker", "follow_up_volunteer", "prayer_intercessor",
+        }
+        for role in expected_roles:
+            self.assertIn(("chat.use", "branch"), self.grants(role), role)
+
+        for role in ("admin_pastor", "coordinator"):
+            grants = self.grants(role)
+            self.assertIn(("chat.group.create", "branch"), grants)
+            self.assertIn(("chat.group.manage", "branch"), grants)
+
+        leader_grants = self.grants("team_leader")
+        self.assertIn(("chat.group.create", "team"), leader_grants)
+        self.assertIn(("chat.group.manage", "team"), leader_grants)
+
+        for role in ("field_worker", "follow_up_volunteer", "prayer_intercessor"):
+            grants = self.grants(role)
+            self.assertFalse(any(code in {"chat.group.create", "chat.group.manage"} for code, _ in grants), role)
+
+        self.assertFalse(any(code == "chat.moderate" for role in expected_roles for code, _ in self.grants(role)))
+
+    def test_chat_schema_has_membership_guards_idempotency_and_append_only_audit(self):
+        tables = {
+            row[0] for row in self.db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+        self.assertTrue({
+            "chat_conversation", "chat_member", "chat_message",
+            "chat_message_receipt", "chat_audit",
+        }.issubset(tables))
+
+        indexes = {
+            row[0] for row in self.db.execute(
+                "SELECT name FROM sqlite_master WHERE type='index'"
+            )
+        }
+        self.assertIn("chat_direct_pair_unique", indexes)
+        self.assertIn("chat_member_active_unique", indexes)
+        self.assertIn("chat_message_history_idx", indexes)
+
+        triggers = {
+            row[0] for row in self.db.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger'"
+            )
+        }
+        self.assertTrue({
+            "chat_member_requires_active_staff",
+            "chat_message_sender_must_be_active_member",
+            "chat_receipt_requires_active_member",
+            "chat_audit_no_update",
+            "chat_audit_no_delete",
+        }.issubset(triggers))
+
+        message_sql = self.db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='chat_message'"
+        ).fetchone()[0]
+        self.assertIn("client_request_id", message_sql)
+        self.assertIn("length(trim(body)) BETWEEN 1 AND 4000", message_sql)
 
 if __name__ == "__main__":
     unittest.main()
