@@ -757,8 +757,10 @@ const unassignedFollowupCreate = await api(workerCookie, "/api/v1/followup/tasks
   due_at: endsAt,
   task_note: "Must be denied until a supervisor assigns the contact.",
 }, "qa-unassigned-followup-" + runId);
-if (unassignedFollowupCreate.status === 201) {
-  throw new Error("Contact creator self-assigned a follow-up task before receiving an explicit assignment.");
+if (unassignedFollowupCreate.status !== 403 ||
+    unassignedFollowupCreate.payload?.error?.code !== "FOLLOWUP_CREATE_NOT_AUTHORIZED") {
+  throw new Error("Field Worker without manual task-creation authority was not denied before contact assignment: " +
+    unassignedFollowupCreate.status + " " + JSON.stringify(unassignedFollowupCreate.payload));
 }
 const contactAssignment = await api(adminCookie, "/api/v1/contacts/" + contactId + "/assign", "POST", {
   assignee_profile_id: worker.profileId,
@@ -771,6 +773,28 @@ await new Promise((resolve) => setTimeout(resolve, 1100));
 const assignedContactRead = await api(workerCookie, "/api/v1/contacts/" + contactId);
 if (assignedContactRead.status !== 200) {
   throw new Error("Assigned follow-up worker could not read the contact after explicit assignment.");
+}
+
+// Explicit contact assignment grants execution/report access, not authority to
+// create another task queue item. The Worker must reject even a valid self-target.
+const assignedWorkerManualTaskAttempt = await api(workerCookie, "/api/v1/followup/tasks", "POST", {
+  contact_id: contactId,
+  assignee_user_id: worker.userId,
+  priority: 2,
+  due_at: endsAt,
+  task_note: "An assigned Field Worker still cannot manually create queue items.",
+}, "qa-assigned-worker-manual-task-" + runId);
+if (assignedWorkerManualTaskAttempt.status !== 403 ||
+    assignedWorkerManualTaskAttempt.payload?.error?.code !== "FOLLOWUP_CREATE_NOT_AUTHORIZED") {
+  throw new Error("Assigned Field Worker unexpectedly created a manual follow-up task: " +
+    assignedWorkerManualTaskAttempt.status + " " + JSON.stringify(assignedWorkerManualTaskAttempt.payload));
+}
+const tasksAfterDeniedWorkerCreate = await d1(
+  "SELECT COUNT(*) AS count FROM followup_task WHERE contact_id=? AND branch_id=?",
+  [contactId, branchId],
+);
+if (Number(tasksAfterDeniedWorkerCreate[0]?.count ?? 0) !== 0) {
+  throw new Error("Denied Field Worker task creation left a persisted follow-up task.");
 }
 
 const contactNoteInput = { body: "Arranged a follow-up call and confirmed the visitor's preferred contact time." };
@@ -1139,6 +1163,25 @@ const volunteerContactRead = await api(followupVolunteerCookie, "/api/v1/contact
 if (volunteerContactRead.status !== 200) {
   throw new Error("The explicitly assigned Follow-up Volunteer could not read the contact.");
 }
+const volunteerManualTaskAttempt = await api(followupVolunteerCookie, "/api/v1/followup/tasks", "POST", {
+  contact_id: volunteerContactId,
+  assignee_user_id: followupVolunteer.userId,
+  priority: 2,
+  due_at: endsAt,
+  task_note: "A Follow-up Volunteer cannot manually create a new queue item.",
+}, "qa-volunteer-manual-task-" + runId);
+if (volunteerManualTaskAttempt.status !== 403 ||
+    volunteerManualTaskAttempt.payload?.error?.code !== "FOLLOWUP_CREATE_NOT_AUTHORIZED") {
+  throw new Error("Follow-up Volunteer unexpectedly created a manual task: " +
+    volunteerManualTaskAttempt.status + " " + JSON.stringify(volunteerManualTaskAttempt.payload));
+}
+const volunteerTasksBeforeReport = await d1(
+  "SELECT COUNT(*) AS count FROM followup_task WHERE contact_id=? AND branch_id=?",
+  [volunteerContactId, branchId],
+);
+if (Number(volunteerTasksBeforeReport[0]?.count ?? 0) !== 0) {
+  throw new Error("Denied Follow-up Volunteer task creation left a persisted follow-up task.");
+}
 const volunteerReport = await api(
   followupVolunteerCookie,
   "/api/v1/contacts/" + volunteerContactId + "/reports",
@@ -1154,6 +1197,16 @@ const volunteerReport = await api(
 );
 if (volunteerReport.status !== 201 || !volunteerReport.payload?.data?.id) {
   throw new Error("The explicitly assigned Follow-up Volunteer could not submit a contact report.");
+}
+const reportGeneratedTask = (await d1(
+  "SELECT ft.id,ft.assignee_user_id,ft.created_by,fte.details " +
+    "FROM followup_task ft JOIN followup_task_event fte ON fte.task_id=ft.id AND fte.event_type='created' " +
+    "WHERE ft.contact_id=? AND ft.branch_id=? AND json_extract(fte.details,'$.source_report_id')=? LIMIT 1",
+  [volunteerContactId, branchId, volunteerReport.payload.data.id],
+))[0];
+if (!reportGeneratedTask || reportGeneratedTask.assignee_user_id !== followupVolunteer.userId ||
+    reportGeneratedTask.created_by !== followupVolunteer.userId) {
+  throw new Error("Authorised next-action reporting did not create its linked task for the existing contact assignee.");
 }
 const volunteerReportHistory = await api(
   followupVolunteerCookie,
@@ -1188,19 +1241,19 @@ if (!volunteerReportRows.some((row) => row.recipient_user_id === admin.userId) |
 }
 console.log("ASSIGNED_CONTACT_REPORT_AND_NOTIFICATION_ACCEPTANCE_PASSED");
 
-const followupCreate = await api(workerCookie, "/api/v1/followup/tasks", "POST", {
+const followupCreate = await api(adminCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: contactId,
   assignee_user_id: worker.userId,
   priority: 2,
   due_at: endsAt,
   task_note: "Synthetic authenticated acceptance follow-up",
 }, "qa-followup-" + runId);
-if (followupCreate.status !== 201) throw new Error("Assigned Field Worker follow-up creation failed: " + followupCreate.status + " " + JSON.stringify(followupCreate.payload));
+if (followupCreate.status !== 201) throw new Error("Authorised Admin/Pastor could not create a task for the assigned Field Worker: " + followupCreate.status + " " + JSON.stringify(followupCreate.payload));
 const followupTaskId = followupCreate.payload?.data?.id;
 if (!followupTaskId) throw new Error("Follow-up creation response did not include a task id");
 
 const initialReminderDueAt = new Date(Date.now() - 60_000).toISOString();
-const scheduledReminderTaskCreate = await api(workerCookie, "/api/v1/followup/tasks", "POST", {
+const scheduledReminderTaskCreate = await api(adminCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: contactId,
   assignee_user_id: worker.userId,
   priority: 2,
@@ -1208,7 +1261,7 @@ const scheduledReminderTaskCreate = await api(workerCookie, "/api/v1/followup/ta
   task_note: "Synthetic due-reminder acceptance task",
 }, "qa-scheduled-reminder-" + runId);
 if (scheduledReminderTaskCreate.status !== 201) {
-  throw new Error("Scheduled reminder fixture creation failed: " + scheduledReminderTaskCreate.status + " " + JSON.stringify(scheduledReminderTaskCreate.payload));
+  throw new Error("Authorised Admin/Pastor could not create the scheduled reminder fixture: " + scheduledReminderTaskCreate.status + " " + JSON.stringify(scheduledReminderTaskCreate.payload));
 }
 const scheduledReminderTaskId = scheduledReminderTaskCreate.payload?.data?.id;
 if (!scheduledReminderTaskId) throw new Error("Scheduled reminder fixture did not return a task id");
@@ -1245,7 +1298,7 @@ if (otherBranchContactAssignment.status !== 201) {
   throw new Error("Other-branch supervisor could not explicitly assign the contact.");
 }
 await new Promise((resolve) => setTimeout(resolve, 1100));
-const otherBranchTaskCreate = await api(otherBranchWorkerCookie, "/api/v1/followup/tasks", "POST", {
+const otherBranchTaskCreate = await api(otherBranchAdminCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: otherBranchContactId,
   assignee_user_id: otherBranchWorker.userId,
   priority: 2,
@@ -1253,7 +1306,7 @@ const otherBranchTaskCreate = await api(otherBranchWorkerCookie, "/api/v1/follow
   task_note: "Synthetic other-branch follow-up for isolation acceptance.",
 }, "qa-other-branch-followup-" + runId, otherBranchId);
 if (otherBranchTaskCreate.status !== 201 || !otherBranchTaskCreate.payload?.data?.id) {
-  throw new Error("Other-branch follow-up creation failed: " + otherBranchTaskCreate.status + " " + JSON.stringify(otherBranchTaskCreate.payload));
+  throw new Error("Other-branch Admin/Pastor could not create work for the assigned Field Worker: " + otherBranchTaskCreate.status + " " + JSON.stringify(otherBranchTaskCreate.payload));
 }
 const otherBranchTaskId = otherBranchTaskCreate.payload.data.id;
 const otherBranchContactRead = await api(otherBranchWorkerCookie, "/api/v1/contacts/" + otherBranchContactId, "GET", undefined, undefined, otherBranchId);
