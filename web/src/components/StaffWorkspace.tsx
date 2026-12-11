@@ -310,12 +310,14 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const canUseSmsLive = canSendSmsLive || canManageSmsConsent;
   const canReadStaffDirectory = hasCapability(session, "staff.directory.read", branchId);
   const canReadTeams = hasCapability(session, "team.read", branchId);
-  const canAssignFollowUp = hasCapability(session, "followup.assign", branchId) && (canReadStaffDirectory || canReadTeams);
+  const canAssignFollowUp = canManageTaskQueue && hasCapability(session, "followup.assign", branchId) &&
+    (canReadStaffDirectory || canReadTeams);
   const followUpAssignGrant = session.capabilities.find((grant) => grant.code === "followup.assign" && grant.branch_id === branchId);
   const canSelfAssignTask = !!taskCreateGrant && taskCreateGrant.scope_mode === "branch" &&
     followUpAssignGrant?.scope_mode === "branch";
   const canAssignFollowUpToStaff = canAssignFollowUp && followUpAssignGrant?.scope_mode === "branch" && canReadStaffDirectory;
-  const canAssignContacts = hasCapability(session, "contacts.assign", branchId) && (canReadStaffDirectory || canReadTeams);
+  const canAssignContacts = canManageTaskQueue && hasCapability(session, "contacts.assign", branchId) &&
+    (canReadStaffDirectory || canReadTeams);
   const eligibleFollowupTeams = teams.filter(isEligibleFollowupTaskTeam);
   const canCreateTaskFromWorkspace = !!taskCreateGrant && !!followUpAssignGrant &&
     taskCreateGrant.scope_mode === followUpAssignGrant.scope_mode &&
