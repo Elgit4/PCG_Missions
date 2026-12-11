@@ -15,6 +15,8 @@ export interface ApiEnvelope<T> {
   request_id: string;
   /** Exact matching record count returned by paginated list endpoints. */
   total?: number;
+  /** True when the Worker returned the original committed result for an idempotent retry. */
+  idempotent_replay?: boolean;
 }
 export interface ApiErrorBody { error?: { code?: string; message?: string }; request_id?: string }
 
