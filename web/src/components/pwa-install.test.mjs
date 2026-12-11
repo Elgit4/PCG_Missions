@@ -69,10 +69,9 @@ it('keeps PWA install controls and the help sheet usable within phone safe areas
 
 
 it("preserves 44px touch targets for compact workspace toolbar actions at every phone breakpoint", () => {
-  const compactInstallRules = mobileTopbar.split(".cmi-telegram-shell .cmi-topbar .pcg-pwa-install-trigger").slice(1);
+  const compactInstallRules = mobileTopbar.match(/\.cmi-telegram-shell \.cmi-topbar \.pcg-pwa-install-trigger[^}]*}/g) ?? [];
   expect(compactInstallRules.length).toBeGreaterThanOrEqual(2);
-  for (const rule of compactInstallRules.slice(0, 2)) {
-    const block = rule.split("}")[0];
+  for (const block of compactInstallRules) {
     expect(block).toContain("width: 44px !important");
     expect(block).toContain("min-width: 44px !important");
     expect(block).toContain("height: 44px !important");
