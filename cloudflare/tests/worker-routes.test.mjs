@@ -1336,6 +1336,30 @@ test("Coordinator contact note and interaction history identify the recording st
   assert.equal(interactionsPayload.data[0].actor_name, "Coordinator");
 });
 
+test("Follow-up Volunteer cannot read contact-note history from contact-read permission alone", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  // The broader contact-read grant is intentionally present here to prove
+  // that it does not substitute for the dedicated note-history permission.
+  const fixture = authorizedDirectoryEnv("follow_up_volunteer", [
+    ["contacts.read", "branch"],
+  ]);
+  const response = await worker.fetch(authenticatedDirectoryRequest(
+    "/api/v1/contacts/" + CONTACT_ID + "/notes",
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "CAPABILITY_DENIED");
+  assert.equal(fixture.calls.some((call) =>
+    (call.kind === "all" || call.kind === "first") && call.sql.includes("FROM contact_note n")
+  ), false);
+  assert.equal(fixture.writes, 0);
+});
+
 test("Coordinator creates a contact note idempotently and rejects a changed retry payload", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
@@ -1623,6 +1647,42 @@ test("staff without contacts.assign cannot reassign a contact", async (t) => {
   assert.equal(fixture.writes, 0);
 });
 
+test("Field Worker cannot reassign a contact with an assigned-scope grant", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("field_worker", [
+    ["contacts.read", "assigned"],
+    ["contacts.assign", "assigned"],
+  ]);
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/contacts/" + CONTACT_ID + "/assign",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        assignee_profile_id: COVERED_STAFF_ID,
+        reason: "A field worker cannot change contact responsibility.",
+      }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "CONTACT_ASSIGNMENT_MANAGEMENT_REQUIRED");
+  assert.equal(fixture.batches.length, 0);
+  assert.equal(fixture.writes, 0);
+  assert.equal(fixture.calls.some((call) =>
+    call.kind === "run" && call.sql.includes("INSERT INTO contact_assignment")
+  ), false);
+});
+
 test("Field Worker can read and update assigned work but cannot manually create follow-up tasks", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
@@ -1778,6 +1838,43 @@ test("assigned-scope and legacy task-create grants cannot authorise manual task 
     assert.equal(fixture.writes, 0);
     assert.equal(fixture.calls.some((call) => call.kind === "run" || call.kind === "batch"), false);
   }
+});
+
+test("Field Worker cannot reassign an assigned follow-up task with an assigned-scope grant", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("field_worker", [
+    ["followup.read", "assigned"],
+    ["followup.update", "assigned"],
+    ["followup.assign", "assigned"],
+  ]);
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/followup/tasks/90000000-0000-4000-8000-000000000001/assign",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        assignee_profile_id: COVERED_STAFF_ID,
+        reason: "An assigned worker cannot hand this task to another person.",
+      }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "FOLLOWUP_ASSIGNMENT_MANAGEMENT_REQUIRED");
+  assert.equal(fixture.batches.length, 0);
+  assert.equal(fixture.writes, 0);
+  assert.equal(fixture.calls.some((call) =>
+    call.kind === "run" && call.sql.includes("UPDATE followup_task")
+  ), false);
 });
 
 test("Admin/Pastor cannot create a follow-up task assigned to active staff without follow-up read and update access", async (t) => {
