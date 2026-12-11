@@ -4223,17 +4223,19 @@ async function listContactNotes(
   });
   if (noteAccess.state !== "authorized") return mapCapabilityFailure(noteAccess.state, requestId, origin);
   const now = new Date().toISOString();
-  const scope = noteAccess.decision.scopeMode;
+  // The note-history grant is independently scoped. Never let a broader
+  // contacts.read grant widen the contact predicate used for this sensitive read.
+  const noteScope = noteAccess.decision.scopeMode as ContactScopeMode;
+  const noteContactPredicate = contactScopePredicate(
+    noteScope, "c", access.staff.userId, access.activeBranch.branchId, now,
+  );
   const rows = await env.DB.prepare(`
     SELECT n.id, n.author_user_id, author.full_name AS author_name,
            n.body, n.visibility, n.team_id, n.created_at, n.updated_at
     FROM contact_note n
     JOIN contact c ON c.id = n.contact_id AND c.branch_id = n.branch_id
     JOIN staff_profile author ON author.auth_user_id = n.author_user_id
-    WHERE n.contact_id = ? AND n.branch_id = ? AND (${contactScopePredicate(
-      access.decision.scopeMode as ContactScopeMode, "c", access.staff.userId,
-      access.activeBranch.branchId, now,
-    ).sql})
+    WHERE n.contact_id = ? AND n.branch_id = ? AND (${noteContactPredicate.sql})
       AND (
         (n.visibility = 'author_only' AND n.author_user_id = ?)
         OR (n.visibility = 'branch_scope' AND ? = 'branch')
@@ -4260,11 +4262,8 @@ async function listContactNotes(
     LIMIT 100
   `).bind(
     contactId, access.activeBranch.branchId,
-    ...contactScopePredicate(
-      access.decision.scopeMode as ContactScopeMode, "c", access.staff.userId,
-      access.activeBranch.branchId, now,
-    ).values,
-    access.staff.userId, scope,
+    ...noteContactPredicate.values,
+    access.staff.userId, noteScope,
     access.staff.userId, now, now,
     access.staff.profileId, now, now,
   ).all<{
