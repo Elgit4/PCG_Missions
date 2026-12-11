@@ -8,7 +8,7 @@
 
 The review covered the workflow from the first contact record through assignment, follow-up activity and closure, then the administrator paths required to provision, recover and retire staff accounts. It also examined the Worker and D1 boundaries behind those screens, because client-side controls alone are not an authorization boundary.
 
-The audit identified and addressed the defects listed below. It added a D1 migration for retry-safe contact notes and interactions, advanced the release gate expectations to schema 57, and added UI and Worker acceptance coverage. This is a code-level audit and change set; **it is not a claim that production has already migrated to schema 57 or that the new authenticated acceptance run has passed.** Those are release gates and must be verified against the final commit before the work is considered shipped.
+The audit identified and addressed the defects listed below. It added schema-57 idempotency for contact activity and schema-58 authorization corrections for manual follow-up task creation, advanced the release gates to schema 58, and expanded UI, Worker, migration and authenticated acceptance coverage. This is a code-level audit and change set; **it is not a claim that production has already migrated to schema 58 or that the final authenticated acceptance run has passed.** Those are release gates and must be verified against the final commit before the work is considered shipped.
 
 ## Findings and corrections
 
@@ -16,6 +16,7 @@ The audit identified and addressed the defects listed below. It added a D1 migra
 |---|---|---|
 | High | Password-reset approval did not enforce the independent-review rule that applies to Admin/Pastor privilege changes. The UI could offer an administrator their own request. | Worker now rejects both self-approval and self-denial with `RESET_SELF_REVIEW_FORBIDDEN`. The reset queue includes the target profile ID and the UI replaces the review controls with an explanation for the requester's own entry. |
 | High | Password-reset requests could be repeatedly created for one account using different IP addresses. The IP limiter alone did not protect the review queue. A read-only account limit also had a race between check and insert. | Account-level limits suppress a second active request and limit new requests over a 15-minute window. The same generic response is preserved for unknown, throttled and already-pending identities. The final D1 `INSERT … SELECT` repeats the limit atomically at the write boundary. |
+| High | Field Workers had an assigned-scope `followup.task.create` grant and a legacy `followup.create` grant. This let an execution-only role create new queue items and assign them to itself; the UI surfaced “New task” from the same grant. | Schema 58 removes both manual task-create grants from Field Worker, Follow-up Volunteer and Prayer Intercessor. The Worker now requires matching branch/team task-create and task-assign authority, and the UI renders creation only for branch/team supervisory grants. Admin/Pastor and Coordinator retain branch creation; Team Leaders retain team creation. Execution roles retain read/update access to assigned work and may create a linked next-action only by submitting an authorised contact follow-up report. |
 | High | A task could be reassigned using an old owner snapshot while another handoff was completing. | Reassignment now compares the status, assignee and team values read by the handler in the final update. Only open/in-progress tasks can be handed off; a stale update returns a conflict for the UI to refresh. |
 | Medium | The Worker supported cancel and reopen, but the follow-up UI exposed only Start and Complete. | Assigned staff can cancel an active task (with confirmation and retained history) and reopen completed/cancelled tasks. The success message distinguishes each state transition. |
 | Medium | Assignment deletion could describe every affected task as “returned to the management queue”, including completed and cancelled historical rows. A readback failure could also imply a made-up historical count. | The response separately counts active tasks returned to the unassigned queue and historical tasks detached from the deleted assignment. If the readback cannot verify either count, both are `null`; the UI tells the operator to refresh instead of inventing a breakdown. |
@@ -37,7 +38,16 @@ The audit identified and addressed the defects listed below. It added a D1 migra
 - The creator is **not** automatically made the follow-up owner. Capturing a contact and taking responsibility for its follow-up are distinct operations.
 - The UI now avoids incrementing contact totals on an idempotent replay.
 
-### 2. Contact assignment and deletion
+### 2. Follow-up task creation versus execution
+
+- Manual task creation is a queue-management action, not an automatic consequence of having a contact or a follow-up assignment.
+- Admin/Pastor and Coordinators can create tasks within their active branch and assign them to eligible staff or teams. Team Leaders can create and assign tasks only within their active team.
+- Field Workers and Follow-up Volunteers can read and update tasks already assigned to them, start/complete their work, and submit contact follow-up reports. They cannot create manual tasks, change task ownership or distribute work.
+- Prayer Intercessors do not receive ordinary visitor follow-up task access.
+- A report submitted against a currently assigned contact may create a linked next-action task in the same transaction. This preserves the operational “report what happened and schedule the agreed next step” workflow without granting manual task-queue creation to execution roles.
+- The API enforces these rules independently of the browser: the create route requires matching non-assigned `followup.task.create` and `followup.assign` scopes. The browser hides task-creation entry points unless the active capability is branch/team scoped.
+
+### 3. Contact assignment and deletion
 
 - Assignment is explicit to a staff member or team, branch-scoped and reasoned. The Worker verifies that the target is active and eligible in the relevant scope, rather than trusting a client-side dropdown.
 - Assignment history is append-only. Current responsibility, previous owners, actor, reason and time are available as history.
@@ -45,7 +55,7 @@ The audit identified and addressed the defects listed below. It added a D1 migra
 - Active open/in-progress tasks return to the management queue. Completed/cancelled records remain historical; they are not described as new active queue work.
 - A post-commit count readback is treated as secondary. Failure to read the count does not turn the committed deletion into a reported failure.
 
-### 3. Notes and interactions
+### 4. Notes and interactions
 
 - Notes and ordinary interaction records preserve author/actor attribution and current contact-scope checks.
 - New schema-57 columns and unique indexes give each staff actor a durable retry receipt per branch. Existing records are preserved with null legacy keys.
@@ -96,9 +106,9 @@ The audit identified and addressed the defects listed below. It added a D1 migra
 
 ## Migration and release controls
 
-Migration `0057_contact_activity_idempotency.sql` adds the note/interaction retry metadata and database guards, and advances the app schema to 57. This branch also updates full-chain tests, preview health checks, production preflight and restore rehearsal gates to require schema 57 and 57 migration-ledger entries.
+Migrations `0057_contact_activity_idempotency.sql` and `0058_restrict_manual_followup_task_creation.sql` add activity retry protection and the supervisory task-creation grant boundary. The full app schema now advances to 58. The branch updates full-chain tests, preview health checks, production preflight and restore rehearsal gates to require schema 58 and 58 migration-ledger entries.
 
-The schema-57 migration must be applied by the guarded Cloudflare migration workflow. A frontend-only Pages deploy is not sufficient for this change. Production deployment is not complete until the Worker and production D1 migration are verified at schema 57, and the authenticated API/browser acceptance and restore/cleanup gates have succeeded.
+The schema-58 migration chain must be applied by the guarded Cloudflare migration workflow. A frontend-only Pages deploy is not sufficient for this change. Production deployment is not complete until the Worker and production D1 migration are verified at schema 58, and the authenticated API/browser acceptance and restore/cleanup gates have succeeded.
 
 ## Verification checklist
 
@@ -107,7 +117,7 @@ The branch adds or extends:
 - API client tests for the Idempotency-Key header and invalid-key rejection.
 - UI contract tests for capture counters, activity retry retention, own-reset review guidance, cancel/reopen controls and saved-mutation/refresh messaging.
 - Authenticated synthetic D1/browser acceptance for independent reset review and duplicate-safe contact notes/interactions.
-- Full schema-57 migration-chain checks, D1 integrity checks and release-gate expectations.
+- Full schema-58 migration-chain checks, D1 integrity checks and release-gate expectations.
 
 **Final CI result:** to be populated from the final PR-head workflow run.  
 **Authenticated API/browser acceptance:** to be populated from the final run, including migration, browser tests, diagnostics upload and cleanup.  
@@ -116,4 +126,4 @@ The branch adds or extends:
 
 ## Release decision
 
-This work is ready for review only when frontend typecheck/lint/tests/build, Worker typecheck/tests, schema-57 migration tests, authenticated API/browser acceptance and cleanup all pass on the same PR head. Production rollout additionally requires the guarded production D1/Worker workflow and a direct schema-57 health/migration-ledger check. Do not skip those controls or claim production readiness based on static tests alone.
+This work is ready for review only when frontend typecheck/lint/tests/build, Worker typecheck/tests, schema-58 migration tests, authenticated API/browser acceptance and cleanup all pass on the same PR head. Production rollout additionally requires the guarded production D1/Worker workflow and a direct schema-58 health/migration-ledger check. Do not skip those controls or claim production readiness based on static tests alone.
