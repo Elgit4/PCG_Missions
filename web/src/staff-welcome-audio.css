@@ -56,3 +56,8 @@
 @keyframes pcg-welcome-float{0%{transform:translateY(0);opacity:0}25%{opacity:.8}100%{transform:translateY(-70px);opacity:0}}
 @media(max-width:520px){.pcg-welcome-dialog{width:calc(100vw - 16px);max-height:calc(100dvh - 16px);border-radius:20px}.pcg-welcome-stage{height:clamp(190px,32dvh,258px)}.pcg-welcome-player{top:clamp(51px,8dvh,63px)}.pcg-welcome-body{padding:19px 18px 16px;gap:12px}.pcg-welcome-title{font-size:25px}.pcg-welcome-chapters li{min-height:40px;font-size:13px}.pcg-welcome-actions{gap:5px;padding:10px 0 0}.pcg-welcome-continue{padding:0 12px}}@media(max-height:640px){.pcg-welcome-stage{height:180px}.pcg-welcome-player{top:46px;gap:5px}.pcg-welcome-transport{min-height:60px}.pcg-welcome-play{width:54px;height:54px}.pcg-welcome-rewind{width:38px;height:38px}.pcg-welcome-body{padding-top:14px;gap:9px}.pcg-welcome-chapters li{min-height:34px}.pcg-welcome-audio-note{font-size:11px}}
 @media(prefers-reduced-motion:reduce){.pcg-welcome-overlay,.pcg-welcome-dialog,.pcg-welcome-pulse.is-playing,.pcg-welcome-sparks i{animation:none!important}.pcg-welcome-seek{scroll-behavior:auto}}
+
+.pcg-welcome-open-player{display:inline-flex;align-items:center;flex:none;margin-left:auto;color:#1d4ed8;font-size:11px;font-weight:700;text-decoration:none;white-space:nowrap}
+.pcg-welcome-open-player:hover{text-decoration:underline}
+.pcg-welcome-open-player:focus-visible{outline:2px solid #1d4ed8;outline-offset:3px;border-radius:3px}
+@media(max-width:520px){.pcg-welcome-audio-note{flex-wrap:wrap}.pcg-welcome-open-player{margin-left:24px}}

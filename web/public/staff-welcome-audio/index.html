@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1424">
+  <meta name="description" content="PCG Missions staff welcome audio player.">
+  <title>Staff Welcome Audio | PCG Missions</title>
+  <style>
+    :root{color-scheme:light;--ink:#101b2b;--muted:#64748b;--line:#e2e8f0;--blue:#1d4ed8;--gold:#e6b450}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#f4f6f8;color:var(--ink);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+    .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}\n    .player{width:min(100%,520px);overflow:hidden;border:1px solid #e4e8ee;border-radius:24px;background:#fff;box-shadow:0 24px 70px rgba(15,23,42,.12)}
+    .hero{position:relative;display:grid;justify-items:center;gap:18px;padding:26px 24px 25px;background:#101b2b;color:#fff}
+    .brand{justify-self:start;display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;letter-spacing:.01em}
+    .mark{display:grid;width:28px;height:28px;place-items:center;border:1px solid var(--gold);border-radius:50%;color:var(--gold);font-size:17px}
+    .art{display:grid;width:92px;height:92px;place-items:center;border:1px solid rgba(230,180,80,.55);border-radius:50%;background:rgba(255,255,255,.04);color:var(--gold);box-shadow:0 0 0 12px rgba(255,255,255,.025)}
+    .art svg{width:34px;height:34px}
+    .hero h1{margin:0;font-family:Georgia,serif;font-size:27px;font-weight:500;letter-spacing:-.02em;text-align:center}
+    .hero p{margin:-10px 0 0;color:#cbd5e1;font-size:13px;line-height:1.55;text-align:center}
+    .controls{display:flex;align-items:center;justify-content:center;gap:20px}
+    button{font:inherit;cursor:pointer}
+    .transport{display:grid;width:44px;height:44px;place-items:center;border:1px solid rgba(255,255,255,.18);border-radius:50%;background:rgba(255,255,255,.08);color:#fff}
+    .transport:disabled{opacity:.4;cursor:not-allowed}
+    .play{display:grid;width:66px;height:66px;place-items:center;border:0;border-radius:50%;background:var(--gold);color:#101b2b;box-shadow:0 8px 24px rgba(230,180,80,.2)}
+    button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #60a5fa;outline-offset:3px}
+    .content{display:grid;gap:20px;padding:25px 26px 24px}
+    .status{margin:0;color:#475569;font-size:13px;text-align:center}
+    .timeline{display:grid;gap:9px}
+    input[type=range]{width:100%;height:6px;margin:0;appearance:none;border-radius:999px;background:linear-gradient(to right,var(--blue) 0 var(--progress,0%),#e2e8f0 var(--progress,0%) 100%);cursor:pointer}
+    input[type=range]::-webkit-slider-thumb{width:15px;height:15px;appearance:none;border:2px solid white;border-radius:50%;background:var(--blue);box-shadow:0 1px 5px #64748b}
+    input[type=range]::-moz-range-thumb{width:12px;height:12px;border:2px solid white;border-radius:50%;background:var(--blue);box-shadow:0 1px 5px #64748b}
+    input[type=range]:disabled{opacity:.45;cursor:not-allowed}
+    .times{display:flex;justify-content:space-between;color:#64748b;font-size:11px;font-variant-numeric:tabular-nums}
+    .divider{height:1px;background:#eef2f6}
+    .footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .footer p{margin:0;color:#64748b;font-size:12px;line-height:1.5}
+    .back{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 13px;border:1px solid var(--line);border-radius:10px;color:#1e293b;text-decoration:none;font-size:12px;font-weight:650;white-space:nowrap}
+    .fallback{margin:0;padding:11px 12px;border-radius:10px;background:#fff7ed;color:#9a3412;font-size:12px;line-height:1.5}
+    @media(max-width:480px){body{padding:12px}.player{border-radius:18px}.hero{padding:22px 18px}.content{padding:21px 18px}.footer{align-items:flex-start;flex-direction:column}.back{width:100%}}
+    @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+  </style>
+</head>
+<body>
+  <main class="player" aria-labelledby="page-title">
+    <section class="hero">
+      <div class="brand"><span class="mark" aria-hidden="true">✚</span><span>PCG Missions</span></div>
+      <div class="art" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+      </div>
+      <h1 id="page-title">Staff Welcome Message</h1>
+      <p>A short introduction to your ministry workspace<br>and the way we serve together.</p>
+      <div class="controls" aria-label="Audio controls">
+        <button class="transport" id="rewind" type="button" aria-label="Go back 10 seconds" title="Back 10 seconds">↶<small style="font-size:9px;margin-left:-8px;margin-top:14px">10</small></button>
+        <button class="play" id="toggle" type="button" aria-label="Play welcome message">
+          <svg id="play-icon" width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+          <svg id="pause-icon" width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+        </button>
+        <button class="transport" id="replay" type="button" aria-label="Replay welcome message" title="Start again">⟲</button>
+      </div>
+    </section>
+    <section class="content">
+      <p class="status" id="status" role="status" aria-live="polite">Ready when you are</p>
+      <div class="timeline">
+        <label for="seek" class="visually-hidden">Audio progress</label>
+        <input id="seek" type="range" min="0" max="0" step="0.1" value="0" disabled>
+        <div class="times"><span id="elapsed">0:00</span><span id="duration">--:--</span></div>
+      </div>
+      <p class="fallback" id="fallback" role="alert" hidden>The welcome recording could not be loaded. Please try again later or contact your team leader.</p>
+      <div class="divider"></div>
+      <div class="footer">
+        <p>Headphones are recommended if you are somewhere busy.</p>
+        <a class="back" href="/">Return to PCG Missions</a>
+      </div>
+    </section>
+    <audio id="welcome-audio" preload="metadata">
+      <source src="/audio/staff-welcome.mp3" type="audio/mpeg">
+    </audio>
+  </main>
+  <script>
+    (() => {
+      const audio=document.getElementById("welcome-audio");
+      const toggle=document.getElementById("toggle");
+      const playIcon=document.getElementById("play-icon");
+      const pauseIcon=document.getElementById("pause-icon");
+      const rewind=document.getElementById("rewind");
+      const replay=document.getElementById("replay");
+      const seek=document.getElementById("seek");
+      const elapsed=document.getElementById("elapsed");
+      const duration=document.getElementById("duration");
+      const status=document.getElementById("status");
+      const fallback=document.getElementById("fallback");
+      const time=value=>{if(!Number.isFinite(value)||value<0)return "0:00";const n=Math.floor(value);return Math.floor(n/60)+":"+String(n%60).padStart(2,"0")};
+      const update=()=>{elapsed.textContent=time(audio.currentTime);duration.textContent=time(audio.duration);seek.max=Number.isFinite(audio.duration)?audio.duration:0;seek.value=audio.currentTime;seek.style.setProperty("--progress",audio.duration>0?(audio.currentTime/audio.duration*100)+"%":"0%");rewind.disabled=audio.currentTime<=0};
+      const setPlaying=playing=>{playIcon.hidden=playing;pauseIcon.hidden=!playing;toggle.setAttribute("aria-label",playing?"Pause welcome message":"Play welcome message");};
+      const start=async()=>{try{await audio.play();}catch(error){if(error?.name!=="AbortError"){fallback.hidden=false;status.textContent="Audio could not be played";}}};
+      toggle.addEventListener("click",()=>audio.paused?start():audio.pause());
+      rewind.addEventListener("click",()=>{audio.currentTime=Math.max(0,audio.currentTime-10);update();});
+      replay.addEventListener("click",()=>{audio.currentTime=0;update();start();});
+      seek.addEventListener("input",()=>{audio.currentTime=Number(seek.value);update();});
+      audio.addEventListener("loadedmetadata",()=>{seek.disabled=false;update();});
+      audio.addEventListener("durationchange",update);
+      audio.addEventListener("timeupdate",update);
+      audio.addEventListener("play",()=>{setPlaying(true);status.textContent="Playing your welcome message";fallback.hidden=true;});
+      audio.addEventListener("pause",()=>{setPlaying(false);if(audio.currentTime>0&&audio.currentTime<audio.duration)status.textContent="Welcome message paused";});
+      audio.addEventListener("ended",()=>{setPlaying(false);status.textContent="Thank you for listening";});
+      audio.addEventListener("error",()=>{setPlaying(false);fallback.hidden=false;status.textContent="Audio unavailable";});
+      update();
+    })();
+  </script>
+</body>
+</html>
