@@ -2251,6 +2251,66 @@ if (firstLoginUpdatedMe.status !== 200 || firstLoginUpdatedMe.payload?.ok !== tr
 }
 console.log("FORCED_FIRST_PASSWORD_CHANGE_PASSED");
 
+// A reset request for an Admin/Pastor must not be reviewed by that same identity.
+const selfResetRequest = await fetchWithTimeout(workerUrl + "/api/v1/auth/password-reset-requests", {
+  method: "POST",
+  headers: {
+    origin,
+    "content-type": "application/json",
+    "cf-connecting-ip": "192.0.2.24",
+  },
+  body: JSON.stringify({ email: admin.email }),
+});
+const selfResetBody = await selfResetRequest.json().catch(() => null);
+if (selfResetRequest.status !== 200 || selfResetBody?.ok !== true) {
+  throw new Error("Admin/Pastor self-reset request was not accepted through the generic recovery response.");
+}
+const selfPendingList = await api(adminCookie, "/api/v1/admin/password-reset-requests");
+const selfPending = selfPendingList.payload?.data?.find((item) => item.email === admin.email);
+if (selfPendingList.status !== 200 || !selfPending?.id) {
+  throw new Error("Admin/Pastor self-reset request was not listed for independent review.");
+}
+const selfApprovalAttempt = await api(
+  adminCookie,
+  "/api/v1/admin/password-reset-requests/" + selfPending.id + "/approve",
+  "POST",
+  {
+    branch_id: branchId,
+    reason: "A self-review attempt must be blocked by the Worker authorization boundary.",
+  },
+);
+if (selfApprovalAttempt.status !== 403 ||
+    selfApprovalAttempt.payload?.error?.code !== "RESET_SELF_REVIEW_FORBIDDEN") {
+  throw new Error("The Worker did not reject password-reset self-approval.");
+}
+const selfReviewState = (await d1(
+  "SELECT status FROM staff_password_reset_request WHERE id=?",
+  [selfPending.id],
+))[0];
+const adminPasswordGate = (await d1(
+  "SELECT must_change_password FROM staff_profile WHERE id=?",
+  [admin.profileId],
+))[0];
+const adminSessionAfterSelfReview = await api(adminCookie, "/api/v1/me");
+if (selfReviewState?.status !== "pending" ||
+    Number(adminPasswordGate?.must_change_password) !== 0 ||
+    adminSessionAfterSelfReview.status !== 200) {
+  throw new Error("Rejected password-reset self-review changed the target credentials or session.");
+}
+const independentDenial = await api(
+  secondAdminCookie,
+  "/api/v1/admin/password-reset-requests/" + selfPending.id + "/deny",
+  "POST",
+  {
+    branch_id: branchId,
+    reason: "A second Admin/Pastor independently reviewed the synthetic self-reset request.",
+  },
+);
+if (independentDenial.status !== 200 || independentDenial.payload?.data?.status !== "denied") {
+  throw new Error("A separate Admin/Pastor could not independently deny the self-reset request.");
+}
+console.log("PASSWORD_RESET_SELF_REVIEW_BLOCKED_PASSED");
+
 // Exercise the complete staff-request -> Admin/Pastor approval -> one-time credential -> forced-change flow.
 const resetTargetCookie = await signIn(resetTarget, "Password-reset target");
 const resetRequestResponse = await fetchWithTimeout(workerUrl + "/api/v1/auth/password-reset-requests", {
@@ -2265,6 +2325,20 @@ const resetRequestResponse = await fetchWithTimeout(workerUrl + "/api/v1/auth/pa
 const resetRequestPayload = await resetRequestResponse.json().catch(() => null);
 if (resetRequestResponse.status !== 200 || resetRequestPayload?.ok !== true) {
   throw new Error("Staff password-reset request failed: " + resetRequestResponse.status + " " + JSON.stringify(resetRequestPayload));
+}
+const duplicateResetResponse = await fetchWithTimeout(workerUrl + "/api/v1/auth/password-reset-requests", {
+  method: "POST",
+  headers: {
+    origin,
+    "content-type": "application/json",
+    "cf-connecting-ip": "192.0.2.25",
+  },
+  body: JSON.stringify({ email: resetTarget.email }),
+});
+const duplicateResetPayload = await duplicateResetResponse.json().catch(() => null);
+if (duplicateResetResponse.status !== 200 ||
+    duplicateResetPayload?.message !== resetRequestPayload?.message) {
+  throw new Error("Repeated password-reset request did not preserve the generic non-enumerating response.");
 }
 const pendingResetList = await api(adminCookie, "/api/v1/admin/password-reset-requests");
 if (pendingResetList.status !== 200 || !Array.isArray(pendingResetList.payload?.data)) {
