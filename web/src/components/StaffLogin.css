@@ -212,3 +212,9 @@ html[data-theme="dark"] .pcg-auth-help {
     transition: none;
   }
 }
+
+/* Keep account recovery visible and easy to reach without competing with the
+   primary sign-in action. The dedicated row sits directly below the password. */
+.pcg-auth-forgot-row{display:flex;justify-content:flex-end;margin-top:-9px}
+.pcg-auth .pcg-auth-forgot-row button.pcg-auth-link{min-height:36px;padding:0 2px;font-size:13px;font-weight:800}
+.pcg-auth .pcg-auth-forgot-row button.pcg-auth-link:focus-visible{outline:3px solid var(--auth-focus);outline-offset:3px;border-radius:4px}
