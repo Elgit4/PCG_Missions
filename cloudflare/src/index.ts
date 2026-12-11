@@ -1926,7 +1926,13 @@ async function listContacts(
            CASE WHEN ? = 1 AND (${detailPredicate.sql}) THEN c.email_normalized ELSE NULL END AS email_normalized,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.age_range ELSE NULL END AS age_range,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.preferred_language ELSE NULL END AS preferred_language,
-           c.contact_status, c.sms_consent_status, c.created_at, c.updated_at,
+           c.contact_status,
+           COALESCE((
+             SELECT consent.action FROM contact_sms_consent_event consent
+             WHERE consent.phone_e164_snapshot = c.phone_e164
+             ORDER BY consent.rowid DESC LIMIT 1
+           ), 'unknown') AS sms_consent_status,
+           c.created_at, c.updated_at,
            COUNT(*) OVER() AS scoped_total,
            current_ca.assignee_user_id AS assignment_assignee_user_id,
            current_ca.team_id AS assignment_team_id,
@@ -2458,7 +2464,13 @@ async function getContact(
            CASE WHEN ? = 1 AND (${detailPredicate.sql}) THEN c.email_normalized ELSE NULL END AS email_normalized,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.age_range ELSE NULL END AS age_range,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.preferred_language ELSE NULL END AS preferred_language,
-           c.contact_status, c.created_at, c.updated_at
+           c.contact_status,
+           CASE WHEN ? = 1 AND (${detailPredicate.sql}) THEN COALESCE((
+             SELECT consent.action FROM contact_sms_consent_event consent
+             WHERE consent.phone_e164_snapshot = c.phone_e164
+             ORDER BY consent.rowid DESC LIMIT 1
+           ), 'unknown') ELSE 'unknown' END AS sms_consent_status,
+           c.created_at, c.updated_at
     FROM contact c
     WHERE c.id = ? AND c.branch_id = ? AND (${predicate.sql})
     LIMIT 1
@@ -2467,6 +2479,7 @@ async function getContact(
     includeDetails ? 1 : 0, ...detailPredicate.values,
     includePrivate ? 1 : 0, ...privatePredicate.values,
     includePrivate ? 1 : 0, ...privatePredicate.values,
+    includeDetails ? 1 : 0, ...detailPredicate.values,
     contactId, access.activeBranch.branchId, ...predicate.values,
   ).first<Record<string, unknown>>();
   if (!row) return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND" } }, requestId, origin);
