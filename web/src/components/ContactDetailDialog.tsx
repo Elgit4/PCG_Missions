@@ -702,7 +702,11 @@ export function ContactDetailDialog({
                 <form className="cmi-detail-form" onSubmit={saveSmsConsent}>
                   <div className="cmi-detail-form-grid">
                     <label>Consent decision
-                      <select value={smsConsentDecision} onChange={(event) => setSmsConsentDecision(event.target.value as "" | "opted_in" | "opted_out")} required>
+                      <select value={smsConsentDecision} onChange={(event) => {
+                        const next = event.target.value as "" | "opted_in" | "opted_out";
+                        setSmsConsentDecision(next);
+                        if (next === "opted_in" && smsConsentSource === "contact_request") setSmsConsentSource("verbal");
+                      }} required>
                         <option value="">Choose a decision</option>
                         <option value="opted_in">Visitor explicitly opted in</option>
                         <option value="opted_out">Visitor opted out</option>
