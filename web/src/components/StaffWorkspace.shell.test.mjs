@@ -565,7 +565,9 @@ describe('mobile scrollbar and app-wide success feedback', () => {
     expect(globalFeedbackStyles).toContain('@media (max-width: 820px)');
     expect(globalFeedbackStyles).toContain('scrollbar-width: none !important');
     expect(globalFeedbackStyles).toContain('::-webkit-scrollbar');
-    expect(globalFeedbackStyles).not.toMatch(/overflow(?:-x|-y)?:\\s*hidden/);
+    expect(globalFeedbackStyles).not.toContain('overflow: hidden;');
+    expect(globalFeedbackStyles).not.toContain('overflow-x: hidden;');
+    expect(globalFeedbackStyles).not.toContain('overflow-y: hidden;');
   });
 
   it('applies one animated success treatment to staff and authentication feedback', () => {
