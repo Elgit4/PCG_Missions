@@ -136,3 +136,19 @@ The post-audit role review found that Follow-up Volunteers still carried legacy 
 The same review found that the live role grant matrix did not consistently provide the documented, scope-limited phone/email projection needed by native device call and SMS actions. Schema 59 grants contacts.contact_details.read only at the role's authorised scope: Admin/Pastor and Coordinators at branch scope, Team Leaders at team scope, and Field Workers and Follow-up Volunteers at assigned scope. It does not grant contacts.private_fields.read.
 
 Contact reassignment and follow-up-task reassignment now explicitly require branch or team management scope in the Worker. Assigned-scope grants cannot be used to move contact ownership or hand tasks to another person, even if stale or accidentally added. Manual task creation remains restricted to branch/team supervisors; assigned staff can still progress their own work and create a linked next action only through an authorised follow-up report.
+
+
+## Current production-readiness addendum — 11 December 2026
+
+This addendum supersedes older release-status statements above where they conflict with the latest verified release evidence.
+
+- Guarded production release run [48780473054](https://github.com/Elgit4/PCG_Missions/actions/runs/48780473054) passed the schema-59 migration rehearsal, six-role authenticated API/browser acceptance, restore rehearsal, production Worker/Pages release checks and cleanup gates.
+- The production application remains Cloudflare Pages + Workers + D1 + private EU Workers KV. No Supabase or Vercel runtime dependency is supported.
+- The live production roster and business dataset are not evidence of an operating ministry workflow: the 11 December read-only snapshot showed two active staff profiles, one active branch, zero active teams, one contact, zero explicit contact assignments, zero follow-up tasks and zero follow-up reports. Configure the real authorized roster and teams through the staff workspace; do not seed fake visitor or pastoral data into production.
+- Automated six-role acceptance uses isolated synthetic accounts and does not replace real staff sign-in, device-based call/SMS handoff checks, a real follow-up walkthrough, or physical-device mobile acceptance.
+- SMS, email and push delivery remain disabled. Native device call/SMS handoff is not a server delivery receipt.
+- The separate frontend-only production workflow has been retired. Production Pages deployment must remain part of the guarded release process; ordinary frontend changes must not independently deploy to production.
+- GitHub branch protection could not be applied through the available repository connection. An owner must configure required pull requests/checks and prohibit force-pushes on main before final operational sign-off.
+- Cloudflare infrastructure and production data were not changed by this repository-only remediation.
+
+**Current decision:** technically deployed; operational sign-off remains pending until the live ministry roster/team setup, real staff acceptance, end-to-end follow-up, reminder verification, privacy governance and physical-device checks are completed.
