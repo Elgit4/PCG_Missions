@@ -19,6 +19,7 @@ describe("follow-up task creation permissions", () => {
     expect(workspace).toContain("taskCreateGrant.scope_mode === followUpAssignGrant.scope_mode");
     expect(workspace).toContain("canAssignFollowUp && canReadContacts");
     expect(workspace).toContain("taskCreateGrant.scope_mode === \"team\" && eligibleFollowupTeams.length > 0");
+    expect(workspace).toContain("const canCreateTaskFromWorkspace = !!taskCreateGrant && !!followUpAssignGrant &&");
     expect(workspace).toContain("{canCreateTaskFromWorkspace && <button");
     expect(workspace).toContain("{showTaskForm && canCreateTasks && canCreateTaskFromWorkspace && <form");
     expect(workspace).toContain("canCreateFollowUp={canCreateTaskFromWorkspace}");
@@ -66,4 +67,10 @@ describe("follow-up task creation permissions", () => {
     expect(migration).toContain("rc.scope_mode = 'branch'");
     expect(migration).toContain("rc.scope_mode = 'team'");
   });
+});
+
+
+it("keeps assigned staff out of contact reassignment and task reassignment controls", () => {
+  expect(workspace).toContain("canAssignContacts = hasCapability(session, \"contacts.assign\", branchId)");
+  expect(workspace).toContain("canAssignFollowUp = hasCapability(session, \"followup.assign\", branchId)");
 });
