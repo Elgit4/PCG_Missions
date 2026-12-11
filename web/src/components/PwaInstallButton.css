@@ -18,9 +18,9 @@
 .pcg-pwa-install-benefits p{display:grid;gap:3px;min-width:0;margin:0}
 .pcg-pwa-install-benefits strong{color:var(--cmi-text,#243447);font-size:13px;font-weight:750;line-height:1.35}
 .pcg-pwa-install-benefits small{color:var(--cmi-text-muted,#617184);font-size:12px;line-height:1.45}
-.pcg-pwa-install-primary{display:inline-flex;box-sizing:border-box;width:100%;min-height:49px;align-items:center;justify-content:center;gap:9px;padding:10px 16px;border:1px solid var(--cmi-primary,#3b82f6);border-radius:12px;background:var(--cmi-primary,#3b82f6);color:#fff;font:750 14px/1.35 inherit;cursor:pointer}
+.pcg-pwa-install-primary{display:inline-flex;box-sizing:border-box;width:100%;min-height:49px;align-items:center;justify-content:center;gap:9px;padding:10px 16px;border:1px solid var(--cmi-primary,#3b82f6);border-radius:12px;background:var(--cmi-primary,#3b82f6);color:#fff;font-family:inherit;font-size:14px;font-weight:750;line-height:1.35;cursor:pointer}
 .pcg-pwa-install-primary:hover{filter:brightness(.96)}
-.pcg-pwa-install-secondary{display:inline-flex;box-sizing:border-box;width:100%;min-height:44px;align-items:center;justify-content:center;margin-top:7px;padding:9px 15px;border:1px solid transparent;border-radius:11px;background:transparent;color:var(--cmi-text-muted,#617184);font:650 13px/1.4 inherit;cursor:pointer}
+.pcg-pwa-install-secondary{display:inline-flex;box-sizing:border-box;width:100%;min-height:44px;align-items:center;justify-content:center;margin-top:7px;padding:9px 15px;border:1px solid transparent;border-radius:11px;background:transparent;color:var(--cmi-text-muted,#617184);font-family:inherit;font-size:13px;font-weight:650;line-height:1.4;cursor:pointer}
 .pcg-pwa-install-secondary:hover{background:var(--cmi-surface-muted,#f3f6f9);color:var(--cmi-text,#243447)}
 .pcg-pwa-install-note{margin:16px 0 0;padding-top:13px;border-top:1px solid var(--cmi-border,#d7e0e9);color:var(--cmi-text-muted,#718096);font-size:11px;line-height:1.55}
 .pcg-pwa-install-panel ol{display:grid;gap:12px;margin:0 0 20px;padding-left:22px;color:var(--cmi-text,#243447);font-size:14px;line-height:1.6}
