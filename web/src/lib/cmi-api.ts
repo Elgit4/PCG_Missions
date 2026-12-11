@@ -83,6 +83,7 @@ export interface StaffAccountCreateInput {
 
 export interface StaffPasswordResetRequest {
   id: string;
+  target_profile_id: string;
   email: string;
   full_name: string;
   requested_at: string;
