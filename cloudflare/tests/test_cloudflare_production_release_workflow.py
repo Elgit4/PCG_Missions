@@ -50,17 +50,17 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("Number(row.migration_count) !== 60", self.production)
 
     def test_restore_rehearsal_verifies_schema_60_bookmark_and_migration_ledger(self):
-        self.assertIn('if [ "$SCHEMA" = "59" ]', self.restore)
+        self.assertIn('if [ "$SCHEMA" = "60" ]', self.restore)
         self.assertIn('[ "$MIGRATIONS" = "59" ]', self.restore)
-        self.assertIn("schema_version =60", self.restore)
+        self.assertIn("schema_version=60", self.restore)
 
 
     def test_production_data_clone_rehearses_all_migrations_and_staff_deletion_before_restore(self):
         workflow = self.production_data_restore
         self.assertIn("d1 migrations apply", workflow)
-        self.assertIn("Number(row.schema_version)!= =60", workflow)
-        self.assertIn("Number(r.schema_version)!= =60", workflow)
-        self.assertIn("Number(r.migration_count)!= =60", workflow)
+        self.assertIn("Number(row.schema_version)!==60", workflow)
+        self.assertIn("Number(r.schema_version)!==60", workflow)
+        self.assertIn("Number(r.migration_count)!==60", workflow)
         self.assertIn("Number(row.migration_id_sum)!==1830", workflow)
         self.assertIn("Preflight owner-directed deletion on the migrated production-data clone", workflow)
         self.assertIn("Rehearse the exact owner-directed permanent-deletion SQL on the clone", workflow)
