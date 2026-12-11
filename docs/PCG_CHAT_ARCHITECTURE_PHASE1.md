@@ -1,6 +1,6 @@
 # PCG Chat — Phase 1 Architecture and Security Foundation
 
-**Status:** Phase 1 foundation in progress — architecture, D1 schema and migration gates committed to the feature branch  
+**Status:** Phase 1 implementation in progress — architecture, D1 schema, authenticated Worker APIs and Durable Object room code are committed to the feature branch  
 **Target runtime:** Cloudflare Pages + Cloudflare Workers + D1 + Durable Objects  
 **Repository baseline:** `main`; D1 schema baseline documented as version 59  
 **Initial audience:** provisioned, active PCG Missions staff only  
@@ -29,7 +29,7 @@
 - The current Worker resolves Better Auth sessions through `getAuthSession`, then resolves an active `staff_profile`, active role assignments, branch context and capability grants in `resolveStaffContext` / `authorizeRequestCapability`.
 - `authorizeRequestCapability` requires an explicit active branch and capability. Its own contract warns handlers to repeat branch and record predicates in the actual SQL to avoid time-of-check/time-of-use gaps.
 - The current six roles are `admin_pastor`, `coordinator`, `team_leader`, `field_worker`, `follow_up_volunteer`, and `prayer_intercessor`. The role-capability catalogue is the source for grants; role names alone must never authorize chat actions.
-- The Worker currently exports ordinary `fetch` and scheduled follow-up processing. The inspected Wrangler configuration has D1 and the private `EVENT_MEDIA` KV binding but no Durable Object binding or WebSocket room implementation.
+- The Worker now exports the `ChatRoom` Durable Object class. The feature branch binds it only in the isolated preview environment; production has no chat Durable Object binding.
 - The inspected Worker package has Better Auth, Drizzle and bcrypt dependencies, but no separate chat service or Durable Object package abstraction.
 - Repository search did not find existing `chat_conversations`, `DurableObject` or `WebSocket` implementation symbols. This is a new subsystem.
 - The `main` branch migration baseline is `0059_align_contact_details_and_note_permissions.sql`; this feature branch adds `0060_pcg_chat_foundation.sql`. The migration runbook requires forward-only D1 migrations, isolated replay and guarded production release.
@@ -95,10 +95,11 @@ Do not put chat files in `EVENT_MEDIA`. A later attachment implementation should
 Migration `0060_pcg_chat_foundation.sql` is now added after schema 59. It is additive and forward-only; it creates the following tables:
 
 - `chat_conversation`: ID, branch, type (`direct` or `group` initially), title/description for groups, optional linked team ID, creator, status, history policy, created/updated timestamps, last-message timestamp, and a canonical direct-pair key with a partial unique index.
-- `chat_member`: conversation + branch + staff profile, membership role (`owner`, `admin`, `member`), join/leave timestamps, notification preference and last-read cursor. Use membership intervals; do not overwrite history on removal/rejoin.
+- `chat_member`: conversation + branch + staff profile, membership role (`owner`, `admin`, `member`), join/leave timestamps and `added_by`. Use membership intervals; do not overwrite history on removal/rejoin.
 - `chat_message`: ID, conversation + branch, sender profile, client idempotency key, plain-text body, optional same-conversation reply reference, created/edited/deleted timestamps and deletion actor. Add a unique sender/idempotency constraint and bounded body check.
 - `chat_message_receipt`: message + recipient profile, delivered/read timestamps, unique per recipient/message. Receipt writes must require current membership.
 - `chat_audit`: append-only metadata-only records for conversation creation, membership changes, moderation actions and administrative operations. No message body or private ministry narrative.
+- `chat_rate_limit`: fixed-window request counters keyed by branch, staff profile and operation; no message content or contact information.
 - `chat_mute` / `chat_saved_message`: user-scoped preference and saved-message records can be introduced with the relevant UI phase; they are not prerequisites for secure message persistence.
 
 Use composite foreign keys or equivalent guards to ensure a message/reply/member cannot cross branch or conversation boundaries. Add indexes for active membership lookup, conversation list ordering, message cursor pagination, receipt lookup and audit chronology. Do not use offset pagination.
@@ -160,20 +161,56 @@ Chat is not the system of record for contacts, follow-up tasks, assignments, eve
 - Assignment notifications remain official in-app assignment notifications; a chat notification may link to the record but cannot replace it.
 - Chat membership must never widen access to linked ministry records.
 
-## 10. Phase 1 engineering and acceptance gates
+## 10. Phase 1 implementation and acceptance gates
 
-Before Phase 2 UI/message rollout:
-- [ ] Verify current main head, active migration ledger and preview D1 schema using read-only/isolated checks.
-- [x] Add forward-only migration `0060_pcg_chat_foundation.sql` after 0059, including branch/team-bound group records; complete-chain SQLite and isolated preview replay are pending final CI.
-- [x] Add chat capabilities and least-privilege role grants; migration tests assert the six-role grant matrix, with execution pending CI.
-- [ ] Implement shared authorization helpers that derive staff identity from Better Auth and require active membership.
-- [ ] Add Durable Object class/binding and short-lived join-ticket verification; keep it non-production until isolated acceptance passes.
-- [ ] Add tests for anonymous access, inactive staff, expired password setup, missing branch, missing capability, cross-branch IDs, non-members, removed members, unauthorized member changes, direct-pair races and idempotency.
-- [ ] Add tests that Durable Object fan-out cannot occur before successful D1 persistence and that reconnect history is sourced from D1.
-- [ ] Verify no message bodies, tokens, cookies or personal visitor data enter logs/audit records.
-- [ ] Validate preview Worker/Pages integration and mobile WebSocket reconnection before any production release.
-- [ ] Obtain separate explicit approval for the guarded production migration/deployment workflow.
+### Implemented in the feature branch
 
-## 11. Current implementation status\n\nThe feature branch currently contains the architecture/security decision record, migration 0060, migration-chain and six-role grant tests, and schema-60 updates to the guarded preview/production release checks. These changes are source-only. No migration has been applied to preview or production D1, no Durable Object binding has been added to a deployed Worker, and no Cloudflare resource or production data has been changed.\n\n## 12. Explicit non-goals for Phase 1
+- [x] Architecture/security decision record and staff-only product constraints.
+- [x] Forward-only D1 migration `0060_pcg_chat_foundation.sql` after schema 59.
+- [x] Six-role `chat.use` grants; least-privilege group create/manage grants; no baseline `chat.moderate` grant.
+- [x] Membership insertion guard requires active staff, an active role assignment, the explicit `chat.use` capability and current team membership for team-bound groups.
+- [x] Authenticated Worker API reuses Better Auth and the existing active-branch capability resolver.
+- [x] Direct conversation create-or-return with canonical unordered pair uniqueness.
+- [x] Group creation with branch/team scope, approved member validation and history policy.
+- [x] Conversation listing, cursor-based message history, text message persistence, idempotency keys and read-through receipts.
+- [x] Group member add/remove with atomic D1 audit records and membership interval revocation.
+- [x] Database-backed fixed-window API rate limiting.
+- [x] D1 persistence occurs before Durable Object fan-out; D1 remains the recovery source.
+- [x] Short-lived HMAC-signed, one-use WebSocket join tickets; Durable Object rechecks active role, chat capability, branch, team and membership.
+- [x] Ephemeral typing events with throttling; delivery receipts are written only after a live socket send succeeds.
+- [x] Durable Object binding configured only for the isolated preview environment; no production binding or secret configured.
+
+### Implemented API routes
+
+- `GET /api/v1/chat/conversations`
+- `POST /api/v1/chat/conversations/direct`
+- `POST /api/v1/chat/conversations/group`
+- `GET /api/v1/chat/conversations/:id/messages`
+- `POST /api/v1/chat/conversations/:id/messages`
+- `POST /api/v1/chat/conversations/:id/read`
+- `POST /api/v1/chat/conversations/:id/members`
+- `DELETE /api/v1/chat/conversations/:id/members/:profileId`
+- `POST /api/v1/chat/conversations/:id/socket-ticket`
+- `GET /api/v1/chat/socket?ticket=...` (WebSocket upgrade)
+
+Message edit/delete, reactions, pins, forwarding, attachment handling, channels, notification preferences and the chat frontend are not implemented in this phase.
+
+### Remaining acceptance gates
+
+- [ ] Verify current deployed main head, active migration ledger and preview D1 target using read-only/isolated checks.
+- [ ] Complete Worker type-check, Better Auth regression, Wrangler preview/production bundle validation and full migration-chain CI on the latest head.
+- [ ] Add authenticated multi-user API acceptance for direct/group creation, message idempotency, read receipts, non-member denial, branch isolation and member removal.
+- [ ] Add Durable Object integration tests for one-use ticket replay, expiry, inactive staff, capability revocation, team membership revocation and cross-room isolation.
+- [ ] Verify that a failed D1 write never triggers a room broadcast and that a disconnected client recovers through D1 cursor synchronization.
+- [ ] Verify no message bodies, tickets, cookies or personal visitor data enter logs/audit records.
+- [ ] Configure a dedicated preview-only `CHAT_TICKET_SECRET` and run isolated preview D1 migration replay plus authenticated Worker/Pages acceptance.
+- [ ] Verify preview WebSocket reconnect and multiple-device behaviour.
+- [ ] Keep the production D1 migration, production secret, production Durable Object binding and production deployment behind a separate explicit approval.
+
+## 11. Current implementation status
+
+The current feature branch contains the architecture document, migration 0060, authorization changes, Worker chat routes, a Durable Object room class, preview-only Wrangler binding and migration/security tests. The local SQLite migration/security suite has passed on prior commits; the latest full CI run is still being validated after the API and Durable Object changes. No migration has been applied to preview or production D1. No Cloudflare secret has been configured, no preview Worker has been deployed for chat, and no production data, secrets, bindings, Pages settings or deployments have been changed.
+
+## 12. Explicit non-goals for Phase 1
 
 No production migration/deployment, no live Cloudflare binding edits, no R2 provisioning, no SMS/email/push enablement, no channels, no voice/video calls, no E2EE claim, no public/member accounts, and no integration that bypasses existing contact/follow-up authorization.
