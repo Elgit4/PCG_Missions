@@ -5471,6 +5471,11 @@ async function reassignFollowupTask(
   const context = await resolveStaffContext(request, env);
   if (context.state !== "authenticated") return mapCapabilityFailure(context.state, requestId, origin);
   if (!context.activeBranch) return mapCapabilityFailure("branch_required", requestId, origin);
+  // Reject execution-only roles before reading task details. Capability/scope
+  // authorization still follows for supervisory roles.
+  if (!canManageOperationalAssignments(context.activeBranch.roles)) {
+    return json(403, { ok: false, error: { code: "FOLLOWUP_ASSIGNMENT_MANAGEMENT_REQUIRED" } }, requestId, origin);
+  }
   const now = new Date().toISOString();
   const task = await env.DB.prepare(`
     SELECT id, status, team_id, assignee_user_id
@@ -5520,8 +5525,7 @@ async function reassignFollowupTask(
     type: "followup_task", recordId: taskId, teamId,
   });
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
-  if (!canManageOperationalAssignments(context.activeBranch.roles) ||
-      (access.decision.scopeMode !== "branch" && access.decision.scopeMode !== "team")) {
+  if (access.decision.scopeMode !== "branch" && access.decision.scopeMode !== "team") {
     return json(403, {
       ok: false,
       error: { code: "FOLLOWUP_ASSIGNMENT_MANAGEMENT_REQUIRED" },
