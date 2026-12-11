@@ -101,6 +101,14 @@ export class ChatRoom {
     });
     if (!consumed) return new Response("Unauthorized", { status: 401 });
     if (!(await this.state.storage.getAlarm())) await this.state.storage.setAlarm(Date.now() + 120_000);
+    const openSockets = this.state.getWebSockets();
+    const sameStaffConnections = openSockets.filter((socket) => {
+      const attachment = socket.deserializeAttachment() as SocketAttachment | null;
+      return attachment?.profileId === ticket.profile_id && attachment.branchId === ticket.branch_id;
+    }).length;
+    if (openSockets.length >= 100 || sameStaffConnections >= 5) {
+      return new Response("Connection limit reached", { status: 429 });
+    }
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
