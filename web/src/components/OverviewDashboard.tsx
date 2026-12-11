@@ -123,7 +123,7 @@ export function OverviewDashboard({
       <section className="cmi-dashboard-hero" aria-labelledby="cmi-dashboard-title">
         <div className="cmi-dashboard-hero-copy">
           <p className="cmi-dashboard-eyebrow">{todayInTimeZone(branchTimeZone)}</p>
-          <h2 id="cmi-dashboard-title">Welcome back, {firstName}</h2>
+          <h2 id="cmi-dashboard-title">Welcome, {firstName}</h2>
           <p>Your ministry workspace is ready. Here is what needs your attention today.</p>
         </div>
         <div className="cmi-dashboard-hero-meta">
