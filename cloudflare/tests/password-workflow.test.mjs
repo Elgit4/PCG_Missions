@@ -71,6 +71,7 @@ function makeEnv(options = {}) {
       const isPrimaryResetWrite = items.some((item) => item.sql.includes("INSERT INTO staff_password_reset_request"));
       const isNotificationWrite = items.some((item) => item.sql.includes("INSERT INTO staff_notification"));
       if (options.primaryFailure && isPrimaryResetWrite) throw new Error("synthetic primary write failure");
+      if (options.concurrentAdmissionLost && isPrimaryResetWrite) return items.map(() => result(0));
       if (options.notificationFailure && isNotificationWrite) throw new Error("synthetic notification foreign key failure");
       return items.map(() => result());
     },
@@ -89,6 +90,7 @@ function makeEnv(options = {}) {
     statements,
     batches,
     profile,
+    statements,
   };
 }
 
@@ -152,6 +154,25 @@ test("password recovery keeps generic responses while suppressing per-account fl
   assert.equal(pendingBody.message, unknownBody.message);
   assert.equal(known.batches.length, 0);
   assert.equal(alreadyPending.batches.length, 0);
+});
+
+test("concurrent cross-IP reset admission is resolved atomically by the D1 insert", async () => {
+  const fixture = makeEnv({ concurrentAdmissionLost: true });
+  const response = await worker.fetch(post(
+    "/api/v1/auth/password-reset-requests",
+    { email: "staff@example.test" },
+    { "CF-Connecting-IP": "192.0.2.88" },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(payload.ok, true);
+  assert.equal(payload.message, "If this address belongs to an active staff account, an administrator will review the request.");
+  assert.equal(fixture.batches.length, 1);
+  assert.equal(fixture.batches[0][0].sql.includes("WHERE NOT EXISTS"), true);
+  assert.equal(fixture.batches[0][0].sql.includes("SELECT COUNT(*) FROM staff_password_reset_request recent"), true);
+  assert.equal(fixture.batches[0][1].sql.includes("WHERE EXISTS"), true);
+  assert.equal(fixture.statements.some((statement) => statement.sql.includes("INSERT INTO staff_notification")), false);
 });
 
 test("reset request remains accepted and audited when optional Admin/Pastor notification fails", async () => {
