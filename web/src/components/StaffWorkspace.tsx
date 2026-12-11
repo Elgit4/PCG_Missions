@@ -1336,7 +1336,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
             />
           )}
 
-          {page === "Staff" && canReadStaffDirectory && <div className="cmi-panel">
+          {page === "Staff" && canReadStaffDirectory && <div className="cmi-panel cmi-staff-accounts-panel">
             <div className="cmi-panel-heading">
               <div><p className="cmi-eyebrow">TEAM & ACCESS</p><h3>Staff accounts</h3><p>Manage staff accounts and access. Account creation is restricted to authorised administrators.</p></div>
               {canCreateStaffAccounts && <button className="cmi-button cmi-button-primary" type="button" onClick={() => setShowStaffForm((value) => !value)}><Plus size={16} />Create staff account</button>}
@@ -1352,55 +1352,124 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               <p className="cmi-field-wide cmi-scope-note">No email is sent. The administrator receives a one-time temporary password to share privately with the staff member. It expires after 24 hours and must be replaced at first sign-in. The administrator never sees or chooses the permanent password. Admin/Pastor access is granted separately through the two-person approval process.</p>
             </form>}
             <div className="cmi-task-list">
-              {staffMembers.map((member) => <article className="cmi-task-row cmi-staff-directory-row" key={member.id}>
-                <div className="cmi-task-symbol"><Users size={18} /></div>
-                <div className="cmi-task-copy">
-                  <strong>{member.full_name}</strong>
-                  <p>{member.roles.map((role) => role.name).join(" · ") || "No active role"}</p>
-                  {canAssignStaffRoles && member.id !== session.staff.id && member.account_status === "active" && (
-                    <div className="cmi-staff-role-management">
-                      <div className="cmi-staff-role-list">
-                        {member.roles.map((role) => <div className="cmi-staff-role-item" key={role.assignment_id}>
-                          <span>{role.name}</span>
-                          <button type="button" className="cmi-button cmi-button-secondary" onClick={() => {
-                            setRoleAction({ profileId: member.id, action: role.code === "admin_pastor" ? "revoke_admin" : "revoke", assignmentId: role.assignment_id, roleName: role.name });
-                            setRoleActionReason(""); setActionError("");
-                          }}>{role.code === "admin_pastor" ? "Request removal" : "Remove role"}</button>
-                        </div>)}
+              {staffMembers.map((member) => (
+                <article className="cmi-task-row cmi-staff-directory-row" key={member.id}>
+                  <div className="cmi-staff-account-summary">
+                    <div className="cmi-staff-account-person">
+                      <div className="cmi-task-symbol" aria-hidden="true"><Users size={18} /></div>
+                      <div className="cmi-staff-account-identity">
+                        <strong>{member.full_name}</strong>
+                        <span className="cmi-staff-account-role-count">
+                          {member.roles.length === 0 ? "No active role assigned" : member.roles.length === 1 ? "1 active role" : `${member.roles.length} active roles`}
+                        </span>
                       </div>
-                      <div className="cmi-form-actions">
-                        <button type="button" className="cmi-button cmi-button-secondary" onClick={() => {
-                          setRoleAction({ profileId: member.id, action: "assign" }); setRoleActionReason(""); setActionError("");
-                        }}>Assign another role</button>
-                        {!member.roles.some((role) => role.code === "admin_pastor") && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => {
-                          setRoleAction({ profileId: member.id, action: "elevate" }); setRoleActionReason(""); setActionError("");
-                        }}>Request Admin/Pastor access</button>}
-                      </div>
-                      {roleAction?.profileId === member.id && <form className="cmi-staff-status-form" onSubmit={submitStaffRoleAction}>
-                        <strong>{roleAction.action === "assign" ? "Assign a role" : roleAction.action === "revoke" ? "Remove " + roleAction.roleName : roleAction.action === "elevate" ? "Request Admin/Pastor access" : "Request Admin/Pastor role removal"}</strong>
-                        {roleAction.action === "assign" && <label>Role<select value={roleActionCode} onChange={(event) => setRoleActionCode(event.target.value as StandardStaffRoleCode)}>
-                          <option value="coordinator">Coordinator</option><option value="team_leader">Team Leader</option><option value="field_worker">Field Worker</option><option value="follow_up_volunteer">Follow-up Volunteer</option><option value="prayer_intercessor">Prayer Intercessor</option>
-                        </select></label>}
-                        <label>{roleAction.action === "elevate" || roleAction.action === "revoke_admin" ? "Reason for two-person review" : "Audit reason"}
-                          <textarea value={roleActionReason} onChange={(event) => setRoleActionReason(event.target.value)} minLength={10} maxLength={500} rows={2} required placeholder="Record the appointment, authorisation or operational reason (10–500 characters)." />
-                        </label>
-                        <div className="cmi-form-actions">
-                          <button type="button" className="cmi-button cmi-button-secondary" onClick={() => { setRoleAction(null); setRoleActionReason(""); }}>Cancel</button>
-                          <button type="submit" className="cmi-button cmi-button-primary" disabled={saving}>{saving ? "Saving…" : "Confirm"}</button>
-                        </div>
-                      </form>}
                     </div>
+                    <div className="cmi-staff-account-state">
+                      <span className={member.account_status === "active" ? "cmi-task-status status-open" : "cmi-task-status status-cancelled"}>{member.account_status === "active" ? "Active" : "Inactive"}</span>
+                      {canManageStaffAccounts && member.id !== session.staff.id && (
+                        <button
+                          type="button"
+                          className="cmi-button cmi-button-secondary cmi-staff-status-action"
+                          aria-label={`Delete ${member.full_name} account`}
+                          onClick={() => { setStaffDeleteEdit({ profileId: member.id, fullName: member.full_name }); setStaffDeleteReason(""); setStaffDeleteConfirmation(""); setActionError(""); }}
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {canAssignStaffRoles && member.id !== session.staff.id && member.account_status === "active" && (
+                    <section className="cmi-staff-role-management" aria-label={`Role management for ${member.full_name}`}>
+                      <div className="cmi-staff-role-heading">
+                        <strong>Assigned roles</strong>
+                        <span>{member.roles.length} {member.roles.length === 1 ? "role" : "roles"}</span>
+                      </div>
+                      {member.roles.length > 0 ? (
+                        <div className="cmi-staff-role-list">
+                          {member.roles.map((role) => (
+                            <div className="cmi-staff-role-item" key={role.assignment_id}>
+                              <span className="cmi-staff-role-name">{role.name}</span>
+                              <button
+                                type="button"
+                                className="cmi-button cmi-button-secondary"
+                                onClick={() => {
+                                  setRoleAction({ profileId: member.id, action: role.code === "admin_pastor" ? "revoke_admin" : "revoke", assignmentId: role.assignment_id, roleName: role.name });
+                                  setRoleActionReason("");
+                                  setActionError("");
+                                }}
+                              >
+                                {role.code === "admin_pastor" ? "Request removal" : "Remove role"}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="cmi-staff-no-roles">This account has no active role assignment.</p>
+                      )}
+                      <div className="cmi-staff-role-actions">
+                        <button
+                          type="button"
+                          className="cmi-button cmi-button-secondary"
+                          onClick={() => {
+                            setRoleAction({ profileId: member.id, action: "assign" });
+                            setRoleActionReason("");
+                            setActionError("");
+                          }}
+                        >
+                          Assign another role
+                        </button>
+                        {!member.roles.some((role) => role.code === "admin_pastor") && (
+                          <button
+                            type="button"
+                            className="cmi-button cmi-button-secondary"
+                            onClick={() => {
+                              setRoleAction({ profileId: member.id, action: "elevate" });
+                              setRoleActionReason("");
+                              setActionError("");
+                            }}
+                          >
+                            Request Admin/Pastor access
+                          </button>
+                        )}
+                      </div>
+                      {roleAction?.profileId === member.id && (
+                        <form className="cmi-staff-status-form" onSubmit={submitStaffRoleAction}>
+                          <strong className="cmi-staff-inline-form-title">
+                            {roleAction.action === "assign" ? "Assign a role" : roleAction.action === "revoke" ? "Remove " + roleAction.roleName : roleAction.action === "elevate" ? "Request Admin/Pastor access" : "Request Admin/Pastor role removal"}
+                          </strong>
+                          {roleAction.action === "assign" && (
+                            <label>Role
+                              <select value={roleActionCode} onChange={(event) => setRoleActionCode(event.target.value as StandardStaffRoleCode)}>
+                                <option value="coordinator">Coordinator</option><option value="team_leader">Team Leader</option><option value="field_worker">Field Worker</option><option value="follow_up_volunteer">Follow-up Volunteer</option><option value="prayer_intercessor">Prayer Intercessor</option>
+                              </select>
+                            </label>
+                          )}
+                          <label>{roleAction.action === "elevate" || roleAction.action === "revoke_admin" ? "Reason for two-person review" : "Audit reason"}
+                            <textarea value={roleActionReason} onChange={(event) => setRoleActionReason(event.target.value)} minLength={10} maxLength={500} rows={2} required placeholder="Record the appointment, authorisation or operational reason (10–500 characters)." />
+                          </label>
+                          <div className="cmi-form-actions">
+                            <button type="button" className="cmi-button cmi-button-secondary" onClick={() => { setRoleAction(null); setRoleActionReason(""); }}>Cancel</button>
+                            <button type="submit" className="cmi-button cmi-button-primary" disabled={saving}>{saving ? "Saving…" : "Confirm"}</button>
+                          </div>
+                        </form>
+                      )}
+                    </section>
                   )}
-                </div>
-                <span className={member.account_status === "active" ? "cmi-task-status status-open" : "cmi-task-status status-cancelled"}>{member.account_status === "active" ? "Active" : "Inactive"}</span>
-                {canManageStaffAccounts && member.id !== session.staff.id && <button type="button" className="cmi-button cmi-button-secondary cmi-staff-status-action" onClick={() => { setStaffDeleteEdit({ profileId: member.id, fullName: member.full_name }); setStaffDeleteReason(""); setStaffDeleteConfirmation(""); setActionError(""); }}>Delete</button>}
-                {staffDeleteEdit?.profileId === member.id && <form className="cmi-staff-status-form" onSubmit={deleteStaffAccount}>
-                  <p className="cmi-scope-note"><strong>Permanent deletion:</strong> removes this person's sign-in access, password credentials, email, phone number and pending notifications. Historical ministry and audit records remain under an anonymized staff reference. Reassign or close their active work before continuing. This cannot be undone.</p>
-                  <label>Reason for permanent deletion<textarea value={staffDeleteReason} onChange={(event) => setStaffDeleteReason(event.target.value)} minLength={10} maxLength={500} rows={2} required placeholder="Record the authorised reason for deleting this staff account (10–500 characters)." /></label>
-                  <label>Type DELETE to confirm<input value={staffDeleteConfirmation} onChange={(event) => setStaffDeleteConfirmation(event.target.value)} autoComplete="off" spellCheck={false} required /></label>
-                  <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => { setStaffDeleteEdit(null); setStaffDeleteReason(""); setStaffDeleteConfirmation(""); }}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={saving || staffDeleteConfirmation !== "DELETE"}>{saving ? "Deleting…" : "Permanently delete account"}</button></div>
-                </form>}
-              </article>)}
+
+                  {staffDeleteEdit?.profileId === member.id && (
+                    <form className="cmi-staff-status-form" onSubmit={deleteStaffAccount}>
+                      <p className="cmi-scope-note"><strong>Permanent deletion:</strong> removes this person's sign-in access, password credentials, email, phone number and pending notifications. Historical ministry and audit records remain under an anonymized staff reference. Reassign or close their active work before continuing. This cannot be undone.</p>
+                      <label>Reason for permanent deletion<textarea value={staffDeleteReason} onChange={(event) => setStaffDeleteReason(event.target.value)} minLength={10} maxLength={500} rows={2} required placeholder="Record the authorised reason for deleting this staff account (10–500 characters)." /></label>
+                      <label>Type DELETE to confirm<input value={staffDeleteConfirmation} onChange={(event) => setStaffDeleteConfirmation(event.target.value)} autoComplete="off" spellCheck={false} required /></label>
+                      <div className="cmi-form-actions">
+                        <button type="button" className="cmi-button cmi-button-secondary" onClick={() => { setStaffDeleteEdit(null); setStaffDeleteReason(""); setStaffDeleteConfirmation(""); }}>Cancel</button>
+                        <button type="submit" className="cmi-button cmi-button-primary" disabled={saving || staffDeleteConfirmation !== "DELETE"}>{saving ? "Deleting…" : "Permanently delete account"}</button>
+                      </div>
+                    </form>
+                  )}
+                </article>
+              ))}
               {!staffMembers.length && !loading && <p className="cmi-empty-row">No staff accounts are available in this workspace yet.</p>}
             </div>
             {canApproveStaffRoles && (elevationRequests.length > 0 || revocationRequests.length > 0) && <section className="cmi-panel cmi-staff-role-approvals">
