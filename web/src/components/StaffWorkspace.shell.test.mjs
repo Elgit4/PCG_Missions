@@ -521,14 +521,18 @@ describe('staff account directory responsive alignment', () => {
   const staffView = workspace.slice(staffStart, staffEnd);
 
   it('separates identity, role summary, account state and destructive actions', () => {
+    const cardStart = staffView.indexOf('{staffMembers.map((member)');
+    const cardEnd = staffView.indexOf('{!staffMembers.length', cardStart);
+    const staffCards = staffView.slice(cardStart, cardEnd);
+
     expect(staffView).toContain('cmi-staff-accounts-panel');
-    expect(staffView).toContain('cmi-staff-account-summary');
-    expect(staffView).toContain('cmi-staff-account-person');
-    expect(staffView).toContain('cmi-staff-account-identity');
-    expect(staffView).toContain('cmi-staff-account-state');
-    expect(staffView).toContain('cmi-staff-account-role-count');
-    expect(staffView).not.toContain('className="cmi-task-copy"');
-    expect(staffView).toContain('aria-label={`Delete ${member.full_name} account`}');
+    expect(staffCards).toContain('cmi-staff-account-summary');
+    expect(staffCards).toContain('cmi-staff-account-person');
+    expect(staffCards).toContain('cmi-staff-account-identity');
+    expect(staffCards).toContain('cmi-staff-account-state');
+    expect(staffCards).toContain('cmi-staff-account-role-count');
+    expect(staffCards).not.toContain('className="cmi-task-copy"');
+    expect(staffCards).toContain('aria-label={`Delete ${member.full_name} account`}');
   });
 
   it('keeps role assignment, role removal, elevation review and account deletion wired', () => {
