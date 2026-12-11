@@ -293,7 +293,14 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const taskCreateGrant = session.capabilities.find((grant) =>
     grant.code === "followup.task.create" && grant.branch_id === branchId
   );
-  const canCreateTasks = !!taskCreateGrant &&
+  // Hide queue-management entry points from execution-only roles even if a
+  // stale or accidentally over-broad capability grant reaches the session.
+  // The Worker independently enforces this role allowlist on every POST.
+  const canManageTaskQueue = session.roles.some((role) =>
+    role.branch_id === branchId &&
+    ["admin_pastor", "coordinator", "team_leader"].includes(role.code)
+  );
+  const canCreateTasks = canManageTaskQueue && !!taskCreateGrant &&
     (taskCreateGrant.scope_mode === "branch" || taskCreateGrant.scope_mode === "team");
   const canUpdateTasks = hasCapability(session, "followup.task.update.scoped", branchId);
   const canManagePasswordResets = hasCapability(session, "staff.password_reset.manage", branchId);
