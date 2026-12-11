@@ -1682,36 +1682,44 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                     <span>Requested {formatDate(request.requested_at, branchTimeZone)}</span>
                     <span>Expires {formatDate(request.expires_at, branchTimeZone)}</span>
                   </div>
-                  <label className="cmi-reset-reason">
-                    <span>Review reason</span>
-                    <textarea
-                      rows={2}
-                      maxLength={300}
-                      value={resetReasons[request.id] ?? ""}
-                      onChange={(event) => setResetReasons((current) => ({ ...current, [request.id]: event.target.value }))}
-                      placeholder="Record how the request was verified (10–300 characters)"
-                      disabled={processingResetId === request.id}
-                    />
-                  </label>
-                  <div className="cmi-reset-actions">
-                    <button
-                      className="cmi-button cmi-button-secondary"
-                      type="button"
-                      onClick={() => void reviewPasswordReset(request, "deny")}
-                      disabled={processingResetId !== null}
-                    >
-                      <XCircle size={15} /> Deny
-                    </button>
-                    <button
-                      className="cmi-button cmi-button-primary"
-                      type="button"
-                      onClick={() => void reviewPasswordReset(request, "approve")}
-                      disabled={processingResetId !== null}
-                    >
-                      <CheckCircle2 size={15} />
-                      {processingResetId === request.id ? "Processing…" : "Approve & issue temporary password"}
-                    </button>
-                  </div>
+                  {request.target_profile_id === session.staff.id ? (
+                    <p className="cmi-scope-note" role="status">
+                      This is your own password-reset request. A different active Admin/Pastor must review it.
+                    </p>
+                  ) : (
+                    <>
+                      <label className="cmi-reset-reason">
+                        <span>Review reason</span>
+                        <textarea
+                          rows={2}
+                          maxLength={300}
+                          value={resetReasons[request.id] ?? ""}
+                          onChange={(event) => setResetReasons((current) => ({ ...current, [request.id]: event.target.value }))}
+                          placeholder="Record how the request was verified (10–300 characters)"
+                          disabled={processingResetId === request.id}
+                        />
+                      </label>
+                      <div className="cmi-reset-actions">
+                        <button
+                          className="cmi-button cmi-button-secondary"
+                          type="button"
+                          onClick={() => void reviewPasswordReset(request, "deny")}
+                          disabled={processingResetId !== null}
+                        >
+                          <XCircle size={15} /> Deny
+                        </button>
+                        <button
+                          className="cmi-button cmi-button-primary"
+                          type="button"
+                          onClick={() => void reviewPasswordReset(request, "approve")}
+                          disabled={processingResetId !== null}
+                        >
+                          <CheckCircle2 size={15} />
+                          {processingResetId === request.id ? "Processing…" : "Approve & issue temporary password"}
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </article>
               ))}
               {!resetRequests.length && !loading && (
