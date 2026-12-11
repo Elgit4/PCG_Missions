@@ -4932,7 +4932,7 @@ async function createFollowupTask(
   if (context.state !== "authenticated") return mapCapabilityFailure(context.state, requestId, origin);
   if (!context.activeBranch) return mapCapabilityFailure("branch_required", requestId, origin);
   const createScope = bestScope(context.activeBranch.capabilities
-    .filter((grant) => grant.code === "followup.create")
+    .filter((grant) => grant.code === "followup.task.create")
     .map((grant) => grant.scopeMode));
   const assignScope = bestScope(context.activeBranch.capabilities
     .filter((grant) => grant.code === "followup.assign")
@@ -5189,7 +5189,7 @@ async function createFollowupTask(
           AND (${contactPredicate.sql})
           AND (${targetPredicate})
           AND (${listPredicate})
-          AND (${actorCapabilityPredicate("followup.create")})
+          AND (${actorCapabilityPredicate("followup.task.create")})
           AND (${assignmentCapabilityPredicate})
       `).bind(
         taskId, listId, assigneeUserId, teamId, priority, dueAt, taskNote,
