@@ -59,3 +59,76 @@ html[data-theme=dark] .cmi-detail-report-body{background:#1A1A1A;color:#F8FAFC!i
 .cmi-sms-unavailable-icon{display:grid;width:48px;height:48px;flex:0 0 48px;place-items:center;border:1px solid var(--cmi-stroke);border-radius:14px;background:var(--cmi-panel-soft);color:var(--cmi-copy)}
 .cmi-sms-unavailable-status{display:inline-flex;min-height:32px;align-items:center;gap:7px;padding:5px 10px;border:1px solid var(--cmi-stroke);border-radius:999px;background:var(--cmi-panel-soft);color:var(--cmi-copy);font-size:11px;font-weight:750;white-space:nowrap}
 html[data-theme=dark] .cmi-sms-unavailable-heading h3,html[data-theme=dark] .cmi-sms-unavailable-heading p:last-child,html[data-theme=dark] .cmi-sms-unavailable-detail,html[data-theme=dark] .cmi-sms-unavailable-status,html[data-theme=dark] .cmi-sms-unavailable-icon{color:#F8FAFC}
+
+ 
+/* Staff account directory: a predictable card grid at desktop, tablet and phone.
+   Scoped to the authenticated workspace so visitor-facing pages are unaffected. */
+.cmi-telegram-shell .cmi-content .cmi-staff-accounts-panel>.cmi-panel-heading{align-items:center}
+.cmi-telegram-shell .cmi-content .cmi-staff-accounts-panel>.cmi-panel-heading>div{flex:1 1 360px;min-width:0}
+.cmi-telegram-shell .cmi-content .cmi-staff-accounts-panel>.cmi-panel-heading>.cmi-button{flex:0 0 auto;min-height:44px;font-size:12px}
+.cmi-telegram-shell .cmi-content .cmi-staff-directory-row{display:grid!important;grid-template-columns:minmax(0,1fr);align-items:stretch;gap:14px;width:100%;min-width:0;box-sizing:border-box;padding:18px 0}
+.cmi-telegram-shell .cmi-content .cmi-staff-account-summary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px;min-width:0}
+.cmi-telegram-shell .cmi-content .cmi-staff-account-person{display:grid;grid-template-columns:42px minmax(0,1fr);align-items:center;gap:12px;min-width:0}
+.cmi-telegram-shell .cmi-content .cmi-staff-account-person>.cmi-task-symbol{width:42px;height:42px;border-radius:12px}
+.cmi-telegram-shell .cmi-content .cmi-staff-account-identity{display:grid;gap:4px;min-width:0}
+.cmi-telegram-shell .cmi-content .cmi-staff-account-identity>strong{display:block;min-width:0;color:var(--cmi-ink,#17263a);font-size:16px;line-height:1.35;overflow-wrap:anywhere}
+.cmi-telegram-shell .cmi-content .cmi-staff-account-role-count{color:var(--cmi-copy-soft,#64748b);font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+.cmi-telegram-shell .cmi-content .cmi-staff-account-state{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:9px;min-width:0}
+.cmi-telegram-shell .cmi-content .cmi-staff-account-state>.cmi-task-status{min-height:30px;padding:5px 10px;border:1px solid var(--cmi-stroke);background:var(--cmi-panel-soft);color:var(--cmi-copy);font-size:11px;white-space:nowrap}
+.cmi-telegram-shell .cmi-content .cmi-staff-account-state>.cmi-task-status.status-cancelled{border-color:rgba(239,68,68,.28);background:rgba(239,68,68,.08);color:#B42332}
+.cmi-telegram-shell .cmi-content .cmi-staff-status-action{min-height:40px;padding:0 14px;font-size:11px}
+.cmi-telegram-shell .cmi-content .cmi-staff-role-management{display:grid;gap:11px;min-width:0;margin:0;padding:13px 0 0;border-top:1px solid var(--cmi-stroke)}
+.cmi-telegram-shell .cmi-content .cmi-staff-role-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.cmi-telegram-shell .cmi-content .cmi-staff-role-heading>strong{color:var(--cmi-ink,#17263a);font-size:12px;font-weight:750}
+.cmi-telegram-shell .cmi-content .cmi-staff-role-heading>span{color:var(--cmi-copy-soft,#64748b);font-size:11px}
+.cmi-telegram-shell .cmi-content .cmi-staff-role-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:9px;min-width:0}
+.cmi-telegram-shell .cmi-content .cmi-staff-role-item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;min-width:0;min-height:58px;padding:9px 10px;border:1px solid var(--cmi-stroke);border-radius:11px;background:var(--cmi-panel-soft)}
+.cmi-telegram-shell .cmi-content .cmi-staff-role-name{min-width:0;color:var(--cmi-copy);font-size:13px;font-weight:650;line-height:1.45;overflow-wrap:anywhere}
+.cmi-telegram-shell .cmi-content .cmi-staff-role-item>.cmi-button{min-width:108px;min-height:40px;padding:7px 11px;font-size:11px;line-height:1.35;white-space:normal;text-align:center}
+.cmi-telegram-shell .cmi-content .cmi-staff-role-actions{display:flex;align-items:stretch;justify-content:flex-start;flex-wrap:wrap;gap:9px;min-width:0}
+.cmi-telegram-shell .cmi-content .cmi-staff-role-actions>.cmi-button{flex:0 1 260px;min-width:0;min-height:44px;padding:8px 13px;font-size:12px;line-height:1.4;white-space:normal;text-align:center}
+.cmi-telegram-shell .cmi-content .cmi-staff-no-roles{margin:0;padding:12px 13px;border:1px dashed var(--cmi-stroke);border-radius:10px;color:var(--cmi-copy-soft);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.cmi-telegram-shell .cmi-content .cmi-staff-directory-row>.cmi-staff-status-form{width:100%;max-width:none;min-width:0;box-sizing:border-box;margin:0}
+.cmi-telegram-shell .cmi-content .cmi-staff-inline-form-title{display:block;color:var(--cmi-ink,#17263a);font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+.cmi-telegram-shell .cmi-content .cmi-staff-status-form label{gap:7px;color:var(--cmi-copy);font-size:12px;line-height:1.45}
+.cmi-telegram-shell .cmi-content .cmi-staff-status-form textarea,
+.cmi-telegram-shell .cmi-content .cmi-staff-status-form input,
+.cmi-telegram-shell .cmi-content .cmi-staff-status-form select{box-sizing:border-box;width:100%;min-width:0;font-size:13px;line-height:1.5}
+@media(max-width:820px){
+ .cmi-telegram-shell .cmi-content .cmi-staff-accounts-panel>.cmi-panel-heading{align-items:stretch;flex-direction:column;gap:13px}
+ .cmi-telegram-shell .cmi-content .cmi-staff-accounts-panel>.cmi-panel-heading>.cmi-button{width:100%;min-height:46px}
+ .cmi-telegram-shell .cmi-content .cmi-staff-directory-row{gap:13px;padding:16px 0}
+ .cmi-telegram-shell .cmi-content .cmi-staff-account-summary{gap:12px}
+ .cmi-telegram-shell .cmi-content .cmi-staff-role-list{grid-template-columns:minmax(0,1fr)}
+ .cmi-telegram-shell .cmi-content .cmi-staff-role-actions{display:grid;grid-template-columns:minmax(0,1fr)}
+ .cmi-telegram-shell .cmi-content .cmi-staff-role-actions>.cmi-button{width:100%;max-width:none;min-height:46px}
+ .cmi-telegram-shell .cmi-content .cmi-staff-status-action{min-height:42px}
+}
+@media(max-width:520px){
+ .cmi-telegram-shell .cmi-content .cmi-staff-account-summary{grid-template-columns:minmax(0,1fr);align-items:start;gap:11px}
+ .cmi-telegram-shell .cmi-content .cmi-staff-account-person{grid-template-columns:40px minmax(0,1fr);gap:10px}
+ .cmi-telegram-shell .cmi-content .cmi-staff-account-person>.cmi-task-symbol{width:40px;height:40px}
+ .cmi-telegram-shell .cmi-content .cmi-staff-account-state{justify-content:flex-start}
+ .cmi-telegram-shell .cmi-content .cmi-staff-account-identity>strong{font-size:16px}
+ .cmi-telegram-shell .cmi-content .cmi-staff-role-item{grid-template-columns:minmax(0,1fr);gap:9px;padding:11px}
+ .cmi-telegram-shell .cmi-content .cmi-staff-role-item>.cmi-button{width:100%;min-height:44px}
+ .cmi-telegram-shell .cmi-content .cmi-staff-directory-row>.cmi-staff-status-form{padding:12px}
+ .cmi-telegram-shell .cmi-content .cmi-staff-status-form .cmi-form-actions{display:grid;grid-template-columns:minmax(0,1fr)}
+ .cmi-telegram-shell .cmi-content .cmi-staff-status-form .cmi-form-actions>.cmi-button{width:100%;min-height:46px}
+}
+@media(max-width:360px){
+ .cmi-telegram-shell .cmi-content .cmi-staff-directory-row{gap:11px;padding:14px 0}
+ .cmi-telegram-shell .cmi-content .cmi-staff-account-person{grid-template-columns:36px minmax(0,1fr)}
+ .cmi-telegram-shell .cmi-content .cmi-staff-account-person>.cmi-task-symbol{width:36px;height:36px}
+ .cmi-telegram-shell .cmi-content .cmi-staff-role-actions>.cmi-button{padding:8px 10px;font-size:11px}
+}
+html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-account-identity>strong,
+html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-role-heading>strong,
+html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-role-name,
+html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-inline-form-title{color:#F8FAFC}
+html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-role-item{background:#121212;border-color:rgba(255,255,255,.14)}
+html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-account-state>.cmi-task-status{background:#121212;border-color:rgba(255,255,255,.16);color:#F8FAFC}
+html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-account-state>.cmi-task-status.status-cancelled{background:rgba(239,68,68,.14);border-color:rgba(239,68,68,.4);color:#FCA5A5}
+html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-role-heading>span,
+html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-account-role-count,
+html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-no-roles{color:rgba(248,250,252,.7)}
