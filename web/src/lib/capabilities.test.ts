@@ -140,6 +140,13 @@ describe("capability-driven staff navigation", () => {
     };
     expect(hasIdentityRead(session, "branch-a")).toBe(true);
     expect(hasIdentityRead(session, "branch-b")).toBe(false);
+    const assignedPhoneRead = {
+      ...baseSession,
+      roles: [{ code: "field_worker", name: "Field Worker", branch_id: "branch-a" }],
+      capabilities: [{ code: "contacts.contact_details.read", scope_mode: "assigned", branch_id: "branch-a" }],
+    };
+    expect(hasIdentityRead(assignedPhoneRead, "branch-a")).toBe(true);
+    expect(hasIdentityRead(assignedPhoneRead, "branch-b")).toBe(false);
   });
 
   it("keeps the removed modules out of the active navigation candidates", () => {
