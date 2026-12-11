@@ -12,6 +12,8 @@ const migration = readFileSync(
 describe("follow-up task creation permissions", () => {
   it("shows manual task creation only for branch/team supervisory grants", () => {
     expect(workspace).toContain('grant.code === "followup.task.create"');
+    expect(workspace).toContain('["admin_pastor", "coordinator", "team_leader"].includes(role.code)');
+    expect(workspace).toContain("const canCreateTasks = canManageTaskQueue && !!taskCreateGrant");
     expect(workspace).toContain(
       'taskCreateGrant.scope_mode === "branch" || taskCreateGrant.scope_mode === "team"',
     );
