@@ -152,6 +152,7 @@ BEFORE INSERT ON chat_message
 BEGIN
   SELECT CASE WHEN NOT EXISTS (
     SELECT 1 FROM chat_member cm
+    JOIN staff_profile sp ON sp.id = cm.staff_profile_id AND sp.account_status = 'active'
     WHERE cm.conversation_id = NEW.conversation_id
       AND cm.branch_id = NEW.branch_id
       AND cm.staff_profile_id = NEW.sender_profile_id
