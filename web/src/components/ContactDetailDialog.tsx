@@ -615,7 +615,9 @@ export function ContactDetailDialog({
                       </a>
                     ) : (
                       <span className="cmi-contact-sms-unavailable">
-                        SMS unavailable · visitor consent is not recorded
+{contact.sms_consent_status === "opted_out"
+                          ? "SMS unavailable · visitor opted out"
+                          : "SMS unavailable · consent is not recorded"}
                       </span>
                     )}
                   </div>
