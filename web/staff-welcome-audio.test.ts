@@ -20,7 +20,7 @@ describe("staff welcome audio experience", () => {
     expect(standaloneSource).toContain('class="visualizer"');
     expect(standaloneSource).toContain('id="visualizer"');
     expect(standaloneSource).toContain("visualizer.classList.toggle(\"is-playing\", playing)");
-    expect(standaloneSource).toContain("@keyframes sound-wave");
+    expect(standaloneSource).toContain("@keyframes voice-beat");
     expect(standaloneSource).toContain("@media(prefers-reduced-motion:reduce)");
     expect(standaloneSource).toContain("length: 56");
     expect(standaloneSource).toContain('class="sound-stage"');
