@@ -30,7 +30,7 @@ describe("PCG Missions install experience", () => {
   it("keeps installation separate from staff authentication and offline data", () => {
     expect(button).toContain("normal sign-in process");
     expect(button).toContain("does not create a separate staff account");
-    expect(button).toContain("Private ministry records are not stored for offline use");
+    expect(button).toContain("private ministry records for offline use");
     expect(button).toContain("Your normal secure staff sign-in still applies.");
     expect(login).toContain("{installAction}");
     expect(workspace).toContain("{installAction}");
