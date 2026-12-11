@@ -113,6 +113,8 @@ async function activeMember(
       AND EXISTS (
         SELECT 1 FROM staff_role_assignment sra
         JOIN role r ON r.id = sra.role_id AND r.is_active = 1
+        JOIN role_capability rc ON rc.role_id = r.id
+        JOIN capability cap ON cap.id = rc.capability_id AND cap.code = 'chat.use' AND cap.is_active = 1
         JOIN branch b ON b.id = sra.branch_id AND b.is_active = 1
         WHERE sra.staff_profile_id = sp.id AND sra.branch_id = cc.branch_id
           AND sra.revoked_at IS NULL AND sra.starts_at <= ?
@@ -186,6 +188,8 @@ async function createDirect(request: Request, env: ChatEnvironment, requestId: s
     WHERE sp.id = ? AND sp.account_status = 'active'
       AND EXISTS (SELECT 1 FROM staff_role_assignment sra
         JOIN role r ON r.id = sra.role_id AND r.is_active = 1
+        JOIN role_capability rc ON rc.role_id = r.id
+        JOIN capability cap ON cap.id = rc.capability_id AND cap.code = 'chat.use' AND cap.is_active = 1
         JOIN branch b ON b.id = sra.branch_id AND b.is_active = 1
         WHERE sra.staff_profile_id = sp.id AND sra.branch_id = ?
           AND sra.revoked_at IS NULL AND sra.starts_at <= ?
@@ -264,6 +268,8 @@ async function createGroup(request: Request, env: ChatEnvironment, requestId: st
     WHERE sp.id IN (${placeholders}) AND sp.account_status = 'active'
       AND EXISTS (SELECT 1 FROM staff_role_assignment sra
         JOIN role r ON r.id = sra.role_id AND r.is_active = 1
+        JOIN role_capability rc ON rc.role_id = r.id
+        JOIN capability cap ON cap.id = rc.capability_id AND cap.code = 'chat.use' AND cap.is_active = 1
         JOIN branch b ON b.id = sra.branch_id AND b.is_active = 1
         WHERE sra.staff_profile_id = sp.id AND sra.branch_id = ?
           AND sra.revoked_at IS NULL AND sra.starts_at <= ?
@@ -437,6 +443,8 @@ async function manageMembers(
   const target = await env.DB.prepare(`SELECT sp.id FROM staff_profile sp
     WHERE sp.id = ? AND sp.account_status = 'active'
       AND EXISTS (SELECT 1 FROM staff_role_assignment sra JOIN role r ON r.id=sra.role_id AND r.is_active=1
+        JOIN role_capability rc ON rc.role_id=r.id
+        JOIN capability cap ON cap.id=rc.capability_id AND cap.code='chat.use' AND cap.is_active=1
         WHERE sra.staff_profile_id=sp.id AND sra.branch_id=? AND sra.revoked_at IS NULL
           AND sra.starts_at<=? AND (sra.ends_at IS NULL OR sra.ends_at>?))`)
     .bind(targetProfileId, access.access.branchId, isoNow(), isoNow()).first<{ id: string }>();
