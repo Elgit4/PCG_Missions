@@ -49,6 +49,7 @@ ON CONFLICT(role_id, capability_id, scope_mode) DO NOTHING;
 CREATE TABLE chat_conversation (
   id TEXT PRIMARY KEY,
   branch_id TEXT NOT NULL REFERENCES branch(id) ON DELETE RESTRICT,
+  team_id TEXT,
   conversation_type TEXT NOT NULL CHECK (conversation_type IN ('direct', 'group')),
   title TEXT,
   description TEXT,
@@ -61,8 +62,10 @@ CREATE TABLE chat_conversation (
   updated_at TEXT NOT NULL,
   last_message_at TEXT,
   UNIQUE (id, branch_id),
+  FOREIGN KEY (team_id, branch_id)
+    REFERENCES team(id, branch_id) ON DELETE RESTRICT,
   CHECK (
-    (conversation_type = 'direct' AND direct_pair_key IS NOT NULL AND title IS NULL AND description IS NULL)
+    (conversation_type = 'direct' AND direct_pair_key IS NOT NULL AND title IS NULL AND description IS NULL AND team_id IS NULL)
     OR
     (conversation_type = 'group' AND direct_pair_key IS NULL AND title IS NOT NULL
       AND length(trim(title)) BETWEEN 2 AND 100
@@ -117,6 +120,24 @@ BEGIN
       AND sra.starts_at <= NEW.joined_at
       AND (sra.ends_at IS NULL OR sra.ends_at > NEW.joined_at)
   ) THEN RAISE(ABORT, 'CHAT_MEMBER_NOT_ACTIVE_IN_BRANCH') END;
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM chat_conversation cc
+    WHERE cc.id = NEW.conversation_id
+      AND cc.branch_id = NEW.branch_id
+      AND cc.team_id IS NOT NULL
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM chat_conversation cc
+    JOIN staff_team_membership tm ON tm.team_id = cc.team_id
+      AND tm.branch_id = cc.branch_id
+    JOIN team t ON t.id = tm.team_id AND t.branch_id = tm.branch_id AND t.is_active = 1
+    WHERE cc.id = NEW.conversation_id
+      AND cc.branch_id = NEW.branch_id
+      AND tm.staff_profile_id = NEW.staff_profile_id
+      AND tm.revoked_at IS NULL
+      AND tm.starts_at <= NEW.joined_at
+      AND (tm.ends_at IS NULL OR tm.ends_at > NEW.joined_at)
+  ) THEN RAISE(ABORT, 'CHAT_MEMBER_NOT_ACTIVE_IN_CONVERSATION_TEAM') END;
 END;
 
 CREATE TABLE chat_message (
