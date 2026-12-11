@@ -424,6 +424,10 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
           if (this.sql.includes("SELECT COUNT(*) AS count") && this.sql.includes("FROM followup_task_assignment_removal_audit")) {
             return { count: activeFollowupWorkCount };
           }
+          if (this.sql.includes("SELECT COUNT(*) AS count") &&
+              this.sql.includes("FROM followup_task_assignment_removal_audit")) {
+            return { count: activeFollowupWorkCount };
+          }
           if (this.sql.includes("SELECT COUNT(*) AS count") && this.sql.includes("FROM followup_task")) {
             return { count: activeFollowupWorkCount };
           }
@@ -1162,6 +1166,7 @@ test("Coordinator permanently deletes an active assignment in an audited D1 batc
     return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
   });
   const fixture = authorizedDirectoryEnv("coordinator", [["contacts.assign", "branch"]]);
+  fixture.setActiveFollowupWorkCount(1);
   fixture.setActiveFollowupWorkCount(1);
   const reason = "Remove the obsolete contact responsibility after reviewing the handoff.";
   const response = await worker.fetch(new Request(
@@ -3447,4 +3452,24 @@ test("team directory exposes capability-derived eligible-owner flags without dis
   assert.ok(handler.includes("has_eligible_followup_leader: Boolean(team.has_eligible_followup_leader)"));
   assert.ok(handler.includes("now, now, now, now, now, now, now, now,"));
   assert.ok(handler.includes("branchId, branchRead ? 1 : 0, branchRead ? 1 : 0"));
+});
+
+
+
+test("follow-up lifecycle records cancelled and reopened events; reassignment is guarded by prior owner state", () => {
+  const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  const updateStart = source.indexOf("async function updateFollowupTask(");
+  const updateEnd = source.indexOf("\nasync function reassignFollowupTask(", updateStart);
+  const updateHandler = source.slice(updateStart, updateEnd);
+  assert.ok(updateHandler.includes('nextStatus === "cancelled" ? "cancelled"'));
+  assert.ok(updateHandler.includes('(task.status === "completed" || task.status === "cancelled") && nextStatus === "open"'));
+  assert.ok(updateHandler.includes("completed_at = ?"));
+
+  const assignStart = source.indexOf("async function reassignFollowupTask(");
+  const assignEnd = source.indexOf("\nasync function listStaffAudit(", assignStart);
+  const assignHandler = source.slice(assignStart, assignEnd);
+  assert.ok(assignHandler.includes('task.status !== "open" && task.status !== "in_progress"'));
+  assert.match(assignHandler, /AND ft\.status = \?/);
+  assert.match(assignHandler, /AND ft\.assignee_user_id IS \?/);
+  assert.match(assignHandler, /AND ft\.team_id IS \?/);
 });
