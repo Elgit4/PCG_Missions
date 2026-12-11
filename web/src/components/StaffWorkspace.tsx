@@ -1828,6 +1828,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                 Do not send this password in a group chat or leave it visible. Closing this panel clears it from the workspace.
               </div>
               {credentialCopyError && <p className="cmi-credential-copy-error" role="alert">{credentialCopyError}</p>}
+              {credentialCopied && <p className="cmi-credential-copy-success" role="status">Temporary password copied. Share it only through a private, verified channel.</p>}
               <div className="cmi-credential-actions">
                 <button
                   className="cmi-button cmi-button-secondary"
@@ -1859,7 +1860,6 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                   Close & clear credential
                 </button>
               </div>
-              {credentialCopied && <p className="cmi-credential-copy-success" role="status">Temporary password copied. Share it only through a private, verified channel.</p>}
             </Dialog.Content>
           </Dialog.Portal>
         )}
