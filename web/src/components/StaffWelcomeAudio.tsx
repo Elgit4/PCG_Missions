@@ -1,117 +1,196 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { Pause, Play, RotateCcw, Volume2, X } from "lucide-react";
+import { Pause, Play, RotateCcw, Rewind, Volume2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 
-const chapters = [
-  { title: "Your role in the ministry", text: "Welcome to PCG Missions. This is your staff workspace. Your access is based on the role and ministry responsibilities assigned to you. Use the dashboard to see the work available to you and keep your information secure." },
-  { title: "Following up with people", text: "When a visitor or contact is assigned to you, follow up with care and respect. Record each meaningful attempt, outcome and agreed next step promptly. Keep notes factual, helpful and appropriate. If a task is not assigned to you, do not take ownership of it." },
-  { title: "Privacy and safe ministry", text: "Treat every person's contact details and personal circumstances as confidential. Only view information needed for your assigned work. Never share account credentials or ministry information outside approved channels. Handle prayer and pastoral information with particular care." },
-  { title: "Getting help", text: "If you cannot access a task, notice incorrect information or need help, contact your team leader or an administrator. Thank you for serving faithfully. Welcome to PCG Missions." },
+const WELCOME_AUDIO_SRC = "/audio/staff-welcome.mp3";
+
+const guideTopics = [
+  "Your role in the ministry",
+  "Following up with people",
+  "Privacy and safe ministry",
+  "Getting help",
 ];
 
 type Playback = "idle" | "playing" | "paused" | "finished" | "unavailable";
 
-export function StaffWelcomeAudio({ onComplete }: { onComplete: () => void }) {
-  const [playback, setPlayback] = useState<Playback>("idle");
-  const [activeChapter, setActiveChapter] = useState(0);
-  const [spoken, setSpoken] = useState(false);
-  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
-  const mountedRef = useRef(true);
+function formatTime(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+  const wholeSeconds = Math.floor(seconds);
+  return `${Math.floor(wholeSeconds / 60)}:${String(wholeSeconds % 60).padStart(2, "0")}`;
+}
 
-  const speakChapter = useCallback((index: number) => {
-    if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
-      setPlayback("unavailable");
-      return;
+export function StaffWelcomeAudio({ staffName, onComplete }: { staffName: string; onComplete: () => void }) {
+  const firstName = staffName.trim().split(/\s+/)[0] || "there";
+  const [playback, setPlayback] = useState<Playback>("idle");
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const startPlayback = useCallback(async () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    try {
+      await audio.play();
+    } catch (error) {
+      if (!(error instanceof DOMException) || error.name !== "AbortError") {
+        setPlayback("unavailable");
+      }
     }
-    if (index >= chapters.length) {
-      setPlayback("finished");
-      utteranceRef.current = null;
-      return;
-    }
-    setActiveChapter(index);
-    const utterance = new SpeechSynthesisUtterance(chapters[index].text);
-    utterance.lang = "en-GH";
-    utterance.rate = 0.94;
-    utterance.pitch = 1;
-    const voices = window.speechSynthesis.getVoices();
-    const voice = voices.find((item) => item.lang.toLowerCase() === "en-gh")
-      ?? voices.find((item) => item.lang.toLowerCase().startsWith("en-gb"))
-      ?? voices.find((item) => item.lang.toLowerCase().startsWith("en"));
-    if (voice) utterance.voice = voice;
-    utterance.onend = () => { if (mountedRef.current) speakChapter(index + 1); };
-    utterance.onerror = (event) => {
-      if (!mountedRef.current || event.error === "canceled" || event.error === "interrupted") return;
-      setPlayback("unavailable");
+  }, []);
+
+  useEffect(() => {
+    const audio = new Audio(WELCOME_AUDIO_SRC);
+    audio.preload = "metadata";
+    audioRef.current = audio;
+
+    const syncDuration = () => {
+      if (Number.isFinite(audio.duration)) setDuration(audio.duration);
     };
-    utteranceRef.current = utterance;
-    setPlayback("playing");
-    window.speechSynthesis.speak(utterance);
+    const syncTime = () => setCurrentTime(audio.currentTime);
+    const onPlay = () => setPlayback("playing");
+    const onPause = () => setPlayback((current) => current === "playing" ? "paused" : current);
+    const onEnded = () => {
+      setCurrentTime(Number.isFinite(audio.duration) ? audio.duration : 0);
+      setPlayback("finished");
+    };
+    const onError = () => setPlayback("unavailable");
+
+    audio.addEventListener("loadedmetadata", syncDuration);
+    audio.addEventListener("durationchange", syncDuration);
+    audio.addEventListener("timeupdate", syncTime);
+    audio.addEventListener("play", onPlay);
+    audio.addEventListener("pause", onPause);
+    audio.addEventListener("ended", onEnded);
+    audio.addEventListener("error", onError);
+
+    return () => {
+      audio.removeEventListener("loadedmetadata", syncDuration);
+      audio.removeEventListener("durationchange", syncDuration);
+      audio.removeEventListener("timeupdate", syncTime);
+      audio.removeEventListener("play", onPlay);
+      audio.removeEventListener("pause", onPause);
+      audio.removeEventListener("ended", onEnded);
+      audio.removeEventListener("error", onError);
+      audio.pause();
+      if (audioRef.current === audio) audioRef.current = null;
+    };
   }, []);
 
   const play = () => {
-    if (!("speechSynthesis" in window)) { setPlayback("unavailable"); return; }
-    if (playback === "paused") { window.speechSynthesis.resume(); setPlayback("playing"); return; }
-    if (playback === "finished") { window.speechSynthesis.cancel(); setSpoken(true); speakChapter(0); return; }
-    if (playback === "idle") { setSpoken(true); speakChapter(0); }
+    const audio = audioRef.current;
+    if (!audio || playback === "unavailable") return;
+    if (playback === "finished") {
+      audio.currentTime = 0;
+      setCurrentTime(0);
+    }
+    void startPlayback();
   };
-  const pause = () => { if ("speechSynthesis" in window) { window.speechSynthesis.pause(); setPlayback("paused"); } };
-  const replay = () => { if ("speechSynthesis" in window) { window.speechSynthesis.cancel(); setSpoken(true); speakChapter(0); } };
-  const skip = () => { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); onComplete(); };
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; if ("speechSynthesis" in window) window.speechSynthesis.cancel(); };
-  }, []);
-  useEffect(() => {
-    if (!("speechSynthesis" in window) || !spoken) return;
-    const refreshVoices = () => window.speechSynthesis.getVoices();
-    window.speechSynthesis.addEventListener?.("voiceschanged", refreshVoices);
-    return () => window.speechSynthesis.removeEventListener?.("voiceschanged", refreshVoices);
-  }, [spoken]);
+  const pause = () => audioRef.current?.pause();
+
+  const replay = () => {
+    const audio = audioRef.current;
+    if (!audio || playback === "unavailable") return;
+    audio.currentTime = 0;
+    setCurrentTime(0);
+    void startPlayback();
+  };
+
+  const seek = (nextTime: number) => {
+    const audio = audioRef.current;
+    if (!audio || !Number.isFinite(audio.duration)) return;
+    const safeTime = Math.max(0, Math.min(audio.duration, nextTime));
+    audio.currentTime = safeTime;
+    setCurrentTime(safeTime);
+    if (playback === "finished" && safeTime < audio.duration) setPlayback("paused");
+  };
+
+  const rewind = () => seek((audioRef.current?.currentTime ?? currentTime) - 10);
+
+  const complete = () => {
+    audioRef.current?.pause();
+    onComplete();
+  };
 
   const isPlaying = playback === "playing";
+  const isFinished = playback === "finished";
+  const isUnavailable = playback === "unavailable";
+  const progress = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const statusText = isFinished
+    ? "You're ready to get started"
+    : playback === "paused"
+      ? "Welcome message paused"
+      : isPlaying
+        ? "Playing your welcome message"
+        : isUnavailable
+          ? "Welcome message unavailable"
+          : "A short guide to your ministry workspace";
+
   return (
-    <Dialog.Root open onOpenChange={(open) => { if (!open) skip(); }}>
+    <Dialog.Root open onOpenChange={(open) => { if (!open) complete(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="pcg-welcome-overlay" />
-        <Dialog.Content className="pcg-welcome-dialog" aria-describedby="pcg-welcome-description" onEscapeKeyDown={(event) => event.preventDefault()}>
+        <Dialog.Content className="pcg-welcome-dialog" aria-describedby="pcg-welcome-description">
           <div className="pcg-welcome-stage">
             <div className="pcg-welcome-orbit pcg-welcome-orbit-one" />
             <div className="pcg-welcome-orbit pcg-welcome-orbit-two" />
             <div className="pcg-welcome-glow" />
             <div className="pcg-welcome-brand"><span className="pcg-welcome-brand-mark" aria-hidden="true">✚</span><span>PCG Missions</span></div>
-            <button className="pcg-welcome-close" type="button" aria-label="Close welcome guide" onClick={skip}><X size={19} /></button>
+            <button className="pcg-welcome-close" type="button" aria-label="Close welcome guide" onClick={complete}><X size={19} /></button>
             <div className="pcg-welcome-player">
               <div className={"pcg-welcome-pulse" + (isPlaying ? " is-playing" : "")} aria-hidden="true" />
-              <button className="pcg-welcome-play" type="button" onClick={isPlaying ? pause : play} aria-label={isPlaying ? "Pause welcome narration" : "Play welcome narration"}>
-                {isPlaying ? <Pause size={27} fill="currentColor" /> : <Play size={27} fill="currentColor" />}
-              </button>
-              <p aria-live="polite">{playback === "finished" ? "You're ready to get started" : playback === "paused" ? "Welcome guide paused" : isPlaying ? chapters[activeChapter].title : "A short guide to your ministry workspace"}</p>
+              <div className="pcg-welcome-transport">
+                <button className="pcg-welcome-rewind" type="button" disabled={isUnavailable || currentTime <= 0} onClick={rewind} aria-label="Go back 10 seconds" title="Back 10 seconds">
+                  <Rewind size={19} />
+                  <span>10</span>
+                </button>
+                <button className="pcg-welcome-play" type="button" disabled={isUnavailable} onClick={isPlaying ? pause : play} aria-label={isPlaying ? "Pause welcome message" : "Play welcome message"}>
+                  {isPlaying ? <Pause size={27} fill="currentColor" /> : <Play size={27} fill="currentColor" />}
+                </button>
+                <button className="pcg-welcome-rewind pcg-welcome-replay" type="button" disabled={isUnavailable} onClick={replay} aria-label="Replay welcome message" title="Start again">
+                  <RotateCcw size={18} />
+                </button>
+              </div>
+              <p aria-live="polite">{statusText}</p>
+              <label className="pcg-welcome-seek-label" htmlFor="pcg-welcome-seek">Audio progress</label>
+              <input
+                id="pcg-welcome-seek"
+                className="pcg-welcome-seek"
+                type="range"
+                min={0}
+                max={duration || 0}
+                step={0.1}
+                value={Math.min(currentTime, duration || 0)}
+                disabled={isUnavailable || duration <= 0}
+                onChange={(event) => seek(Number(event.target.value))}
+                style={{ "--pcg-welcome-progress": `${progress}%` } as CSSProperties}
+                aria-valuetext={`${formatTime(currentTime)} of ${formatTime(duration)}`}
+              />
+              <div className="pcg-welcome-time"><span>{formatTime(currentTime)}</span><span>{formatTime(duration)}</span></div>
             </div>
             <div className="pcg-welcome-sparks" aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /></div>
           </div>
           <div className="pcg-welcome-body">
             <div className="pcg-welcome-heading">
               <p className="pcg-welcome-eyebrow">YOUR FIRST VISIT</p>
-              <Dialog.Title className="pcg-welcome-title">Welcome to PCG Missions</Dialog.Title>
-              <Dialog.Description id="pcg-welcome-description" className="pcg-welcome-description">Take a moment to learn how to use your staff workspace safely and confidently.</Dialog.Description>
+              <Dialog.Title className="pcg-welcome-title">Welcome, {firstName}</Dialog.Title>
+              <Dialog.Description id="pcg-welcome-description" className="pcg-welcome-description">We're glad you're here. Take a moment to learn how to use your PCG Missions staff workspace safely and confidently.</Dialog.Description>
             </div>
-            <ol className="pcg-welcome-chapters">
-              {chapters.map((chapter, index) => (
-                <li key={chapter.title} className={index === activeChapter && isPlaying ? "is-active" : index < activeChapter || playback === "finished" ? "is-done" : ""}>
-                  <span className="pcg-welcome-step" aria-hidden="true">{index < activeChapter || playback === "finished" ? "✓" : index + 1}</span>
-                  <span>{chapter.title}</span>
-                  {index === activeChapter && isPlaying ? <span className="pcg-welcome-listening">LISTENING</span> : null}
+            <ol className="pcg-welcome-chapters" aria-label="Welcome guide topics">
+              {guideTopics.map((title, index) => (
+                <li key={title} className={isFinished ? "is-done" : ""}>
+                  <span className="pcg-welcome-step" aria-hidden="true">{isFinished ? "✓" : index + 1}</span>
+                  <span>{title}</span>
                 </li>
               ))}
             </ol>
-            <div className="pcg-welcome-audio-note"><Volume2 size={16} /><span>Narration uses your device's built-in English speech voice. Voice quality may vary by device.</span></div>
-            {playback === "unavailable" ? <p className="pcg-welcome-fallback" role="status">Audio playback is not available in this browser. You can still read the guide topics above and continue.</p> : null}
+            <div className="pcg-welcome-audio-note"><Volume2 size={16} /><span>Listen to the recorded welcome message. Headphones are recommended if you are somewhere busy.</span></div>
+            {isUnavailable ? <p className="pcg-welcome-fallback" role="status">The recorded welcome message could not be played. You can still read the guide topics above and continue.</p> : null}
             <div className="pcg-welcome-actions">
-              <button type="button" className="pcg-welcome-skip" onClick={skip}>Skip for now</button>
+              <button type="button" className="pcg-welcome-skip" onClick={complete}>Skip for now</button>
               <div className="pcg-welcome-action-group">
-                <button type="button" className="pcg-welcome-replay" onClick={replay} aria-label="Replay welcome narration"><RotateCcw size={16} /></button>
-                <button type="button" className="pcg-welcome-continue" onClick={onComplete}>Go to dashboard</button>
+                <button type="button" className="pcg-welcome-continue" onClick={complete}>Go to dashboard</button>
               </div>
             </div>
           </div>
