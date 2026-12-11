@@ -256,6 +256,15 @@ BEGIN
   SELECT RAISE(ABORT, 'CHAT_AUDIT_APPEND_ONLY');
 END;
 
+-- Fixed-window throttling buckets. These contain no message content or PII.
+CREATE TABLE chat_rate_limit (
+  bucket_key TEXT PRIMARY KEY,
+  window_started_at INTEGER NOT NULL,
+  hit_count INTEGER NOT NULL CHECK (hit_count >= 1),
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX chat_rate_limit_expiry_idx ON chat_rate_limit(expires_at);
+
 UPDATE app_meta SET schema_version = 60
 WHERE id = 1 AND schema_version = 59;
 
