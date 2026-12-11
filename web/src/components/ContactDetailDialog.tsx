@@ -149,7 +149,7 @@ export function ContactDetailDialog({
   const [savingFollowUpReport, setSavingFollowUpReport] = useState(false);
   const followUpReportRequest = useRef<{ fingerprint: string; id: string } | null>(null);
   const noteRequest = useRef<{ fingerprint: string; id: string } | null>(null);
-  const interactionRequest = useRef<{ fingerprint: string; id: string } | null>(null);
+  const interactionRequest = useRef<{ fingerprint: string; id: string; occurredAt: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -471,13 +471,20 @@ export function ContactDetailDialog({
     };
     const fingerprint = JSON.stringify({ branchId, contactId: contact.id, ...input });
     if (!interactionRequest.current || interactionRequest.current.fingerprint !== fingerprint) {
-      interactionRequest.current = { fingerprint, id: crypto.randomUUID() };
+      interactionRequest.current = {
+        fingerprint,
+        id: crypto.randomUUID(),
+        occurredAt: input.occurred_at ?? new Date().toISOString(),
+      };
     }
+    // The occurrence instant is part of the canonical server digest. Pin it to
+    // the first submit so a retry with the same key has the exact same payload.
+    const stableInput = { ...input, occurred_at: interactionRequest.current.occurredAt };
     setSavingInteraction(true);
     setActionError("");
     setNotice("");
     try {
-      const result = await api.createContactInteraction(branchId, contact.id, input, interactionRequest.current.id);
+      const result = await api.createContactInteraction(branchId, contact.id, stableInput, interactionRequest.current.id);
       setInteractions((current) => [result.data, ...current.filter((item) => item.id !== result.data.id)]);
       interactionRequest.current = null;
       setShowInteractionForm(false);
