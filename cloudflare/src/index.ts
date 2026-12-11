@@ -1770,11 +1770,19 @@ function contactScopePredicate(
           SELECT 1 FROM contact_assignment active_assignment
           WHERE active_assignment.contact_id = ft.contact_id
             AND active_assignment.branch_id = ft.branch_id
+            AND active_assignment.assignee_user_id IS NOT NULL
+            AND active_assignment.assignee_user_id <> ?
+            AND active_assignment.reason <> 'Auto-assigned to the capturing staff member'
+            AND NOT EXISTS (
+              SELECT 1 FROM contact_assignment_audit caa
+              WHERE caa.assignment_id = active_assignment.id AND caa.action = 'assigned'
+                AND caa.reason = 'Auto-assigned to the capturing staff member'
+            )
             AND active_assignment.starts_at <= ?
             AND (active_assignment.ends_at IS NULL OR active_assignment.ends_at > ?)
         )
     )` : ""})`,
-    values: [staffUserId, now, now, ...(includeFollowupTaskAssignments ? [staffUserId, now, now] : [])],
+    values: [staffUserId, now, now, ...(includeFollowupTaskAssignments ? [staffUserId, staffUserId, now, now] : [])],
   };
   return { sql: "0 = 1", values: [] };
 }
@@ -2567,6 +2575,48 @@ async function getContact(
     };
   }
 
+  const followupReadScope = bestScope(
+    access.activeBranch.capabilities
+      .filter((grant) => grant.code === "followup.read")
+      .map((grant) => grant.scopeMode),
+  );
+  const followupPredicate = followupReadScope
+    ? followupScopePredicate(followupReadScope, "ft", access.staff.profileId, access.staff.userId, now)
+    : null;
+  const followupAssignmentRow = followupPredicate
+    ? await env.DB.prepare(`
+        SELECT ft.assignee_user_id, ft.team_id, ft.status, ft.due_at, ft.created_at
+        FROM followup_task ft
+        WHERE ft.contact_id = ? AND ft.branch_id = ?
+          AND ft.status IN ('open', 'in_progress')
+          AND (${followupPredicate.sql})
+        ORDER BY
+          CASE WHEN ft.status = 'in_progress' THEN 0 ELSE 1 END,
+          CASE WHEN ft.due_at IS NULL THEN 1 ELSE 0 END,
+          ft.due_at ASC, ft.created_at DESC, ft.id DESC
+        LIMIT 1
+      `).bind(contactId, access.activeBranch.branchId, ...followupPredicate.values)
+        .first<{
+          assignee_user_id: string | null;
+          team_id: string | null;
+          status: "open" | "in_progress";
+          due_at: string | null;
+          created_at: string;
+        }>()
+    : null;
+  const followupAssignedToMe = !!followupAssignmentRow?.assignee_user_id &&
+    followupAssignmentRow.assignee_user_id === access.staff.userId;
+  const currentFollowupAssignment = followupAssignmentRow ? {
+    assignee_type: followupAssignmentRow.team_id ? "team" as const : "staff" as const,
+    label: followupAssignmentRow.team_id
+      ? "Assigned team"
+      : followupAssignedToMe ? "You" : "Assigned staff member",
+    status: followupAssignmentRow.status,
+    due_at: followupAssignmentRow.due_at,
+    created_at: followupAssignmentRow.created_at,
+    assigned_to_me: followupAssignedToMe,
+  } : null;
+
   const canWriteFollowUpReport = await isCurrentContactAssignee(
     env, contactId, access.activeBranch.branchId, access.staff.userId, access.staff.profileId, now,
   );
@@ -2577,6 +2627,7 @@ async function getContact(
       ...row,
       identity_redacted: !includeDetails,
       current_assignment: currentAssignment,
+      current_followup_assignment: currentFollowupAssignment,
       can_write_followup_report: canWriteFollowUpReport,
     },
   }, requestId, origin);
