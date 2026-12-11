@@ -86,7 +86,8 @@ import { formatApplicationError } from "./lib/error-messages";
 import { hasSingleWorkspaceBranch } from "./lib/workspace-context";
 
 function StaffApp() {
-  const installAction = <PwaInstallButton />;
+  const signInInstallAction = <PwaInstallButton />;
+  const workspaceInstallAction = <PwaInstallButton autoPromptOnFirstUse compact />;
   const configurationError = "";
   const auth = useMemo(() => new PcgAuthClient(), []);
   const api = useMemo(() => new CmiApiClient(), []);
@@ -396,7 +397,7 @@ function StaffApp() {
     return (
       <LazyChunkRecoveryBoundary>
         <Suspense fallback={<CrestOutlineLoader />}>
-          <StaffWorkspace api={api} session={staffSession} onSignOut={async () => await signOut()} installAction={installAction} />
+          <StaffWorkspace api={api} session={staffSession} onSignOut={async () => await signOut()} installAction={workspaceInstallAction} />
         </Suspense>
       </LazyChunkRecoveryBoundary>
     );
@@ -406,7 +407,7 @@ function StaffApp() {
     <StaffLogin
       view={view}
       themeToggle={<ThemeToggle />}
-      installAction={installAction}
+      installAction={signInInstallAction}
       configurationError={configurationError}
       error={error}
       notice={notice}
