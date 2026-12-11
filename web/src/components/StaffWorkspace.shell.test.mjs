@@ -125,8 +125,8 @@ it('shows only staff names until a directory entry is selected', () => {
   expect(directory).not.toContain('cmi-staff-account-role-count');
   expect(directory).toContain('Assign another role');
   expect(directory).toContain('Delete staff account');
-  expect(sourceStyles).toContain('.cmi-staff-name-trigger');
-  expect(sourceStyles).toContain('.cmi-staff-detail-panel');
+  expect(refinementStyles).toContain('.cmi-telegram-shell .cmi-content .cmi-staff-name-trigger');
+  expect(refinementStyles).toContain('.cmi-telegram-shell .cmi-content .cmi-staff-detail-panel');
 });
 
 it('uses a one-time private credential handoff and never emails staff invitations', () => {
