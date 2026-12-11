@@ -2074,8 +2074,22 @@ html[data-theme="dark"] .activity-panel { background-image: none !important; }
   font-size: 11px;
   line-height: 1.6;
 }
-.cmi-credential-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 20px; }
-.cmi-credential-actions .cmi-button { flex: 1 1 180px; justify-content: center; }
+.cmi-credential-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+.cmi-credential-actions .cmi-button {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 12px;
+  justify-content: center;
+}
 @media (max-width: 520px) {
   .cmi-credential-backdrop { padding: 10px; align-items: end; }
   .cmi-credential-dialog {
@@ -2088,8 +2102,12 @@ html[data-theme="dark"] .activity-panel { background-image: none !important; }
     max-height: 88dvh;
     border-radius: 20px 20px 14px 14px;
   }
-  .cmi-credential-actions { flex-direction: column-reverse; }
-  .cmi-credential-actions .cmi-button { width: 100%; }
+  .cmi-credential-actions { flex-direction: row; }
+  .cmi-credential-actions .cmi-button {
+    width: auto;
+    max-width: 100%;
+    min-height: 38px;
+  }
 }
 
 
