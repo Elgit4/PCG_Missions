@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 
 const contactDetail = readFileSync(new URL("./ContactDetailDialog.tsx", import.meta.url), "utf8");
 const productionStyles = readFileSync(new URL("../../production.css", import.meta.url), "utf8");
+const apiClient = readFileSync(new URL("../lib/cmi-api.ts", import.meta.url), "utf8");
+const workspace = readFileSync(new URL("./StaffWorkspace.tsx", import.meta.url), "utf8");
 
 describe("native contact communication", () => {
   it("only exposes device actions to the staff member currently assigned to the contact or follow-up", () => {
@@ -30,6 +32,8 @@ describe("native contact communication", () => {
     expect(contactDetail).toContain("smsConsentDecision === \"opted_in\" && evidence.length < 4");
     expect(contactDetail).toContain("contact_request");
     expect(contactDetail).toContain("immutable consent history");
+    expect(workspace).toContain("canManageSmsConsent={canManageSmsConsent}");
+    expect(apiClient).toContain("/sms-consent");
   });
 
   it("lets staff review the draft and makes no delivery claim", () => {
