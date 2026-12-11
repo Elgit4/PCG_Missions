@@ -567,6 +567,19 @@ async function sha256Hex(value: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+async function hmacSha256Hex(value: string, secret: string): Promise<string> {
+  if (secret.length < 32) throw new Error("IDEMPOTENCY_DIGEST_KEY_UNAVAILABLE");
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function createTemporaryPassword(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(36));
   let binary = "";
@@ -637,8 +650,28 @@ async function requestStaffPasswordReset(request: Request, env: Env, requestId: 
   ).bind(email, requestedAt, requestedAt)
     .first<{ profile_id: string; branch_id: string }>();
 
-  // Keep the response identical for unknown, inactive, and valid staff addresses.
-  if (!target) return json(200, { ok: true, message: "If this address belongs to an active staff account, an administrator will review the request." }, requestId, origin);
+  // Keep the response identical for unknown, inactive, throttled, and valid staff
+  // addresses. The IP limit above is complemented by an account limit here so a
+  // distributed caller cannot flood one staff member's Admin/Pastor queue.
+  const genericResetResponse = () => json(200, {
+    ok: true,
+    message: "If this address belongs to an active staff account, an administrator will review the request.",
+  }, requestId, origin);
+  if (!target) return genericResetResponse();
+
+  const accountWindowStart = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+  const [recentTargetRequests, activeTargetRequest] = await Promise.all([
+    env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM staff_password_reset_request WHERE target_profile_id = ? AND requested_at > ?",
+    ).bind(target.profile_id, accountWindowStart).first<{ count: number }>(),
+    env.DB.prepare(
+      "SELECT id FROM staff_password_reset_request WHERE target_profile_id = ? " +
+      "AND status IN ('pending','processing') AND expires_at > ? ORDER BY requested_at DESC LIMIT 1",
+    ).bind(target.profile_id, requestedAt).first<{ id: string }>(),
+  ]);
+  if ((recentTargetRequests?.count ?? 0) >= 3 || activeTargetRequest) {
+    return genericResetResponse();
+  }
 
   const requestIdValue = crypto.randomUUID();
   const adminRows = await env.DB.prepare(
@@ -650,21 +683,47 @@ async function requestStaffPasswordReset(request: Request, env: Env, requestId: 
   ).bind(target.branch_id, requestedAt, requestedAt).all<{ auth_user_id: string }>();
 
   const requestStatements = [
+    // Repeat the account throttle in the write itself. The earlier read is a
+    // fast-path, not the concurrency boundary: two requests from different IPs
+    // can otherwise both pass the read before either inserts.
     env.DB.prepare(
       "INSERT INTO staff_password_reset_request " +
       "(id, target_profile_id, branch_id, email_normalized, email_fingerprint, ip_fingerprint, status, requested_at, expires_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
-    ).bind(requestIdValue, target.profile_id, target.branch_id, email, emailFingerprint, ipFingerprint, requestedAt, expiresAt),
+      "SELECT ?, ?, ?, ?, ?, ?, 'pending', ?, ? " +
+      "WHERE NOT EXISTS (" +
+      "  SELECT 1 FROM staff_password_reset_request active " +
+      "  WHERE active.target_profile_id = ? AND active.status IN ('pending','processing') " +
+      "    AND active.expires_at > ?" +
+      ") AND (" +
+      "  SELECT COUNT(*) FROM staff_password_reset_request recent " +
+      "  WHERE recent.target_profile_id = ? AND recent.requested_at > ?" +
+      ") < 3",
+    ).bind(
+      requestIdValue, target.profile_id, target.branch_id, email, emailFingerprint,
+      ipFingerprint, requestedAt, expiresAt,
+      target.profile_id, requestedAt, target.profile_id, accountWindowStart,
+    ),
     env.DB.prepare(
       "INSERT INTO staff_password_reset_audit " +
       "(id, request_id, branch_id, actor_profile_id, event_type, metadata, created_at) " +
-      "VALUES (?, ?, ?, NULL, 'requested', '{}', ?)",
-    ).bind(crypto.randomUUID(), requestIdValue, target.branch_id, requestedAt),
+      "SELECT ?, ?, ?, NULL, 'requested', '{}', ? " +
+      "WHERE EXISTS (SELECT 1 FROM staff_password_reset_request WHERE id = ? AND status = 'pending')",
+    ).bind(crypto.randomUUID(), requestIdValue, target.branch_id, requestedAt, requestIdValue),
   ];
   try {
     const results = await env.DB.batch(requestStatements);
     if (results.length !== requestStatements.length ||
-        results.some((result) => !result.success || (result.meta?.changes ?? 0) < 1)) {
+        results.some((result) => !result.success)) {
+      throw new Error("RESET_REQUEST_WRITE_FAILED");
+    }
+    if ((results[0]?.meta?.changes ?? 0) === 0 &&
+        (results[1]?.meta?.changes ?? 0) === 0) {
+      // Another request won the account-level admission race. This is
+      // intentionally indistinguishable from an unknown or throttled address.
+      return genericResetResponse();
+    }
+    if ((results[0]?.meta?.changes ?? 0) !== 1 ||
+        (results[1]?.meta?.changes ?? 0) !== 1) {
       throw new Error("RESET_REQUEST_WRITE_FAILED");
     }
   } catch (error) {
@@ -727,16 +786,16 @@ async function listStaffPasswordResetRequests(request: Request, env: Env, reques
   }
   const now = new Date().toISOString();
   const rows = await env.DB.prepare(`
-    SELECT req.id, req.email_normalized AS email, sp.full_name, req.requested_at,
-           req.expires_at, req.status
+    SELECT req.id, req.target_profile_id, req.email_normalized AS email,
+           sp.full_name, req.requested_at, req.expires_at, req.status
     FROM staff_password_reset_request req
     JOIN staff_profile sp ON sp.id = req.target_profile_id
     WHERE req.branch_id = ? AND req.status IN ('pending','processing')
       AND req.expires_at > ?
     ORDER BY req.requested_at ASC LIMIT 100
   `).bind(access.activeBranch.branchId, now).all<{
-    id: string; email: string; full_name: string; requested_at: string;
-    expires_at: string; status: "pending" | "processing";
+    id: string; target_profile_id: string; email: string; full_name: string;
+    requested_at: string; expires_at: string; status: "pending" | "processing";
   }>();
   return json(200, { ok: true, data: rows.results ?? [] }, requestId, origin);
 }
@@ -760,16 +819,31 @@ async function reviewStaffPasswordReset(
   const now = new Date().toISOString();
   const reset = await env.DB.prepare(`
     SELECT req.id, req.target_profile_id, req.branch_id, req.status, req.expires_at,
-           sp.auth_user_id, sp.email
+           sp.auth_user_id, sp.email, sp.account_status, sp.deleted_at
     FROM staff_password_reset_request req
     JOIN staff_profile sp ON sp.id = req.target_profile_id
     WHERE req.id = ? AND req.branch_id = ? LIMIT 1
   `).bind(resetId, access.activeBranch.branchId).first<{
     id: string; target_profile_id: string; branch_id: string; status: string;
     expires_at: string; auth_user_id: string; email: string;
+    account_status: string; deleted_at: string | null;
   }>();
   if (!reset || reset.status !== "pending" || reset.expires_at <= now) {
     return json(409, { ok: false, error: { code: "RESET_REQUEST_NOT_PENDING" } }, requestId, origin);
+  }
+  if (reset.account_status !== "active" || reset.deleted_at !== null) {
+    return json(409, { ok: false, error: { code: "RESET_TARGET_NOT_ACTIVE" } }, requestId, origin);
+  }
+  // Password-reset approval and denial both require an independent Admin/Pastor.
+  // Enforce this at the Worker boundary; hiding the buttons is not authorization.
+  if (reset.auth_user_id === access.staff.userId) {
+    return json(403, {
+      ok: false,
+      error: {
+        code: "RESET_SELF_REVIEW_FORBIDDEN",
+        message: "A different active Admin/Pastor must review this password-reset request.",
+      },
+    }, requestId, origin);
   }
   if (decision === "deny") {
     const results = await env.DB.batch([
@@ -781,11 +855,21 @@ async function reviewStaffPasswordReset(
       env.DB.prepare(`
         INSERT INTO staff_password_reset_audit
           (id, request_id, branch_id, actor_profile_id, event_type, metadata, created_at)
-        VALUES (?, ?, ?, ?, 'denied', ?, ?)
-      `).bind(crypto.randomUUID(), resetId, reset.branch_id, access.staff.profileId,
-        JSON.stringify({ reason }), now),
+        SELECT ?, ?, ?, ?, 'denied', ?, ?
+        WHERE EXISTS (
+          SELECT 1 FROM staff_password_reset_request req
+          WHERE req.id = ? AND req.branch_id = ? AND req.status = 'denied'
+            AND req.reviewed_by_profile_id = ? AND req.reviewed_at = ? AND req.review_reason = ?
+        )
+      `).bind(
+        crypto.randomUUID(), resetId, reset.branch_id, access.staff.profileId,
+        JSON.stringify({ reason }), now,
+        resetId, reset.branch_id, access.staff.profileId, now, reason,
+      ),
     ]);
-    if (results.some((result) => !result.success) || (results[0]?.meta?.changes ?? 0) !== 1) {
+    if (results.some((result) => !result.success) ||
+        (results[0]?.meta?.changes ?? 0) !== 1 ||
+        (results[1]?.meta?.changes ?? 0) < 1) {
       return json(409, { ok: false, error: { code: "RESET_REQUEST_NOT_PENDING" } }, requestId, origin);
     }
     return json(200, { ok: true, data: { status: "denied" } }, requestId, origin);
@@ -824,12 +908,22 @@ async function reviewStaffPasswordReset(
       env.DB.prepare(`
         INSERT INTO staff_password_reset_audit
           (id, request_id, branch_id, actor_profile_id, event_type, metadata, created_at)
-        VALUES (?, ?, ?, ?, 'approved', ?, ?)
-      `).bind(crypto.randomUUID(), resetId, reset.branch_id, access.staff.profileId,
-        JSON.stringify({ reason, credential_handoff: "one_time_manual", expires_in_hours: 24 }), now),
+        SELECT ?, ?, ?, ?, 'approved', ?, ?
+        WHERE EXISTS (
+          SELECT 1 FROM staff_password_reset_request req
+          WHERE req.id = ? AND req.branch_id = ? AND req.status = 'approved'
+            AND req.reviewed_by_profile_id = ? AND req.reviewed_at = ? AND req.review_reason = ?
+        )
+      `).bind(
+        crypto.randomUUID(), resetId, reset.branch_id, access.staff.profileId,
+        JSON.stringify({ reason, credential_handoff: "one_time_manual", expires_in_hours: 24 }), now,
+        resetId, reset.branch_id, access.staff.profileId, now, reason,
+      ),
     ]);
     if (results.some((result) => !result.success) ||
-        (results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1) {
+        (results[0]?.meta?.changes ?? 0) !== 1 ||
+        (results[1]?.meta?.changes ?? 0) !== 1 ||
+        (results[2]?.meta?.changes ?? 0) < 1) {
       throw new Error("RESET_APPROVAL_COMMIT_FAILED");
     }
   } catch {
@@ -1558,6 +1652,16 @@ function bestScope(scopes: string[]): ContactScopeMode | null {
   return null;
 }
 
+const OPERATIONAL_ASSIGNMENT_MANAGER_ROLES = new Set([
+  "admin_pastor",
+  "coordinator",
+  "team_leader",
+]);
+
+function canManageOperationalAssignments(roles: readonly string[]): boolean {
+  return roles.some((role) => OPERATIONAL_ASSIGNMENT_MANAGER_ROLES.has(role));
+}
+
 function contactScopePredicate(
   mode: ContactScopeMode | null, alias: string, staffUserId: string, branchId: string, now: string,
   includeFollowupTaskAssignments = false,
@@ -1656,7 +1760,7 @@ function contactScopePredicate(
     };
   }
   if (mode === "assigned") return {
-    sql: `EXISTS (
+    sql: `(EXISTS (
       SELECT 1 FROM contact_assignment ca
       WHERE ca.contact_id = ${alias}.id
         AND ca.branch_id = ${alias}.branch_id
@@ -1668,8 +1772,27 @@ function contactScopePredicate(
             AND caa.reason = 'Auto-assigned to the capturing staff member'
         )
         AND ca.starts_at <= ? AND (ca.ends_at IS NULL OR ca.ends_at > ?)
-    )`,
-    values: [staffUserId, now, now],
+    ) ${includeFollowupTaskAssignments ? `OR EXISTS (
+      SELECT 1 FROM followup_task ft
+      WHERE ft.contact_id = ${alias}.id AND ft.branch_id = ${alias}.branch_id
+        AND ft.assignee_user_id = ? AND ft.status IN ('open', 'in_progress')
+        AND NOT EXISTS (
+          SELECT 1 FROM contact_assignment active_assignment
+          WHERE active_assignment.contact_id = ft.contact_id
+            AND active_assignment.branch_id = ft.branch_id
+            AND active_assignment.assignee_user_id IS NOT NULL
+            AND active_assignment.assignee_user_id <> ?
+            AND active_assignment.reason <> 'Auto-assigned to the capturing staff member'
+            AND NOT EXISTS (
+              SELECT 1 FROM contact_assignment_audit caa
+              WHERE caa.assignment_id = active_assignment.id AND caa.action = 'assigned'
+                AND caa.reason = 'Auto-assigned to the capturing staff member'
+            )
+            AND active_assignment.starts_at <= ?
+            AND (active_assignment.ends_at IS NULL OR active_assignment.ends_at > ?)
+        )
+    )` : ""})`,
+    values: [staffUserId, now, now, ...(includeFollowupTaskAssignments ? [staffUserId, staffUserId, now, now] : [])],
   };
   return { sql: "0 = 1", values: [] };
 }
@@ -1792,7 +1915,7 @@ async function listContacts(
     ? followupScopePredicate(followupReadScope, "ft", context.staff.profileId, context.staff.userId, now)
     : null;
   const readPredicate = contactScopePredicate(readScope, "c", context.staff.userId, context.activeBranch.branchId, now, true);
-  const detailPredicate = contactScopePredicate(detailScope, "c", context.staff.userId, context.activeBranch.branchId, now);
+  const detailPredicate = contactScopePredicate(detailScope, "c", context.staff.userId, context.activeBranch.branchId, now, true);
   const privatePredicate = contactScopePredicate(privateScope, "c", context.staff.userId, context.activeBranch.branchId, now);
   const url = new URL(request.url);
   const search = (url.searchParams.get("search") ?? "").trim().slice(0, 100);
@@ -1832,7 +1955,13 @@ async function listContacts(
            CASE WHEN ? = 1 AND (${detailPredicate.sql}) THEN c.email_normalized ELSE NULL END AS email_normalized,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.age_range ELSE NULL END AS age_range,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.preferred_language ELSE NULL END AS preferred_language,
-           c.contact_status, c.sms_consent_status, c.created_at, c.updated_at,
+           c.contact_status,
+           COALESCE((
+             SELECT consent.action FROM contact_sms_consent_event consent
+             WHERE consent.phone_e164_snapshot = c.phone_e164
+             ORDER BY consent.rowid DESC LIMIT 1
+           ), 'unknown') AS sms_consent_status,
+           c.created_at, c.updated_at,
            COUNT(*) OVER() AS scoped_total,
            current_ca.assignee_user_id AS assignment_assignee_user_id,
            current_ca.team_id AS assignment_team_id,
@@ -2356,7 +2485,7 @@ async function getContact(
   );
   const detailPredicate = contactScopePredicate(
     includeDetails ? details.decision.scopeMode as ContactScopeMode : null,
-    "c", access.staff.userId, access.activeBranch.branchId, now,
+    "c", access.staff.userId, access.activeBranch.branchId, now, true,
   );
   const row = await env.DB.prepare(`
     SELECT c.id, c.branch_id, c.first_name, c.last_name, c.preferred_name,
@@ -2364,7 +2493,13 @@ async function getContact(
            CASE WHEN ? = 1 AND (${detailPredicate.sql}) THEN c.email_normalized ELSE NULL END AS email_normalized,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.age_range ELSE NULL END AS age_range,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.preferred_language ELSE NULL END AS preferred_language,
-           c.contact_status, c.created_at, c.updated_at
+           c.contact_status,
+           CASE WHEN ? = 1 AND (${detailPredicate.sql}) THEN COALESCE((
+             SELECT consent.action FROM contact_sms_consent_event consent
+             WHERE consent.phone_e164_snapshot = c.phone_e164
+             ORDER BY consent.rowid DESC LIMIT 1
+           ), 'unknown') ELSE 'unknown' END AS sms_consent_status,
+           c.created_at, c.updated_at
     FROM contact c
     WHERE c.id = ? AND c.branch_id = ? AND (${predicate.sql})
     LIMIT 1
@@ -2373,6 +2508,7 @@ async function getContact(
     includeDetails ? 1 : 0, ...detailPredicate.values,
     includePrivate ? 1 : 0, ...privatePredicate.values,
     includePrivate ? 1 : 0, ...privatePredicate.values,
+    includeDetails ? 1 : 0, ...detailPredicate.values,
     contactId, access.activeBranch.branchId, ...predicate.values,
   ).first<Record<string, unknown>>();
   if (!row) return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND" } }, requestId, origin);
@@ -2449,6 +2585,48 @@ async function getContact(
     };
   }
 
+  const followupReadScope = bestScope(
+    access.activeBranch.capabilities
+      .filter((grant) => grant.code === "followup.read")
+      .map((grant) => grant.scopeMode),
+  );
+  const followupPredicate = followupReadScope
+    ? followupScopePredicate(followupReadScope, "ft", access.staff.profileId, access.staff.userId, now)
+    : null;
+  const followupAssignmentRow = followupPredicate
+    ? await env.DB.prepare(`
+        SELECT ft.assignee_user_id, ft.team_id, ft.status, ft.due_at, ft.created_at
+        FROM followup_task ft
+        WHERE ft.contact_id = ? AND ft.branch_id = ?
+          AND ft.status IN ('open', 'in_progress')
+          AND (${followupPredicate.sql})
+        ORDER BY
+          CASE WHEN ft.status = 'in_progress' THEN 0 ELSE 1 END,
+          CASE WHEN ft.due_at IS NULL THEN 1 ELSE 0 END,
+          ft.due_at ASC, ft.created_at DESC, ft.id DESC
+        LIMIT 1
+      `).bind(contactId, access.activeBranch.branchId, ...followupPredicate.values)
+        .first<{
+          assignee_user_id: string | null;
+          team_id: string | null;
+          status: "open" | "in_progress";
+          due_at: string | null;
+          created_at: string;
+        }>()
+    : null;
+  const followupAssignedToMe = !!followupAssignmentRow?.assignee_user_id &&
+    followupAssignmentRow.assignee_user_id === access.staff.userId;
+  const currentFollowupAssignment = followupAssignmentRow ? {
+    assignee_type: followupAssignmentRow.team_id ? "team" as const : "staff" as const,
+    label: followupAssignmentRow.team_id
+      ? "Assigned team"
+      : followupAssignedToMe ? "You" : "Assigned staff member",
+    status: followupAssignmentRow.status,
+    due_at: followupAssignmentRow.due_at,
+    created_at: followupAssignmentRow.created_at,
+    assigned_to_me: followupAssignedToMe,
+  } : null;
+
   const canWriteFollowUpReport = await isCurrentContactAssignee(
     env, contactId, access.activeBranch.branchId, access.staff.userId, access.staff.profileId, now,
   );
@@ -2459,6 +2637,7 @@ async function getContact(
       ...row,
       identity_redacted: !includeDetails,
       current_assignment: currentAssignment,
+      current_followup_assignment: currentFollowupAssignment,
       can_write_followup_report: canWriteFollowUpReport,
     },
   }, requestId, origin);
@@ -2591,6 +2770,13 @@ async function assignContact(
     teamId: resource.teamId,
   });
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  if (!canManageOperationalAssignments(access.activeBranch.roles) ||
+      (access.decision.scopeMode !== "branch" && access.decision.scopeMode !== "team")) {
+    return json(403, {
+      ok: false,
+      error: { code: "CONTACT_ASSIGNMENT_MANAGEMENT_REQUIRED" },
+    }, requestId, origin);
+  }
   const body = await readJsonBody(request);
   if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
   const payload = body.value as { assignee_profile_id?: unknown; team_id?: unknown; reason?: unknown };
@@ -3054,6 +3240,10 @@ async function deleteContactAssignment(
     type: "contact", recordId: contactId, teamId: resource.teamId,
   });
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  if (!canManageOperationalAssignments(access.activeBranch.roles) ||
+      (access.decision.scopeMode !== "branch" && access.decision.scopeMode !== "team")) {
+    return json(403, { ok: false, error: { code: "CONTACT_ASSIGNMENT_MANAGEMENT_REQUIRED" } }, requestId, origin);
+  }
 
   const body = await readJsonBody(request);
   if (!body.ok) {
@@ -3123,11 +3313,6 @@ async function deleteContactAssignment(
     }
     assignmentScopeTeamId = resource.teamId ?? assignmentScopeTeamId;
   }
-  if (access.decision.scopeMode === "assigned" &&
-      assignment.assignee_user_id !== access.staff.userId) {
-    return json(403, { ok: false, error: { code: "CONTACT_ASSIGNMENT_NOT_ASSIGNED_TO_ACTOR" } }, requestId, origin);
-  }
-
   const deletionId = crypto.randomUUID();
   const deletionEventAt = now;
   let batchSummary = {
@@ -3267,11 +3452,35 @@ async function deleteContactAssignment(
     return json(409, { ok: false, error: { code: "CONTACT_ASSIGNMENT_DELETE_CONFLICT" } }, requestId, origin);
   }
 
+  // Only open/in-progress tasks are moved back into the actionable management
+  // queue. Completed/cancelled task rows are also detached from the deleted
+  // assignment, but they are historical records and must not inflate this count.
+  let unassignedTaskCount: number | null = null;
+  let affectedHistoricalTaskCount: number | null = null;
+  try {
+    const counts = await env.DB.prepare(
+      "SELECT " +
+      "COALESCE(SUM(CASE WHEN previous_status IN ('open','in_progress') THEN 1 ELSE 0 END), 0) AS unassigned_count, " +
+      "COALESCE(SUM(CASE WHEN previous_status NOT IN ('open','in_progress') THEN 1 ELSE 0 END), 0) AS historical_count " +
+      "FROM followup_task_assignment_removal_audit WHERE assignment_id = ? AND branch_id = ?",
+    ).bind(assignmentId, access.activeBranch.branchId)
+      .first<{ unassigned_count: number; historical_count: number }>();
+    if (counts &&
+        Number.isFinite(Number(counts.unassigned_count)) &&
+        Number.isFinite(Number(counts.historical_count))) {
+      unassignedTaskCount = Number(counts.unassigned_count);
+      affectedHistoricalTaskCount = Number(counts.historical_count);
+    }
+  } catch {
+    // The assignment deletion is already committed. Return null counts so the
+    // UI can report that a refresh is required instead of inventing a breakdown.
+  }
   return json(200, {
     ok: true,
     data: {
       deleted_assignment_id: assignmentId,
-      unassigned_task_count: batchSummary.taskUpdateChanges,
+      unassigned_task_count: unassignedTaskCount,
+      affected_historical_task_count: affectedHistoricalTaskCount,
     },
   }, requestId, origin);
 }
@@ -3881,6 +4090,10 @@ async function createContactInteraction(
     type: "contact", recordId: contactId, teamId: resource.teamId,
   });
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() ?? "";
+  if (!/^[A-Za-z0-9:_-]{8,128}$/.test(idempotencyKey)) {
+    return json(400, { ok: false, error: { code: "IDEMPOTENCY_KEY_REQUIRED" } }, requestId, origin);
+  }
   const body = await readJsonBody(request);
   if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
   const payload = body.value as {
@@ -3908,40 +4121,85 @@ async function createContactInteraction(
   ) {
     return json(400, { ok: false, error: { code: "INVALID_INTERACTION_DETAILS" } }, requestId, origin);
   }
-  const interactionId = crypto.randomUUID();
   const now = new Date().toISOString();
-  const predicate = contactScopePredicate(access.decision.scopeMode as ContactScopeMode, "c", access.staff.userId, access.activeBranch.branchId, now, true);
-  const result = await env.DB.prepare(`
-    INSERT INTO contact_interaction
+  const digestPayload = {
+    branch_id: access.activeBranch.branchId,
+    contact_id: contactId,
+    actor_user_id: access.staff.userId,
+    interaction_type: type,
+    occurred_at: occurredAt,
+    outcome_code: outcome,
+    summary,
+    next_action_at: nextActionAt,
+  };
+  const digestHex = await hmacSha256Hex(JSON.stringify(digestPayload), env.BETTER_AUTH_SECRET ?? "");
+  const digestBytes = new Uint8Array(digestHex.match(/.{2}/g)!.map((pair) => parseInt(pair, 16)));
+  const respondWithInteraction = async (id: string, status: 200 | 201, replay: boolean): Promise<Response> => {
+    const created = await env.DB.prepare(`
+      SELECT i.id, i.interaction_type, i.occurred_at, i.outcome_code,
+             i.summary, i.next_action_at, i.created_at, actor.full_name AS actor_name
+      FROM contact_interaction i
+      JOIN staff_profile actor ON actor.auth_user_id = i.actor_user_id
+      WHERE i.id = ? AND i.contact_id = ? AND i.branch_id = ? AND i.actor_user_id = ?
+      LIMIT 1
+    `).bind(id, contactId, access.activeBranch.branchId, access.staff.userId).first<{
+      id: string; interaction_type: "call" | "visit" | "message" | "meeting" | "other";
+      occurred_at: string; outcome_code: string | null; summary: string | null;
+      next_action_at: string | null; created_at: string; actor_name: string;
+    }>();
+    if (!created) return json(500, { ok: false, error: { code: "CONTACT_INTERACTION_READBACK_FAILED" } }, requestId, origin);
+    return json(status, { ok: true, data: created, idempotent_replay: replay }, requestId, origin);
+  };
+  const existing = await env.DB.prepare(
+    "SELECT id, hex(request_digest) AS digest_hex FROM contact_interaction " +
+    "WHERE branch_id = ? AND actor_user_id = ? AND client_request_id = ? LIMIT 1",
+  ).bind(access.activeBranch.branchId, access.staff.userId, idempotencyKey)
+    .first<{ id: string; digest_hex: string }>();
+  if (existing) {
+    if (existing.digest_hex.toLowerCase() !== digestHex) {
+      return json(409, { ok: false, error: { code: "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD" } }, requestId, origin);
+    }
+    return respondWithInteraction(existing.id, 200, true);
+  }
+  const predicate = contactScopePredicate(
+    access.decision.scopeMode as ContactScopeMode, "c", access.staff.userId, access.activeBranch.branchId, now, true,
+  );
+  const inserted = await env.DB.prepare(`
+    INSERT OR IGNORE INTO contact_interaction
       (id, contact_id, branch_id, actor_user_id, interaction_type, occurred_at,
-       outcome_code, summary, next_action_at, created_at)
-    SELECT ?, c.id, c.branch_id, ?, ?, ?, ?, ?, ?, ?
+       outcome_code, summary, next_action_at, created_at, client_request_id, request_digest)
+    SELECT ?, c.id, c.branch_id, ?, ?, ?, ?, ?, ?, ?, ?, ?
     FROM contact c
     WHERE c.id = ? AND c.branch_id = ? AND c.contact_status <> 'merged'
       AND (${predicate.sql})
   `).bind(
-    interactionId, access.staff.userId, type, occurredAt, outcome, summary,
-    nextActionAt, now, contactId, access.activeBranch.branchId, ...predicate.values,
+    crypto.randomUUID(), access.staff.userId, type, occurredAt, outcome, summary,
+    nextActionAt, now, idempotencyKey, digestBytes,
+    contactId, access.activeBranch.branchId, ...predicate.values,
   ).run();
-  if (!result.success || (result.meta?.changes ?? 0) !== 1) {
-    return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND_OR_NOT_ACCESSIBLE" } }, requestId, origin);
+  if (!inserted.success) {
+    return json(503, { ok: false, error: { code: "CONTACT_INTERACTION_SAVE_FAILED" } }, requestId, origin);
   }
-  const created = await env.DB.prepare(`
-    SELECT i.id, i.interaction_type, i.occurred_at, i.outcome_code,
-           i.summary, i.next_action_at, i.created_at, actor.full_name AS actor_name
-    FROM contact_interaction i
-    JOIN staff_profile actor ON actor.auth_user_id = i.actor_user_id
-    WHERE i.id = ? AND i.contact_id = ? AND i.branch_id = ?
-    LIMIT 1
-  `).bind(interactionId, contactId, access.activeBranch.branchId).first<{
-    id: string; interaction_type: "call" | "visit" | "message" | "meeting" | "other";
-    occurred_at: string; outcome_code: string | null; summary: string | null;
-    next_action_at: string | null; created_at: string; actor_name: string;
-  }>();
-  if (!created) return json(500, { ok: false, error: { code: "CONTACT_INTERACTION_READBACK_FAILED" } }, requestId, origin);
-  return json(201, { ok: true, data: created }, requestId, origin);
+  if ((inserted.meta?.changes ?? 0) === 1) {
+    const created = await env.DB.prepare(
+      "SELECT id FROM contact_interaction WHERE branch_id = ? AND actor_user_id = ? AND client_request_id = ? LIMIT 1",
+    ).bind(access.activeBranch.branchId, access.staff.userId, idempotencyKey).first<{ id: string }>();
+    if (!created) return json(500, { ok: false, error: { code: "CONTACT_INTERACTION_READBACK_FAILED" } }, requestId, origin);
+    return respondWithInteraction(created.id, 201, false);
+  }
+  const raced = await env.DB.prepare(
+    "SELECT id, hex(request_digest) AS digest_hex FROM contact_interaction " +
+    "WHERE branch_id = ? AND actor_user_id = ? AND client_request_id = ? LIMIT 1",
+  ).bind(access.activeBranch.branchId, access.staff.userId, idempotencyKey)
+    .first<{ id: string; digest_hex: string }>();
+  if (raced) {
+    if (raced.digest_hex.toLowerCase() !== digestHex) {
+      return json(409, { ok: false, error: { code: "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD" } }, requestId, origin);
+    }
+    return respondWithInteraction(raced.id, 200, true);
+  }
+  return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND_OR_NOT_ACCESSIBLE" } }, requestId, origin);
 }
-
 
 
 async function listContactNotes(
@@ -3957,8 +4215,15 @@ async function listContactNotes(
     type: "contact", recordId: contactId, teamId: resource.teamId,
   });
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  // Contact visibility does not automatically include note-history access.
+  // Require the dedicated note-read grant so assigned task roles cannot browse
+  // ordinary contact notes merely because they can view the contact projection.
+  const noteAccess = await authorizeRequestCapability(request, env, "contact.note.read.scoped", {
+    type: "contact", recordId: contactId, teamId: resource.teamId,
+  });
+  if (noteAccess.state !== "authorized") return mapCapabilityFailure(noteAccess.state, requestId, origin);
   const now = new Date().toISOString();
-  const scope = access.decision.scopeMode;
+  const scope = noteAccess.decision.scopeMode;
   const rows = await env.DB.prepare(`
     SELECT n.id, n.author_user_id, author.full_name AS author_name,
            n.body, n.visibility, n.team_id, n.created_at, n.updated_at
@@ -4025,6 +4290,10 @@ async function createContactNote(
     type: "contact", recordId: contactId, teamId: resource.teamId,
   });
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() ?? "";
+  if (!/^[A-Za-z0-9:_-]{8,128}$/.test(idempotencyKey)) {
+    return json(400, { ok: false, error: { code: "IDEMPOTENCY_KEY_REQUIRED" } }, requestId, origin);
+  }
   const body = await readJsonBody(request);
   if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
   const payload = body.value as { body?: unknown; visibility?: unknown };
@@ -4050,37 +4319,83 @@ async function createContactNote(
   ) {
     return json(403, { ok: false, error: { code: "NOTE_VISIBILITY_EXCEEDS_ACCESS_SCOPE" } }, requestId, origin);
   }
-  const noteId = crypto.randomUUID();
   const now = new Date().toISOString();
-  const predicate = contactScopePredicate(scope as ContactScopeMode, "c", access.staff.userId, access.activeBranch.branchId, now, true);
-  const result = await env.DB.prepare(`
-    INSERT INTO contact_note
-      (id, contact_id, branch_id, author_user_id, body, visibility, team_id, created_at, updated_at)
-    SELECT ?, c.id, c.branch_id, ?, ?, ?, ?, ?, ?
+  const teamId = visibility === "team_scope" ? resource.teamId : null;
+  const digestPayload = {
+    branch_id: access.activeBranch.branchId,
+    contact_id: contactId,
+    author_user_id: access.staff.userId,
+    body: noteBody,
+    visibility,
+    team_id: teamId,
+  };
+  const digestHex = await hmacSha256Hex(JSON.stringify(digestPayload), env.BETTER_AUTH_SECRET ?? "");
+  const digestBytes = new Uint8Array(digestHex.match(/.{2}/g)!.map((pair) => parseInt(pair, 16)));
+  const respondWithNote = async (id: string, status: 200 | 201, replay: boolean): Promise<Response> => {
+    const created = await env.DB.prepare(`
+      SELECT n.id, n.body, n.created_at, n.updated_at, author.full_name AS author_name
+      FROM contact_note n
+      JOIN staff_profile author ON author.auth_user_id = n.author_user_id
+      WHERE n.id = ? AND n.contact_id = ? AND n.branch_id = ? AND n.author_user_id = ?
+      LIMIT 1
+    `).bind(id, contactId, access.activeBranch.branchId, access.staff.userId).first<{
+      id: string; body: string; created_at: string; updated_at: string; author_name: string;
+    }>();
+    if (!created) return json(500, { ok: false, error: { code: "CONTACT_NOTE_READBACK_FAILED" } }, requestId, origin);
+    return json(status, { ok: true, data: created, idempotent_replay: replay }, requestId, origin);
+  };
+  const existing = await env.DB.prepare(
+    "SELECT id, hex(request_digest) AS digest_hex FROM contact_note " +
+    "WHERE branch_id = ? AND author_user_id = ? AND client_request_id = ? LIMIT 1",
+  ).bind(access.activeBranch.branchId, access.staff.userId, idempotencyKey)
+    .first<{ id: string; digest_hex: string }>();
+  if (existing) {
+    if (existing.digest_hex.toLowerCase() !== digestHex) {
+      return json(409, { ok: false, error: { code: "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD" } }, requestId, origin);
+    }
+    return respondWithNote(existing.id, 200, true);
+  }
+  const predicate = contactScopePredicate(
+    scope as ContactScopeMode, "c", access.staff.userId, access.activeBranch.branchId, now, true,
+  );
+  const inserted = await env.DB.prepare(`
+    INSERT OR IGNORE INTO contact_note
+      (id, contact_id, branch_id, author_user_id, body, visibility, team_id,
+       created_at, updated_at, client_request_id, request_digest)
+    SELECT ?, c.id, c.branch_id, ?, ?, ?, ?, ?, ?, ?, ?
     FROM contact c
     WHERE c.id = ? AND c.branch_id = ? AND c.contact_status <> 'merged'
       AND (${predicate.sql})
   `).bind(
-    noteId, access.staff.userId, noteBody, visibility,
-    visibility === "team_scope" ? resource.teamId : null,
-    now, now, contactId, access.activeBranch.branchId, ...predicate.values,
+    crypto.randomUUID(), access.staff.userId, noteBody, visibility, teamId,
+    now, now, idempotencyKey, digestBytes,
+    contactId, access.activeBranch.branchId, ...predicate.values,
   ).run();
-  if (!result.success || (result.meta?.changes ?? 0) !== 1) {
-    return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND" } }, requestId, origin);
+  if (!inserted.success) {
+    return json(503, { ok: false, error: { code: "CONTACT_NOTE_SAVE_FAILED" } }, requestId, origin);
   }
-  const created = await env.DB.prepare(`
-    SELECT n.id, n.body, n.created_at, n.updated_at, author.full_name AS author_name
-    FROM contact_note n
-    JOIN staff_profile author ON author.auth_user_id = n.author_user_id
-    WHERE n.id = ? AND n.contact_id = ? AND n.branch_id = ?
-    LIMIT 1
-  `).bind(noteId, contactId, access.activeBranch.branchId).first<{
-    id: string; body: string; created_at: string; updated_at: string; author_name: string;
-  }>();
-  if (!created) return json(500, { ok: false, error: { code: "CONTACT_NOTE_READBACK_FAILED" } }, requestId, origin);
-  return json(201, { ok: true, data: created }, requestId, origin);
+  if ((inserted.meta?.changes ?? 0) === 1) {
+    const created = await env.DB.prepare(
+      "SELECT id FROM contact_note WHERE branch_id = ? AND author_user_id = ? AND client_request_id = ? LIMIT 1",
+    ).bind(access.activeBranch.branchId, access.staff.userId, idempotencyKey).first<{ id: string }>();
+    if (!created) return json(500, { ok: false, error: { code: "CONTACT_NOTE_READBACK_FAILED" } }, requestId, origin);
+    return respondWithNote(created.id, 201, false);
+  }
+  // A concurrent retry can lose the unique-key race. Return the committed note
+  // only when its digest matches this exact request; otherwise reject the key.
+  const raced = await env.DB.prepare(
+    "SELECT id, hex(request_digest) AS digest_hex FROM contact_note " +
+    "WHERE branch_id = ? AND author_user_id = ? AND client_request_id = ? LIMIT 1",
+  ).bind(access.activeBranch.branchId, access.staff.userId, idempotencyKey)
+    .first<{ id: string; digest_hex: string }>();
+  if (raced) {
+    if (raced.digest_hex.toLowerCase() !== digestHex) {
+      return json(409, { ok: false, error: { code: "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD" } }, requestId, origin);
+    }
+    return respondWithNote(raced.id, 200, true);
+  }
+  return json(404, { ok: false, error: { code: "CONTACT_NOT_FOUND" } }, requestId, origin);
 }
-
 
 type FollowupScopeMode = "branch" | "team" | "assigned";
 
@@ -4640,14 +4955,21 @@ async function createFollowupTask(
   if (context.state !== "authenticated") return mapCapabilityFailure(context.state, requestId, origin);
   if (!context.activeBranch) return mapCapabilityFailure("branch_required", requestId, origin);
   const createScope = bestScope(context.activeBranch.capabilities
-    .filter((grant) => grant.code === "followup.create")
+    .filter((grant) => grant.code === "followup.task.create")
     .map((grant) => grant.scopeMode));
   const assignScope = bestScope(context.activeBranch.capabilities
     .filter((grant) => grant.code === "followup.assign")
     .map((grant) => grant.scopeMode));
-  const canSelfAssign = createScope === "assigned" && (assignScope === null || assignScope === "assigned");
-  const canManageAssignments = !!assignScope && assignScope !== "assigned" && createScope === assignScope;
-  if (!createScope || (!canSelfAssign && !canManageAssignments)) {
+  // Manual task creation is a queue-management privilege, not a consequence
+  // of a broad or accidentally mis-scoped capability grant. Only these three
+  // supervisory roles may create and allocate queue work in this branch.
+  // Multi-role staff remain eligible when they hold one of these active roles.
+  const canManageTaskQueue = canManageOperationalAssignments(context.activeBranch.roles);
+  // The capability scopes must still agree: branch managers create/assign at
+  // branch scope; Team Leaders create/assign only within their active team.
+  const canManageAssignments = canManageTaskQueue && !!assignScope &&
+    assignScope !== "assigned" && createScope === assignScope;
+  if (!createScope || !canManageAssignments) {
     return json(403, { ok: false, error: { code: "FOLLOWUP_CREATE_NOT_AUTHORIZED" } }, requestId, origin);
   }
 
@@ -4672,14 +4994,6 @@ async function createFollowupTask(
   const requestedTeamId = typeof payload.team_id === "string" ? payload.team_id.trim() : "";
   const hasAssignmentTargets = Number(Boolean(assigneeAuthUserId)) +
     Number(Boolean(requestedAssigneeProfileId)) + Number(Boolean(requestedTeamId));
-  const isSelfAssignment = (
-    assigneeAuthUserId === context.staff.userId && !requestedAssigneeProfileId && !requestedTeamId
-  ) || (
-    requestedAssigneeProfileId === context.staff.profileId && !assigneeAuthUserId && !requestedTeamId
-  );
-  if (canSelfAssign && !isSelfAssignment) {
-    return json(403, { ok: false, error: { code: "FOLLOWUP_SELF_ASSIGNMENT_ONLY" } }, requestId, origin);
-  }
   const listId = typeof payload.list_id === "string" ? payload.list_id.trim() || null : null;
   const priority = payload.priority === undefined ? 3 : payload.priority;
   const dueAt = payload.due_at === undefined || payload.due_at === null || payload.due_at === ""
@@ -4880,10 +5194,8 @@ async function createFollowupTask(
       AND (actor_assignment.ends_at IS NULL OR actor_assignment.ends_at > ?)
       AND actor_grant.scope_mode = '${createScope}'
   )`;
-  const assignmentCapabilityPredicate = canSelfAssign ? "? = ?" : actorCapabilityPredicate("followup.assign");
-  const assignmentCapabilityValues = canSelfAssign
-    ? [assigneeUserId, context.staff.userId]
-    : [context.staff.userId, now, now];
+  const assignmentCapabilityPredicate = actorCapabilityPredicate("followup.assign");
+  const assignmentCapabilityValues = [context.staff.userId, now, now];
   try {
     const statements: D1PreparedStatement[] = [
       env.DB.prepare(`
@@ -4897,7 +5209,7 @@ async function createFollowupTask(
           AND (${contactPredicate.sql})
           AND (${targetPredicate})
           AND (${listPredicate})
-          AND (${actorCapabilityPredicate("followup.create")})
+          AND (${actorCapabilityPredicate("followup.task.create")})
           AND (${assignmentCapabilityPredicate})
       `).bind(
         taskId, listId, assigneeUserId, teamId, priority, dueAt, taskNote,
@@ -5018,6 +5330,16 @@ async function updateFollowupTask(
       Object.keys(payload).length === 0 || Object.keys(payload).some((key) => !allowed.has(key))) {
     return json(400, { ok: false, error: { code: "INVALID_FOLLOWUP_UPDATE" } }, requestId, origin);
   }
+  // Assigned execution roles can update the work state, not rewrite the queue
+  // manager's priority, deadline or task instructions.
+  const managesTaskQueue = access.decision.scopeMode === "branch" || access.decision.scopeMode === "team";
+  if (!managesTaskQueue &&
+      (payload.priority !== undefined || payload.due_at !== undefined || payload.task_note !== undefined)) {
+    return json(403, {
+      ok: false,
+      error: { code: "FOLLOWUP_TASK_DETAILS_MANAGEMENT_REQUIRED" },
+    }, requestId, origin);
+  }
   // Lifecycle transitions belong to the person currently responsible for the work.
   // Branch-level administrators may manage assignments/details, but must not start
   // or complete a task assigned to someone else.
@@ -5083,7 +5405,10 @@ async function updateFollowupTask(
   );
   const eventType = nextStatus !== task.status
     ? nextStatus === "completed" ? "completed"
-      : task.status === "completed" && nextStatus === "open" ? "reopened" : "status_changed"
+      : nextStatus === "cancelled" ? "cancelled"
+        : (task.status === "completed" || task.status === "cancelled") && nextStatus === "open"
+          ? "reopened"
+          : "status_changed"
     : taskNote !== undefined ? "note_added" : "details_updated";
   const eventId = crypto.randomUUID();
   const details = JSON.stringify({
@@ -5146,6 +5471,11 @@ async function reassignFollowupTask(
   const context = await resolveStaffContext(request, env);
   if (context.state !== "authenticated") return mapCapabilityFailure(context.state, requestId, origin);
   if (!context.activeBranch) return mapCapabilityFailure("branch_required", requestId, origin);
+  // Reject execution-only roles before reading task details. Capability/scope
+  // authorization still follows for supervisory roles.
+  if (!canManageOperationalAssignments(context.activeBranch.roles)) {
+    return json(403, { ok: false, error: { code: "FOLLOWUP_ASSIGNMENT_MANAGEMENT_REQUIRED" } }, requestId, origin);
+  }
   const now = new Date().toISOString();
   const task = await env.DB.prepare(`
     SELECT id, status, team_id, assignee_user_id
@@ -5154,6 +5484,9 @@ async function reassignFollowupTask(
     id: string; status: string; team_id: string | null; assignee_user_id: string | null;
   }>();
   if (!task) return json(404, { ok: false, error: { code: "FOLLOWUP_TASK_NOT_FOUND" } }, requestId, origin);
+  if (task.status !== "open" && task.status !== "in_progress") {
+    return json(409, { ok: false, error: { code: "FOLLOWUP_TASK_NOT_ACTIVE" } }, requestId, origin);
+  }
 
   let teamId = task.team_id ?? undefined;
   if (!teamId && task.assignee_user_id) {
@@ -5192,6 +5525,12 @@ async function reassignFollowupTask(
     type: "followup_task", recordId: taskId, teamId,
   });
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  if (access.decision.scopeMode !== "branch" && access.decision.scopeMode !== "team") {
+    return json(403, {
+      ok: false,
+      error: { code: "FOLLOWUP_ASSIGNMENT_MANAGEMENT_REQUIRED" },
+    }, requestId, origin);
+  }
 
   const body = await readJsonBody(request);
   if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
@@ -5310,7 +5649,9 @@ async function reassignFollowupTask(
       env.DB.prepare(`
         UPDATE followup_task AS ft
         SET assignee_user_id = ?, team_id = ?, updated_at = ?
-        WHERE ft.id = ? AND ft.branch_id = ? AND (${predicate.sql})
+        WHERE ft.id = ? AND ft.branch_id = ? AND ft.status = ?
+          AND ft.assignee_user_id IS ? AND ft.team_id IS ?
+          AND (${predicate.sql})
           AND (${targetPredicate})
           AND EXISTS (
             SELECT 1
@@ -5330,6 +5671,7 @@ async function reassignFollowupTask(
           )
       `).bind(
         nextAssignee, nextTeam, now, taskId, context.activeBranch.branchId,
+        task.status, task.assignee_user_id, task.team_id,
         ...predicate.values, ...targetValues,
         access.staff.userId, now, now,
       ),

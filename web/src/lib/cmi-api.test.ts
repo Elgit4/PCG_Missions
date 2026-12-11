@@ -460,4 +460,56 @@ describe("Cloudflare Worker API client", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+
+  it("sends stable idempotency keys for contact notes and interactions", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({
+      data: { id: "activity-1" },
+      request_id: "cloudflare-test",
+      idempotent_replay: true,
+    }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }));
+    const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
+
+    const note = await api.createContactNote(
+      "branch-1", "contact-1", { body: "Arranged a follow-up call." }, "note-request-001",
+    );
+    const interaction = await api.createContactInteraction(
+      "branch-1", "contact-1", {
+        interaction_type: "call",
+        occurred_at: "2026-12-10T10:00:00.000Z",
+        outcome_code: "answered",
+        summary: "Spoke with visitor.",
+      }, "interaction-request-001",
+    );
+
+    expect(note.idempotent_replay).toBe(true);
+    expect(interaction.idempotent_replay).toBe(true);
+    const calls = fetcher.mock.calls as unknown as Array<[string, RequestInit]>;
+    expect(calls.map(([url]) => new URL(url).pathname)).toEqual([
+      "/api/v1/contacts/contact-1/notes",
+      "/api/v1/contacts/contact-1/interactions",
+    ]);
+    expect(calls.map(([, init]) => new Headers(init.headers).get("Idempotency-Key"))).toEqual([
+      "note-request-001",
+      "interaction-request-001",
+    ]);
+    for (const [, init] of calls) {
+      expect(new Headers(init.headers).get("X-Branch-Id")).toBe("branch-1");
+      expect(init.credentials).toBe("include");
+    }
+  });
+
+  it("rejects invalid contact activity idempotency keys before making a request", async () => {
+    const fetcher = vi.fn(async () => response({ id: "should-not-exist" }));
+    const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
+
+    expect(() => api.createContactNote("branch-1", "contact-1", { body: "A note." }, "short"))
+      .toThrow("A valid note idempotency key is required.");
+    expect(() => api.createContactInteraction("branch-1", "contact-1", { interaction_type: "call" }, "short"))
+      .toThrow("A valid interaction idempotency key is required.");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
 });

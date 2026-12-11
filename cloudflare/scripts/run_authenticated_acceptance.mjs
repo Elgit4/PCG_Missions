@@ -757,8 +757,10 @@ const unassignedFollowupCreate = await api(workerCookie, "/api/v1/followup/tasks
   due_at: endsAt,
   task_note: "Must be denied until a supervisor assigns the contact.",
 }, "qa-unassigned-followup-" + runId);
-if (unassignedFollowupCreate.status === 201) {
-  throw new Error("Contact creator self-assigned a follow-up task before receiving an explicit assignment.");
+if (unassignedFollowupCreate.status !== 403 ||
+    unassignedFollowupCreate.payload?.error?.code !== "FOLLOWUP_CREATE_NOT_AUTHORIZED") {
+  throw new Error("Field Worker without manual task-creation authority was not denied before contact assignment: " +
+    unassignedFollowupCreate.status + " " + JSON.stringify(unassignedFollowupCreate.payload));
 }
 const contactAssignment = await api(adminCookie, "/api/v1/contacts/" + contactId + "/assign", "POST", {
   assignee_profile_id: worker.profileId,
@@ -772,6 +774,93 @@ const assignedContactRead = await api(workerCookie, "/api/v1/contacts/" + contac
 if (assignedContactRead.status !== 200) {
   throw new Error("Assigned follow-up worker could not read the contact after explicit assignment.");
 }
+
+// Explicit contact assignment grants execution/report access, not authority to
+// create another task queue item. The Worker must reject even a valid self-target.
+const assignedWorkerManualTaskAttempt = await api(workerCookie, "/api/v1/followup/tasks", "POST", {
+  contact_id: contactId,
+  assignee_user_id: worker.userId,
+  priority: 2,
+  due_at: endsAt,
+  task_note: "An assigned Field Worker still cannot manually create queue items.",
+}, "qa-assigned-worker-manual-task-" + runId);
+if (assignedWorkerManualTaskAttempt.status !== 403 ||
+    assignedWorkerManualTaskAttempt.payload?.error?.code !== "FOLLOWUP_CREATE_NOT_AUTHORIZED") {
+  throw new Error("Assigned Field Worker unexpectedly created a manual follow-up task: " +
+    assignedWorkerManualTaskAttempt.status + " " + JSON.stringify(assignedWorkerManualTaskAttempt.payload));
+}
+const tasksAfterDeniedWorkerCreate = await d1(
+  "SELECT COUNT(*) AS count FROM followup_task WHERE contact_id=? AND branch_id=?",
+  [contactId, branchId],
+);
+if (Number(tasksAfterDeniedWorkerCreate[0]?.count ?? 0) !== 0) {
+  throw new Error("Denied Field Worker task creation left a persisted follow-up task.");
+}
+
+const contactNoteInput = { body: "Arranged a follow-up call and confirmed the visitor's preferred contact time." };
+const contactNoteIdempotencyKey = "qa-contact-note-" + runId;
+const firstContactNote = await api(
+  workerCookie, "/api/v1/contacts/" + contactId + "/notes", "POST",
+  contactNoteInput, contactNoteIdempotencyKey,
+);
+const replayContactNote = await api(
+  workerCookie, "/api/v1/contacts/" + contactId + "/notes", "POST",
+  contactNoteInput, contactNoteIdempotencyKey,
+);
+const changedContactNote = await api(
+  workerCookie, "/api/v1/contacts/" + contactId + "/notes", "POST",
+  { body: "Changed note content after the first save." }, contactNoteIdempotencyKey,
+);
+const contactNoteCount = (await d1(
+  "SELECT COUNT(*) AS count FROM contact_note WHERE branch_id=? AND author_user_id=? AND client_request_id=?",
+  [branchId, worker.userId, contactNoteIdempotencyKey],
+))[0]?.count;
+if (firstContactNote.status !== 201 ||
+    firstContactNote.payload?.idempotent_replay !== false ||
+    replayContactNote.status !== 200 ||
+    replayContactNote.payload?.idempotent_replay !== true ||
+    replayContactNote.payload?.data?.id !== firstContactNote.payload?.data?.id ||
+    changedContactNote.status !== 409 ||
+    changedContactNote.payload?.error?.code !== "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD" ||
+    Number(contactNoteCount) !== 1) {
+  throw new Error("Contact note retry did not return the original committed note exactly once.");
+}
+
+const contactInteractionInput = {
+  interaction_type: "call",
+  occurred_at: nowIso,
+  outcome_code: "answered",
+  summary: "Spoke with the visitor and confirmed a suitable time for the next contact.",
+};
+const contactInteractionIdempotencyKey = "qa-contact-interaction-" + runId;
+const firstContactInteraction = await api(
+  workerCookie, "/api/v1/contacts/" + contactId + "/interactions", "POST",
+  contactInteractionInput, contactInteractionIdempotencyKey,
+);
+const replayContactInteraction = await api(
+  workerCookie, "/api/v1/contacts/" + contactId + "/interactions", "POST",
+  contactInteractionInput, contactInteractionIdempotencyKey,
+);
+const changedContactInteraction = await api(
+  workerCookie, "/api/v1/contacts/" + contactId + "/interactions", "POST",
+  { ...contactInteractionInput, summary: "Changed interaction after first save." },
+  contactInteractionIdempotencyKey,
+);
+const contactInteractionCount = (await d1(
+  "SELECT COUNT(*) AS count FROM contact_interaction WHERE branch_id=? AND actor_user_id=? AND client_request_id=?",
+  [branchId, worker.userId, contactInteractionIdempotencyKey],
+))[0]?.count;
+if (firstContactInteraction.status !== 201 ||
+    firstContactInteraction.payload?.idempotent_replay !== false ||
+    replayContactInteraction.status !== 200 ||
+    replayContactInteraction.payload?.idempotent_replay !== true ||
+    replayContactInteraction.payload?.data?.id !== firstContactInteraction.payload?.data?.id ||
+    changedContactInteraction.status !== 409 ||
+    changedContactInteraction.payload?.error?.code !== "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD" ||
+    Number(contactInteractionCount) !== 1) {
+  throw new Error("Contact interaction retry did not return the original committed interaction exactly once.");
+}
+console.log("CONTACT_ACTIVITY_IDEMPOTENCY_PASSED");
 const invalidUnscheduledFollowUpReport = await api(
   workerCookie,
   "/api/v1/contacts/" + contactId + "/reports",
@@ -1074,6 +1163,25 @@ const volunteerContactRead = await api(followupVolunteerCookie, "/api/v1/contact
 if (volunteerContactRead.status !== 200) {
   throw new Error("The explicitly assigned Follow-up Volunteer could not read the contact.");
 }
+const volunteerManualTaskAttempt = await api(followupVolunteerCookie, "/api/v1/followup/tasks", "POST", {
+  contact_id: volunteerContactId,
+  assignee_user_id: followupVolunteer.userId,
+  priority: 2,
+  due_at: endsAt,
+  task_note: "A Follow-up Volunteer cannot manually create a new queue item.",
+}, "qa-volunteer-manual-task-" + runId);
+if (volunteerManualTaskAttempt.status !== 403 ||
+    volunteerManualTaskAttempt.payload?.error?.code !== "FOLLOWUP_CREATE_NOT_AUTHORIZED") {
+  throw new Error("Follow-up Volunteer unexpectedly created a manual task: " +
+    volunteerManualTaskAttempt.status + " " + JSON.stringify(volunteerManualTaskAttempt.payload));
+}
+const volunteerTasksBeforeReport = await d1(
+  "SELECT COUNT(*) AS count FROM followup_task WHERE contact_id=? AND branch_id=?",
+  [volunteerContactId, branchId],
+);
+if (Number(volunteerTasksBeforeReport[0]?.count ?? 0) !== 0) {
+  throw new Error("Denied Follow-up Volunteer task creation left a persisted follow-up task.");
+}
 const volunteerReport = await api(
   followupVolunteerCookie,
   "/api/v1/contacts/" + volunteerContactId + "/reports",
@@ -1089,6 +1197,16 @@ const volunteerReport = await api(
 );
 if (volunteerReport.status !== 201 || !volunteerReport.payload?.data?.id) {
   throw new Error("The explicitly assigned Follow-up Volunteer could not submit a contact report.");
+}
+const reportGeneratedTask = (await d1(
+  "SELECT ft.id,ft.assignee_user_id,ft.created_by,fte.details " +
+    "FROM followup_task ft JOIN followup_task_event fte ON fte.task_id=ft.id AND fte.event_type='created' " +
+    "WHERE ft.contact_id=? AND ft.branch_id=? AND json_extract(fte.details,'$.source_report_id')=? LIMIT 1",
+  [volunteerContactId, branchId, volunteerReport.payload.data.id],
+))[0];
+if (!reportGeneratedTask || reportGeneratedTask.assignee_user_id !== followupVolunteer.userId ||
+    reportGeneratedTask.created_by !== followupVolunteer.userId) {
+  throw new Error("Authorised next-action reporting did not create its linked task for the existing contact assignee.");
 }
 const volunteerReportHistory = await api(
   followupVolunteerCookie,
@@ -1123,19 +1241,19 @@ if (!volunteerReportRows.some((row) => row.recipient_user_id === admin.userId) |
 }
 console.log("ASSIGNED_CONTACT_REPORT_AND_NOTIFICATION_ACCEPTANCE_PASSED");
 
-const followupCreate = await api(workerCookie, "/api/v1/followup/tasks", "POST", {
+const followupCreate = await api(adminCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: contactId,
   assignee_user_id: worker.userId,
   priority: 2,
   due_at: endsAt,
   task_note: "Synthetic authenticated acceptance follow-up",
 }, "qa-followup-" + runId);
-if (followupCreate.status !== 201) throw new Error("Assigned Field Worker follow-up creation failed: " + followupCreate.status + " " + JSON.stringify(followupCreate.payload));
+if (followupCreate.status !== 201) throw new Error("Authorised Admin/Pastor could not create a task for the assigned Field Worker: " + followupCreate.status + " " + JSON.stringify(followupCreate.payload));
 const followupTaskId = followupCreate.payload?.data?.id;
 if (!followupTaskId) throw new Error("Follow-up creation response did not include a task id");
 
 const initialReminderDueAt = new Date(Date.now() - 60_000).toISOString();
-const scheduledReminderTaskCreate = await api(workerCookie, "/api/v1/followup/tasks", "POST", {
+const scheduledReminderTaskCreate = await api(adminCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: contactId,
   assignee_user_id: worker.userId,
   priority: 2,
@@ -1143,7 +1261,7 @@ const scheduledReminderTaskCreate = await api(workerCookie, "/api/v1/followup/ta
   task_note: "Synthetic due-reminder acceptance task",
 }, "qa-scheduled-reminder-" + runId);
 if (scheduledReminderTaskCreate.status !== 201) {
-  throw new Error("Scheduled reminder fixture creation failed: " + scheduledReminderTaskCreate.status + " " + JSON.stringify(scheduledReminderTaskCreate.payload));
+  throw new Error("Authorised Admin/Pastor could not create the scheduled reminder fixture: " + scheduledReminderTaskCreate.status + " " + JSON.stringify(scheduledReminderTaskCreate.payload));
 }
 const scheduledReminderTaskId = scheduledReminderTaskCreate.payload?.data?.id;
 if (!scheduledReminderTaskId) throw new Error("Scheduled reminder fixture did not return a task id");
@@ -1180,7 +1298,7 @@ if (otherBranchContactAssignment.status !== 201) {
   throw new Error("Other-branch supervisor could not explicitly assign the contact.");
 }
 await new Promise((resolve) => setTimeout(resolve, 1100));
-const otherBranchTaskCreate = await api(otherBranchWorkerCookie, "/api/v1/followup/tasks", "POST", {
+const otherBranchTaskCreate = await api(otherBranchAdminCookie, "/api/v1/followup/tasks", "POST", {
   contact_id: otherBranchContactId,
   assignee_user_id: otherBranchWorker.userId,
   priority: 2,
@@ -1188,7 +1306,7 @@ const otherBranchTaskCreate = await api(otherBranchWorkerCookie, "/api/v1/follow
   task_note: "Synthetic other-branch follow-up for isolation acceptance.",
 }, "qa-other-branch-followup-" + runId, otherBranchId);
 if (otherBranchTaskCreate.status !== 201 || !otherBranchTaskCreate.payload?.data?.id) {
-  throw new Error("Other-branch follow-up creation failed: " + otherBranchTaskCreate.status + " " + JSON.stringify(otherBranchTaskCreate.payload));
+  throw new Error("Other-branch Admin/Pastor could not create work for the assigned Field Worker: " + otherBranchTaskCreate.status + " " + JSON.stringify(otherBranchTaskCreate.payload));
 }
 const otherBranchTaskId = otherBranchTaskCreate.payload.data.id;
 const otherBranchContactRead = await api(otherBranchWorkerCookie, "/api/v1/contacts/" + otherBranchContactId, "GET", undefined, undefined, otherBranchId);
@@ -1851,8 +1969,10 @@ if (scheduledReminderReplay.due_tasks_found !== 0 ||
 }
 
 const rescheduledReminderDueAt = new Date(Date.now() - 30_000).toISOString();
+// Rescheduling is supervisory queue management. The assigned Follow-up
+// Volunteer may progress the task but cannot change its due date.
 const reminderReschedule = await api(
-  followupVolunteerCookie,
+  adminCookie,
   "/api/v1/followup/tasks/" + scheduledReminderTaskId,
   "PATCH",
   { due_at: rescheduledReminderDueAt },
@@ -2251,6 +2371,72 @@ if (firstLoginUpdatedMe.status !== 200 || firstLoginUpdatedMe.payload?.ok !== tr
 }
 console.log("FORCED_FIRST_PASSWORD_CHANGE_PASSED");
 
+// A reset request for an Admin/Pastor must not be reviewed by that same identity.
+const selfResetRequest = await fetchWithTimeout(workerUrl + "/api/v1/auth/password-reset-requests", {
+  method: "POST",
+  headers: {
+    origin,
+    "content-type": "application/json",
+    "cf-connecting-ip": "192.0.2.24",
+  },
+  body: JSON.stringify({ email: admin.email }),
+});
+const selfResetBody = await selfResetRequest.json().catch(() => null);
+if (selfResetRequest.status !== 200 || selfResetBody?.ok !== true) {
+  throw new Error("Admin/Pastor self-reset request was not accepted through the generic recovery response.");
+}
+const selfPendingList = await api(adminCookie, "/api/v1/admin/password-reset-requests");
+const selfPending = selfPendingList.payload?.data?.find((item) => item.email === admin.email);
+if (selfPendingList.status !== 200 || !selfPending?.id) {
+  throw new Error("Admin/Pastor self-reset request was not listed for independent review.");
+}
+const selfApprovalAttempt = await api(
+  adminCookie,
+  "/api/v1/admin/password-reset-requests/" + selfPending.id + "/approve",
+  "POST",
+  {
+    branch_id: branchId,
+    reason: "A self-review attempt must be blocked by the Worker authorization boundary.",
+  },
+);
+if (selfApprovalAttempt.status !== 403 ||
+    selfApprovalAttempt.payload?.error?.code !== "RESET_SELF_REVIEW_FORBIDDEN") {
+  throw new Error("The Worker did not reject password-reset self-approval.");
+}
+const selfReviewState = (await d1(
+  "SELECT status FROM staff_password_reset_request WHERE id=?",
+  [selfPending.id],
+))[0];
+const adminPasswordGate = (await d1(
+  "SELECT must_change_password FROM staff_profile WHERE id=?",
+  [admin.profileId],
+))[0];
+const adminSessionAfterSelfReview = await api(adminCookie, "/api/v1/me");
+if (selfReviewState?.status !== "pending" ||
+    Number(adminPasswordGate?.must_change_password) !== 0 ||
+    adminSessionAfterSelfReview.status !== 200) {
+  throw new Error("Rejected password-reset self-review changed the target credentials or session.");
+}
+const independentReviewerSession = await api(elevationTargetCookie, "/api/v1/me");
+if (independentReviewerSession.status !== 200 || independentReviewerSession.payload?.ok !== true) {
+  throw new Error("The independent Admin/Pastor reviewer session is not active: " +
+    independentReviewerSession.status + " " + JSON.stringify(independentReviewerSession.payload));
+}
+const independentDenial = await api(
+  elevationTargetCookie,
+  "/api/v1/admin/password-reset-requests/" + selfPending.id + "/deny",
+  "POST",
+  {
+    branch_id: branchId,
+    reason: "A separate active Admin/Pastor independently reviewed the synthetic self-reset request.",
+  },
+);
+if (independentDenial.status !== 200 || independentDenial.payload?.data?.status !== "denied") {
+  throw new Error("A separate Admin/Pastor could not independently deny the self-reset request: " +
+    independentDenial.status + " " + JSON.stringify(independentDenial.payload));
+}
+console.log("PASSWORD_RESET_SELF_REVIEW_BLOCKED_PASSED");
+
 // Exercise the complete staff-request -> Admin/Pastor approval -> one-time credential -> forced-change flow.
 const resetTargetCookie = await signIn(resetTarget, "Password-reset target");
 const resetRequestResponse = await fetchWithTimeout(workerUrl + "/api/v1/auth/password-reset-requests", {
@@ -2265,6 +2451,20 @@ const resetRequestResponse = await fetchWithTimeout(workerUrl + "/api/v1/auth/pa
 const resetRequestPayload = await resetRequestResponse.json().catch(() => null);
 if (resetRequestResponse.status !== 200 || resetRequestPayload?.ok !== true) {
   throw new Error("Staff password-reset request failed: " + resetRequestResponse.status + " " + JSON.stringify(resetRequestPayload));
+}
+const duplicateResetResponse = await fetchWithTimeout(workerUrl + "/api/v1/auth/password-reset-requests", {
+  method: "POST",
+  headers: {
+    origin,
+    "content-type": "application/json",
+    "cf-connecting-ip": "192.0.2.25",
+  },
+  body: JSON.stringify({ email: resetTarget.email }),
+});
+const duplicateResetPayload = await duplicateResetResponse.json().catch(() => null);
+if (duplicateResetResponse.status !== 200 ||
+    duplicateResetPayload?.message !== resetRequestPayload?.message) {
+  throw new Error("Repeated password-reset request did not preserve the generic non-enumerating response.");
 }
 const pendingResetList = await api(adminCookie, "/api/v1/admin/password-reset-requests");
 if (pendingResetList.status !== 200 || !Array.isArray(pendingResetList.payload?.data)) {
@@ -2513,6 +2713,12 @@ const checks = {
     closeoutHistory.includes("returned") && closeoutHistory.includes("approved"),
   eventCloseoutAudit: closeoutHistory.length === 4,
   eventAssignmentNotificationTargetsEvent: eventNotice?.target_type === "event" && eventNotice?.target_id === eventId,
+  contactNoteIdempotency: firstContactNote.status === 201 &&
+    replayContactNote.status === 200 && replayContactNote.payload?.idempotent_replay === true &&
+    changedContactNote.status === 409 && Number(contactNoteCount) === 1,
+  contactInteractionIdempotency: firstContactInteraction.status === 201 &&
+    replayContactInteraction.status === 200 && replayContactInteraction.payload?.idempotent_replay === true &&
+    changedContactInteraction.status === 409 && Number(contactInteractionCount) === 1,
   followupTaskCompleted: followupState?.status === "completed" && Number(followupEventCount) === 3,
   followupNotificationTargetsTask: followupNotice?.target_type === "followup_task" && followupNotice?.target_id === followupTaskId,
   scheduledFollowupReminderIdempotency: scheduledReminderFirstRun.notifications_created === 1 &&

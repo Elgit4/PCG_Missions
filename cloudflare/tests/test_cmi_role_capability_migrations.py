@@ -50,12 +50,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
 
-    def test_full_migration_chain_reaches_schema_56(self):
+    def test_full_migration_chain_reaches_schema_59(self):
         self.assertEqual(
             self.db.execute(
                 "SELECT schema_version, environment FROM app_meta WHERE id = 1"
             ).fetchone(),
-            (56, "non-production"),
+            (59, "non-production"),
         )
         self.assertEqual(
             self.role_codes(),
@@ -70,10 +70,68 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         )
 
 
+    def test_manual_followup_task_creation_is_limited_to_supervisory_roles(self):
+        create_capabilities = {"followup.task.create", "followup.create"}
+        for role in ("admin_pastor", "coordinator"):
+            self.assertTrue(
+                {(code, scope) for code, scope in self.grants(role) if code in create_capabilities} >=
+                {( "followup.task.create", "branch"), ("followup.create", "branch")},
+                f"{role} must retain branch-scoped task creation",
+            )
+        self.assertTrue(
+            {(code, scope) for code, scope in self.grants("team_leader") if code in create_capabilities} >=
+            {("followup.task.create", "team"), ("followup.create", "team")},
+            "Team Leaders retain team-scoped task creation",
+        )
+
+        for role in ("field_worker", "follow_up_volunteer", "prayer_intercessor"):
+            self.assertFalse(
+                {code for code, _scope in self.grants(role)} & create_capabilities,
+                f"{role} must not receive manual task-creation grants",
+            )
+
+        # Removing task creation must not remove the operational ability to
+        # open and update work that a supervisor has already assigned.
+        for role in ("field_worker", "follow_up_volunteer"):
+            grants = self.grants(role)
+            self.assertIn(("followup.task.read.scoped", "assigned"), grants)
+            self.assertIn(("followup.task.update.scoped", "assigned"), grants)
+            self.assertFalse(any(code in {"followup.task.assign.scoped", "followup.assign"} for code, _ in grants))
+
+
+    def test_contact_detail_grants_are_scoped_and_followup_volunteers_cannot_read_notes(self):
+        expected_detail_scopes = {
+            "admin_pastor": "branch",
+            "coordinator": "branch",
+            "team_leader": "team",
+            "field_worker": "assigned",
+            "follow_up_volunteer": "assigned",
+        }
+        for role, scope in expected_detail_scopes.items():
+            self.assertIn(
+                ("contacts.contact_details.read", scope),
+                self.grants(role),
+                f"{role} must receive contact detail access only at its approved scope",
+            )
+        self.assertFalse(
+            any(code == "contacts.contact_details.read" for code, _scope in self.grants("prayer_intercessor")),
+            "Prayer Intercessors must not receive visitor identity access",
+        )
+
+        volunteer_grants = self.grants("follow_up_volunteer")
+        for forbidden in ("contact.note.create", "contact.note.read.scoped", "contacts.note.create"):
+            self.assertFalse(
+                any(code == forbidden for code, _scope in volunteer_grants),
+                f"Follow-up Volunteers must not receive {forbidden}",
+            )
+        self.assertIn(("contacts.interaction.create", "assigned"), volunteer_grants)
+        self.assertIn(("followup.read", "assigned"), volunteer_grants)
+        self.assertIn(("followup.update", "assigned"), volunteer_grants)
+
     def test_permanent_assignment_deletion_keeps_history_and_allows_unassigned_tasks(self):
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id=1").fetchone()[0],
-            56,
+            59,
         )
 
         for table in ("contact_assignment_audit", "contact_followup_report"):
@@ -963,14 +1021,20 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertIn(("contact.read.scoped", "team"), team_leader)
         self.assertIn(("contacts.read", "team"), team_leader)
 
-        # Contact identity/private details remain Admin/Pastor-only.
+        # Phone/email details are readable only in each role's active work scope.
+        self.assertIn(("contacts.contact_details.read", "branch"), admin)
+        self.assertIn(("contacts.contact_details.read", "branch"), coordinator)
+        self.assertIn(("contacts.contact_details.read", "assigned"), field_worker)
+        self.assertIn(("contacts.contact_details.read", "assigned"), follow_up)
+        self.assertIn(("contacts.contact_details.read", "team"), team_leader)
         for grants in (coordinator, field_worker, follow_up, team_leader, prayer):
             self.assertFalse(
                 grants
                 & {
                     ("contact.identity.read.scoped", "branch"),
-                    ("contacts.contact_details.read", "branch"),
                     ("contacts.private_fields.read", "branch"),
+                    ("contacts.private_fields.read", "assigned"),
+                    ("contacts.private_fields.read", "team"),
                 }
             )
 
@@ -1038,6 +1102,20 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             "report.export.scoped", "report.read.scoped", "report.review.scoped", "report.submit.scoped",
         }
         expected = {grant for grant in expected if grant[1] not in retired_codes}
+        # Schema 58 supersedes the original seed grant for execution-only roles:
+        # manual task creation is supervisory, even if the earlier baseline seed
+        # still records the historical grant in migration 0041.
+        execution_roles = {"field_worker", "follow_up_volunteer", "prayer_intercessor"}
+        expected = {
+            grant for grant in expected
+            if not (
+                (grant[0] in execution_roles and grant[1] == "followup.task.create")
+                or (
+                    grant[0] == "follow_up_volunteer"
+                    and grant[1] in {"contact.note.create", "contact.note.read.scoped"}
+                )
+            )
+        }
 
         capability_codes = sorted({code for _, code, _ in expected})
         placeholders = ",".join("?" for _ in capability_codes)
@@ -1092,6 +1170,15 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             "report.export.scoped", "report.read.scoped", "report.review.scoped", "report.submit.scoped",
         }
         declared = {grant for grant in declared if grant[1] not in retired_codes}
+        # Schema 58 removes the legacy create alias from execution-only roles.
+        execution_roles = {"field_worker", "follow_up_volunteer", "prayer_intercessor"}
+        declared = {
+            grant for grant in declared
+            if not (
+                (grant[0] in execution_roles and grant[1] == "followup.create")
+                or (grant[0] == "follow_up_volunteer" and grant[1] == "contacts.note.create")
+            )
+        }
 
         capability_codes = sorted({code for _, code, _ in declared})
         placeholders = ",".join("?" for _ in capability_codes)
@@ -1108,6 +1195,14 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 capability_codes,
             )
         }
+        approved_contact_detail_scopes = {
+            ("coordinator", "contacts.contact_details.read", "branch"),
+            ("field_worker", "contacts.contact_details.read", "assigned"),
+            ("follow_up_volunteer", "contacts.contact_details.read", "assigned"),
+            ("team_leader", "contacts.contact_details.read", "team"),
+        }
+        self.assertTrue(approved_contact_detail_scopes <= actual)
+        actual -= approved_contact_detail_scopes
         self.assertEqual(actual, declared, "Worker aliases must not gain unreviewed roles or wider scopes")
 
         sandbox_grants = {
@@ -1373,7 +1468,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            56,
+            59,
         )
 
     def test_worker_authorization_query_enforces_team_leader_membership_for_directory_read(self):
@@ -1482,7 +1577,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            56,
+            59,
         )
 
     
@@ -1566,7 +1661,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         isolated.execute("PRAGMA foreign_keys = ON")
         try:
             for migration_file in sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql")):
-                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql", "0050_arkesel_sandbox_sms_test.sql", "0051_arkesel_signed_delivery_callbacks.sql", "0052_retire_removed_module_capabilities.sql", "0054_contact_followup_reports.sql", "0056_permanent_contact_assignment_deletion.sql"}:
+                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql", "0050_arkesel_sandbox_sms_test.sql", "0051_arkesel_signed_delivery_callbacks.sql", "0052_retire_removed_module_capabilities.sql", "0054_contact_followup_reports.sql", "0056_permanent_contact_assignment_deletion.sql", "0057_contact_activity_idempotency.sql", "0058_restrict_manual_followup_task_creation.sql", "0059_align_contact_details_and_note_permissions.sql"}:
                     continue
                 isolated.executescript(migration_file.read_text(encoding="utf-8"))
             isolated.execute("UPDATE app_meta SET schema_version = 38 WHERE id = 1")

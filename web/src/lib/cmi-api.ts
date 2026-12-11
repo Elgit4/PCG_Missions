@@ -15,6 +15,8 @@ export interface ApiEnvelope<T> {
   request_id: string;
   /** Exact matching record count returned by paginated list endpoints. */
   total?: number;
+  /** True when the Worker returned the original committed result for an idempotent retry. */
+  idempotent_replay?: boolean;
 }
 export interface ApiErrorBody { error?: { code?: string; message?: string }; request_id?: string }
 
@@ -83,6 +85,7 @@ export interface StaffAccountCreateInput {
 
 export interface StaffPasswordResetRequest {
   id: string;
+  target_profile_id: string;
   email: string;
   full_name: string;
   requested_at: string;
@@ -883,11 +886,14 @@ export class CmiApiClient {
       { query: { branch_id: branchId } },
     );
   }
-  createContactNote(branchId: string, contactId: string, input: ContactNoteCreateInput) {
+  createContactNote(branchId: string, contactId: string, input: ContactNoteCreateInput, idempotencyKey: string) {
+    if (!/^[A-Za-z0-9:_-]{8,128}$/.test(idempotencyKey)) {
+      throw new TypeError("A valid note idempotency key is required.");
+    }
     return this.request<ContactNote>(
       "staff-operations",
       `/contacts/${encodeURIComponent(contactId)}/notes`,
-      { method: "POST", query: { branch_id: branchId }, body: input },
+      { method: "POST", query: { branch_id: branchId }, body: input, idempotencyKey },
     );
   }
   listContactInteractions(branchId: string, contactId: string) {
@@ -901,11 +907,15 @@ export class CmiApiClient {
     branchId: string,
     contactId: string,
     input: ContactInteractionCreateInput,
+    idempotencyKey: string,
   ) {
+    if (!/^[A-Za-z0-9:_-]{8,128}$/.test(idempotencyKey)) {
+      throw new TypeError("A valid interaction idempotency key is required.");
+    }
     return this.request<ContactInteraction>(
       "staff-operations",
       `/contacts/${encodeURIComponent(contactId)}/interactions`,
-      { method: "POST", query: { branch_id: branchId }, body: input },
+      { method: "POST", query: { branch_id: branchId }, body: input, idempotencyKey },
     );
   }
 
@@ -957,7 +967,7 @@ export class CmiApiClient {
     if (normalizedReason.length < 10 || normalizedReason.length > 500) {
       throw new TypeError("Provide a reason of 10–500 characters before permanently deleting this assignment.");
     }
-    return this.request<{ deleted_assignment_id: string; unassigned_task_count: number }>(
+    return this.request<{ deleted_assignment_id: string; unassigned_task_count: number | null; affected_historical_task_count: number | null }>(
       "staff-operations",
       `/contacts/${encodeURIComponent(contactId)}/assignments/${encodeURIComponent(assignmentId)}`,
       { method: "DELETE", query: { branch_id: branchId }, body: { reason: normalizedReason } },

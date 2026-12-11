@@ -27,6 +27,26 @@
 
 These descriptions are not a grant list. Never infer a capability from a role's name or general responsibility.
 
+## 2.1 Follow-up queue management versus task execution
+
+Manual creation of a follow-up queue item is a supervisory queue-management action. It is distinct from working a task that has already been assigned.
+
+| Role | Manual task creation | Assignment scope |
+|---|---|---|
+| Admin/Pastor | Allowed | Active branch |
+| Coordinator | Allowed | Active branch |
+| Team Leader | Allowed | Active team only |
+| Field Worker | Not allowed | Executes currently assigned work |
+| Follow-up Volunteer | Not allowed | Executes currently assigned work |
+| Prayer Intercessor | Not allowed | No visitor follow-up task access |
+
+The Worker requires an active supervisory role and matching create/assign capabilities at the same scope. A stale or over-broad capability grant alone must not elevate an execution-only role. A staff member with multiple active roles may use supervisory actions only when the supervisory role is active in the selected branch and the scope checks pass. Contact assignment creation, assignment deletion/revocation and follow-up task reassignment use the same active supervisory-role boundary and record scope. An execution-only role cannot transfer responsibility, even if an over-broad capability grant appears in its session.
+
+Field Workers and Follow-up Volunteers may update the permitted status of work already assigned to them and record task-related interactions. They cannot create arbitrary queue items, self-assign new queue work, reassign another person, or change supervisor-controlled priority, due date or task instructions.
+
+**Limited next-action continuation:** An assigned worker may submit a follow-up report against a contact currently assigned to them. When the outcome requires another action and a due time is provided, that report may atomically create one linked next-action task. It remains with the current contact assignee/team and is linked to the report for auditability. This exception is not permission to create arbitrary tasks or choose another recipient.
+
+
 ## 3. Multi-role and scope behavior
 
 - A person may have multiple current role assignments.

@@ -4856,3 +4856,25 @@ html, body, #root { max-width: 100%; overflow-x: clip; }
     justify-content: center;
   }
 }
+
+
+/* Native phone actions for the staff member who currently owns the contact. */
+.cmi-contact-communication{margin-top:14px;padding:15px;border:1px solid var(--cmi-border);border-radius:14px;background:var(--cmi-surface)}
+.cmi-contact-communication-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.cmi-contact-communication-head strong{display:block;color:var(--cmi-text);font-size:13px;font-weight:750}
+.cmi-contact-communication-head p{margin:4px 0 0;color:var(--cmi-muted);font-size:11px;line-height:1.5}
+.cmi-contact-device-label{flex:none;padding:5px 8px;border:1px solid var(--cmi-border);border-radius:999px;color:var(--cmi-muted);font-size:8px;font-weight:800;letter-spacing:.09em}
+.cmi-contact-communication-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:13px}
+.cmi-contact-communication-actions .cmi-button{min-height:42px;text-decoration:none}
+.cmi-contact-sms-unavailable{display:inline-flex;align-items:center;min-height:42px;color:var(--cmi-muted);font-size:10px;line-height:1.4}
+.cmi-contact-sms-draft{display:grid;gap:7px;margin-top:13px;color:var(--cmi-subtle);font-size:10px;font-weight:700}
+.cmi-contact-sms-draft textarea{width:100%;min-height:78px;resize:vertical;padding:10px 11px;border:1px solid var(--cmi-border);border-radius:9px;background:var(--cmi-bg);color:var(--cmi-text);font:inherit;font-size:12px;line-height:1.5}
+.cmi-contact-communication-note{display:block;margin-top:11px;color:var(--cmi-subtle);font-size:10px;line-height:1.55}
+@media(max-width:600px){.cmi-contact-communication{padding:13px}.cmi-contact-communication-actions .cmi-button{flex:1 1 125px;justify-content:center}}
+
+
+.cmi-contact-consent-status{display:inline-flex;align-items:center;min-height:26px;padding:4px 9px;border:1px solid var(--cmi-border);border-radius:999px;background:var(--cmi-surface);color:var(--cmi-muted);font-size:9px;font-weight:750}
+.cmi-contact-consent-status.is-opted_in{border-color:rgb(59 130 246 / 35%);color:#2563eb}
+.cmi-contact-consent-status.is-opted_out{border-color:rgb(239 68 68 / 32%);color:#dc2626}
+.cmi-contact-sms-consent .cmi-detail-form-footer small{max-width:620px}
+@media(prefers-color-scheme:dark){.cmi-contact-consent-status.is-opted_in{color:#93c5fd}.cmi-contact-consent-status.is-opted_out{color:#fca5a5}}

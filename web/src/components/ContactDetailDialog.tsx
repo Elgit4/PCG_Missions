@@ -6,8 +6,10 @@ import {
   Check,
   Clock3,
   FileText,
+  MessageCircle,
   MessageSquareText,
   Phone,
+  PhoneCall,
   Plus,
   Pencil,
   RefreshCw,
@@ -38,6 +40,7 @@ interface ContactDetailDialogProps {
   onOpenChange: (open: boolean) => void;
   branchId: string;
   timeZone: string;
+  staffName: string;
   contact: ContactRecord;
   api: CmiApiClient;
   canReadIdentity: boolean;
@@ -46,6 +49,7 @@ interface ContactDetailDialogProps {
   canReadNotes: boolean;
   canCreateNotes: boolean;
   canRecordInteraction: boolean;
+  canManageSmsConsent: boolean;
   canCreateFollowUp: boolean;
   canAssignContact: boolean;
   staffMembers: StaffDirectoryEntry[];
@@ -78,6 +82,14 @@ function actionErrorMessage(error: unknown): string {
 function displayContactName(contact: ContactRecord): string {
   return contact.preferred_name?.trim() ||
     [contact.first_name, contact.last_name].filter(Boolean).join(" ");
+}
+
+function nativeSmsComposerHref(phone: string, message: string): string {
+  const isAppleMobile = typeof navigator !== "undefined" && (
+    /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+  return `sms:${phone}${isAppleMobile ? "&" : "?"}body=${encodeURIComponent(message)}`;
 }
 
 function interactionLabel(value: ContactInteraction["interaction_type"]): string {
@@ -124,6 +136,7 @@ export function ContactDetailDialog({
   onOpenChange,
   branchId,
   timeZone,
+  staffName,
   contact: initialContact,
   api,
   canReadIdentity,
@@ -132,6 +145,7 @@ export function ContactDetailDialog({
   canReadNotes,
   canCreateNotes,
   canRecordInteraction,
+  canManageSmsConsent,
   canCreateFollowUp,
   canAssignContact,
   staffMembers,
@@ -148,11 +162,18 @@ export function ContactDetailDialog({
   const [showFollowUpReportForm, setShowFollowUpReportForm] = useState(false);
   const [savingFollowUpReport, setSavingFollowUpReport] = useState(false);
   const followUpReportRequest = useRef<{ fingerprint: string; id: string } | null>(null);
+  const noteRequest = useRef<{ fingerprint: string; id: string } | null>(null);
+  const interactionRequest = useRef<{ fingerprint: string; id: string; occurredAt: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
   const [noteBody, setNoteBody] = useState("");
+  const [smsDraft, setSmsDraft] = useState("");
+  const [smsConsentDecision, setSmsConsentDecision] = useState<"" | "opted_in" | "opted_out">("");
+  const [smsConsentSource, setSmsConsentSource] = useState<"verbal" | "written" | "digital" | "import_verified" | "contact_request">("verbal");
+  const [smsConsentEvidence, setSmsConsentEvidence] = useState("");
+  const [savingSmsConsent, setSavingSmsConsent] = useState(false);
   const [showInteractionForm, setShowInteractionForm] = useState(false);
   const [savingNote, setSavingNote] = useState(false);
   const [savingInteraction, setSavingInteraction] = useState(false);
@@ -166,10 +187,21 @@ export function ContactDetailDialog({
   const [assignmentReason, setAssignmentReason] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const identityVisible = canReadIdentity && !contact.identity_redacted;
+  const assignedToCurrentStaff = contact.current_assignment?.assigned_to_me === true ||
+    contact.current_followup_assignment?.assigned_to_me === true;
+  const nativePhoneNumber = identityVisible && typeof contact.phone_e164 === "string" &&
+    /^\+[1-9][0-9]{7,14}$/.test(contact.phone_e164) ? contact.phone_e164 : null;
+  const canInitiateNativeContact = assignedToCurrentStaff && Boolean(nativePhoneNumber);
+  const defaultSmsMessage = `Hello ${displayContactName(contact) || "there"}, this is ${staffName || "a member of the PCG Missions team"}. I am following up to see how you are doing and whether there is anything I can assist you with. Please let me know a convenient time to talk. Thank you.`;
+  const smsMessage = smsDraft.trim() || defaultSmsMessage;
 
   useEffect(() => {
     setContact(initialContact);
   }, [initialContact]);
+
+  useEffect(() => {
+    setSmsDraft("");
+  }, [contact.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -306,14 +338,21 @@ export function ContactDetailDialog({
     event.preventDefault();
     const body = noteBody.trim();
     if (!canCreateNotes || !body || savingNote) return;
+    const fingerprint = JSON.stringify({ branchId, contactId: contact.id, body });
+    if (!noteRequest.current || noteRequest.current.fingerprint !== fingerprint) {
+      noteRequest.current = { fingerprint, id: crypto.randomUUID() };
+    }
     setSavingNote(true);
     setActionError("");
     setNotice("");
     try {
-      const result = await api.createContactNote(branchId, contact.id, { body });
-      setNotes((current) => [result.data, ...current]);
+      const result = await api.createContactNote(branchId, contact.id, { body }, noteRequest.current.id);
+      setNotes((current) => [result.data, ...current.filter((item) => item.id !== result.data.id)]);
+      noteRequest.current = null;
       setNoteBody("");
-      setNotice("Note saved.");
+      setNotice(result.idempotent_replay
+        ? "This note was already saved. No duplicate was created."
+        : "Note saved.");
     } catch (error) {
       if (error instanceof CmiApiError && error.status === 401) onSessionExpired();
       setActionError(actionErrorMessage(error));
@@ -365,9 +404,11 @@ export function ContactDetailDialog({
       setDeletingAssignmentId(null);
       setAssignmentDeletionReason("");
       setNotice(
-        result.data.unassigned_task_count > 0
-          ? `Assignment permanently deleted. ${result.data.unassigned_task_count} follow-up task(s) returned to the unassigned management queue.`
-          : "Assignment permanently deleted. Contact and historical follow-up records were retained.",
+        typeof result.data.unassigned_task_count !== "number"
+          ? "Assignment deleted. The open-task count could not be confirmed; refresh Follow-up to review the management queue. Contact and historical follow-up records were retained."
+          : result.data.unassigned_task_count > 0
+            ? `Assignment permanently deleted. ${result.data.unassigned_task_count} open follow-up task(s) returned to the unassigned management queue. Historical task records were retained.`
+            : "Assignment permanently deleted. No open follow-up tasks needed to return to the management queue; contact and historical records were retained.",
       );
       setRefreshKey((value) => value + 1);
     } catch (error) {
@@ -441,6 +482,47 @@ export function ContactDetailDialog({
     }
   };
 
+  const saveSmsConsent = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canManageSmsConsent || !nativePhoneNumber || !smsConsentDecision || savingSmsConsent) return;
+    const evidence = smsConsentEvidence.trim();
+    if (smsConsentDecision === "opted_in" && evidence.length < 4) {
+      setActionError("Record an evidence reference of at least 4 characters before confirming opt-in.");
+      return;
+    }
+    if (evidence.length > 160) {
+      setActionError("The consent evidence reference must be 160 characters or fewer.");
+      return;
+    }
+    if (smsConsentDecision === "opted_in" && smsConsentSource === "contact_request") {
+      setActionError("A contact-request source can only be used to record an opt-out.");
+      return;
+    }
+    setSavingSmsConsent(true);
+    setActionError("");
+    setNotice("");
+    try {
+      const result = await api.recordSmsConsent(branchId, contact.id, {
+        status: smsConsentDecision,
+        source: smsConsentSource,
+        evidence_reference: evidence || undefined,
+      });
+      const updatedContact = { ...contact, sms_consent_status: result.data.sms_consent_status };
+      setContact(updatedContact);
+      onContactUpdated(updatedContact);
+      setSmsConsentDecision("");
+      setSmsConsentEvidence("");
+      setNotice(result.data.sms_consent_status === "opted_in"
+        ? "SMS consent recorded. The assigned staff member can now prepare a message on their own phone."
+        : "SMS opt-out recorded. The SMS composer is now blocked for this contact.");
+    } catch (error) {
+      if (error instanceof CmiApiError && error.status === 401) onSessionExpired();
+      setActionError(actionErrorMessage(error));
+    } finally {
+      setSavingSmsConsent(false);
+    }
+  };
+
   const createInteraction = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!canRecordInteraction || savingInteraction) return;
@@ -458,14 +540,28 @@ export function ContactDetailDialog({
       summary: String(form.get("summary") ?? "").trim() || null,
       next_action_at: nextActionDate ? nextActionDate.toISOString() : null,
     };
+    const fingerprint = JSON.stringify({ branchId, contactId: contact.id, ...input });
+    if (!interactionRequest.current || interactionRequest.current.fingerprint !== fingerprint) {
+      interactionRequest.current = {
+        fingerprint,
+        id: crypto.randomUUID(),
+        occurredAt: input.occurred_at ?? new Date().toISOString(),
+      };
+    }
+    // The occurrence instant is part of the canonical server digest. Pin it to
+    // the first submit so a retry with the same key has the exact same payload.
+    const stableInput = { ...input, occurred_at: interactionRequest.current.occurredAt };
     setSavingInteraction(true);
     setActionError("");
     setNotice("");
     try {
-      const result = await api.createContactInteraction(branchId, contact.id, input);
-      setInteractions((current) => [result.data, ...current]);
+      const result = await api.createContactInteraction(branchId, contact.id, stableInput, interactionRequest.current.id);
+      setInteractions((current) => [result.data, ...current.filter((item) => item.id !== result.data.id)]);
+      interactionRequest.current = null;
       setShowInteractionForm(false);
-      setNotice("Interaction recorded.");
+      setNotice(result.idempotent_replay
+        ? "This interaction was already recorded. No duplicate was created."
+        : "Interaction recorded.");
       formElement.reset();
     } catch (error) {
       if (error instanceof CmiApiError && error.status === 401) onSessionExpired();
@@ -557,7 +653,89 @@ export function ContactDetailDialog({
               ) : (
                 <p className="cmi-detail-muted">{loading ? "Checking the current assignment…" : "No active assignment is recorded for this contact."}</p>
               )}
+              {canInitiateNativeContact && nativePhoneNumber && (
+                <div className="cmi-contact-communication">
+                  <div className="cmi-contact-communication-head">
+                    <div>
+                      <strong>Reach this contact</strong>
+                      <p>Use your own phone and SIM to make the call or prepare a text.</p>
+                    </div>
+                    <span className="cmi-contact-device-label">YOUR DEVICE</span>
+                  </div>
+                  <div className="cmi-contact-communication-actions">
+                    <a className="cmi-button cmi-button-primary" href={`tel:${nativePhoneNumber}`}>
+                      <PhoneCall size={15} /> Call contact
+                    </a>
+                    {contact.sms_consent_status === "opted_in" ? (
+                      <a className="cmi-button cmi-button-secondary" href={nativeSmsComposerHref(nativePhoneNumber, smsMessage)}>
+                        <MessageCircle size={15} /> Open messages
+                      </a>
+                    ) : (
+                      <span className="cmi-contact-sms-unavailable">
+                        {contact.sms_consent_status === "opted_out"
+                          ? "SMS unavailable · visitor opted out"
+                          : "SMS unavailable · consent is not recorded"}
+                      </span>
+                    )}
+                  </div>
+                  {contact.sms_consent_status === "opted_in" && (
+                    <label className="cmi-contact-sms-draft">
+                      Message draft
+                      <textarea value={smsDraft || defaultSmsMessage} onChange={(event) => setSmsDraft(event.target.value)} rows={3} maxLength={1000} />
+                    </label>
+                  )}
+                  <small className="cmi-contact-communication-note">
+                    Calls and texts open in your device apps. PCG Missions does not send SMS, use an SMS API, or claim delivery. After the contact attempt, return here to record the outcome in Contact activity.
+                  </small>
+                </div>
+              )}
             </section>
+
+            {canManageSmsConsent && nativePhoneNumber && (
+              <section className="cmi-detail-section cmi-contact-sms-consent">
+                <div className="cmi-detail-section-heading">
+                  <div><p className="cmi-eyebrow">SMS PERMISSION</p><h3>Consent record</h3></div>
+                  <span className={`cmi-contact-consent-status is-${contact.sms_consent_status ?? "unknown"}`}>
+                    {contact.sms_consent_status === "opted_in" ? "Opted in" : contact.sms_consent_status === "opted_out" ? "Opted out" : "Not recorded"}
+                  </span>
+                </div>
+                <form className="cmi-detail-form" onSubmit={saveSmsConsent}>
+                  <div className="cmi-detail-form-grid">
+                    <label>Consent decision
+                      <select value={smsConsentDecision} onChange={(event) => {
+                        const next = event.target.value as "" | "opted_in" | "opted_out";
+                        setSmsConsentDecision(next);
+                        if (next === "opted_in" && smsConsentSource === "contact_request") setSmsConsentSource("verbal");
+                      }} required>
+                        <option value="">Choose a decision</option>
+                        <option value="opted_in">Visitor explicitly opted in</option>
+                        <option value="opted_out">Visitor opted out</option>
+                      </select>
+                    </label>
+                    <label>Evidence source
+                      <select value={smsConsentSource} onChange={(event) => setSmsConsentSource(event.target.value as typeof smsConsentSource)}>
+                        <option value="verbal">Verbal</option>
+                        <option value="written">Written</option>
+                        <option value="digital">Digital</option>
+                        <option value="import_verified">Verified import</option>
+                        {smsConsentDecision === "opted_out" && <option value="contact_request">Contact request</option>}
+                      </select>
+                    </label>
+                    <label className="cmi-detail-form-wide">Evidence reference
+                      <input value={smsConsentEvidence} onChange={(event) => setSmsConsentEvidence(event.target.value)} maxLength={160}
+                        placeholder={smsConsentDecision === "opted_in" ? "Required · at least 4 characters" : "Optional reference (max 160 characters)"} />
+                    </label>
+                  </div>
+                  <div className="cmi-detail-form-footer">
+                    <small>Only record consent the visitor actually gave. Opt-in requires an evidence reference; opt-out is enforced immediately. The decision is branch-scoped and written to an immutable consent history.</small>
+                    <button type="submit" className="cmi-button cmi-button-primary"
+                      disabled={!smsConsentDecision || savingSmsConsent || (smsConsentDecision === "opted_in" && smsConsentEvidence.trim().length < 4)}>
+                      {savingSmsConsent ? "Saving consent…" : "Save consent decision"}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            )}
 
             <section className="cmi-detail-section cmi-contact-assignment-history">
               <div className="cmi-detail-section-heading">

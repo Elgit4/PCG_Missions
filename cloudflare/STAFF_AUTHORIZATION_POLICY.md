@@ -25,9 +25,20 @@ Multiple roles are additive only for the verified actor in the selected branch. 
 | **Follow-up Volunteer** | Read/update assigned follow-up tasks; record task-related interactions; see only the minimum contact projection required for the task. | No general contact browsing, private fields, general contact notes, contact creation/reassignment, staff/team administration, prayer or pastoral records. |
 | **Prayer Intercessor** | Read and update prayer workflow only for requests explicitly assigned/shared with the intercessor. | No visitor/contact CRM, follow-up tasks, staff directory, event operations, general branch records or pastoral-care cases by default. |
 
+## Follow-up queue management
+
+Manual task creation is a queue-management privilege, not a task-execution privilege. Admin/Pastor and Coordinators may create and allocate tasks within their active branch. Team Leaders may create and allocate tasks only within their active team, with an eligible recipient. Each action requires matching active followup.task.create and followup.assign grants at the same branch/team scope. Creating, deleting/revoking or transferring a contact assignment, and reassigning an existing follow-up task, use the same supervisory role allowlist and matching branch/team scope. Assigned executors cannot change who owns the contact or move queue work to another staff member/team.
+
+Field Workers and Follow-up Volunteers cannot manually create arbitrary queue items, self-assign new tasks, or reassign work to another person or team. They may read and update the status of tasks currently assigned to them, and record permitted interactions. They cannot change supervisor-controlled priority, due date or task instructions.
+
+A narrowly scoped exception supports continuity of care: an assigned worker may submit a follow-up report for a contact currently assigned to them. When the report requires another action and includes a due time, the report transaction may create one linked next-action task. That task stays with the contact's current assignee/team and is traceable to the report. This is not a general task-creation endpoint and cannot be used to create work for another contact or recipient.
+
+A staff member with multiple active roles may manage the queue only when at least one active role in the selected branch is Admin/Pastor, Coordinator or Team Leader and the matching capability/scope checks also pass. A Field Worker or Volunteer grant alone never confers queue-management authority.
+
 ## Sensitive data boundaries
 
-- Phone/email are controlled by contacts.contact_details.read and still require the same branch/team/assigned predicate as the contact or follow-up task. Follow-up Volunteer receives only this minimized detail projection through an assigned task, not general contact browsing. contacts.private_fields.read is a separate highly restricted grant reserved to Admin/Pastor; it is not implied by contact visibility.
+- Follow-up Volunteer note history and note creation are not granted: the note APIs require contact.note.read.scoped and contacts.note.create independently of contacts.read. Their assigned contact projection does not imply general contact-note access.
+- Phone/email are controlled by contacts.contact_details.read and still require the same branch/team/assigned predicate as the contact or follow-up task. Coordinators receive branch-scoped detail access; Team Leaders receive team-scoped access; Field Workers and Follow-up Volunteers receive only the minimized detail projection for a directly assigned contact or their active assigned follow-up task, never general contact browsing. Admin/Pastor retain branch-scoped access. contacts.private_fields.read is a separate highly restricted grant reserved to Admin/Pastor; it is not implied by contact visibility.
 - Follow-up task APIs must return a minimized contact projection, never the full contact row.
 - Prayer request content is highly restricted; Prayer Intercessors see only explicitly assigned/shared requests. Reads and changes must be audited.
 - No baseline role receives pastoral.case.read or pastoral.case.update. A separately reviewed, time-bounded explicit share is required. Reads and changes must be audited.

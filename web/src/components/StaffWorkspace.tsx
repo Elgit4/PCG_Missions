@@ -293,9 +293,15 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const taskCreateGrant = session.capabilities.find((grant) =>
     grant.code === "followup.task.create" && grant.branch_id === branchId
   );
-  const canCreateTasks = !!taskCreateGrant;
-  const canSelfAssignTask = !!taskCreateGrant &&
-    (taskCreateGrant.scope_mode === "assigned" || taskCreateGrant.scope_mode === "branch");
+  // Hide queue-management entry points from execution-only roles even if a
+  // stale or accidentally over-broad capability grant reaches the session.
+  // The Worker independently enforces this role allowlist on every POST.
+  const canManageTaskQueue = session.roles.some((role) =>
+    role.branch_id === branchId &&
+    ["admin_pastor", "coordinator", "team_leader"].includes(role.code)
+  );
+  const canCreateTasks = canManageTaskQueue && !!taskCreateGrant &&
+    (taskCreateGrant.scope_mode === "branch" || taskCreateGrant.scope_mode === "team");
   const canUpdateTasks = hasCapability(session, "followup.task.update.scoped", branchId);
   const canManagePasswordResets = hasCapability(session, "staff.password_reset.manage", branchId);
   const canTestSmsSandbox = hasCapability(session, "sms.sandbox.test", branchId);
@@ -304,12 +310,20 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const canUseSmsLive = canSendSmsLive || canManageSmsConsent;
   const canReadStaffDirectory = hasCapability(session, "staff.directory.read", branchId);
   const canReadTeams = hasCapability(session, "team.read", branchId);
-  const canAssignFollowUp = hasCapability(session, "followup.assign", branchId) && (canReadStaffDirectory || canReadTeams);
+  const canAssignFollowUp = canManageTaskQueue && hasCapability(session, "followup.assign", branchId) &&
+    (canReadStaffDirectory || canReadTeams);
   const followUpAssignGrant = session.capabilities.find((grant) => grant.code === "followup.assign" && grant.branch_id === branchId);
+  const canSelfAssignTask = !!taskCreateGrant && taskCreateGrant.scope_mode === "branch" &&
+    followUpAssignGrant?.scope_mode === "branch";
   const canAssignFollowUpToStaff = canAssignFollowUp && followUpAssignGrant?.scope_mode === "branch" && canReadStaffDirectory;
-  const canAssignContacts = hasCapability(session, "contacts.assign", branchId) && (canReadStaffDirectory || canReadTeams);
+  const canAssignContacts = canManageTaskQueue && hasCapability(session, "contacts.assign", branchId) &&
+    (canReadStaffDirectory || canReadTeams);
   const eligibleFollowupTeams = teams.filter(isEligibleFollowupTaskTeam);
-  const canCreateTaskFromWorkspace = canSelfAssignTask || (canAssignFollowUp && eligibleFollowupTeams.length > 0);
+  const canCreateTaskFromWorkspace = !!taskCreateGrant && !!followUpAssignGrant &&
+    taskCreateGrant.scope_mode === followUpAssignGrant.scope_mode &&
+    canAssignFollowUp && canReadContacts &&
+    (taskCreateGrant.scope_mode === "branch" ||
+      (taskCreateGrant.scope_mode === "team" && eligibleFollowupTeams.length > 0));
   const canAssignStaffRoles = hasCapability(session, "staff.role.assign", branchId);
   const canApproveStaffRoles = hasCapability(session, "staff.role.approve", branchId);
   const canManageStaffAccounts = hasCapability(session, "staff.account.manage", branchId);
@@ -804,16 +818,30 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       }
       setRoleAction(null);
       setRoleActionReason("");
-      const directory = await api.listStaffDirectory(branchId, { limit: 50, offset: 0 });
-      setStaffMembers(directory.data);
-      if (canApproveStaffRoles) {
-        const [elevations, revocations] = await Promise.all([
-          api.listAdminElevationRequests(branchId), api.listAdminRevocationRequests(branchId),
-        ]);
-        setElevationRequests(elevations.data);
-        setRevocationRequests(revocations.data);
+      // The mutation has committed at this point. Refreshes are secondary reads:
+      // a failed list reload must never make the saved role change look rejected.
+      try {
+        const directory = await api.listStaffDirectory(branchId, { limit: 50, offset: 0 });
+        setStaffMembers(directory.data);
+        if (canApproveStaffRoles) {
+          const [elevations, revocations] = await Promise.all([
+            api.listAdminElevationRequests(branchId), api.listAdminRevocationRequests(branchId),
+          ]);
+          setElevationRequests(elevations.data);
+          setRevocationRequests(revocations.data);
+        }
+      } catch {
+        setActionNotice((current) =>
+          (current ? current + " " : "") +
+          "The change was saved, but the staff or approval list could not refresh. Use Refresh workspace before taking another action.",
+        );
       }
-    } catch (error) { handleActionError(error); }
+    } catch (error) {
+      handleActionError(error);
+      if (error instanceof CmiApiError && (error.status === 0 || error.status >= 500)) {
+        setActionNotice("The role change may have reached the server even though its response was not received. Refresh the Staff list and approval queue before retrying.");
+      }
+    }
     finally {
       staffMutationInFlight.current = false;
       setSaving(false);
@@ -845,15 +873,28 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         ? (kind === "elevation" ? "Admin/Pastor role elevation approved and applied." : "Admin/Pastor role revocation approved and applied.")
         : "The role request was rejected.");
       setRoleReviewReasons((current) => { const next = { ...current }; delete next[request.id]; return next; });
-      const [directory, elevations, revocations] = await Promise.all([
-        api.listStaffDirectory(branchId, { limit: 50, offset: 0 }),
-        api.listAdminElevationRequests(branchId),
-        api.listAdminRevocationRequests(branchId),
-      ]);
-      setStaffMembers(directory.data);
-      setElevationRequests(elevations.data);
-      setRevocationRequests(revocations.data);
-    } catch (error) { handleActionError(error); }
+      // Keep approval outcome separate from list refresh so the reviewer is not
+      // prompted to repeat an already-committed two-person decision.
+      try {
+        const [directory, elevations, revocations] = await Promise.all([
+          api.listStaffDirectory(branchId, { limit: 50, offset: 0 }),
+          api.listAdminElevationRequests(branchId),
+          api.listAdminRevocationRequests(branchId),
+        ]);
+        setStaffMembers(directory.data);
+        setElevationRequests(elevations.data);
+        setRevocationRequests(revocations.data);
+      } catch {
+        setActionNotice((current) =>
+          current + " The decision was saved, but the approval lists could not refresh. Use Refresh workspace before reviewing another request.",
+        );
+      }
+    } catch (error) {
+      handleActionError(error);
+      if (error instanceof CmiApiError && (error.status === 0 || error.status >= 500)) {
+        setActionNotice("The review decision may have reached the server. Refresh the approval queue before trying again.");
+      }
+    }
     finally {
       staffMutationInFlight.current = false;
       setProcessingRoleRequestId(null);
@@ -985,9 +1026,13 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       const result = await api.createContact(input);
       setContacts((current) => [result.data, ...current.filter((item) => item.id !== result.data.id)]);
       if (canReadContacts) {
-        setContactsTotal((count) => count + 1);
+        // A network retry can return the already-committed record. Keep the
+        // visible list idempotent and never inflate capture totals on a replay.
+        if (!result.idempotent_replay) {
+          setContactsTotal((count) => count + 1);
+          setRecentContactsTotal((count) => count + 1);
+        }
         setRecentContacts((current) => [result.data, ...current.filter((item) => item.id !== result.data.id)].slice(0, 5));
-        setRecentContactsTotal((count) => count + 1);
       }
       contactRequestRef.current = null;
       setShowContactForm(false); setPage("Contacts");
@@ -997,7 +1042,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
 
   const createTask = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!canCreateTasks || !branchId) return;
+    if (!canCreateTasks || !canCreateTaskFromWorkspace || !canReadContacts || !branchId) return;
     const form = new FormData(event.currentTarget);
     const contactId = taskContactId || String(form.get("contact_id") ?? "");
     const taskNote = String(form.get("task_note") ?? "").trim();
@@ -1102,8 +1147,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const updateTaskStatus = async (task: FollowUpTask, status: FollowUpTask["status"]) => {
     if (
       taskMutationInFlight.current || !canUpdateTasks || !branchId ||
-      task.status === status || task.status === "completed" ||
-      task.status === "cancelled" ||
+      task.status === status ||
       !isTaskAssignedToStaff(task, session.user.id, session.staff.id, teams)
     ) return;
     taskMutationInFlight.current = true;
@@ -1112,7 +1156,13 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     try {
       const result = await api.updateFollowUpTask(branchId, task.id, { status });
       setTasks((current) => current.map((item) => item.id === task.id ? result.data : item));
-      setActionNotice(status === "completed" ? "Follow-up task completed." : "Follow-up task started.");
+      setActionNotice(
+        status === "completed" ? "Follow-up task completed."
+          : status === "cancelled" ? "Follow-up task cancelled. Its history has been retained."
+            : task.status === "completed" || task.status === "cancelled"
+              ? "Follow-up task reopened and returned to the active queue."
+              : "Follow-up task started.",
+      );
     } catch (error) {
       handleActionError(error);
       if (error instanceof CmiApiError && (error.status === 409 || error.status === 0)) {
@@ -1325,7 +1375,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               canReadContacts={canReadContacts}
               canCreateContacts={canCreateContacts}
               canReadTasks={canReadTasks}
-              canCreateTasks={canCreateTasks}
+              canCreateTasks={canCreateTaskFromWorkspace}
               canReadStaffDirectory={canReadStaffDirectory}
               canManagePasswordResets={canManagePasswordResets}
               canAccessTeams={availablePages.includes("Teams")}
@@ -1537,7 +1587,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               </div>}
               {canCreateTasks && !canCreateTaskFromWorkspace && <span className="cmi-scope-note">Task creation is granted, but no active assignment target is available in your current scope. Ask an authorised team leader to confirm team membership.</span>}
             </div>
-            {showTaskForm && canCreateTasks && <form className="cmi-form-grid" onSubmit={createTask}>
+            {showTaskForm && canCreateTasks && canCreateTaskFromWorkspace && <form className="cmi-form-grid" onSubmit={createTask}>
               <div className="cmi-field-wide cmi-task-contact-picker">
                 <label htmlFor="cmi-task-contact-search">Contact</label>
                 <input id="cmi-task-contact-search" type="search" role="combobox"
@@ -1628,9 +1678,17 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               return <article className="cmi-task-row cmi-followup-task-row" key={task.id}><div className="cmi-task-symbol"><CalendarClock size={18} /></div>
                 <div className="cmi-task-copy"><strong>{taskContactName}</strong><p>{task.task_note || "No operational note"}</p><small>{formatDate(task.due_at, branchTimeZone)} · {priorityLabel(task.priority)} priority · {taskOwner}</small>{task.completed_at && <small>Completed {formatDate(task.completed_at, branchTimeZone)}</small>}</div>
                 <span className={`cmi-task-status status-${isOverdue(task) ? "overdue" : task.status}`}>{isOverdue(task) ? "Overdue" : statusLabel(task.status)}</span>
-                {canUpdateTasks && isTaskAssignedToStaff(task, session.user.id, session.staff.id, teams) && (task.status === "open" || task.status === "in_progress") && <div className="cmi-task-actions">
-                  {task.status === "open" && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => void updateTaskStatus(task, "in_progress")} disabled={updatingTaskId !== null}>{updatingTaskId === task.id ? "Saving…" : "Start"}</button>}
-                  <button type="button" className="cmi-button cmi-button-primary" onClick={() => void updateTaskStatus(task, "completed")} disabled={updatingTaskId !== null}>{updatingTaskId === task.id ? "Saving…" : <><CheckCircle2 size={14} /> Complete</>}</button>
+                {canUpdateTasks && isTaskAssignedToStaff(task, session.user.id, session.staff.id, teams) && <div className="cmi-task-actions">
+                  {(task.status === "open" || task.status === "in_progress") && <>
+                    {task.status === "open" && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => void updateTaskStatus(task, "in_progress")} disabled={updatingTaskId !== null}>{updatingTaskId === task.id ? "Saving…" : "Start"}</button>}
+                    <button type="button" className="cmi-button cmi-button-primary" onClick={() => void updateTaskStatus(task, "completed")} disabled={updatingTaskId !== null}>{updatingTaskId === task.id ? "Saving…" : <><CheckCircle2 size={14} /> Complete</>}</button>
+                    <button type="button" className="cmi-button cmi-button-secondary" onClick={() => {
+                      if (window.confirm("Cancel this follow-up task? Its audit history will be retained, and you can reopen it later.")) {
+                        void updateTaskStatus(task, "cancelled");
+                      }
+                    }} disabled={updatingTaskId !== null}>{updatingTaskId === task.id ? "Saving…" : "Cancel task"}</button>
+                  </>}
+                  {(task.status === "completed" || task.status === "cancelled") && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => void updateTaskStatus(task, "open")} disabled={updatingTaskId !== null}>{updatingTaskId === task.id ? "Saving…" : "Reopen task"}</button>}
                 </div>}
                 {canAssignFollowUp && (task.status === "open" || task.status === "in_progress") && <div className="cmi-task-handoff">
                   <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setReassigningTaskId((current) => current === task.id ? null : task.id)} aria-expanded={reassigningTaskId === task.id}> {reassigningTaskId === task.id ? "Close handoff" : "Reassign"}</button>
@@ -1669,43 +1727,51 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                     <span>Requested {formatDate(request.requested_at, branchTimeZone)}</span>
                     <span>Expires {formatDate(request.expires_at, branchTimeZone)}</span>
                   </div>
-                  <label className="cmi-reset-reason">
-                    <span>Review reason</span>
-                    <textarea
-                      rows={2}
-                      maxLength={300}
-                      value={resetReasons[request.id] ?? ""}
-                      onChange={(event) => setResetReasons((current) => ({ ...current, [request.id]: event.target.value }))}
-                      placeholder="Record how the request was verified (10–300 characters)"
-                      disabled={processingResetId === request.id}
-                    />
-                  </label>
-                  <div className="cmi-reset-actions">
-                    <button
-                      className="cmi-button cmi-button-secondary"
-                      type="button"
-                      onClick={() => void reviewPasswordReset(request, "deny")}
-                      disabled={processingResetId !== null}
-                    >
-                      <XCircle size={15} /> Deny
-                    </button>
-                    <button
-                      className="cmi-button cmi-button-primary"
-                      type="button"
-                      onClick={() => void reviewPasswordReset(request, "approve")}
-                      disabled={processingResetId !== null}
-                    >
-                      <CheckCircle2 size={15} />
-                      {processingResetId === request.id ? "Processing…" : "Approve & issue temporary password"}
-                    </button>
-                  </div>
+                  {request.target_profile_id === session.staff.id ? (
+                    <p className="cmi-scope-note" role="status">
+                      This is your own password-reset request. A different active Admin/Pastor must review it.
+                    </p>
+                  ) : (
+                    <>
+                      <label className="cmi-reset-reason">
+                        <span>Review reason</span>
+                        <textarea
+                          rows={2}
+                          maxLength={300}
+                          value={resetReasons[request.id] ?? ""}
+                          onChange={(event) => setResetReasons((current) => ({ ...current, [request.id]: event.target.value }))}
+                          placeholder="Record how the request was verified (10–300 characters)"
+                          disabled={processingResetId === request.id}
+                        />
+                      </label>
+                      <div className="cmi-reset-actions">
+                        <button
+                          className="cmi-button cmi-button-secondary"
+                          type="button"
+                          onClick={() => void reviewPasswordReset(request, "deny")}
+                          disabled={processingResetId !== null}
+                        >
+                          <XCircle size={15} /> Deny
+                        </button>
+                        <button
+                          className="cmi-button cmi-button-primary"
+                          type="button"
+                          onClick={() => void reviewPasswordReset(request, "approve")}
+                          disabled={processingResetId !== null}
+                        >
+                          <CheckCircle2 size={15} />
+                          {processingResetId === request.id ? "Processing…" : "Approve & issue temporary password"}
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </article>
               ))}
               {!resetRequests.length && !loading && (
                 <div className="cmi-reset-empty">
                   <ShieldCheck size={22} />
                   <strong>No pending password-reset requests</strong>
-                  <p>New staff requests will appear here after the notification is sent to administrators.</p>
+                  <p>Requests are saved to this secure approval queue. Notifications are only an alert; this list remains the source of truth for pending reviews.</p>
                 </div>
               )}
             </div>
@@ -1803,6 +1869,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         onOpenChange={(open) => { if (!open) setSelectedContact(null); }}
         branchId={branchId}
         timeZone={branchTimeZone}
+        staffName={session.staff.full_name}
         contact={selectedContact}
         api={api}
         canReadIdentity={canReadIdentity}
@@ -1811,7 +1878,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         canReadNotes={canReadContactNotes}
         canCreateNotes={canCreateContactNotes}
         canRecordInteraction={canRecordContactInteraction}
-        canCreateFollowUp={canCreateTasks && canSelfAssignTask}
+        canManageSmsConsent={canManageSmsConsent}
+        canCreateFollowUp={canCreateTaskFromWorkspace}
         canAssignContact={canAssignContacts}
         staffMembers={staffMembers}
         teams={teams}

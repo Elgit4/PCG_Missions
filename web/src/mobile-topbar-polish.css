@@ -112,11 +112,11 @@
   .cmi-telegram-shell .cmi-topbar .cmi-theme-toggle,
   .cmi-telegram-shell .cmi-topbar .cmi-icon-action {
     display: inline-grid !important;
-    width: 42px !important;
-    min-width: 42px !important;
-    height: 42px !important;
-    min-height: 42px !important;
-    flex: 0 0 42px !important;
+    width: 44px !important;
+    min-width: 44px !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    flex: 0 0 44px !important;
     padding: 0 !important;
     place-items: center;
     border-radius: 11px !important;
@@ -125,11 +125,11 @@
   .cmi-telegram-shell .cmi-topbar .pcg-pwa-install-trigger,
   .cmi-telegram-shell .cmi-topbar .pcg-pwa-install-trigger-compact {
     display: inline-grid !important;
-    width: 42px !important;
-    min-width: 42px !important;
-    height: 42px !important;
-    min-height: 42px !important;
-    flex: 0 0 42px !important;
+    width: 44px !important;
+    min-width: 44px !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    flex: 0 0 44px !important;
     padding: 0 !important;
     place-items: center;
     border-radius: 11px !important;
@@ -167,11 +167,11 @@
   .cmi-telegram-shell .cmi-topbar .cmi-theme-toggle,
   .cmi-telegram-shell .cmi-topbar .pcg-pwa-install-trigger,
   .cmi-telegram-shell .cmi-topbar .pcg-pwa-install-trigger-compact {
-    width: 40px !important;
-    min-width: 40px !important;
-    height: 40px !important;
-    min-height: 40px !important;
-    flex-basis: 40px !important;
+    width: 44px !important;
+    min-width: 44px !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    flex-basis: 44px !important;
   }
 }
 

@@ -485,6 +485,16 @@ describe('follow-up task card responsive actions', () => {
     expect(mobileWorkspaceStyles).toContain('grid-area: handoff');
   });
 
+  it('exposes the complete assigned-task lifecycle in the workspace', () => {
+    expect(workspace).toContain('updateTaskStatus(task, "cancelled")');
+    expect(workspace).toContain('updateTaskStatus(task, "open")');
+    expect(workspace).toContain('Cancel task');
+    expect(workspace).toContain('Reopen task');
+    expect(workspace).toContain('Cancel this follow-up task?');
+    expect(workspace).toContain('Follow-up task cancelled. Its history has been retained.');
+    expect(workspace).toContain('Follow-up task reopened and returned to the active queue.');
+  });
+
   it('allows long task notes and assignment metadata to wrap without widening the card', () => {
     expect(mobileWorkspaceStyles).toContain('white-space: normal');
     expect(mobileWorkspaceStyles).toContain('overflow-wrap: anywhere');
@@ -605,5 +615,53 @@ describe('compact mobile top bar', () => {
     expect(mobileTopbarStyles).toContain('.pcg-pwa-install-trigger-compact');
     expect(mobileTopbarStyles).toContain('.cmi-theme-toggle');
     expect(workspace).toContain('aria-label={refreshing ? "Refreshing workspace" : "Refresh workspace"}');
+  });
+});
+
+
+describe('contact capture retry accounting', () => {
+  it('keeps contact list upsert separate from new-contact totals on idempotent replay', () => {
+    const start = workspace.indexOf('const createContact =');
+    const end = workspace.indexOf('const createTask =', start);
+    const handler = workspace.slice(start, end);
+    expect(handler).toContain('result.idempotent_replay');
+    expect(handler).toContain('if (!result.idempotent_replay)');
+    expect(handler).toContain('setContacts((current) => [result.data, ...current.filter((item) => item.id !== result.data.id)])');
+    expect(apiClient).toContain('idempotent_replay?: boolean');
+  });
+
+  it('describes the password reset queue as authoritative even when alerts are not delivered', () => {
+    expect(workspace).toContain('Notifications are only an alert; this list remains the source of truth for pending reviews.');
+  });
+
+  it("hides password-reset review actions for the requester's own identity", () => {
+    expect(workspace).toContain('request.target_profile_id === session.staff.id');
+    expect(workspace).toContain('A different active Admin/Pastor must review it.');
+  });
+});
+
+
+describe('contact activity retry and duplicate protection', () => {
+  it('retains note and interaction request keys after uncertain failures and upserts successful replays', () => {
+    expect(contactDetail).toContain('const noteRequest = useRef<{ fingerprint: string; id: string } | null>(null)');
+    expect(contactDetail).toContain('const interactionRequest = useRef<{ fingerprint: string; id: string; occurredAt: string } | null>(null)');
+    expect(contactDetail).toContain('api.createContactNote(branchId, contact.id, { body }, noteRequest.current.id)');
+    expect(contactDetail).toContain('api.createContactInteraction(branchId, contact.id, stableInput, interactionRequest.current.id)');
+    expect(contactDetail).toContain('occurredAt: input.occurred_at ?? new Date().toISOString()');
+    expect(contactDetail).toContain('const stableInput = { ...input, occurred_at: interactionRequest.current.occurredAt }');
+    expect(contactDetail).toContain('current.filter((item) => item.id !== result.data.id)');
+    expect(contactDetail).toContain('No duplicate was created.');
+    expect(apiClient).toContain('createContactNote(branchId: string, contactId: string, input: ContactNoteCreateInput, idempotencyKey: string)');
+    expect(apiClient).toContain('idempotencyKey },');
+    expect(apiClient).toContain('client_request_id');
+  });
+
+  it('keeps the request key when the write fails and only clears it on a confirmed success', () => {
+    const note = contactDetail.slice(contactDetail.indexOf('const createNote ='), contactDetail.indexOf('const assignContact ='));
+    const interaction = contactDetail.slice(contactDetail.indexOf('const createInteraction ='), contactDetail.indexOf('return (', contactDetail.indexOf('const createInteraction =')));
+    expect(note.indexOf('noteRequest.current = null')).toBeGreaterThan(note.indexOf('await api.createContactNote'));
+    expect(note.indexOf('noteRequest.current = null')).toBeLessThan(note.indexOf('} catch (error)'));
+    expect(interaction.indexOf('interactionRequest.current = null')).toBeGreaterThan(interaction.indexOf('await api.createContactInteraction'));
+    expect(interaction.indexOf('interactionRequest.current = null')).toBeLessThan(interaction.indexOf('} catch (error)'));
   });
 });
