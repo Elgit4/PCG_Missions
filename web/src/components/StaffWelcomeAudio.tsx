@@ -1,6 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Pause, Play, RotateCcw, Rewind, Volume2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 
 const WELCOME_AUDIO_SRC = "/audio/staff-welcome.mp3";
 
@@ -162,7 +163,7 @@ export function StaffWelcomeAudio({ onComplete }: { onComplete: () => void }) {
                 value={Math.min(currentTime, duration || 0)}
                 disabled={isUnavailable || duration <= 0}
                 onChange={(event) => seek(Number(event.target.value))}
-                style={{ "--pcg-welcome-progress": `${progress}%` } as React.CSSProperties}
+                style={{ "--pcg-welcome-progress": `${progress}%` } as CSSProperties}
                 aria-valuetext={`${formatTime(currentTime)} of ${formatTime(duration)}`}
               />
               <div className="pcg-welcome-time"><span>{formatTime(currentTime)}</span><span>{formatTime(duration)}</span></div>
