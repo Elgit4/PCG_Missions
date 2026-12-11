@@ -639,3 +639,27 @@ describe('contact capture retry accounting', () => {
     expect(workspace).toContain('A different active Admin/Pastor must review it.');
   });
 });
+
+
+describe('contact activity retry and duplicate protection', () => {
+  it('retains note and interaction request keys after uncertain failures and upserts successful replays', () => {
+    expect(contactDetail).toContain('const noteRequest = useRef<{ fingerprint: string; id: string } | null>(null)');
+    expect(contactDetail).toContain('const interactionRequest = useRef<{ fingerprint: string; id: string } | null>(null)');
+    expect(contactDetail).toContain('api.createContactNote(branchId, contact.id, { body }, noteRequest.current.id)');
+    expect(contactDetail).toContain('api.createContactInteraction(branchId, contact.id, input, interactionRequest.current.id)');
+    expect(contactDetail).toContain('current.filter((item) => item.id !== result.data.id)');
+    expect(contactDetail).toContain('No duplicate was created.');
+    expect(apiClient).toContain('createContactNote(branchId: string, contactId: string, input: ContactNoteCreateInput, idempotencyKey: string)');
+    expect(apiClient).toContain('idempotencyKey },');
+    expect(apiClient).toContain('client_request_id');
+  });
+
+  it('keeps the request key when the write fails and only clears it on a confirmed success', () => {
+    const note = contactDetail.slice(contactDetail.indexOf('const createNote ='), contactDetail.indexOf('const assignContact ='));
+    const interaction = contactDetail.slice(contactDetail.indexOf('const createInteraction ='), contactDetail.indexOf('return (', contactDetail.indexOf('const createInteraction =')));
+    expect(note.indexOf('noteRequest.current = null')).toBeGreaterThan(note.indexOf('await api.createContactNote'));
+    expect(note.indexOf('noteRequest.current = null')).toBeLessThan(note.indexOf('} catch (error)'));
+    expect(interaction.indexOf('interactionRequest.current = null')).toBeGreaterThan(interaction.indexOf('await api.createContactInteraction'));
+    expect(interaction.indexOf('interactionRequest.current = null')).toBeLessThan(interaction.indexOf('} catch (error)'));
+  });
+});
