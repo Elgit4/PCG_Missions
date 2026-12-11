@@ -1969,8 +1969,10 @@ if (scheduledReminderReplay.due_tasks_found !== 0 ||
 }
 
 const rescheduledReminderDueAt = new Date(Date.now() - 30_000).toISOString();
+// Rescheduling is supervisory queue management. The assigned Follow-up
+// Volunteer may progress the task but cannot change its due date.
 const reminderReschedule = await api(
-  followupVolunteerCookie,
+  adminCookie,
   "/api/v1/followup/tasks/" + scheduledReminderTaskId,
   "PATCH",
   { due_at: rescheduledReminderDueAt },
