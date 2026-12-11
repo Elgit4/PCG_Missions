@@ -1623,6 +1623,76 @@ test("staff without contacts.assign cannot reassign a contact", async (t) => {
   assert.equal(fixture.writes, 0);
 });
 
+test("Field Worker can read and update assigned work but cannot manually create follow-up tasks", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("field_worker", [
+    ["contacts.read", "assigned"],
+    ["followup.task.read.scoped", "assigned"],
+    ["followup.task.update.scoped", "assigned"],
+  ]);
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/followup/tasks", {
+    method: "POST",
+    headers: {
+      Cookie: "better-auth.session_token=verified-test-token",
+      "X-Branch-Id": BRANCH_ID,
+      "Idempotency-Key": "field-worker-manual-create-denied",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      contact_id: CONTACT_ID,
+      assignee_user_id: AUTH_USER_ID,
+      priority: 2,
+      task_note: "A field worker cannot create a new queue item.",
+    }),
+  }), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "FOLLOWUP_CREATE_NOT_AUTHORIZED");
+  assert.equal(fixture.batches.length, 0);
+  assert.equal(fixture.writes, 0);
+  assert.equal(fixture.calls.some((call) => call.kind === "batch" || call.kind === "run"), false);
+});
+
+test("Follow-up Volunteer can read and update assigned work but cannot manually create follow-up tasks", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("follow_up_volunteer", [
+    ["contacts.read", "assigned"],
+    ["followup.task.read.scoped", "assigned"],
+    ["followup.task.update.scoped", "assigned"],
+  ]);
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/followup/tasks", {
+    method: "POST",
+    headers: {
+      Cookie: "better-auth.session_token=verified-test-token",
+      "X-Branch-Id": BRANCH_ID,
+      "Idempotency-Key": "followup-volunteer-manual-create-denied",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      contact_id: CONTACT_ID,
+      assignee_user_id: AUTH_USER_ID,
+      priority: 2,
+      task_note: "A volunteer cannot create a new queue item.",
+    }),
+  }), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "FOLLOWUP_CREATE_NOT_AUTHORIZED");
+  assert.equal(fixture.batches.length, 0);
+  assert.equal(fixture.writes, 0);
+  assert.equal(fixture.calls.some((call) => call.kind === "batch" || call.kind === "run"), false);
+});
+
 test("Admin/Pastor cannot create a follow-up task assigned to active staff without follow-up read and update access", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
@@ -1631,7 +1701,7 @@ test("Admin/Pastor cannot create a follow-up task assigned to active staff witho
   });
   const fixture = authorizedDirectoryEnv("admin_pastor", [
     ["followup.read", "branch"],
-    ["followup.create", "branch"],
+    ["followup.task.create", "branch"],
     ["followup.assign", "branch"],
     ["followup.update", "branch"],
   ]);
@@ -1674,7 +1744,7 @@ test("Admin/Pastor cannot create a team follow-up task without an eligible activ
   });
   const fixture = authorizedDirectoryEnv("admin_pastor", [
     ["followup.read", "branch"],
-    ["followup.create", "branch"],
+    ["followup.task.create", "branch"],
     ["followup.assign", "branch"],
     ["followup.update", "branch"],
   ]);
@@ -1758,7 +1828,7 @@ test("Admin/Pastor can create an idempotent branch-scoped follow-up task assigne
   });
   const fixture = authorizedDirectoryEnv("admin_pastor", [
     ["followup.read", "branch"],
-    ["followup.create", "branch"],
+    ["followup.task.create", "branch"],
     ["followup.assign", "branch"],
     ["followup.update", "branch"],
   ]);
@@ -1798,7 +1868,7 @@ test("Admin/Pastor cannot start or complete a follow-up task assigned to another
   });
   const fixture = authorizedDirectoryEnv("admin_pastor", [
     ["followup.read", "branch"],
-    ["followup.create", "branch"],
+    ["followup.task.create", "branch"],
     ["followup.assign", "branch"],
     ["followup.update", "branch"],
   ]);
