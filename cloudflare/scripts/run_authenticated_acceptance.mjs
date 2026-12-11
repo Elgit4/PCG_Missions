@@ -2362,17 +2362,23 @@ if (selfReviewState?.status !== "pending" ||
     adminSessionAfterSelfReview.status !== 200) {
   throw new Error("Rejected password-reset self-review changed the target credentials or session.");
 }
+const independentReviewerSession = await api(elevationTargetCookie, "/api/v1/me");
+if (independentReviewerSession.status !== 200 || independentReviewerSession.payload?.ok !== true) {
+  throw new Error("The independent Admin/Pastor reviewer session is not active: " +
+    independentReviewerSession.status + " " + JSON.stringify(independentReviewerSession.payload));
+}
 const independentDenial = await api(
-  secondAdminCookie,
+  elevationTargetCookie,
   "/api/v1/admin/password-reset-requests/" + selfPending.id + "/deny",
   "POST",
   {
     branch_id: branchId,
-    reason: "A second Admin/Pastor independently reviewed the synthetic self-reset request.",
+    reason: "A separate active Admin/Pastor independently reviewed the synthetic self-reset request.",
   },
 );
 if (independentDenial.status !== 200 || independentDenial.payload?.data?.status !== "denied") {
-  throw new Error("A separate Admin/Pastor could not independently deny the self-reset request.");
+  throw new Error("A separate Admin/Pastor could not independently deny the self-reset request: " +
+    independentDenial.status + " " + JSON.stringify(independentDenial.payload));
 }
 console.log("PASSWORD_RESET_SELF_REVIEW_BLOCKED_PASSED");
 
