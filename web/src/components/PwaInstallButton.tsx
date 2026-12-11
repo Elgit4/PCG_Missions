@@ -204,7 +204,7 @@ export function PwaInstallButton({
                   <Download size={17} aria-hidden="true" /> Install PCG Missions
                 </button>
                 <button type="button" className="pcg-pwa-install-secondary" onClick={dismissWelcome}>Not now</button>
-                <p className="pcg-pwa-install-note">Installation adds an app shortcut. Private ministry records are not stored for offline use.</p>
+                <p className="pcg-pwa-install-note">Installation adds an app shortcut; it does not create a separate staff account or store private ministry records for offline use.</p>
               </>
             ) : (
               <>
