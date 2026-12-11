@@ -3,108 +3,241 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b1424">
-  <meta name="description" content="PCG Missions staff welcome audio player.">
+  <meta name="theme-color" content="#0b1636">
+  <meta name="description" content="Listen to the PCG Missions staff welcome message and introduction to your ministry workspace.">
   <title>Staff Welcome Audio | PCG Missions</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
   <style>
-    :root{color-scheme:light;--ink:#101b2b;--muted:#64748b;--line:#e2e8f0;--blue:#1d4ed8;--gold:#e6b450}
+    :root{color-scheme:light;--navy:#0e1a3a;--blue:#1b2f66;--gold:#e6b450;--ink:#101b37;--muted:#58647d;--line:#e1e6f0}
     *{box-sizing:border-box}
-    body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#f4f6f8;color:var(--ink);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
-    .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}\n    .player{width:min(100%,520px);overflow:hidden;border:1px solid #e4e8ee;border-radius:24px;background:#fff;box-shadow:0 24px 70px rgba(15,23,42,.12)}
-    .hero{position:relative;display:grid;justify-items:center;gap:18px;padding:26px 24px 25px;background:#101b2b;color:#fff}
-    .brand{justify-self:start;display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;letter-spacing:.01em}
-    .mark{display:grid;width:28px;height:28px;place-items:center;border:1px solid var(--gold);border-radius:50%;color:var(--gold);font-size:17px}
-    .art{display:grid;width:92px;height:92px;place-items:center;border:1px solid rgba(230,180,80,.55);border-radius:50%;background:rgba(255,255,255,.04);color:var(--gold);box-shadow:0 0 0 12px rgba(255,255,255,.025)}
-    .art svg{width:34px;height:34px}
-    .hero h1{margin:0;font-family:Georgia,serif;font-size:27px;font-weight:500;letter-spacing:-.02em;text-align:center}
-    .hero p{margin:-10px 0 0;color:#cbd5e1;font-size:13px;line-height:1.55;text-align:center}
-    .controls{display:flex;align-items:center;justify-content:center;gap:20px}
-    button{font:inherit;cursor:pointer}
-    .transport{display:grid;width:44px;height:44px;place-items:center;border:1px solid rgba(255,255,255,.18);border-radius:50%;background:rgba(255,255,255,.08);color:#fff}
-    .transport:disabled{opacity:.4;cursor:not-allowed}
-    .play{display:grid;width:66px;height:66px;place-items:center;border:0;border-radius:50%;background:var(--gold);color:#101b2b;box-shadow:0 8px 24px rgba(230,180,80,.2)}
-    button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #60a5fa;outline-offset:3px}
-    .content{display:grid;gap:20px;padding:25px 26px 24px}
-    .status{margin:0;color:#475569;font-size:13px;text-align:center}
-    .timeline{display:grid;gap:9px}
-    input[type=range]{width:100%;height:6px;margin:0;appearance:none;border-radius:999px;background:linear-gradient(to right,var(--blue) 0 var(--progress,0%),#e2e8f0 var(--progress,0%) 100%);cursor:pointer}
-    input[type=range]::-webkit-slider-thumb{width:15px;height:15px;appearance:none;border:2px solid white;border-radius:50%;background:var(--blue);box-shadow:0 1px 5px #64748b}
-    input[type=range]::-moz-range-thumb{width:12px;height:12px;border:2px solid white;border-radius:50%;background:var(--blue);box-shadow:0 1px 5px #64748b}
-    input[type=range]:disabled{opacity:.45;cursor:not-allowed}
-    .times{display:flex;justify-content:space-between;color:#64748b;font-size:11px;font-variant-numeric:tabular-nums}
-    .divider{height:1px;background:#eef2f6}
-    .footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
-    .footer p{margin:0;color:#64748b;font-size:12px;line-height:1.5}
-    .back{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 13px;border:1px solid var(--line);border-radius:10px;color:#1e293b;text-decoration:none;font-size:12px;font-weight:650;white-space:nowrap}
-    .fallback{margin:0;padding:11px 12px;border-radius:10px;background:#fff7ed;color:#9a3412;font-size:12px;line-height:1.5}
-    @media(max-width:480px){body{padding:12px}.player{border-radius:18px}.hero{padding:22px 18px}.content{padding:21px 18px}.footer{align-items:flex-start;flex-direction:column}.back{width:100%}}
-    @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+    body{margin:0;min-height:100vh;padding:24px;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 0%,#e9edf6 0%,#f4f6fa 58%,#eef1f6 100%);color:var(--ink);font-family:Figtree,Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+    button,input,a{font:inherit}
+    button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #e6b450;outline-offset:3px}
+    .player{width:min(100%,560px);overflow:hidden;border-radius:28px;background:#fff;box-shadow:0 34px 90px rgba(12,25,57,.18),0 0 0 1px rgba(230,180,80,.2);animation:rise .55s cubic-bezier(.2,.8,.2,1) both}
+    .stage{height:300px;position:relative;overflow:hidden;background:radial-gradient(110% 80% at 50% 36%,#2f4ba3 0%,#17297a 46%,#0b1636 100%);color:#fff}
+    .brand{position:absolute;z-index:4;top:21px;left:25px;display:flex;align-items:center;gap:10px;font-size:15px;font-weight:650;letter-spacing:.01em}
+    .brand-mark{width:27px;height:27px;border:1.5px solid var(--gold);border-radius:50%;display:grid;place-items:center;color:var(--gold);font-size:17px}
+    .close{position:absolute;z-index:4;right:18px;top:17px;width:42px;height:42px;border:0;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.1);color:#fff;text-decoration:none;font-size:22px;cursor:pointer}
+    .close:hover{background:rgba(255,255,255,.22)}
+    .orbit{position:absolute;left:50%;top:124px;width:var(--size);height:var(--size);border:1px solid rgba(255,255,255,.1);border-radius:50%;transform:translate(-50%,-50%);animation:orbit var(--speed) linear infinite;pointer-events:none}
+    .orbit:after{content:"";position:absolute;left:50%;top:-3px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--gold);box-shadow:0 0 10px 2px rgba(230,180,80,.55)}
+    .orbit.one{--size:190px;--speed:38s;border-color:rgba(230,180,80,.22)}
+    .orbit.two{--size:280px;--speed:56s;animation-direction:reverse}
+    .orbit.three{--size:370px;--speed:84s}
+    .glow{position:absolute;left:50%;top:124px;width:250px;height:250px;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(230,180,80,.23),transparent 68%);animation:breathe 3.6s ease-in-out infinite}
+    .radial{position:absolute;left:50%;top:124px;width:0;height:0;pointer-events:none}
+    .radial i{position:absolute;left:-1.5px;top:0;width:3px;height:18px;border-radius:2px;background:var(--gold);transform-origin:50% 62px;animation:bar 1s ease-in-out infinite}
+    .play-wrap{position:absolute;z-index:3;left:50%;top:124px;width:0;height:0}
+    .ring{position:absolute;left:-63px;top:-63px;width:126px;height:126px;border:1.5px solid var(--gold);border-radius:50%;animation:ring 3.2s cubic-bezier(.2,.6,.3,1) infinite;opacity:0}
+    .ring:nth-child(2){animation-delay:-1.07s}.ring:nth-child(3){animation-delay:-2.14s}
+    .play{position:absolute;left:-36px;top:-36px;width:72px;height:72px;border:0;border-radius:50%;display:grid;place-items:center;background:var(--gold);color:var(--navy);box-shadow:0 10px 30px -6px rgba(230,180,80,.6),inset 0 -3px 8px rgba(160,110,20,.25);cursor:pointer;transition:transform .2s}
+    .play:hover{transform:scale(1.05)}.play:active{transform:scale(.97)}.play:disabled{opacity:.5;cursor:not-allowed}
+    .caption{position:absolute;left:24px;right:24px;top:215px;margin:0;text-align:center;font:italic 17px/1.3 Newsreader,Georgia,serif;color:rgba(255,255,255,.94)}
+    .wavebox{position:absolute;left:0;right:0;bottom:0;height:42px;overflow:hidden;opacity:.9}
+    .wave{position:absolute;left:0;top:0;width:1000px;height:42px;animation:wave 12s linear infinite}
+    .wave:nth-child(2){opacity:.65;animation-duration:9s;animation-direction:reverse}
+    .spark{position:absolute;bottom:22px;width:3px;height:3px;border-radius:50%;background:#f3d48c;animation:spark 6s ease-in infinite}
+    .spark:nth-child(1){left:8%;animation-delay:-1s}.spark:nth-child(2){left:21%;animation-delay:-3s}.spark:nth-child(3){left:36%;animation-delay:-2s}.spark:nth-child(4){left:63%;animation-delay:-4s}.spark:nth-child(5){left:78%;animation-delay:-1.5s}.spark:nth-child(6){left:91%;animation-delay:-2.5s}
+    .goldline{height:2px;background:linear-gradient(90deg,transparent,var(--gold),transparent)}
+    .content{padding:26px 30px 25px;display:grid;gap:19px}
+    .eyebrow{margin:0 0 6px;color:#66728c;font-size:10px;font-weight:750;letter-spacing:.13em}
+    h1{margin:0;color:var(--navy);font:600 30px/1.14 Newsreader,Georgia,serif;letter-spacing:-.02em}
+    .intro{margin:8px 0 0;color:var(--muted);font-size:14px;line-height:1.55}
+    .chapters{position:relative;list-style:none;margin:0;padding:0}
+    .chapters:before{content:"";position:absolute;left:10px;top:18px;bottom:18px;width:2px;border-radius:2px;background:#dde3f0}
+    .chapters li{position:relative;display:flex;align-items:center;gap:13px;min-height:43px;color:#68738b;font-size:14px}
+    .step{position:relative;z-index:1;width:22px;height:22px;flex:none;display:grid;place-items:center;border:1.5px solid #c7cfdf;border-radius:50%;background:#fff;font-size:11px;font-weight:700}
+    .chapters li.active{color:var(--blue);font-weight:650}.chapters li.active .step{border-color:var(--blue);background:var(--blue);color:white;box-shadow:0 0 0 4px rgba(27,47,102,.1)}
+    .chapters li.done{color:#27395f}.chapters li.done .step{border-color:var(--blue);background:var(--blue);color:#fff}
+    .transport{display:flex;align-items:center;gap:8px}
+    .minor{width:44px;height:44px;flex:none;display:grid;place-items:center;border:0;border-radius:50%;background:transparent;color:var(--blue);cursor:pointer}
+    .minor:hover{background:#eef1f8}.minor:disabled{opacity:.35;cursor:not-allowed}
+    .seek-wrap{position:relative;flex:1;min-width:0;height:44px;display:flex;align-items:center}
+    .seek{width:100%;height:6px;margin:0;appearance:none;border-radius:999px;background:linear-gradient(to right,var(--blue) 0 var(--progress,0%),#dde3f0 var(--progress,0%) 100%);cursor:pointer}
+    .seek::-webkit-slider-thumb{appearance:none;width:16px;height:16px;border:3px solid white;border-radius:50%;background:var(--blue);box-shadow:0 1px 5px rgba(14,26,58,.4)}
+    .seek::-moz-range-thumb{width:12px;height:12px;border:3px solid white;border-radius:50%;background:var(--blue);box-shadow:0 1px 5px rgba(14,26,58,.4)}
+    .seek:disabled{opacity:.45;cursor:not-allowed}
+    .times{display:flex;justify-content:space-between;gap:10px;color:#66728c;font-size:11px;font-variant-numeric:tabular-nums}
+    .speed{flex:none;padding:5px 8px;border:1px solid #e5e9f1;border-radius:7px;background:#f8f9fc;color:#43506b;font-size:11px;font-weight:700;white-space:nowrap}
+    .notice{display:flex;align-items:flex-start;gap:8px;color:#66728c;font-size:12px;line-height:1.45}
+    .notice svg{flex:none;margin-top:1px;color:var(--blue)}
+    .fallback{margin:0;padding:11px 13px;border-radius:10px;background:#fff5e2;color:#754f12;font-size:12px;line-height:1.5}
+    .actions{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:3px}
+    .skip,.continue{min-height:46px;padding:0 18px;border:0;border-radius:11px;font-size:13px;font-weight:650;cursor:pointer}
+    .skip{background:transparent;color:var(--blue)}.skip:hover{background:#eef1f8}
+    .continue{background:var(--blue);color:#fff;box-shadow:0 8px 20px -8px rgba(27,47,102,.7)}.continue:hover{background:#142654}
+    .footer-note{margin:0;color:#8490a6;font-size:11px;line-height:1.4;text-align:center}
+    .playing .ring{opacity:1}.playing .radial i,.playing .orbit,.playing .glow,.playing .spark,.playing .wave{animation-play-state:running}
+    .radial i,.orbit,.glow,.spark,.wave{animation-play-state:paused}
+    @keyframes rise{from{opacity:0;transform:translateY(16px) scale(.98)}to{opacity:1;transform:none}}
+    @keyframes orbit{to{transform:translate(-50%,-50%) rotate(360deg)}}
+    @keyframes breathe{0%,100%{scale:.9;opacity:.7}50%{scale:1.12;opacity:1}}
+    @keyframes bar{0%,100%{scale:1 .2}50%{scale:1 var(--m)}}
+    @keyframes ring{0%{transform:scale(.62);opacity:.5}100%{transform:scale(1.7);opacity:0}}
+    @keyframes wave{to{transform:translateX(-500px)}}
+    @keyframes spark{0%{transform:translateY(0);opacity:0}25%{opacity:.85}100%{transform:translateY(-70px);opacity:0}}
+    @media(max-width:540px){body{padding:9px;background:#f4f6fa}.player{border-radius:20px}.stage{height:270px}.content{padding:21px 18px 19px;gap:15px}h1{font-size:26px}.chapters li{min-height:39px;font-size:13px}.times{font-size:10px}.actions{gap:6px}.skip,.continue{padding:0 13px}.caption{font-size:15px}}
+    @media(max-height:720px) and (min-width:541px){body{padding:12px}.stage{height:250px}.content{padding-top:20px;padding-bottom:18px;gap:13px}.chapters li{min-height:36px}}
+    @media(prefers-reduced-motion:reduce){.player,.ring,.radial i,.orbit,.glow,.spark,.wave{animation:none!important}.seek{scroll-behavior:auto}}
   </style>
 </head>
 <body>
   <main class="player" aria-labelledby="page-title">
-    <section class="hero">
-      <div class="brand"><span class="mark" aria-hidden="true">✚</span><span>PCG Missions</span></div>
-      <div class="art" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+    <section class="stage" id="stage">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">✚</span><span>PCG Missions</span></div>
+      <a class="close" href="/" aria-label="Return to PCG Missions">×</a>
+      <div class="orbit one" aria-hidden="true"></div><div class="orbit two" aria-hidden="true"></div><div class="orbit three" aria-hidden="true"></div>
+      <div class="glow" aria-hidden="true"></div>
+      <div class="radial" id="radial" aria-hidden="true"></div>
+      <div class="play-wrap" aria-hidden="true"><i class="ring"></i><i class="ring"></i><i class="ring"></i></div>
+      <div class="play-wrap"><button class="play" id="toggle" type="button" aria-label="Play welcome message">
+        <svg id="play-icon" width="27" height="27" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true"><path d="M10 6.5v15a1 1 0 0 0 1.5.86l12.4-7.5a1 1 0 0 0 0-1.72L11.5 5.64A1 1 0 0 0 10 6.5z"/></svg>
+        <svg id="pause-icon" width="25" height="25" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+      </button></div>
+      <p class="caption" id="caption" aria-live="polite">Tap play to listen</p>
+      <div class="wavebox" aria-hidden="true">
+        <svg class="wave" width="1000" height="42" viewBox="0 0 1000 42"><path d="M0 25 Q125 1 250 25 T500 25 T750 25 T1000 25 L1000 42 L0 42Z" fill="#E6B450" fill-opacity=".18"/></svg>
+        <svg class="wave" width="1000" height="42" viewBox="0 0 1000 42"><path d="M0 32 Q62.5 15 125 32 T250 32 T375 32 T500 32 T625 32 T750 32 T875 32 T1000 32 L1000 42 L0 42Z" fill="#E6B450" fill-opacity=".3"/></svg>
       </div>
-      <h1 id="page-title">Staff Welcome Message</h1>
-      <p>A short introduction to your ministry workspace<br>and the way we serve together.</p>
-      <div class="controls" aria-label="Audio controls">
-        <button class="transport" id="rewind" type="button" aria-label="Go back 10 seconds" title="Back 10 seconds">↶<small style="font-size:9px;margin-left:-8px;margin-top:14px">10</small></button>
-        <button class="play" id="toggle" type="button" aria-label="Play welcome message">
-          <svg id="play-icon" width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-          <svg id="pause-icon" width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
-        </button>
-        <button class="transport" id="replay" type="button" aria-label="Replay welcome message" title="Start again">⟲</button>
-      </div>
+      <i class="spark" aria-hidden="true"></i><i class="spark" aria-hidden="true"></i><i class="spark" aria-hidden="true"></i><i class="spark" aria-hidden="true"></i><i class="spark" aria-hidden="true"></i><i class="spark" aria-hidden="true"></i>
     </section>
+    <div class="goldline"></div>
     <section class="content">
-      <p class="status" id="status" role="status" aria-live="polite">Ready when you are</p>
-      <div class="timeline">
-        <label for="seek" class="visually-hidden">Audio progress</label>
-        <input id="seek" type="range" min="0" max="0" step="0.1" value="0" disabled>
-        <div class="times"><span id="elapsed">0:00</span><span id="duration">--:--</span></div>
+      <header>
+        <p class="eyebrow">YOUR FIRST VISIT</p>
+        <h1 id="page-title">Welcome to PCG Missions</h1>
+        <p class="intro">Listen to a short guide before you start. It covers your role, follow-up responsibilities and where to get help.</p>
+      </header>
+      <ol class="chapters" id="chapters" aria-label="Welcome guide chapters">
+        <li><span class="step">1</span><span>Your role in the ministry</span></li>
+        <li><span class="step">2</span><span>Following up with people</span></li>
+        <li><span class="step">3</span><span>Privacy and safe ministry</span></li>
+      </ol>
+      <div class="transport" aria-label="Audio playback controls">
+        <button class="minor" id="rewind" type="button" disabled aria-label="Go back 10 seconds" title="Back 10 seconds">↶<small style="font-size:8px;margin-left:-8px;margin-top:14px">10</small></button>
+        <div class="seek-wrap">
+          <label for="seek" class="visually-hidden">Audio progress</label>
+          <input class="seek" id="seek" type="range" min="0" max="0" step=".1" value="0" disabled>
+        </div>
+        <span class="speed" aria-label="Playback speed">1.25×</span>
       </div>
-      <p class="fallback" id="fallback" role="alert" hidden>The welcome recording could not be loaded. Please try again later or contact your team leader.</p>
-      <div class="divider"></div>
-      <div class="footer">
-        <p>Headphones are recommended if you are somewhere busy.</p>
-        <a class="back" href="/">Return to PCG Missions</a>
+      <div class="times"><span id="elapsed">0:00</span><span id="total">--:--</span></div>
+      <div class="notice"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg><span>Recorded welcome message. Headphones are recommended if you are somewhere busy.</span></div>
+      <p class="fallback" id="fallback" role="alert" hidden>The welcome recording could not be loaded. You can still review the guide topics and return to your workspace.</p>
+      <div class="actions">
+        <a class="skip" href="/">Skip for now</a>
+        <a class="continue" href="/">Go to dashboard</a>
       </div>
+      <p class="footer-note">Playback starts when you press play. The recording runs at 1.25× speed.</p>
     </section>
-    <audio id="welcome-audio" preload="metadata">
-      <source src="/audio/staff-welcome.mp3" type="audio/mpeg">
-    </audio>
+    <audio id="welcome-audio" preload="metadata"><source src="/audio/staff-welcome.mp3" type="audio/mpeg"></audio>
   </main>
   <script>
     (() => {
-      const audio=document.getElementById("welcome-audio");
-      const toggle=document.getElementById("toggle");
-      const playIcon=document.getElementById("play-icon");
-      const pauseIcon=document.getElementById("pause-icon");
-      const rewind=document.getElementById("rewind");
-      const replay=document.getElementById("replay");
-      const seek=document.getElementById("seek");
-      const elapsed=document.getElementById("elapsed");
-      const duration=document.getElementById("duration");
-      const status=document.getElementById("status");
-      const fallback=document.getElementById("fallback");
-      const time=value=>{if(!Number.isFinite(value)||value<0)return "0:00";const n=Math.floor(value);return Math.floor(n/60)+":"+String(n%60).padStart(2,"0")};
-      const update=()=>{elapsed.textContent=time(audio.currentTime);duration.textContent=time(audio.duration);seek.max=Number.isFinite(audio.duration)?audio.duration:0;seek.value=audio.currentTime;seek.style.setProperty("--progress",audio.duration>0?(audio.currentTime/audio.duration*100)+"%":"0%");rewind.disabled=audio.currentTime<=0};
-      const setPlaying=playing=>{playIcon.hidden=playing;pauseIcon.hidden=!playing;toggle.setAttribute("aria-label",playing?"Pause welcome message":"Play welcome message");};
-      const start=async()=>{try{await audio.play();}catch(error){if(error?.name!=="AbortError"){fallback.hidden=false;status.textContent="Audio could not be played";}}};
-      toggle.addEventListener("click",()=>audio.paused?start():audio.pause());
-      rewind.addEventListener("click",()=>{audio.currentTime=Math.max(0,audio.currentTime-10);update();});
-      replay.addEventListener("click",()=>{audio.currentTime=0;update();start();});
-      seek.addEventListener("input",()=>{audio.currentTime=Number(seek.value);update();});
-      audio.addEventListener("loadedmetadata",()=>{seek.disabled=false;update();});
-      audio.addEventListener("durationchange",update);
-      audio.addEventListener("timeupdate",update);
-      audio.addEventListener("play",()=>{setPlaying(true);status.textContent="Playing your welcome message";fallback.hidden=true;});
-      audio.addEventListener("pause",()=>{setPlaying(false);if(audio.currentTime>0&&audio.currentTime<audio.duration)status.textContent="Welcome message paused";});
-      audio.addEventListener("ended",()=>{setPlaying(false);status.textContent="Thank you for listening";});
-      audio.addEventListener("error",()=>{setPlaying(false);fallback.hidden=false;status.textContent="Audio unavailable";});
+      const audio = document.getElementById("welcome-audio");
+      const stage = document.getElementById("stage");
+      const toggle = document.getElementById("toggle");
+      const playIcon = document.getElementById("play-icon");
+      const pauseIcon = document.getElementById("pause-icon");
+      const rewind = document.getElementById("rewind");
+      const seek = document.getElementById("seek");
+      const elapsed = document.getElementById("elapsed");
+      const total = document.getElementById("total");
+      const caption = document.getElementById("caption");
+      const fallback = document.getElementById("fallback");
+      const chapters = Array.from(document.querySelectorAll("#chapters li"));
+      const marks = [0, 0.34, 0.68];
+      const fmt = value => {
+        if (!Number.isFinite(value) || value < 0) return "0:00";
+        const whole = Math.floor(value);
+        return Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0");
+      };
+      const setSpeed = () => {
+        audio.defaultPlaybackRate = 1.25;
+        audio.playbackRate = 1.25;
+      };
+      const update = () => {
+        const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
+        const current = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+        elapsed.textContent = fmt(current);
+        total.textContent = fmt(duration);
+        seek.max = duration;
+        seek.value = Math.min(current, duration);
+        seek.style.setProperty("--progress", duration > 0 ? (current / duration * 100) + "%" : "0%");
+        rewind.disabled = current <= 0;
+        const ratio = duration > 0 ? current / duration : 0;
+        chapters.forEach((item, index) => {
+          const active = index === 0 ? ratio < marks[1] : index === 1 ? ratio >= marks[1] && ratio < marks[2] : ratio >= marks[2];
+          const done = index === 0 ? ratio >= marks[1] : index === 1 ? ratio >= marks[2] : audio.ended;
+          item.classList.toggle("active", active && !audio.ended);
+          item.classList.toggle("done", done);
+          const step = item.querySelector(".step");
+          step.textContent = done ? "✓" : String(index + 1);
+        });
+      };
+      const setPlaying = playing => {
+        stage.classList.toggle("playing", playing);
+        playIcon.hidden = playing;
+        pauseIcon.hidden = !playing;
+        toggle.setAttribute("aria-label", playing ? "Pause welcome message" : "Play welcome message");
+      };
+      const start = async () => {
+        setSpeed();
+        try {
+          await audio.play();
+        } catch (error) {
+          if (error && error.name !== "AbortError") {
+            fallback.hidden = false;
+            caption.textContent = "Audio could not be played";
+          }
+        }
+      };
+      toggle.addEventListener("click", () => {
+        if (audio.paused) {
+          if (audio.ended) audio.currentTime = 0;
+          start();
+        } else {
+          audio.pause();
+        }
+      });
+      rewind.addEventListener("click", () => {
+        audio.currentTime = Math.max(0, audio.currentTime - 10);
+        update();
+      });
+      seek.addEventListener("input", () => {
+        audio.currentTime = Number(seek.value);
+        update();
+      });
+      audio.addEventListener("loadedmetadata", () => {
+        setSpeed();
+        seek.disabled = false;
+        update();
+      });
+      audio.addEventListener("durationchange", update);
+      audio.addEventListener("timeupdate", update);
+      audio.addEventListener("play", () => {
+        setSpeed();
+        setPlaying(true);
+        caption.textContent = "Playing your welcome message";
+        fallback.hidden = true;
+      });
+      audio.addEventListener("pause", () => {
+        setPlaying(false);
+        if (audio.currentTime > 0 && !audio.ended) caption.textContent = "Welcome message paused";
+      });
+      audio.addEventListener("ended", () => {
+        setPlaying(false);
+        caption.textContent = "Finished. Thank you for listening.";
+        update();
+      });
+      audio.addEventListener("error", () => {
+        setPlaying(false);
+        fallback.hidden = false;
+        caption.textContent = "Welcome message unavailable";
+      });
+      setSpeed();
       update();
     })();
   </script>
