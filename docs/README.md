@@ -4,7 +4,7 @@
 **Functional baseline:** [Functional Requirements & Workflows](01_FUNCTIONAL_REQUIREMENTS_AND_WORKFLOWS.md)  
 **Active runtime:** Cloudflare Pages, Cloudflare Worker, Better Auth, EU D1 and private EU Workers KV.
 
-> The original CMI Follow-up v2.1 documents and Supabase-era delivery plans are retained for traceability. They are not current implementation instructions where they conflict with Document 49 or the active Cloudflare runtime. Do not use historical documents to restore removed product modules or to execute old Supabase/Vercel deployment steps.
+> PCG Missions runs exclusively on Cloudflare. Retired Supabase/Vercel source, provider-specific CI and obsolete provider implementation documents have been removed. Use only the current product baselines and Cloudflare operating references listed below.
 
 ## Current operating documents
 
@@ -20,7 +20,6 @@
 | Runtime | [Cloudflare Runtime README](../cloudflare/README.md) | Environment separation, release workflows and operations |
 | Status | [Cloudflare Migration Status](../cloudflare/MIGRATION_STATUS.md) | Dated deployment and migration evidence |
 | Reports | [Assigned-contact Follow-up Reports](54_ASSIGNED_CONTACT_FOLLOWUP_REPORTS.md) | Report workflow, access and device notifications |
-| — | [Repository Audit Report](REPOSITORY_AUDIT_REPORT.md) | Repository consistency, verification limits and release gates |
 
 ## Retained product areas
 
