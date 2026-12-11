@@ -1403,7 +1403,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => setShowStaffForm(false)}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={saving}>{saving ? "Creating account…" : "Create account"}</button></div>
               <p className="cmi-field-wide cmi-scope-note">No email is sent. The administrator receives a one-time temporary password to share privately with the staff member. It expires after 24 hours and must be replaced at first sign-in. The administrator never sees or chooses the permanent password. Admin/Pastor access is granted separately through the two-person approval process.</p>
             </form>}
-            <div className="cmi-task-list">
+            <div className="cmi-staff-name-list">
               {staffMembers.map((member) => {
                 const isExpanded = expandedStaffId === member.id;
                 return (
