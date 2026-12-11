@@ -41,7 +41,7 @@ describe("native contact communication", () => {
     expect(contactDetail).toContain("this is ${staffName || \"a member of the PCG Missions team\"}");
     expect(contactDetail).toContain("setSmsDraft(event.target.value)");
     expect(contactDetail).toContain("PCG Missions does not send SMS");
-    expect(contactDetail).toContain("record the outcome in Follow-up reports");
+    expect(contactDetail).toContain("record the outcome in Contact activity");
   });
 
   it("keeps communication controls responsive and touch-friendly", () => {
