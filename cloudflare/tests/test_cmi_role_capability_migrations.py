@@ -1052,8 +1052,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                 } & grants
             )
 
-        # Intercessors receive only the assigned-request source capability.
-        self.assertEqual(prayer, {("prayer.request.read.assigned", "assigned")})
+        # Intercessors receive only the assigned-request ministry capability,
+        # plus the separate staff-chat capability; chat does not grant prayer-record access.
+        self.assertEqual(prayer, {
+            ("prayer.request.read.assigned", "assigned"),
+            ("chat.use", "branch"),
+        })
         # No staff role receives an SMS dispatch/configuration grant.
         all_grants = [
             row[0]
