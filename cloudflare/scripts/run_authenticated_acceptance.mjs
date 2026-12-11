@@ -772,6 +772,71 @@ const assignedContactRead = await api(workerCookie, "/api/v1/contacts/" + contac
 if (assignedContactRead.status !== 200) {
   throw new Error("Assigned follow-up worker could not read the contact after explicit assignment.");
 }
+
+const contactNoteInput = { body: "Arranged a follow-up call and confirmed the visitor's preferred contact time." };
+const contactNoteIdempotencyKey = "qa-contact-note-" + runId;
+const firstContactNote = await api(
+  workerCookie, "/api/v1/contacts/" + contactId + "/notes", "POST",
+  contactNoteInput, contactNoteIdempotencyKey,
+);
+const replayContactNote = await api(
+  workerCookie, "/api/v1/contacts/" + contactId + "/notes", "POST",
+  contactNoteInput, contactNoteIdempotencyKey,
+);
+const changedContactNote = await api(
+  workerCookie, "/api/v1/contacts/" + contactId + "/notes", "POST",
+  { body: "Changed note content after the first save." }, contactNoteIdempotencyKey,
+);
+const contactNoteCount = (await d1(
+  "SELECT COUNT(*) AS count FROM contact_note WHERE branch_id=? AND author_user_id=? AND client_request_id=?",
+  [branchId, worker.userId, contactNoteIdempotencyKey],
+))[0]?.count;
+if (firstContactNote.status !== 201 ||
+    firstContactNote.payload?.idempotent_replay !== false ||
+    replayContactNote.status !== 200 ||
+    replayContactNote.payload?.idempotent_replay !== true ||
+    replayContactNote.payload?.data?.id !== firstContactNote.payload?.data?.id ||
+    changedContactNote.status !== 409 ||
+    changedContactNote.payload?.error?.code !== "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD" ||
+    Number(contactNoteCount) !== 1) {
+  throw new Error("Contact note retry did not return the original committed note exactly once.");
+}
+
+const contactInteractionInput = {
+  interaction_type: "call",
+  occurred_at: nowIso,
+  outcome_code: "answered",
+  summary: "Spoke with the visitor and confirmed a suitable time for the next contact.",
+};
+const contactInteractionIdempotencyKey = "qa-contact-interaction-" + runId;
+const firstContactInteraction = await api(
+  workerCookie, "/api/v1/contacts/" + contactId + "/interactions", "POST",
+  contactInteractionInput, contactInteractionIdempotencyKey,
+);
+const replayContactInteraction = await api(
+  workerCookie, "/api/v1/contacts/" + contactId + "/interactions", "POST",
+  contactInteractionInput, contactInteractionIdempotencyKey,
+);
+const changedContactInteraction = await api(
+  workerCookie, "/api/v1/contacts/" + contactId + "/interactions", "POST",
+  { ...contactInteractionInput, summary: "Changed interaction after first save." },
+  contactInteractionIdempotencyKey,
+);
+const contactInteractionCount = (await d1(
+  "SELECT COUNT(*) AS count FROM contact_interaction WHERE branch_id=? AND actor_user_id=? AND client_request_id=?",
+  [branchId, worker.userId, contactInteractionIdempotencyKey],
+))[0]?.count;
+if (firstContactInteraction.status !== 201 ||
+    firstContactInteraction.payload?.idempotent_replay !== false ||
+    replayContactInteraction.status !== 200 ||
+    replayContactInteraction.payload?.idempotent_replay !== true ||
+    replayContactInteraction.payload?.data?.id !== firstContactInteraction.payload?.data?.id ||
+    changedContactInteraction.status !== 409 ||
+    changedContactInteraction.payload?.error?.code !== "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD" ||
+    Number(contactInteractionCount) !== 1) {
+  throw new Error("Contact interaction retry did not return the original committed interaction exactly once.");
+}
+console.log("CONTACT_ACTIVITY_IDEMPOTENCY_PASSED");
 const invalidUnscheduledFollowUpReport = await api(
   workerCookie,
   "/api/v1/contacts/" + contactId + "/reports",
@@ -2587,6 +2652,12 @@ const checks = {
     closeoutHistory.includes("returned") && closeoutHistory.includes("approved"),
   eventCloseoutAudit: closeoutHistory.length === 4,
   eventAssignmentNotificationTargetsEvent: eventNotice?.target_type === "event" && eventNotice?.target_id === eventId,
+  contactNoteIdempotency: firstContactNote.status === 201 &&
+    replayContactNote.status === 200 && replayContactNote.payload?.idempotent_replay === true &&
+    changedContactNote.status === 409 && Number(contactNoteCount) === 1,
+  contactInteractionIdempotency: firstContactInteraction.status === 201 &&
+    replayContactInteraction.status === 200 && replayContactInteraction.payload?.idempotent_replay === true &&
+    changedContactInteraction.status === 409 && Number(contactInteractionCount) === 1,
   followupTaskCompleted: followupState?.status === "completed" && Number(followupEventCount) === 3,
   followupNotificationTargetsTask: followupNotice?.target_type === "followup_task" && followupNotice?.target_id === followupTaskId,
   scheduledFollowupReminderIdempotency: scheduledReminderFirstRun.notifications_created === 1 &&
