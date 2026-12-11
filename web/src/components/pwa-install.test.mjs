@@ -11,9 +11,12 @@ describe("PCG Missions install experience", () => {
   it("captures the browser install prompt and marks the app installed", () => {
     expect(button).toContain('"beforeinstallprompt"');
     expect(button).toContain("event.preventDefault()");
-    expect(button).toContain("installPrompt.prompt()");
+    expect(button).toContain("prompt.prompt()");
     expect(button).toContain('"appinstalled"');
     expect(button).toContain('if (installed) return null');
+    expect(button).toContain('localStorage.setItem(key, "1")');
+    expect(button).toContain('writeFlag(INSTALLED_KEY)');
+    expect(button).toContain('pendingInstallPrompt = event as BeforeInstallPromptEvent');
   });
 
   it("provides device-specific manual installation instructions", () => {
@@ -28,6 +31,7 @@ describe("PCG Missions install experience", () => {
     expect(button).toContain("normal sign-in process");
     expect(button).toContain("does not create a separate staff account");
     expect(button).toContain("private ministry records for offline use");
+    expect(button).toContain("Your normal secure staff sign-in still applies.");
     expect(login).toContain("{installAction}");
     expect(workspace).toContain("{installAction}");
   });
@@ -36,23 +40,28 @@ describe("PCG Missions install experience", () => {
     expect(button).toContain('aria-haspopup="dialog"');
     expect(button).toContain('aria-modal="true"');
     expect(button).toContain("aria-labelledby");
-    expect(button).toContain("Close installation instructions");
+    expect(button).toContain("Close installation prompt");
+    expect(button).toContain('aria-label="Install PCG Missions"');
+    expect(button).toContain("onClick={dismissWelcome}");
     expect(styles).toContain(":focus-visible");
   });
 
   it("makes the install action available on sign-in and authenticated staff screens", () => {
     expect(app).toContain("PwaInstallButton");
-    expect(app).toContain("const installAction = <PwaInstallButton />;");
-    expect(app).toContain("installAction={installAction}");
+    expect(app).toContain("const signInInstallAction = <PwaInstallButton compact />;");
+    expect(app).toContain("const workspaceInstallAction = <PwaInstallButton autoPromptOnFirstUse compact />;");
+    expect(app).toContain("installAction={workspaceInstallAction}");
+    expect(app).toContain("installAction={signInInstallAction}");
   });
 });
 
 
 it('keeps PWA install controls and the help sheet usable within phone safe areas', () => {
-  expect(styles).toContain('min-height: 44px');
-  expect(styles).toContain('width: 44px');
-  expect(styles).toContain('height: 44px');
+  expect(styles).toContain('min-height:44px');
+  expect(styles).toContain('width:44px!important');
+  expect(styles).toContain('height:44px!important');
   expect(styles).toContain('env(safe-area-inset-top');
-  expect(styles).toContain('max-height: min(82dvh');
-  expect(styles).toContain('overscroll-behavior: contain');
+  expect(styles).toContain('max-height:min(84dvh');
+  expect(styles).toContain('overscroll-behavior:contain');
+  expect(styles).toContain('.pcg-pwa-install-trigger-compact');
 });
