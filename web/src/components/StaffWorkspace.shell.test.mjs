@@ -8,6 +8,7 @@ const contactDetail = readFileSync(new URL('./ContactDetailDialog.tsx', import.m
 const theme = readFileSync(new URL('../lib/theme.tsx', import.meta.url), 'utf8');
 const styles = readFileSync(new URL('../../production.css', import.meta.url), 'utf8');
 const sourceStyles = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+const globalFeedbackStyles = readFileSync(new URL('../global-success-feedback.css', import.meta.url), 'utf8');
 const sidebarRedesignStyles = readFileSync(new URL('../sidebar-redesign.css', import.meta.url), 'utf8');
 const mobileUsabilityStyles = readFileSync(new URL('../mobile-usability-final.css', import.meta.url), 'utf8');
 const mobileWorkspaceStyles = readFileSync(new URL('../mobile-workspace-stability.css', import.meta.url), 'utf8');
@@ -555,5 +556,31 @@ describe('staff account directory responsive alignment', () => {
     expect(refinementStyles).toContain('grid-template-columns:minmax(0,1fr)');
     expect(refinementStyles).toContain('html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-role-item');
     expect(appEntry).toContain('./staff-workspace-refinement.css');
+  });
+});
+
+
+describe('mobile scrollbar and app-wide success feedback', () => {
+  it('hides mobile scrollbar tracks without disabling native scrolling', () => {
+    expect(globalFeedbackStyles).toContain('@media (max-width: 820px)');
+    expect(globalFeedbackStyles).toContain('scrollbar-width: none !important');
+    expect(globalFeedbackStyles).toContain('::-webkit-scrollbar');
+    expect(globalFeedbackStyles).not.toMatch(/overflow(?:-x|-y)?:\\s*hidden/);
+  });
+
+  it('applies one animated success treatment to staff and authentication feedback', () => {
+    for (const selector of [
+      '.cmi-success-note',
+      '.cmi-feedback-card.is-success',
+      '.cmi-detail-notice',
+      '.pcg-auth-message.pcg-auth-notice',
+      '.cmi-sms-sandbox-feedback.is-success',
+      '.cmi-credential-copy-success',
+    ]) {
+      expect(globalFeedbackStyles).toContain(selector);
+    }
+    expect(globalFeedbackStyles).toContain('@keyframes pcg-success-enter');
+    expect(globalFeedbackStyles).toContain('@keyframes pcg-success-check');
+    expect(globalFeedbackStyles).toContain('@media (prefers-reduced-motion: reduce)');
   });
 });
