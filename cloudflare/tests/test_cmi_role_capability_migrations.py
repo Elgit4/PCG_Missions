@@ -2000,5 +2000,17 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertIn("sp.account_status = 'active'", sender_guard)
         self.assertIn("cm.left_at IS NULL", sender_guard)
 
+        conversation_sql = self.db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='chat_conversation'"
+        ).fetchone()[0]
+        self.assertIn("team_id", conversation_sql)
+        self.assertIn("FOREIGN KEY (team_id, branch_id)", conversation_sql)
+
+        member_guard = self.db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='chat_member_requires_active_staff'"
+        ).fetchone()[0]
+        self.assertIn("CHAT_MEMBER_NOT_ACTIVE_IN_CONVERSATION_TEAM", member_guard)
+        self.assertIn("staff_team_membership", member_guard)
+
 if __name__ == "__main__":
     unittest.main()
