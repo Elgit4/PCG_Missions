@@ -1832,6 +1832,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                 <button
                   className="cmi-button cmi-button-secondary"
                   type="button"
+                  aria-label="Copy temporary password"
                   onClick={async () => {
                     setCredentialCopyError("");
                     try {
@@ -1844,7 +1845,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                     }
                   }}
                 >
-                  {credentialCopied ? "Copied" : "Copy temporary password"}
+                  {credentialCopied ? "Copied" : "Copy password"}
                 </button>
                 <button
                   className="cmi-button cmi-button-primary"
