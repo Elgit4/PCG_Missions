@@ -3313,11 +3313,6 @@ async function deleteContactAssignment(
     }
     assignmentScopeTeamId = resource.teamId ?? assignmentScopeTeamId;
   }
-  if (access.decision.scopeMode === "assigned" &&
-      assignment.assignee_user_id !== access.staff.userId) {
-    return json(403, { ok: false, error: { code: "CONTACT_ASSIGNMENT_NOT_ASSIGNED_TO_ACTOR" } }, requestId, origin);
-  }
-
   const deletionId = crypto.randomUUID();
   const deletionEventAt = now;
   let batchSummary = {
@@ -5479,6 +5474,9 @@ async function reassignFollowupTask(
   const context = await resolveStaffContext(request, env);
   if (context.state !== "authenticated") return mapCapabilityFailure(context.state, requestId, origin);
   if (!context.activeBranch) return mapCapabilityFailure("branch_required", requestId, origin);
+  if (!canManageOperationalAssignments(context.activeBranch.roles)) {
+    return json(403, { ok: false, error: { code: "FOLLOWUP_ASSIGNMENT_MANAGEMENT_REQUIRED" } }, requestId, origin);
+  }
   const now = new Date().toISOString();
   const task = await env.DB.prepare(`
     SELECT id, status, team_id, assignee_user_id
