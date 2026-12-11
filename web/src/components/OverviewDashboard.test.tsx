@@ -29,7 +29,8 @@ const baseProps = {
 describe("OverviewDashboard", () => {
   it("renders the operational hierarchy instead of a permanent getting-started tutorial", () => {
     const html = renderToStaticMarkup(createElement(OverviewDashboard, baseProps));
-    expect(html).toContain("Welcome back,");
+    expect(html).toContain("Welcome, Ama");
+    expect(html).not.toContain("Welcome back");
     expect(html).toContain("Ama");
     expect(html).toContain("Your ministry workspace is ready.");
     expect(html).toContain("ACTIVE WORKSPACE");
