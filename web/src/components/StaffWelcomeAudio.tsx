@@ -30,6 +30,8 @@ export function StaffWelcomeAudio({ staffName, onComplete }: { staffName: string
   const startPlayback = useCallback(async () => {
     const audio = audioRef.current;
     if (!audio) return;
+    audio.defaultPlaybackRate = 1.25;
+    audio.playbackRate = 1.25;
     try {
       await audio.play();
     } catch (error) {
@@ -42,6 +44,8 @@ export function StaffWelcomeAudio({ staffName, onComplete }: { staffName: string
   useEffect(() => {
     const audio = new Audio(WELCOME_AUDIO_SRC);
     audio.preload = "metadata";
+    audio.defaultPlaybackRate = 1.25;
+    audio.playbackRate = 1.25;
     audioRef.current = audio;
 
     const syncDuration = () => {
@@ -167,7 +171,7 @@ export function StaffWelcomeAudio({ staffName, onComplete }: { staffName: string
                 style={{ "--pcg-welcome-progress": `${progress}%` } as CSSProperties}
                 aria-valuetext={`${formatTime(currentTime)} of ${formatTime(duration)}`}
               />
-              <div className="pcg-welcome-time"><span>{formatTime(currentTime)}</span><span>{formatTime(duration)}</span></div>
+              <div className="pcg-welcome-time"><span>{formatTime(currentTime)}</span><span>1.25× speed</span><span>{formatTime(duration)}</span></div>
             </div>
             <div className="pcg-welcome-sparks" aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /></div>
           </div>
