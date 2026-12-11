@@ -40,19 +40,19 @@
 - The isolated EU D1 Time Travel restore rehearsal passed: all 46 migrations were applied, a bookmark was captured, a post-bookmark probe was written, restore removed the probe while preserving schema 46 and the 46-row migration ledger, and the scratch database was deleted.
 - Production D1 is schema 53 with 53 migration-ledger rows (read-only verified 4 December 2026). The guarded release workflow remains the only route for further production migration/deployment.
 
-## Identity and authorization baseline
+## Historical identity and authorization snapshot — 4 December 2026
 
-A read-only production D1 query on 4 December 2026 found six staff profiles: two active and four inactive. Five role-assignment rows remain current by end-date, but only two assignments are attached to active profiles: Admin/Pastor and Field Worker. No active session rows were present at query time. These are aggregate counts only; no staff names, email addresses, password hashes or session tokens were inspected or published.
+A read-only production D1 query on 4 December 2026 found six staff profiles: two active and four inactive. Five role-assignment rows remained current by end-date, but only two assignments were attached to active profiles: Admin/Pastor and Field Worker. No active session rows were present at query time. These are historical aggregate counts only; do not use them as the current roster. No staff names, email addresses, password hashes or session tokens were inspected or published.
 
-The six-role catalogue is present, but the production roster does not currently demonstrate active operational use of all six roles. Capability catalogue entries are not equivalent to granted permissions. The Worker remains authoritative for role, branch, team, assignment and sensitive-record scope. The guarded acceptance run must prove all six role boundaries with synthetic accounts before the backend release can be certified.
+The 11 December release passed synthetic six-role authenticated acceptance. The live 11 December snapshot still showed only two active staff profiles and zero active teams, so real roster reconciliation and real staff walkthroughs remain necessary. Capability catalogue entries are not equivalent to granted permissions. The Worker remains authoritative for role, branch, team, assignment and sensitive-record scope.
 
 The browser uses same-origin Pages API routes and HttpOnly session cookies. Better Auth, staff identity, authorization and application data are served by the Cloudflare Worker and D1. Anonymous `/api/v1/me` requests are expected to return HTTP 401; the public session endpoint returns HTTP 200 with an empty session when signed out.
 
 These aggregate counts do not replace authenticated acceptance by staff members using each role.
 
-## Business data state
+## Historical business-data snapshot — 4 December 2026
 
-A read-only production query on 4 December 2026 found one contact, zero follow-up tasks and zero Events. No record contents were read. These counts describe the current operational dataset only; they do not prove the complete contact/follow-up/event workflows have passed authenticated acceptance. No synthetic visitor or pastoral data was inserted into production.
+A read-only production query on 4 December 2026 found one contact, zero follow-up tasks and zero Events. No record contents were read. These are historical aggregate counts, not the current dataset. The 11 December snapshot separately recorded one contact, zero explicit contact assignments, zero active follow-up tasks and zero follow-up reports. These counts do not prove that the church has completed a real visitor/follow-up journey. No synthetic visitor or pastoral data was inserted into production.
 
 ## Runtime boundaries
 
