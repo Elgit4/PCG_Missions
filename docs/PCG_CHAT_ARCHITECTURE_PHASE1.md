@@ -32,7 +32,7 @@
 - The Worker currently exports ordinary `fetch` and scheduled follow-up processing. The inspected Wrangler configuration has D1 and the private `EVENT_MEDIA` KV binding but no Durable Object binding or WebSocket room implementation.
 - The inspected Worker package has Better Auth, Drizzle and bcrypt dependencies, but no separate chat service or Durable Object package abstraction.
 - Repository search did not find existing `chat_conversations`, `DurableObject` or `WebSocket` implementation symbols. This is a new subsystem.
-- The latest repository migration is `0059_align_contact_details_and_note_permissions.sql`; the migration runbook requires forward-only D1 migrations, isolated replay and guarded production release.
+- The `main` branch migration baseline is `0059_align_contact_details_and_note_permissions.sql`; this feature branch adds `0060_pcg_chat_foundation.sql`. The migration runbook requires forward-only D1 migrations, isolated replay and guarded production release.
 - `EVENT_MEDIA` is an existing private Workers KV namespace for event flyers. Its consistency and object-size characteristics make it unsuitable as the authoritative chat attachment store.
 
 These are source/repository findings, not a fresh live Cloudflare inventory. The deployed Worker version, current D1 ledger and bindings must be read-only verified before any runtime rollout.
