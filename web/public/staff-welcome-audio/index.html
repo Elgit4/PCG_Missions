@@ -69,7 +69,7 @@
       const duration = document.getElementById("duration");
       const status = document.getElementById("status");
       const visualizer = document.getElementById("visualizer");
-      visualizer.innerHTML = Array.from({ length:  fortyEight = 40 }, (_, index) =>
+      visualizer.innerHTML = Array.from({ length: 40 }, (_, index) =>
         '<span style="--delay:' + ((index % 13) * -47) + 'ms"></span>'
       ).join("");
       const playMarkup = '<path d="M8 5.8c0-.8.9-1.3 1.6-.9l10 6.2a1 1 0 0 1 0 1.7l-10 6.2c-.7.4-1.6-.1-1.6-.9V5.8z"/>';
