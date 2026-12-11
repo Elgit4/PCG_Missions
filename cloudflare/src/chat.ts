@@ -80,10 +80,10 @@ async function hmac(secret: string, value: string): Promise<string> {
 }
 async function signedToken(secret: string, payload: Record<string, unknown>): Promise<string> {
   const encoded = base64Url(new TextEncoder().encode(JSON.stringify(payload)));
-  return encoded + "." + await hmac(secret, encoded);
+  return encoded + "." + await hmac(secret, "ticket:v1:" + encoded);
 }
 async function signInternal(secret: string, body: string): Promise<string> {
-  return hmac(secret, body);
+  return hmac(secret, "broadcast:v1:" + body);
 }
 async function accessFor(request: Request, env: ChatEnvironment, requestId: string):
 Promise<{ access: StaffAccess } | { response: Response }> {
