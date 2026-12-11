@@ -6,6 +6,7 @@ const styles = readFileSync(new URL("./PwaInstallButton.css", import.meta.url), 
 const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
 const login = readFileSync(new URL("./StaffLogin.tsx", import.meta.url), "utf8");
 const workspace = readFileSync(new URL("./StaffWorkspace.tsx", import.meta.url), "utf8");
+const mobileTopbar = readFileSync(new URL("../mobile-topbar-polish.css", import.meta.url), "utf8");
 
 describe("PCG Missions install experience", () => {
   it("captures the browser install prompt and marks the app installed", () => {
@@ -64,4 +65,20 @@ it('keeps PWA install controls and the help sheet usable within phone safe areas
   expect(styles).toContain('max-height:min(84dvh');
   expect(styles).toContain('overscroll-behavior:contain');
   expect(styles).toContain('.pcg-pwa-install-trigger-compact');
+});
+
+
+it("preserves 44px touch targets for compact workspace toolbar actions at every phone breakpoint", () => {
+  const compactInstallRules = mobileTopbar.split(".cmi-telegram-shell .cmi-topbar .pcg-pwa-install-trigger").slice(1);
+  expect(compactInstallRules.length).toBeGreaterThanOrEqual(2);
+  for (const rule of compactInstallRules.slice(0, 2)) {
+    const block = rule.split("}")[0];
+    expect(block).toContain("width: 44px !important");
+    expect(block).toContain("min-width: 44px !important");
+    expect(block).toContain("height: 44px !important");
+    expect(block).toContain("min-height: 44px !important");
+    expect(block).toMatch(/flex(?::|-)\s*(?:0 0|basis:)\s*44px !important/);
+  }
+  expect(mobileTopbar).not.toContain("width: 42px !important");
+  expect(mobileTopbar).not.toContain("width: 40px !important");
 });
