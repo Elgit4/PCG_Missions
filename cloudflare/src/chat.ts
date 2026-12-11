@@ -502,7 +502,8 @@ async function socketProxy(request: Request, env: ChatEnvironment, requestId: st
   const conversationId = decodeTicketConversation(ticket);
   if (!conversationId) return fail(401, "CHAT_SOCKET_TICKET_INVALID", requestId);
   const id = env.CHAT_ROOMS.idFromName(conversationId);
-  return env.CHAT_ROOMS.get(id).fetch("https://chat-room.internal/join?ticket=" + encodeURIComponent(ticket), request);
+  const forwarded = new Request("https://chat-room.internal/join?ticket=" + encodeURIComponent(ticket), request);
+  return env.CHAT_ROOMS.get(id).fetch(forwarded);
 }
 export async function handleChatRequest(request: Request, env: ChatEnvironment, requestId: string): Promise<Response | null> {
   const url = new URL(request.url);
