@@ -76,6 +76,8 @@ SELECT CASE WHEN
   AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'trigger' AND name = 'contact_note_idempotency_guard_insert')
   AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'trigger' AND name = 'contact_interaction_idempotency_guard_insert')
   AND EXISTS (SELECT 1 FROM role_capability rc JOIN role r ON r.id = rc.role_id JOIN capability c ON c.id = rc.capability_id
+    WHERE r.code = 'coordinator' AND c.code = 'contacts.contact_details.read' AND rc.scope_mode = 'branch')
+  AND EXISTS (SELECT 1 FROM role_capability rc JOIN role r ON r.id = rc.role_id JOIN capability c ON c.id = rc.capability_id
     WHERE r.code = 'field_worker' AND c.code = 'contacts.contact_details.read' AND rc.scope_mode = 'assigned')
   AND EXISTS (SELECT 1 FROM role_capability rc JOIN role r ON r.id = rc.role_id JOIN capability c ON c.id = rc.capability_id
     WHERE r.code = 'follow_up_volunteer' AND c.code = 'contacts.contact_details.read' AND rc.scope_mode = 'assigned')
