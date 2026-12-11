@@ -27,7 +27,10 @@ async function verifyHmac(secret: string, value: string, signature: string): Pro
   try {
     const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret),
       { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
-    return await crypto.subtle.verify("HMAC", key, base64UrlDecode(signature), new TextEncoder().encode(value));
+    const decoded = base64UrlDecode(signature);
+    const signatureBuffer = new ArrayBuffer(decoded.length);
+    new Uint8Array(signatureBuffer).set(decoded);
+    return await crypto.subtle.verify("HMAC", key, signatureBuffer, new TextEncoder().encode(value));
   } catch { return false; }
 }
 export class ChatRoom {
@@ -89,11 +92,13 @@ export class ChatRoom {
     }
     const consumed = await this.state.storage.transaction(async (txn) => {
       const key = "ticket:" + ticket.nonce;
-      if (await txn.get<boolean>(key)) return false;
-      await txn.put(key, true, { expirationTtl: 120 });
+      const existingExpiry = await txn.get<number>(key);
+      if (existingExpiry && existingExpiry > Date.now()) return false;
+      await txn.put(key, Date.now() + 120_000);
       return true;
     });
     if (!consumed) return new Response("Unauthorized", { status: 401 });
+    if (!(await this.state.storage.getAlarm())) await this.state.storage.setAlarm(Date.now() + 120_000);
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
@@ -179,6 +184,17 @@ export class ChatRoom {
         try { peer.send(payload); } catch { try { peer.close(1011, "Delivery failed"); } catch { /* closed */ } }
       }
     }
+  }
+
+  async alarm(): Promise<void> {
+    const entries = await this.state.storage.list<number>({ prefix: "ticket:" });
+    const now = Date.now();
+    let remaining = false;
+    for (const [key, expiresAt] of entries) {
+      if (expiresAt <= now) await this.state.storage.delete(key);
+      else remaining = true;
+    }
+    if (remaining) await this.state.storage.setAlarm(now + 120_000);
   }
 
   webSocketClose(socket: WebSocket): void {
