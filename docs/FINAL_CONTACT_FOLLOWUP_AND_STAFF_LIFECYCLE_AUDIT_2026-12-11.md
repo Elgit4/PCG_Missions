@@ -119,9 +119,9 @@ The branch adds or extends:
 - Authenticated synthetic D1/browser acceptance for independent reset review and duplicate-safe contact notes/interactions.
 - Full schema-59 migration-chain checks, D1 integrity checks and release-gate expectations.
 
-**Final CI result:** to be populated from the final PR-head workflow run.  
-**Authenticated API/browser acceptance:** to be populated from the final run, including migration, browser tests, diagnostics upload and cleanup.  
-**Preview/production D1 schema:** not inferred from source; must be read from the actual target database.  
+**Code review and CI:** implementation and regression coverage were merged in PR [#366](https://github.com/Elgit4/PCG_Missions/pull/366); subsequent schema-59 release validation is recorded in guarded run [48780473054](https://github.com/Elgit4/PCG_Missions/actions/runs/48780473054).  
+**Authenticated API/browser acceptance:** passed for the six synthetic roles in guarded run [48780473054](https://github.com/Elgit4/PCG_Missions/actions/runs/48780473054); live staff walkthrough remains outstanding.  
+**Production D1 schema:** schema-59 migration and release gates passed in guarded run [48780473054](https://github.com/Elgit4/PCG_Missions/actions/runs/48780473054); this document does not replace a fresh read-only database inventory.
 **Production deployment status:** the guarded schema-59 production release is verified by run [48780473054](https://github.com/Elgit4/PCG_Missions/actions/runs/48780473054). This is not equivalent to live ministry operational sign-off.
 
 ## Release decision
