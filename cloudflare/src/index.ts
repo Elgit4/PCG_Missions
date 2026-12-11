@@ -4967,12 +4967,6 @@ async function createFollowupTask(
   const requestedTeamId = typeof payload.team_id === "string" ? payload.team_id.trim() : "";
   const hasAssignmentTargets = Number(Boolean(assigneeAuthUserId)) +
     Number(Boolean(requestedAssigneeProfileId)) + Number(Boolean(requestedTeamId));
-  const isSelfAssignment = (
-    assigneeAuthUserId === context.staff.userId && !requestedAssigneeProfileId && !requestedTeamId
-  ) || (
-    requestedAssigneeProfileId === context.staff.profileId && !assigneeAuthUserId && !requestedTeamId
-  );
-
   const listId = typeof payload.list_id === "string" ? payload.list_id.trim() || null : null;
   const priority = payload.priority === undefined ? 3 : payload.priority;
   const dueAt = payload.due_at === undefined || payload.due_at === null || payload.due_at === ""
