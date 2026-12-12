@@ -1369,6 +1369,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               tasks={tasks}
               tasksHasMore={tasksHasMore}
               canReadTasks={canReadTasks}
+              timeZone={branchTimeZone}
               onOpenFollowUp={() => setPage("Follow-up")}
             />
           )}
