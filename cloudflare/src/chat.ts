@@ -202,6 +202,108 @@ async function groupManager(
   `).bind(conversationId, access.branchId, access.profileId).first<{ ok: number }>();
   return !!row;
 }
+
+function activeMemberWritePredicate(): string {
+  return `
+    EXISTS (
+      SELECT 1 FROM chat_member gate_cm
+      JOIN chat_conversation gate_cc
+        ON gate_cc.id = gate_cm.conversation_id AND gate_cc.branch_id = gate_cm.branch_id
+      JOIN staff_profile gate_sp
+        ON gate_sp.id = gate_cm.staff_profile_id AND gate_sp.account_status = 'active'
+      WHERE gate_cm.id = ? AND gate_cm.conversation_id = ?
+        AND gate_cm.branch_id = ? AND gate_cm.staff_profile_id = ?
+        AND gate_cm.left_at IS NULL AND gate_cc.status = 'active'
+        AND EXISTS (
+          SELECT 1 FROM staff_role_assignment sra
+          JOIN role r ON r.id = sra.role_id AND r.is_active = 1
+          JOIN role_capability rc ON rc.role_id = r.id
+          JOIN capability cap ON cap.id = rc.capability_id
+            AND cap.code = 'chat.use' AND cap.is_active = 1
+          JOIN branch b ON b.id = sra.branch_id AND b.is_active = 1
+          WHERE sra.staff_profile_id = gate_sp.id AND sra.branch_id = gate_cc.branch_id
+            AND sra.revoked_at IS NULL AND sra.starts_at <= ?
+            AND (sra.ends_at IS NULL OR sra.ends_at > ?)
+        )
+        AND (gate_cc.team_id IS NULL OR EXISTS (
+          SELECT 1 FROM staff_team_membership tm
+          JOIN team t ON t.id = tm.team_id AND t.branch_id = tm.branch_id AND t.is_active = 1
+          WHERE tm.staff_profile_id = gate_sp.id AND tm.team_id = gate_cc.team_id
+            AND tm.branch_id = gate_cc.branch_id AND tm.revoked_at IS NULL
+            AND tm.starts_at <= ? AND (tm.ends_at IS NULL OR tm.ends_at > ?)
+        ))
+    )`;
+}
+function activeMemberWriteBindings(
+  memberId: string, conversationId: string, branchId: string, profileId: string, now: string,
+): unknown[] {
+  return [memberId, conversationId, branchId, profileId, now, now, now, now];
+}
+function groupManagerWritePredicate(): string {
+  return `
+    EXISTS (
+      SELECT 1 FROM chat_member actor_cm
+      JOIN chat_conversation actor_cc
+        ON actor_cc.id = actor_cm.conversation_id AND actor_cc.branch_id = actor_cm.branch_id
+      JOIN staff_profile actor_sp
+        ON actor_sp.id = actor_cm.staff_profile_id AND actor_sp.account_status = 'active'
+      WHERE actor_cm.conversation_id = ? AND actor_cm.branch_id = ?
+        AND actor_cm.staff_profile_id = ? AND actor_cm.left_at IS NULL
+        AND actor_cm.member_role IN ('owner','admin')
+        AND actor_cc.conversation_type = 'group' AND actor_cc.status = 'active'
+        AND EXISTS (
+          SELECT 1 FROM staff_role_assignment use_sra
+          JOIN role use_role ON use_role.id = use_sra.role_id AND use_role.is_active = 1
+          JOIN role_capability use_rc ON use_rc.role_id = use_role.id
+          JOIN capability use_cap ON use_cap.id = use_rc.capability_id
+            AND use_cap.code = 'chat.use' AND use_cap.is_active = 1
+          JOIN branch use_branch ON use_branch.id = use_sra.branch_id AND use_branch.is_active = 1
+          WHERE use_sra.staff_profile_id = actor_sp.id AND use_sra.branch_id = actor_cc.branch_id
+            AND use_sra.revoked_at IS NULL AND use_sra.starts_at <= ?
+            AND (use_sra.ends_at IS NULL OR use_sra.ends_at > ?)
+        )
+        AND (actor_cc.team_id IS NULL OR EXISTS (
+          SELECT 1 FROM staff_team_membership active_tm
+          JOIN team active_team ON active_team.id = active_tm.team_id
+            AND active_team.branch_id = active_tm.branch_id AND active_team.is_active = 1
+          WHERE active_tm.staff_profile_id = actor_sp.id AND active_tm.team_id = actor_cc.team_id
+            AND active_tm.branch_id = actor_cc.branch_id AND active_tm.revoked_at IS NULL
+            AND active_tm.starts_at <= ? AND (active_tm.ends_at IS NULL OR active_tm.ends_at > ?)
+        ))
+        AND EXISTS (
+          SELECT 1 FROM staff_role_assignment manage_sra
+          JOIN role manage_role ON manage_role.id = manage_sra.role_id AND manage_role.is_active = 1
+          JOIN role_capability manage_rc ON manage_rc.role_id = manage_role.id
+          JOIN capability manage_cap ON manage_cap.id = manage_rc.capability_id
+            AND manage_cap.code = 'chat.group.manage' AND manage_cap.is_active = 1
+          JOIN branch manage_branch ON manage_branch.id = manage_sra.branch_id AND manage_branch.is_active = 1
+          WHERE manage_sra.staff_profile_id = actor_sp.id
+            AND manage_sra.branch_id = actor_cc.branch_id
+            AND manage_sra.revoked_at IS NULL AND manage_sra.starts_at <= ?
+            AND (manage_sra.ends_at IS NULL OR manage_sra.ends_at > ?)
+            AND (
+              manage_rc.scope_mode = 'branch'
+              OR (manage_rc.scope_mode = 'team' AND actor_cc.team_id IS NOT NULL
+                AND EXISTS (
+                  SELECT 1 FROM staff_team_membership leader_tm
+                  JOIN team leader_team ON leader_team.id = leader_tm.team_id
+                    AND leader_team.branch_id = leader_tm.branch_id AND leader_team.is_active = 1
+                  WHERE leader_tm.staff_profile_id = actor_sp.id
+                    AND leader_tm.team_id = actor_cc.team_id
+                    AND leader_tm.branch_id = actor_cc.branch_id
+                    AND leader_tm.membership_role = 'leader'
+                    AND leader_tm.revoked_at IS NULL
+                    AND leader_tm.starts_at <= ? AND (leader_tm.ends_at IS NULL OR leader_tm.ends_at > ?)
+                ))
+            )
+        )
+    )`;
+}
+function groupManagerWriteBindings(
+  conversationId: string, branchId: string, profileId: string, now: string,
+): unknown[] {
+  return [conversationId, branchId, profileId, now, now, now, now, now, now, now, now];
+}
 async function broadcastCommittedMessage(env: ChatEnvironment, message: ChatMessage): Promise<void> {
   if (!env.CHAT_ROOMS || !env.CHAT_TICKET_SECRET) return;
   const body = JSON.stringify({ type: "message", conversation_id: message.conversation_id, message });
