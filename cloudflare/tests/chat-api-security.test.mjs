@@ -413,3 +413,84 @@ test("team-scoped group creation repeats the active leader grant in the D1 conve
   assert.ok(statements[2].sql.includes("INSERT INTO chat_member"));
   assert.ok(statements[3].sql.includes("INSERT INTO chat_audit"));
 });
+
+
+test("direct conversation and both member intervals are persisted in one guarded D1 batch", async () => {
+  const userId = "10000000-0000-4000-8000-000000000001";
+  const profileId = "20000000-0000-4000-8000-000000000001";
+  const targetId = "20000000-0000-4000-8000-000000000002";
+  const branchId = "30000000-0000-4000-8000-000000000001";
+  const batches = [];
+  const env = {
+    APP_ENV: "non-production",
+    BETTER_AUTH_SECRET: "integration-test-secret-that-is-long-enough-123456",
+    BETTER_AUTH_URL: "https://worker.example",
+    BETTER_AUTH_TRUSTED_ORIGINS: "https://preview.example",
+    APP_ALLOWED_ORIGINS: "https://preview.example",
+    __TEST_SESSION_RESOLVER: async (request) => request.headers.has("Cookie")
+      ? { user: { id: userId, email: "staff@example.com" } } : null,
+    DB: {
+      prepare(sql) {
+        return {
+          sql, values: [],
+          bind(...values) { this.values = values; return this; },
+          async first() {
+            if (sql.includes("WHERE auth_user_id = ?")) {
+              return { id: profileId, auth_user_id: userId, full_name: "Staff Member",
+                email: "staff@example.com", account_status: "active",
+                must_change_password: 0, password_setup_expires_at: null };
+            }
+            if (sql.includes("SELECT rc.scope_mode AS scope_mode")) {
+              return { scope_mode: "branch", sensitivity: "ordinary" };
+            }
+            if (sql.includes("RETURNING hit_count")) return { hit_count: 1 };
+            if (sql.includes("WHERE sp.id = ? AND sp.account_status = 'active'")) return { id: targetId };
+            if (sql.includes("SELECT id FROM chat_conversation")) return null;
+            return null;
+          },
+          async all() {
+            if (sql.includes("SELECT DISTINCT b.id, b.name, b.timezone")) {
+              return { results: [{ id: branchId, name: "Main Branch", timezone: "Africa/Accra" }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.id AS role_id")) {
+              return { results: [{ role_id: "role-field-worker", code: "field_worker", name: "Field Worker", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT c.code, rc.scope_mode, sra.branch_id")) {
+              return { results: [{ code: "chat.use", scope_mode: "branch", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.code AS role_code")) {
+              return { results: [{ role_code: "field_worker", capability_code: "chat.use", scope_mode: "branch", sensitivity: "ordinary" }] };
+            }
+            return { results: [] };
+          },
+        };
+      },
+      async batch(statements) {
+        batches.push(statements);
+        return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+      },
+    },
+  };
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/chat/conversations/direct", {
+    method: "POST",
+    headers: {
+      Cookie: "better-auth.session_token=synthetic-session",
+      "X-Branch-Id": branchId,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ target_profile_id: targetId }),
+  }), env);
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].length, 4);
+  const [createConversation, actorMember, targetMember, audit] = batches[0];
+  assert.ok(createConversation.sql.includes("INSERT OR IGNORE INTO chat_conversation"));
+  assert.ok(createConversation.sql.includes("JOIN staff_role_assignment sra"));
+  assert.ok(createConversation.sql.includes("cap.code = 'chat.use' AND cap.is_active = 1"));
+  assert.ok(createConversation.sql.includes("creator.account_status = 'active'"));
+  assert.ok(actorMember.sql.includes("INSERT OR IGNORE INTO chat_member"));
+  assert.ok(targetMember.sql.includes("INSERT OR IGNORE INTO chat_member"));
+  assert.ok(audit.sql.includes("INSERT INTO chat_audit"));
+  assert.equal(payload.data.conversation_type, "direct");
+});
