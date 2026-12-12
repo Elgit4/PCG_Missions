@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { onRequest } from "../../functions/api/[[path]].ts";
+import { onRequest as onRequestMiddleware } from "../../functions/api/_middleware.ts";
 
 class GatewayTestResponse {
   body: BodyInit | null;
@@ -94,4 +95,24 @@ describe("Cloudflare Pages API gateway WebSocket forwarding", () => {
     expect(response.status).toBe(401);
     expect(upstreamFetch).toHaveBeenCalledTimes(1);
   });
+
+  it("preserves an upstream WebSocket handshake in the Pages API middleware too", async () => {
+    const webSocket = { accept: vi.fn(), close: vi.fn() } as unknown as WebSocket;
+    const upstreamFetch = vi.fn(async () => new GatewayTestResponse(null, { status: 101, webSocket }));
+    vi.stubGlobal("Response", GatewayTestResponse);
+    vi.stubGlobal("fetch", upstreamFetch);
+
+    const response = await onRequestMiddleware({
+      request: pagesRequest("/api/v1/chat/socket?ticket=middleware-ticket", { Upgrade: "websocket" }),
+      env: { PCG_MISSIONS_API_ORIGIN: "https://worker.example" },
+      next: vi.fn(),
+    });
+
+    expect(response.status).toBe(101);
+    expect((response as unknown as { webSocket: WebSocket }).webSocket).toBe(webSocket);
+    expect(upstreamFetch).toHaveBeenCalledTimes(1);
+    const [, init] = upstreamFetch.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(new Headers(init.headers).get("Upgrade")).toBe("websocket");
+  });
+
 });
