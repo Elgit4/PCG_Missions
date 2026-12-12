@@ -21,7 +21,7 @@ head_sampling_rate = 0.1
 APP_ENV = "non-production"
 APP_ALLOWED_ORIGINS = "http://localhost:5173"
 
-# Shared only by local/dev and preview. Production uses its own namespace below.
+# Existing private event-flyer storage; never use this namespace for chat.
 [[kv_namespaces]]
 binding = "EVENT_MEDIA"
 id = "0479877e5d15412caeee0e429e1760f9"
@@ -46,6 +46,11 @@ BETTER_AUTH_TRUSTED_ORIGINS = "https://*.pcg-missions.pages.dev,https://pcg-miss
 [[env.preview.kv_namespaces]]
 binding = "EVENT_MEDIA"
 id = "0479877e5d15412caeee0e429e1760f9"
+
+# Dedicated EU KV namespace for chat records. Preview only; production is unchanged.
+[[env.preview.kv_namespaces]]
+binding = "CHAT_DATA"
+id = "b6a6d76e92e7442f8bc1a570bcd11832"
 
 [[env.preview.d1_databases]]
 binding = "DB"
@@ -72,7 +77,7 @@ APP_ALLOWED_ORIGINS = "https://pcg-missions.pages.dev"
 BETTER_AUTH_URL = "https://pcg-missions-api-production.pcg-missions-nonprod.workers.dev"
 BETTER_AUTH_TRUSTED_ORIGINS = "https://pcg-missions.pages.dev,https://pcg-missions-api-production.pcg-missions-nonprod.workers.dev"
 
-# Keep the existing EU production namespace; do not share it with preview/dev.
+# Keep the existing EU production namespace; do not share it with preview.
 [[env.production.kv_namespaces]]
 binding = "EVENT_MEDIA"
 id = "4c1b4d0c6066440ebdabfa75fd935dfe"
