@@ -269,6 +269,7 @@ async function listMessages(request: Request, env: ChatKvEnvironment, conversati
   if (!conversation) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
   const result = await coordinator(env, auth.access.branchId, {
     action: "list_messages", conversation_id: conversationId, limit,
+    history_policy: conversation.history_policy, joined_at: member.joined_at,
     ...(before ? { before } : {}), ...(cursorId ? { cursor_id: cursorId } : {}),
   }) as { data: ChatStoredMessage[]; has_more: boolean; next_cursor: { before: string; cursor_id: string } | null };
   const page = result.data.filter((message) =>
@@ -308,9 +309,14 @@ async function markRead(request: Request, env: ChatKvEnvironment, conversationId
   if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
   const input = await body(request, 1024);
   if (!input || Object.keys(input).some((key) => key !== "message_id") || !isId(input.message_id)) return fail(400, "INVALID_READ_CURSOR", requestId);
+  const conversation = await coordinator(env, auth.access.branchId, {
+    action: "get_conversation", conversation_id: conversationId,
+  }) as ChatConversationRecord | null;
+  if (!conversation) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
   const result = await coordinator(env, auth.access.branchId, {
     action: "mark_read_through", conversation_id: conversationId,
     message_id: input.message_id, profile_id: auth.access.profileId,
+    history_policy: conversation.history_policy, joined_at: member.joined_at,
   }) as { read_through_message_id: string; read_at: string; updated_receipts: number };
   return json(200, { ok: true, data: result }, requestId);
 }
