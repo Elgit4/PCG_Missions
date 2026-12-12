@@ -91,7 +91,7 @@ function serialize(value: unknown): string {
   }
   return encoded;
 }
-async function digest(value: string): Promise<string> {
+async function hashKey(value: string): Promise<string> {
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
   let binary = "";
   for (const byte of hash) binary += String.fromCharCode(byte);
@@ -118,7 +118,7 @@ export class ChatKvStore {
     assertId(conversationId, "conversation ID");
     assertId(senderId, "sender profile ID");
     if (!/^[A-Za-z0-9_-]{16,128}$/.test(clientRequestId)) throw new TypeError("Invalid idempotency key");
-    return this.messagePrefix(branchId) + await digest(senderId + ":" + clientRequestId);
+    return this.messagePrefix(branchId) + await hashKey(senderId + ":" + clientRequestId);
   }
 
   async getConversation(branchId: string, conversationId: string): Promise<ChatConversationRecord | null> {
