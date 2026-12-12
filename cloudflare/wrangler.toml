@@ -98,3 +98,24 @@ migrations_dir = "migrations"
 
 [env.production.triggers]
 crons = ["*/15 * * * *"]
+
+# Dedicated EU Workers KV namespace for production chat records.
+[[env.production.kv_namespaces]]
+binding = "CHAT_DATA"
+id = "97f6bad5d1324c558ecbe615617d2a00"
+
+[[env.production.durable_objects.bindings]]
+name = "CHAT_ROOMS"
+class_name = "ChatRoom"
+
+[[env.production.durable_objects.bindings]]
+name = "CHAT_COORDINATORS"
+class_name = "ChatCoordinator"
+
+[[env.production.migrations]]
+tag = "chat-v1"
+new_sqlite_classes = ["ChatRoom"]
+
+[[env.production.migrations]]
+tag = "chat-coordinator-v1"
+new_sqlite_classes = ["ChatCoordinator"]
