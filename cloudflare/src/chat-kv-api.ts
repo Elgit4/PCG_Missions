@@ -131,9 +131,19 @@ async function listConversations(request: Request, env: ChatKvEnvironment, reque
     const names = otherIds.length ? await env.DB.prepare(
       `SELECT id, full_name FROM staff_profile WHERE id IN (${otherIds.map(() => "?").join(",")}) AND account_status='active'`,
     ).bind(...otherIds).all<{ id: string; full_name: string }>() : { results: [] as { id: string; full_name: string }[] };
+    const messagePage = await coordinator(env, auth.access.branchId, {
+      action: "list_messages", conversation_id: conversation.id, limit: 100,
+    }) as { data: ChatStoredMessage[] };
+    const unreadChecks = await Promise.all(messagePage.data
+      .filter((message) => message.sender_profile_id !== auth.access.profileId)
+      .map((message) => coordinator(env, auth.access.branchId, {
+        action: "get_receipt", conversation_id: conversation.id,
+        message_id: message.id, profile_id: auth.access.profileId,
+      }) as Promise<{ read_at: string | null } | null>));
+    const unreadCount = unreadChecks.filter((receipt) => !receipt?.read_at).length;
     return {
       ...conversation, member_role: member.member_role, joined_at: member.joined_at,
-      unread_count: 0, member_count: members.filter((item) => item.left_at === null).length,
+      unread_count: unreadCount, member_count: members.filter((item) => item.left_at === null).length,
       participant_names: names.results?.map((item) => item.full_name).join(" · ") ?? null,
       participant_profile_ids: members.filter((item) => item.left_at === null).map((item) => item.profile_id),
     };
@@ -304,17 +314,11 @@ async function markRead(request: Request, env: ChatKvEnvironment, conversationId
   if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
   const input = await body(request, 1024);
   if (!input || Object.keys(input).some((key) => key !== "message_id") || !isId(input.message_id)) return fail(400, "INVALID_READ_CURSOR", requestId);
-  const target = await coordinator(env, auth.access.branchId, {
-    action: "get_message", conversation_id: conversationId, message_id: input.message_id,
-  }) as ChatStoredMessage | null;
-  if (!target) return fail(404, "MESSAGE_NOT_FOUND", requestId);
-  const timestamp = now();
-  await coordinator(env, auth.access.branchId, {
-    action: "put_receipt",
-    receipt: { conversation_id: conversationId, branch_id: auth.access.branchId,
-      message_id: target.id, profile_id: auth.access.profileId, delivered_at: timestamp, read_at: timestamp },
-  });
-  return json(200, { ok: true, data: { read_through_message_id: target.id, read_at: timestamp } }, requestId);
+  const result = await coordinator(env, auth.access.branchId, {
+    action: "mark_read_through", conversation_id: conversationId,
+    message_id: input.message_id, profile_id: auth.access.profileId,
+  }) as { read_through_message_id: string; read_at: string; updated_receipts: number };
+  return json(200, { ok: true, data: result }, requestId);
 }
 async function revokeRoomSocket(env: ChatKvEnvironment, conversationId: string, branchId: string, profileId: string): Promise<void> {
   if (!env.CHAT_ROOMS || !env.CHAT_TICKET_SECRET) return;
