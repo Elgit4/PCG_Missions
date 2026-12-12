@@ -98,7 +98,7 @@ export async function resolveStaffContext(
   `).bind(profile.id, now, now).all<{ id: string; name: string; timezone: string }>();
 
   const sessionId = typeof session.session?.id === "string" &&
-    session.session.id.length > 0 && session.session.id.length <= 128
+    session.session.id.length >= 8 && session.session.id.length <= 128
     ? session.session.id
     : undefined;
   const staff: AuthenticatedStaff = {
