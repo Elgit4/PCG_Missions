@@ -264,19 +264,14 @@ async function listMessages(request: Request, env: ChatKvEnvironment, conversati
       (before !== null && (!/^\d{4}-\d{2}-\d{2}T/.test(before) || !isId(cursorId)))) {
     return fail(400, "INVALID_MESSAGE_CURSOR", requestId);
   }
-  const all = await coordinator(env, auth.access.branchId, {
-    action: "list_messages", conversation_id: conversationId, limit: 100,
-  }) as ChatStoredMessage[];
-  const eligible = all.filter((message) =>
-    (member.joined_at <= message.created_at || (message.sender_profile_id === auth.access.profileId)) &&
-    (!before || message.created_at < before || (message.created_at === before && message.id < (cursorId ?? ""))));
-  const page = eligible.slice(-limit);
-  const hasMore = eligible.length > page.length;
-  const oldest = page[0];
+  const result = await coordinator(env, auth.access.branchId, {
+    action: "list_messages", conversation_id: conversationId, limit,
+    ...(before ? { before } : {}), ...(cursorId ? { cursor_id: cursorId } : {}),
+  }) as { data: ChatStoredMessage[]; has_more: boolean; next_cursor: { before: string; cursor_id: string } | null };
+  const page = result.data.filter((message) =>
+    member.history_policy === "all_history" || member.joined_at <= message.created_at);
   return json(200, {
-    ok: true, data: page,
-    has_more: hasMore,
-    next_cursor: hasMore && oldest ? { before: oldest.created_at, cursor_id: oldest.id } : null,
+    ok: true, data: page, has_more: result.has_more, next_cursor: result.next_cursor,
   }, requestId);
 }
 async function sendMessage(request: Request, env: ChatKvEnvironment, conversationId: string, requestId: string): Promise<Response> {
@@ -310,10 +305,9 @@ async function markRead(request: Request, env: ChatKvEnvironment, conversationId
   if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
   const input = await body(request, 1024);
   if (!input || Object.keys(input).some((key) => key !== "message_id") || !isId(input.message_id)) return fail(400, "INVALID_READ_CURSOR", requestId);
-  const message = await coordinator(env, auth.access.branchId, {
-    action: "list_messages", conversation_id: conversationId, limit: 100,
-  }) as ChatStoredMessage[];
-  const target = message.find((item) => item.id === input.message_id);
+  const target = await coordinator(env, auth.access.branchId, {
+    action: "get_message", conversation_id: conversationId, message_id: input.message_id,
+  }) as ChatStoredMessage | null;
   if (!target) return fail(404, "MESSAGE_NOT_FOUND", requestId);
   const timestamp = now();
   await coordinator(env, auth.access.branchId, {
