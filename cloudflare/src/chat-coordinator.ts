@@ -312,7 +312,9 @@ export class ChatCoordinator {
       if (cached !== undefined) return { unread_count: cached };
       let unread = 0;
       for (const item of visibleIndex) {
-        const message = await store.getMessageByKey(item.key);
+        const message = await this.state.storage.get<ChatStoredMessage>(
+          "message-record:" + command.conversation_id + ":" + item.id,
+        ) ?? await store.getMessageByKey(item.key);
         if (!message || message.sender_profile_id === command.profile_id) continue;
         const receipt = await store.getReceipt(branchId, command.conversation_id, message.id, command.profile_id);
         if (!receipt?.read_at) unread += 1;
@@ -340,7 +342,9 @@ export class ChatCoordinator {
       const readAt = new Date().toISOString();
       let changed = 0;
       for (const item of visibleIndex.slice(0, targetIndex + 1)) {
-        const message = await store.getMessageByKey(item.key);
+        const message = await this.state.storage.get<ChatStoredMessage>(
+          "message-record:" + command.conversation_id + ":" + item.id,
+        ) ?? await store.getMessageByKey(item.key);
         if (!message || message.sender_profile_id === command.profile_id) continue;
         const previousReceipt = await store.getReceipt(branchId, command.conversation_id, message.id, command.profile_id);
         await store.putReceipt({
