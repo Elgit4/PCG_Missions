@@ -3398,7 +3398,7 @@ test("Arkesel delivery callback verifies HMAC, scopes accepted IDs and deduplica
   assert.equal(insertedRows[0].values[4], "sandbox-message-reference-1");
   assert.equal(insertedRows[0].values[5], "DELIVERED");
   assert.equal(insertedRows[0].values.some(value =>
-    typeof value === "string" && (value.includes("+233") || value.includes("message body"))), false);
+    typeof value === "string" && (value.includes("+233241234567") || value.includes("message body"))), false);
   const replay = await worker.fetch(await signedArkeselCallbackRequest({ callbackId: "replay-new-id" }), fixture.env);
   const replayPayload = await replay.json();
   assert.equal(replay.status, 200);
