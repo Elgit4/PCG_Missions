@@ -5,7 +5,6 @@ interface TeamLeaderOperationsProps {
   tasks: FollowUpTask[];
   tasksHasMore: boolean;
   canReadTasks: boolean;
-  timeZone: string;
   onOpenFollowUp: () => void;
 }
 
@@ -31,7 +30,6 @@ export function TeamLeaderOperations({
   tasks,
   tasksHasMore,
   canReadTasks,
-  timeZone,
   onOpenFollowUp,
 }: TeamLeaderOperationsProps) {
   const ledTeams = teams.filter((team) =>
