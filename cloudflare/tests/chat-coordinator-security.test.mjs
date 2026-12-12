@@ -20,6 +20,12 @@ function makeCoordinator() {
   const state = { storage: {
     get: async (key) => values.get(key),
     put: async (key, value) => values.set(key, value),
+    delete: async (key) => values.delete(key),
+    transaction: async (callback) => callback({
+      get: async (key) => values.get(key),
+      put: async (key, value) => values.set(key, value),
+      delete: async (key) => values.delete(key),
+    }),
   } };
   const coordinator = new ChatCoordinator(state, { CHAT_DATA: kv, CHAT_TICKET_SECRET: secret });
   async function command(payload, signed = true) {
