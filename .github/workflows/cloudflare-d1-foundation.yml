@@ -64,7 +64,7 @@ jobs:
 
   authenticated-chat-browser-acceptance:
     name: Authenticated Chat browser acceptance (D1 authorization + KV chat; two independent staff sessions)
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/fix/pcg-chat-websocket'))
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/fix/pcg-chat-websocket') || github.ref == 'refs/heads/feat/pcg-chat-kv-live'))
     needs:
       - sqlite-foundation
       - worker-typecheck
