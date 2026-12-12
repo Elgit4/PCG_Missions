@@ -12,6 +12,8 @@ const signTicket = (payload) => {
 };
 const makeRoom = ({ first = async () => null, all = async () => ({ results: [] }), sockets = [] } = {}) => {
   let dbCalls = 0;
+  let lastFirstSql = "";
+  let lastFirstValues = [];
   const state = {
     storage: {
       transaction: async (callback) => callback({
@@ -29,19 +31,28 @@ const makeRoom = ({ first = async () => null, all = async () => ({ results: [] }
   const env = {
     CHAT_TICKET_SECRET: secret,
     DB: {
-      prepare: () => {
+      prepare(sql) {
         dbCalls += 1;
+        let values = [];
         return {
-          bind() { return this; },
-          first,
-          all,
+          bind(...nextValues) { values = nextValues; return this; },
+          first: async () => {
+            lastFirstSql = sql;
+            lastFirstValues = values;
+            return first(sql, values);
+          },
+          all: async () => all(sql, values),
           run: async () => ({ success: true, meta: { changes: 0 } }),
         };
       },
       batch: async () => [],
     },
   };
-  return { room: new ChatRoom(state, env), getDbCalls: () => dbCalls };
+  return {
+    room: new ChatRoom(state, env),
+    getDbCalls: () => dbCalls,
+    getLastFirst: () => ({ sql: lastFirstSql, values: lastFirstValues }),
+  };
 };
 const joinRequest = (ticket) => new Request(
   "https://chat-room.internal/join" + (ticket ? "?ticket=" + encodeURIComponent(ticket) : ""),
@@ -61,7 +72,7 @@ test("rejects an expired signed socket ticket before querying membership", async
   const { room, getDbCalls } = makeRoom();
   const ticket = signTicket({
     aud: "pcg-chat-room", conversation_id: "conversation-123",
-    branch_id: "branch-123", profile_id: "profile-123",
+    branch_id: "branch-123", profile_id: "profile-123", session_id: "session-valid-123456",
     exp: Math.floor(Date.now() / 1000) - 1, nonce: "nonce-expired",
   });
   const response = await room.fetch(joinRequest(ticket));
@@ -73,7 +84,7 @@ test("rejects a valid signed ticket when current D1 membership is absent", async
   const { room, getDbCalls } = makeRoom({ first: async () => null });
   const ticket = signTicket({
     aud: "pcg-chat-room", conversation_id: "conversation-123",
-    branch_id: "branch-123", profile_id: "profile-123",
+    branch_id: "branch-123", profile_id: "profile-123", session_id: "session-valid-123456",
     exp: Math.floor(Date.now() / 1000) + 60, nonce: "nonce-no-member",
   });
   const response = await room.fetch(joinRequest(ticket));
@@ -101,6 +112,7 @@ test("typing events are not delivered to sockets whose membership has been revok
       conversationId: "conversation-123",
       branchId: "branch-123",
       profileId,
+      sessionId: "session-" + profileId + "-123456",
     }),
     send(value) { this.sent.push(value); },
     close(code, reason) { this.closed.push({ code, reason }); },
@@ -111,8 +123,8 @@ test("typing events are not delivered to sockets whose membership has been revok
   const { room } = makeRoom({
     first: async () => ({ ok: 1 }),
     all: async () => ({ results: [
-      { staff_profile_id: "profile-sender", branch_id: "branch-123" },
-      { staff_profile_id: "profile-active", branch_id: "branch-123" },
+      { staff_profile_id: "profile-sender", branch_id: "branch-123", session_id: "session-profile-sender-123456" },
+      { staff_profile_id: "profile-active", branch_id: "branch-123", session_id: "session-profile-active-123456" },
     ] }),
     sockets: [sender, activePeer, removedPeer],
   });
@@ -142,4 +154,30 @@ test("rejects a signed socket ticket at the exact expiry second before querying 
   } finally {
     Date.now = originalNow;
   }
+});
+
+
+test("socket join rejects a ticket after its exact Better Auth session is revoked", async () => {
+  const { room, getDbCalls, getLastFirst } = makeRoom({
+    first: async (sql) => sql.includes("JOIN session auth_session") ? null : { ok: 1 },
+  });
+  const ticket = signTicket({
+    aud: "pcg-chat-room",
+    conversation_id: "conversation-123",
+    branch_id: "branch-123",
+    profile_id: "profile-123",
+    session_id: "session-revoked-123456",
+    exp: Math.floor(Date.now() / 1000) + 60,
+    nonce: "nonce-session-revoked",
+  });
+  const response = await room.fetch(joinRequest(ticket));
+  assert.equal(response.status, 401);
+  assert.equal(getDbCalls(), 1);
+  const query = getLastFirst();
+  assert.ok(query.sql.includes("JOIN session auth_session"));
+  assert.ok(query.sql.includes("auth_session.id=?"));
+  assert.ok(query.sql.includes("auth_session.userId=sp.auth_user_id"));
+  assert.ok(query.sql.includes("auth_session.expiresAt>?"));
+  assert.ok(query.values.includes("session-revoked-123456"));
+  assert.ok(query.values.some((value) => typeof value === "number" && value > 0));
 });
