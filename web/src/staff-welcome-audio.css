@@ -54,3 +54,45 @@
 .pcg-welcome-open-player:hover{text-decoration:underline}
 .pcg-welcome-open-player:focus-visible{outline:2px solid #1d4ed8;outline-offset:3px;border-radius:3px}
 @media(max-width:520px){.pcg-welcome-audio-note{flex-wrap:wrap}.pcg-welcome-open-player{margin-left:24px}}
+
+
+/* Keep the first-login guide above every workspace stacking context. */
+.pcg-welcome-overlay {
+  position: fixed !important;
+  z-index: 2147483000 !important;
+  inset: 0 !important;
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1;
+  pointer-events: auto !important;
+}
+.pcg-welcome-dialog {
+  position: fixed !important;
+  z-index: 2147483001 !important;
+  inset: 12px !important;
+  width: min(520px, calc(100vw - 24px)) !important;
+  height: fit-content !important;
+  max-height: calc(100vh - 24px) !important;
+  max-height: calc(100dvh - 24px) !important;
+  margin: auto !important;
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  box-sizing: border-box !important;
+  pointer-events: auto !important;
+}
+@media (max-width: 520px) {
+  .pcg-welcome-dialog {
+    inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)) !important;
+    width: auto !important;
+    max-height: calc(100vh - 16px) !important;
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px) !important;
+    border-radius: 20px !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pcg-welcome-overlay,
+  .pcg-welcome-dialog { animation: none !important; }
+}
