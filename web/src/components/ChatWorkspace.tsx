@@ -77,7 +77,8 @@ function demoChatData(branchId: string, currentProfileId: string) {
   };
   return { people, conversations, messages };
 }
-\nexport function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup, groupCreateScope, teams, onSessionExpired }: ChatWorkspaceProps) {
+
+export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup, groupCreateScope, teams, onSessionExpired }: ChatWorkspaceProps) {
   const demoMode = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("chat-demo") === "1";
   const demoData = useMemo(() => demoMode ? demoChatData(branchId, currentProfileId) : null, [demoMode, branchId, currentProfileId]);
   const [conversations, setConversations] = useState<ChatConversationRecord[]>(() => demoData?.conversations ?? []);
@@ -317,7 +318,8 @@ function demoChatData(branchId: string, currentProfileId: string) {
     }
   }, [messages, selectedId]);
 
-  const loadOlderMessages = async () => {\n    if (demoMode) return;
+  const loadOlderMessages = async () => {
+    if (demoMode) return;
     const conversationId = selectedId;
     const cursor = messageCursor;
     const container = messageScrollRef.current;
@@ -371,6 +373,7 @@ function demoChatData(branchId: string, currentProfileId: string) {
       ? current.filter((id) => id !== profileId) : [...current, profileId]);
   };
   const createConversation = async () => {
+    if (demoMode) return;
     if (!selectedPeople.length) return;
     if (selectedPeople.length > 1 && !canCreateGroup) {
       setError("Your role can start direct conversations but cannot create group conversations.");
@@ -406,6 +409,7 @@ function demoChatData(branchId: string, currentProfileId: string) {
 
   const sendMessage = async (event?: FormEvent) => {
     event?.preventDefault();
+    if (demoMode) return;
     const conversationId = selectedId;
     const content = draft.trim();
     if (!conversationId || !content || sending) return;
