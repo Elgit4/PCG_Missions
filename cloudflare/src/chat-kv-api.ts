@@ -131,16 +131,10 @@ async function listConversations(request: Request, env: ChatKvEnvironment, reque
     const names = otherIds.length ? await env.DB.prepare(
       `SELECT id, full_name FROM staff_profile WHERE id IN (${otherIds.map(() => "?").join(",")}) AND account_status='active'`,
     ).bind(...otherIds).all<{ id: string; full_name: string }>() : { results: [] as { id: string; full_name: string }[] };
-    const messagePage = await coordinator(env, auth.access.branchId, {
-      action: "list_messages", conversation_id: conversation.id, limit: 100,
-    }) as { data: ChatStoredMessage[] };
-    const unreadChecks = await Promise.all(messagePage.data
-      .filter((message) => message.sender_profile_id !== auth.access.profileId)
-      .map((message) => coordinator(env, auth.access.branchId, {
-        action: "get_receipt", conversation_id: conversation.id,
-        message_id: message.id, profile_id: auth.access.profileId,
-      }) as Promise<{ read_at: string | null } | null>));
-    const unreadCount = unreadChecks.filter((receipt) => !receipt?.read_at).length;
+    const unread = await coordinator(env, auth.access.branchId, {
+      action: "unread_count", conversation_id: conversation.id, profile_id: auth.access.profileId,
+    }) as { unread_count: number };
+    const unreadCount = unread.unread_count;
     return {
       ...conversation, member_role: member.member_role, joined_at: member.joined_at,
       unread_count: unreadCount, member_count: members.filter((item) => item.left_at === null).length,
