@@ -956,15 +956,14 @@ test("chat socket proxy rejects a signed ticket without an exact session binding
 });
 
 
-test("security headers preserve the Durable Object WebSocket upgrade response", () => {
+test("security header wrapper returns Cloudflare WebSocket upgrades unchanged", () => {
   const NativeResponse = globalThis.Response;
   class CloudflareResponse extends NativeResponse {
     constructor(body, init = {}) {
       const { webSocket, ...nativeInit } = init;
       if (nativeInit.status === 101 && webSocket) {
         // Node's standard Response intentionally rejects status 101. This
-        // test shim models the Cloudflare Workers Response extension so the
-        // header wrapper can be verified without opening a network socket.
+        // test shim models the Cloudflare Workers Response extension.
         super(null, { ...nativeInit, status: 200 });
         Object.defineProperty(this, "status", { value: 101 });
         Object.defineProperty(this, "webSocket", { value: webSocket });
@@ -977,15 +976,22 @@ test("security headers preserve the Durable Object WebSocket upgrade response", 
   try {
     globalThis.Response = CloudflareResponse;
     const clientSocket = { marker: "durable-object-client-socket" };
-    const upstream = new Response(null, { status: 101, webSocket: clientSocket });
+    const upstream = new Response(null, {
+      status: 101,
+      headers: { "X-Upstream-WebSocket": "preserved" },
+      webSocket: clientSocket,
+    });
     const secured = withSecurityHeaders(upstream, "https://preview.example");
 
+    // Upgrade responses are platform-owned: rebuilding one with ordinary
+    // HTTP security headers would discard the WebSocket or throw on status 101.
+    assert.equal(secured, upstream);
     assert.equal(secured.status, 101);
     assert.equal(secured.webSocket, clientSocket);
-    assert.equal(secured.headers.get("Cache-Control"), "no-store, max-age=0");
-    assert.equal(secured.headers.get("Access-Control-Allow-Origin"), "https://preview.example");
-    assert.equal(secured.headers.get("Access-Control-Allow-Credentials"), "true");
-    assert.equal(secured.headers.get("X-Frame-Options"), "DENY");
+    assert.equal(secured.headers.get("X-Upstream-WebSocket"), "preserved");
+    assert.equal(secured.headers.get("Cache-Control"), null);
+    assert.equal(secured.headers.get("Access-Control-Allow-Origin"), null);
+    assert.equal(secured.headers.get("X-Frame-Options"), null);
   } finally {
     globalThis.Response = NativeResponse;
   }
