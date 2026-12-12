@@ -408,6 +408,7 @@ async function sendMessage(request: Request, env: ChatKvEnvironment, conversatio
           ).bind(...eligibleProfiles).all<{ id: string; endpoint: string; p256dh: string; auth_secret: string }>();
           const devices = subscriptions.results ?? [];
           if (devices.length > 0) {
+            if (!env.BETTER_AUTH_SECRET) throw new Error("WEB_PUSH_KEY_ENCRYPTION_UNAVAILABLE");
             const vapid = await ensureWebPushVapidKeys(env.DB, env.BETTER_AUTH_SECRET);
             const payload = {
               title: "New chat message",
