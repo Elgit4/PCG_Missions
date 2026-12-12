@@ -5,6 +5,7 @@ interface TeamLeaderOperationsProps {
   tasks: FollowUpTask[];
   tasksHasMore: boolean;
   canReadTasks: boolean;
+  timeZone: string;
   onOpenFollowUp: () => void;
 }
 
@@ -25,11 +26,18 @@ function isOverdue(task: FollowUpTask): boolean {
   return isOpen(task) && !!task.due_at && Date.parse(task.due_at) < Date.now();
 }
 
+function taskContactName(task: FollowUpTask): string {
+  return task.preferred_name?.trim() ||
+    [task.first_name, task.last_name].filter(Boolean).join(" ") ||
+    "Visitor";
+}
+
 export function TeamLeaderOperations({
   teams,
   tasks,
   tasksHasMore,
   canReadTasks,
+  timeZone,
   onOpenFollowUp,
 }: TeamLeaderOperationsProps) {
   const ledTeams = teams.filter((team) =>
@@ -80,6 +88,13 @@ export function TeamLeaderOperations({
               const assignedTasks = teamTasks.filter((task) => task.team_id === team.id);
               const pending = assignedTasks.filter(isOpen);
               const overdue = pending.filter(isOverdue);
+              const visibleTasks = [...pending].sort((a, b) => {
+                const overdueOrder = Number(isOverdue(b)) - Number(isOverdue(a));
+                if (overdueOrder) return overdueOrder;
+                const aDue = a.due_at ? Date.parse(a.due_at) : Number.POSITIVE_INFINITY;
+                const bDue = b.due_at ? Date.parse(b.due_at) : Number.POSITIVE_INFINITY;
+                return aDue - bDue;
+              }).slice(0, 3);
               return (
                 <article key={team.id} style={{ border: "1px solid var(--cmi-border, #dedede)", borderRadius: 12, padding: 14 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
@@ -98,11 +113,30 @@ export function TeamLeaderOperations({
                     {members.length === 0 && <span style={{ fontSize: 13, opacity: 0.7 }}>No active members</span>}
                   </div>
                   {canReadTasks && (
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 14, marginTop: 13, fontSize: 12 }}>
-                      <span><strong>{pending.length}</strong> open</span>
-                      <span><strong>{overdue.length}</strong> overdue</span>
-                      <span><strong>{assignedTasks.filter((task) => task.status === "completed").length}</strong> completed in loaded tasks</span>
-                    </div>
+                    <>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 14, marginTop: 13, fontSize: 12 }}>
+                        <span><strong>{pending.length}</strong> open</span>
+                        <span><strong>{overdue.length}</strong> overdue</span>
+                        <span><strong>{assignedTasks.filter((task) => task.status === "completed").length}</strong> completed in loaded tasks</span>
+                      </div>
+                      <div style={{ display: "grid", gap: 8, marginTop: 12 }}>
+                        {visibleTasks.map((task) => {
+                          const due = task.due_at ? new Date(task.due_at) : null;
+                          const dueLabel = !due ? "No due date" : Number.isNaN(due.getTime()) ? "Date unavailable" :
+                            new Intl.DateTimeFormat("en-GH", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone }).format(due);
+                          return (
+                            <div key={task.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", borderTop: "1px solid var(--cmi-border, #dedede)", paddingTop: 9 }}>
+                              <div style={{ minWidth: 0 }}>
+                                <strong style={{ fontSize: 13 }}>{taskContactName(task)}</strong>
+                                <span style={{ display: "block", fontSize: 12, opacity: 0.72 }}>{task.status === "in_progress" ? "In progress" : "Open"} · {dueLabel}</span>
+                              </div>
+                              {isOverdue(task) && <span style={{ fontSize: 11, fontWeight: 650, color: "var(--cmi-danger, #b42318)" }}>Overdue</span>}
+                            </div>
+                          );
+                        })}
+                        {visibleTasks.length === 0 && <span style={{ fontSize: 12, opacity: 0.7 }}>No open team-assigned tasks in the records currently loaded.</span>}
+                      </div>
+                    </>
                   )}
                 </article>
               );
