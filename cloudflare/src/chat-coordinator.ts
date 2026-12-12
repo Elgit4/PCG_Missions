@@ -88,11 +88,19 @@ export class ChatCoordinator {
     const branchId = command.branch_id;
     if (command.action === "put_conversation" && command.conversation) {
       if (command.conversation.branch_id !== branchId) throw new Error("Branch mismatch");
+      const existing = await store.getConversation(branchId, command.conversation.id);
+      if (existing) return existing;
       await store.putConversation(command.conversation);
       return command.conversation;
     }
     if (command.action === "get_conversation" && validId(command.conversation_id)) {
       return store.getConversation(branchId, command.conversation_id);
+    }
+    if (command.action === "list_conversations" && validId(command.profile_id)) {
+      return store.listConversationsForMember(branchId, command.profile_id);
+    }
+    if (command.action === "list_members" && validId(command.conversation_id)) {
+      return store.listMembers(branchId, command.conversation_id);
     }
     if (command.action === "put_member" && command.member) {
       if (command.member.branch_id !== branchId) throw new Error("Branch mismatch");
