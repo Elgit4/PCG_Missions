@@ -649,9 +649,33 @@ try {
   assert(await page.locator(".cmi-chat-conversation.is-active").getAttribute("data-conversation-id") === browserConversationId,
     "The admin browser did not select the expected admin/worker direct conversation.");
   const browserChatMessage = "PCG Chat Pages WebSocket browser acceptance " + Date.now();
+  const browserSendResponsePromise = page.waitForResponse((response) =>
+    response.url().includes("/api/v1/chat/conversations/" + encodeURIComponent(browserConversationId) + "/messages") &&
+    response.request().method() === "POST", { timeout: 15_000 });
   await page.getByLabel("Write a message", { exact: true }).fill(browserChatMessage);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await page.getByText(browserChatMessage, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+  const sendButton = page.getByRole("button", { name: "Send", exact: true });
+  await sendButton.waitFor({ state: "visible", timeout: 5_000 });
+  await sendButton.waitFor({ state: "attached", timeout: 5_000 });
+  await page.waitForFunction(() => {
+    const button = Array.from(document.querySelectorAll(".cmi-chat-composer button"))
+      .find((item) => item.textContent?.trim() === "Send");
+    return Boolean(button && !button.disabled);
+  }, undefined, { timeout: 5_000 });
+  await sendButton.click();
+  const browserSendResponse = await browserSendResponsePromise;
+  const browserSendPayload = await browserSendResponse.json().catch(() => null);
+  console.log("BROWSER_CHAT_SEND_DIAGNOSTICS " + JSON.stringify({
+    status: browserSendResponse.status(),
+    hasMessage: browserSendPayload?.data?.body === browserChatMessage,
+    messageIdPresent: typeof browserSendPayload?.data?.id === "string",
+    delivery: browserSendPayload?.delivery ?? null,
+  }));
+  assert([200, 201].includes(browserSendResponse.status()) &&
+    browserSendPayload?.data?.body === browserChatMessage &&
+    typeof browserSendPayload?.data?.id === "string",
+    "The browser Chat composer did not receive a successful canonical message-write response.");
+  await page.locator(".cmi-chat-bubble p").filter({ hasText: browserChatMessage })
+    .waitFor({ state: "visible", timeout: 15_000 });
   const persistedBrowserChatMessage = await page.evaluate(async ({ conversationId, message, branchId }) => {
     const response = await fetch("/api/v1/chat/conversations/" + encodeURIComponent(conversationId) + "/messages", {
       credentials: "include",
@@ -659,10 +683,13 @@ try {
     });
     if (!response.ok) throw new Error("KV chat history could not be reloaded: " + response.status);
     const payload = await response.json();
-    return (payload.data ?? []).filter((item) => item.body === message).length;
+    const matches = (payload.data ?? []).filter((item) => item.body === message);
+    return { count: matches.length, ids: matches.map((item) => item.id) };
   }, { conversationId: browserConversationId, message: browserChatMessage, branchId: browserStaffRows[0].branch_id });
-  assert(Number(persistedBrowserChatMessage) === 1,
-    "A browser-sent Chat message was not committed exactly once to KV-backed conversation history.");
+  console.log("BROWSER_CHAT_HISTORY_DIAGNOSTICS " + JSON.stringify(persistedBrowserChatMessage));
+  assert(Number(persistedBrowserChatMessage.count) === 1 &&
+    persistedBrowserChatMessage.ids[0] === browserSendPayload.data.id,
+    "The browser-sent Chat message was not committed exactly once to KV-backed conversation history.");
   // Verify true two-person delivery over two independently authenticated browser sessions.
   // Both browsers must select the same direct conversation identified from isolated D1.
   const workerContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: "block" });
