@@ -28,7 +28,9 @@ The implementation must:
 5. Store membership intervals and immutable metadata-only audit entries; removed members lose access immediately even if an edge KV replica is stale.
 6. Keep a bounded Durable Object index/cache for immediate read-after-write behavior and use KV list/prefix reads for durable reconstruction and paginated history. Never expose KV keys or accept them from clients.
 7. Fail closed when the coordinator or KV persistence is unavailable. A message is not acknowledged or broadcast until the KV write has succeeded.
-8. Recover after a Durable Object restart by reconstructing its bounded index from KV; test stale reads, retries, concurrent sends, pagination and restart recovery explicitly.
+8. Recover after a Durable Object restart by reconstructing its message index from paginated KV listings; test stale reads, retries, concurrent sends, pagination and restart recovery explicitly.
+9. Keep unread counters, sequence allocation, message-index pointers and rate-limit buckets as non-content coordination metadata in the branch Durable Object's SQLite storage. Message bodies and canonical chat records remain in KV.
+10. Enforce serialized per-staff rate limits: 40 messages per minute, 5 group creations per hour and 20 member additions per hour. Message bodies are limited to 4,000 Unicode code points.
 
 The Durable Object is the serialization point for each branch's chat namespace. Conversation-level room objects remain responsible for WebSocket fan-out only. The branch coordinator must be used for conversation creation, membership mutation, message sequence/idempotency and authoritative read authorization. This avoids relying on KV's eventual list ordering for correctness.
 
