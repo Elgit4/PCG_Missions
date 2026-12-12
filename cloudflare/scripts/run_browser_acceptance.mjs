@@ -657,7 +657,7 @@ try {
   await sendButton.waitFor({ state: "visible", timeout: 5_000 });
   await sendButton.waitFor({ state: "attached", timeout: 5_000 });
   await page.waitForFunction(() => {
-    const button = Array.from(document.querySelectorAll(".cmi-chat-composer button[type='submit']"))
+    const button = Array.from(document.querySelectorAll(".cmi-chat-composer button"))
       .find((item) => item.textContent?.trim() === "Send");
     return Boolean(button && !button.disabled);
   }, undefined, { timeout: 5_000 });
