@@ -54,3 +54,8 @@
 .pcg-welcome-open-player:hover{text-decoration:underline}
 .pcg-welcome-open-player:focus-visible{outline:2px solid #1d4ed8;outline-offset:3px;border-radius:3px}
 @media(max-width:520px){.pcg-welcome-audio-note{flex-wrap:wrap}.pcg-welcome-open-player{margin-left:24px}}
+
+/* Final viewport/stacking guard: Radix portals render at document.body level. Keep the
+   welcome guide above every workspace surface and inside mobile safe areas. */
+.pcg-welcome-overlay{position:fixed!important;inset:0!important;z-index:2147483646!important;display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important}
+.pcg-welcome-dialog{position:fixed!important;inset:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))!important;z-index:2147483647!important;display:block!important;visibility:visible!important;opacity:1!important;box-sizing:border-box!important;width:min(520px,calc(100vw - 16px))!important;height:auto!important;max-height:calc(100vh - 16px)!important;max-height:calc(100dvh - 16px)!important;min-height:0!important;margin:auto!important;overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior:contain!important;pointer-events:auto!important}
