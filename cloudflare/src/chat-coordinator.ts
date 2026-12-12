@@ -1,4 +1,4 @@
-import { ChatKvStore, type ChatDataKV, type ChatConversationRecord, type ChatMembershipRecord, type ChatStoredMessage, type ChatReadReceipt } from "./chat-kv-store.ts";
+import { ChatKvStore, type ChatDataKV, type ChatConversationRecord, type ChatMembershipRecord, type ChatStoredMessage, type ChatReadReceipt, type ChatAuditRecord } from "./chat-kv-store.ts";
 
 interface CoordinatorEnvironment {
   CHAT_DATA: ChatDataKV;
@@ -11,6 +11,7 @@ interface Command {
   member?: ChatMembershipRecord;
   message?: Omit<ChatStoredMessage, "sequence" | "id" | "created_at" | "edited_at" | "deleted_at">;
   receipt?: ChatReadReceipt;
+  audit?: ChatAuditRecord;
   conversation_id?: string;
   profile_id?: string;
   sender_profile_id?: string;
@@ -213,6 +214,13 @@ export class ChatCoordinator {
         next_cursor: start > 0 && selected[0]
           ? { before: selected[0].created_at, cursor_id: selected[0].id } : null,
       };
+    }
+    if (command.action === "put_audit" && command.audit) {
+      if (command.audit.branch_id !== branchId) throw new Error("Branch mismatch");
+      const conversation = await store.getConversation(branchId, command.audit.conversation_id);
+      if (!conversation) throw new Error("Conversation unavailable");
+      await store.putAudit(command.audit);
+      return command.audit;
     }
     if (command.action === "put_receipt" && command.receipt) {
       const receipt = command.receipt;
