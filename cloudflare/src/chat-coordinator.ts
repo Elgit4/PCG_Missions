@@ -215,6 +215,35 @@ export class ChatCoordinator {
           ? { before: selected[0].created_at, cursor_id: selected[0].id } : null,
       };
     }
+    if (command.action === "get_receipt" && validId(command.conversation_id) &&
+        validId(command.message_id) && validId(command.profile_id)) {
+      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      if (!member || member.left_at !== null) throw new Error("Membership required");
+      return store.getReceipt(branchId, command.conversation_id, command.message_id, command.profile_id);
+    }
+    if (command.action === "mark_read_through" && validId(command.conversation_id) &&
+        validId(command.message_id) && validId(command.profile_id)) {
+      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      if (!member || member.left_at !== null) throw new Error("Membership required");
+      const index = await this.state.storage.get<Array<{ key: string; id: string; sequence: number; created_at: string }>>(
+        "message-index:" + command.conversation_id,
+      ) ?? [];
+      const targetIndex = index.findIndex((item) => item.id === command.message_id);
+      if (targetIndex < 0) throw new Error("Message not found");
+      const readAt = new Date().toISOString();
+      let changed = 0;
+      for (const item of index.slice(0, targetIndex + 1)) {
+        const message = await store.getMessageByKey(item.key);
+        if (!message || message.sender_profile_id === command.profile_id) continue;
+        await store.putReceipt({
+          conversation_id: command.conversation_id, branch_id: branchId,
+          message_id: message.id, profile_id: command.profile_id,
+          delivered_at: readAt, read_at: readAt,
+        });
+        changed += 1;
+      }
+      return { read_through_message_id: command.message_id, read_at: readAt, updated_receipts: changed };
+    }
     if (command.action === "put_audit" && command.audit) {
       if (command.audit.branch_id !== branchId) throw new Error("Branch mismatch");
       const conversation = await store.getConversation(branchId, command.audit.conversation_id);
