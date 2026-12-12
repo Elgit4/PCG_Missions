@@ -224,7 +224,7 @@ export class ChatCoordinator {
       const indexKey = "message-index:" + command.conversation_id;
       let index = await this.state.storage.get<Array<{ key: string; id: string; sequence: number; created_at: string }>>(indexKey);
       if (!index) {
-        const initial = await store.listMessages(branchId, command.conversation_id, 1000);
+        const initial = await store.listAllMessages(branchId, command.conversation_id);
         index = await Promise.all(initial.map(async (message) => ({
           key: await store.messageKey(branchId, command.conversation_id!, message.sender_profile_id, message.client_request_id),
           id: message.id, sequence: message.sequence, created_at: message.created_at,
