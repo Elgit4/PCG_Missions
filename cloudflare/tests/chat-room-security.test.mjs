@@ -156,7 +156,7 @@ test("rejects a signed socket ticket at the exact expiry second before querying 
     const { room, getDbCalls } = makeRoom();
     const ticket = signTicket({
       aud: "pcg-chat-room", conversation_id: "conversation-123",
-      branch_id: "branch-123", profile_id: "profile-123",
+      branch_id: "branch-123", profile_id: "profile-123", session_id: "session-valid-123456",
       exp: 1_800_000_000, nonce: "nonce-exact-expiry",
     });
     const response = await room.fetch(joinRequest(ticket));
