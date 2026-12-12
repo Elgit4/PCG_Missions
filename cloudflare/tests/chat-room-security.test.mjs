@@ -140,7 +140,7 @@ test("message broadcasts require canonical KV persistence and each socket's exac
   const stalePeer = makeSocket("profile-peer", "session-peer-revoked-123456");
   const removed = makeSocket("profile-removed");
   const { room, store } = await makeRoom({ activeSessions: new Set([
-    "session-profile-current-123456", "session-peer-123456",
+    "session-profile-current-123456", "session-profile-peer-123456",
   ]), sockets: [current, activePeer, stalePeer, removed] });
   await store.putMember(membership("profile-current"));
   await store.putMember(membership("profile-peer"));
