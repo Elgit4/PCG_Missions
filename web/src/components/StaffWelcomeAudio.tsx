@@ -140,7 +140,7 @@ export function StaffWelcomeAudio({ staffName, onComplete }: { staffName: string
 
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) complete(); }}>
-      <Dialog.Portal>
+      <Dialog.Portal container={document.body}>
         <Dialog.Overlay className="pcg-welcome-overlay" />
         <Dialog.Content className="pcg-welcome-dialog" aria-describedby="pcg-welcome-description">
           <div className="pcg-welcome-stage">
