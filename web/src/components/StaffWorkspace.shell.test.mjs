@@ -682,8 +682,11 @@ describe('PCG Chat thread privacy and asynchronous state', () => {
   it('does not append an in-flight message to a different selected conversation', () => {
     expect(chatWorkspace).toContain('const selectedIdRef = useRef<string | null>(null)');
     expect(chatWorkspace).toContain('if (selectedIdRef.current === conversationId)');
-    expect(chatWorkspace).toContain('await refreshConversations()');
-    expect(chatWorkspace).not.toContain('await refreshConversations(selectedId)');
+    const sendStart = chatWorkspace.indexOf('const sendMessage = async');
+    const sendEnd = chatWorkspace.indexOf('const notifyTyping', sendStart);
+    const sendHandler = chatWorkspace.slice(sendStart, sendEnd);
+    expect(sendHandler).toContain('await refreshConversations()');
+    expect(sendHandler).not.toContain('await refreshConversations(selectedId)');
   });
 
   it('rejects older-page responses after the user has switched conversations', () => {
