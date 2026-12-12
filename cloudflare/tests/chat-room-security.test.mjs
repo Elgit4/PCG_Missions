@@ -249,3 +249,12 @@ test("message broadcasts are limited to the exact live Better Auth session", asy
   assert.equal(removedMember.sent.length, 0);
   assert.deepEqual(removedMember.closed, [{ code: 1008, reason: "Membership revoked" }]);
 });
+test("Durable Object accepts the original Pages/Worker Chat socket route without request reconstruction", async () => {
+  const { room, getDbCalls } = makeRoom();
+  const request = new Request("https://pcg.example/api/v1/chat/socket", {
+    headers: { Upgrade: "websocket" },
+  });
+  const response = await room.fetch(request);
+  assert.equal(response.status, 401);
+  assert.equal(getDbCalls(), 0);
+});
