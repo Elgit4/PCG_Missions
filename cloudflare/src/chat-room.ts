@@ -5,6 +5,7 @@ interface Ticket {
   conversation_id: string;
   branch_id: string;
   profile_id: string;
+  session_id: string;
   exp: number;
   nonce: string;
 }
@@ -12,6 +13,7 @@ interface SocketAttachment {
   conversationId: string;
   branchId: string;
   profileId: string;
+  sessionId: string;
 }
 function base64UrlDecode(value: string): Uint8Array {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
@@ -56,6 +58,8 @@ export class ChatRoom {
       FROM chat_member cm
       JOIN chat_conversation cc ON cc.id=cm.conversation_id AND cc.branch_id=cm.branch_id
       JOIN staff_profile sp ON sp.id=cm.staff_profile_id
+      JOIN session auth_session ON auth_session.id=? AND auth_session.userId=sp.auth_user_id
+        AND auth_session.expiresAt>?
       WHERE cm.conversation_id=? AND cm.branch_id=? AND cm.staff_profile_id=?
         AND cm.left_at IS NULL AND cc.status='active' AND sp.account_status='active'
         AND EXISTS (SELECT 1 FROM staff_role_assignment sra JOIN role r
@@ -72,7 +76,7 @@ export class ChatRoom {
             AND tm.branch_id=cc.branch_id AND tm.revoked_at IS NULL
             AND tm.starts_at<=? AND (tm.ends_at IS NULL OR tm.ends_at>?)))
       LIMIT 1
-    `).bind(ticket.conversation_id,ticket.branch_id,ticket.profile_id,now,now,now,now)
+    `).bind(ticket.session_id,Date.now(),ticket.conversation_id,ticket.branch_id,ticket.profile_id,now,now,now,now)
       .first<{ok:number}>();
     return !!row;
   }
@@ -93,6 +97,7 @@ export class ChatRoom {
     const now = Math.floor(Date.now() / 1000);
     if (ticket.aud !== "pcg-chat-room" || !ticket.nonce ||
         !ticket.conversation_id || !ticket.branch_id || !ticket.profile_id ||
+        typeof ticket.session_id !== "string" || ticket.session_id.length < 8 || ticket.session_id.length > 128 ||
         !Number.isInteger(ticket.exp) || ticket.exp <= now || ticket.exp > now + 65 ||
         !await this.currentMember(ticket)) {
       return new Response("Unauthorized", { status: 401 });
@@ -122,6 +127,7 @@ export class ChatRoom {
       conversationId: ticket.conversation_id,
       branchId: ticket.branch_id,
       profileId: ticket.profile_id,
+      sessionId: ticket.session_id,
     } as SocketAttachment);
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -139,9 +145,10 @@ export class ChatRoom {
         event.message.conversation_id !== event.conversation_id) return new Response("Bad request", { status: 400 });
     const now = new Date().toISOString();
     const active = await this.env.DB.prepare(`
-      SELECT cm.staff_profile_id, cm.branch_id
+      SELECT cm.staff_profile_id, cm.branch_id, auth_session.id AS session_id
       FROM chat_member cm JOIN staff_profile sp ON sp.id=cm.staff_profile_id
       JOIN chat_conversation cc ON cc.id=cm.conversation_id AND cc.branch_id=cm.branch_id
+      JOIN session auth_session ON auth_session.userId=sp.auth_user_id AND auth_session.expiresAt>?
       WHERE cm.conversation_id=? AND cm.branch_id=? AND cm.left_at IS NULL AND cc.status='active'
         AND sp.account_status='active'
         AND EXISTS (SELECT 1 FROM staff_role_assignment sra JOIN role r
@@ -157,13 +164,15 @@ export class ChatRoom {
           WHERE tm.staff_profile_id=sp.id AND tm.team_id=cc.team_id
             AND tm.branch_id=cc.branch_id AND tm.revoked_at IS NULL
             AND tm.starts_at<=? AND (tm.ends_at IS NULL OR tm.ends_at>?)))
-    `).bind(event.conversation_id, branchId, now, now, now, now).all<{staff_profile_id:string;branch_id:string}>();
-    const allowed = new Set((active.results ?? []).map((row) => row.staff_profile_id + ":" + row.branch_id));
+    `).bind(Date.now(),event.conversation_id,branchId,now,now,now,now)
+      .all<{staff_profile_id:string;branch_id:string;session_id:string}>();
+    const allowed = new Set((active.results ?? [])
+      .map((row) => row.staff_profile_id + ":" + row.branch_id + ":" + row.session_id));
     const payload = JSON.stringify({ type: "message", data: event.message });
     const delivered: Array<{ profileId: string; branchId: string }> = [];
     for (const socket of this.state.getWebSockets()) {
       const attachment = socket.deserializeAttachment() as SocketAttachment | null;
-      if (!attachment || !allowed.has(attachment.profileId + ":" + attachment.branchId) ||
+      if (!attachment || !allowed.has(attachment.profileId + ":" + attachment.branchId + ":" + attachment.sessionId) ||
           attachment.conversationId !== event.conversation_id) {
         try { socket.close(1008, "Membership revoked"); } catch { /* already closed */ }
         continue;
@@ -200,6 +209,7 @@ export class ChatRoom {
     const current = await this.currentMember({
       aud: "pcg-chat-room", conversation_id: attachment.conversationId,
       branch_id: attachment.branchId, profile_id: attachment.profileId,
+      session_id: attachment.sessionId,
       exp: Math.floor(Date.now() / 1000) + 1, nonce: "live",
     });
     if (!current) { socket.close(1008, "Membership revoked"); return; }
@@ -210,9 +220,10 @@ export class ChatRoom {
     // A socket can outlive a membership change. Rebuild the authorized recipient
     // set for every typing event; never trust the socket attachment as current access.
     const activeMembers = await this.env.DB.prepare(`
-      SELECT cm.staff_profile_id, cm.branch_id
+      SELECT cm.staff_profile_id, cm.branch_id, auth_session.id AS session_id
       FROM chat_member cm
       JOIN staff_profile sp ON sp.id = cm.staff_profile_id
+      JOIN session auth_session ON auth_session.userId=sp.auth_user_id AND auth_session.expiresAt>?
       JOIN chat_conversation cc ON cc.id = cm.conversation_id AND cc.branch_id = cm.branch_id
       WHERE cm.conversation_id = ? AND cm.branch_id = ? AND cm.left_at IS NULL
         AND cc.status = 'active' AND sp.account_status = 'active'
@@ -230,17 +241,17 @@ export class ChatRoom {
           WHERE tm.staff_profile_id = sp.id AND tm.team_id = cc.team_id
             AND tm.branch_id = cc.branch_id AND tm.revoked_at IS NULL
             AND tm.starts_at <= ? AND (tm.ends_at IS NULL OR tm.ends_at > ?)))
-    `).bind(attachment.conversationId, attachment.branchId, now, now, now, now)
-      .all<{ staff_profile_id: string; branch_id: string }>();
+    `).bind(Date.now(),attachment.conversationId, attachment.branchId, now, now, now, now)
+      .all<{ staff_profile_id: string; branch_id: string; session_id: string }>();
     const allowed = new Set((activeMembers.results ?? [])
-      .map((member) => member.staff_profile_id + ":" + member.branch_id));
+      .map((member) => member.staff_profile_id + ":" + member.branch_id + ":" + member.session_id));
     const payload = JSON.stringify({ type: "typing", profile_id: attachment.profileId, active: event.active, at: now });
     for (const peer of this.state.getWebSockets()) {
       if (peer === socket) continue;
       const peerAttachment = peer.deserializeAttachment() as SocketAttachment | null;
       if (!peerAttachment || peerAttachment.conversationId !== attachment.conversationId ||
           peerAttachment.branchId !== attachment.branchId ||
-          !allowed.has(peerAttachment.profileId + ":" + peerAttachment.branchId)) {
+          !allowed.has(peerAttachment.profileId + ":" + peerAttachment.branchId + ":" + peerAttachment.sessionId)) {
         if (peerAttachment?.conversationId === attachment.conversationId) {
           try { peer.close(1008, "Membership revoked"); } catch { /* already closed */ }
         }
@@ -258,7 +269,24 @@ export class ChatRoom {
       if (expiresAt <= now) await this.state.storage.delete(key);
       else remaining = true;
     }
-    if (remaining) await this.state.storage.setAlarm(now + 120_000);
+    for (const socket of this.state.getWebSockets()) {
+      const attachment = socket.deserializeAttachment() as SocketAttachment | null;
+      const valid = attachment ? await this.currentMember({
+        aud: "pcg-chat-room",
+        conversation_id: attachment.conversationId,
+        branch_id: attachment.branchId,
+        profile_id: attachment.profileId,
+        session_id: attachment.sessionId,
+        exp: Math.floor(now / 1000) + 1,
+        nonce: "alarm",
+      }) : false;
+      if (!valid) {
+        try { socket.close(1008, "Session or membership revoked"); } catch { /* already closed */ }
+      }
+    }
+    if (remaining || this.state.getWebSockets().length > 0) {
+      await this.state.storage.setAlarm(now + 120_000);
+    }
   }
 
   webSocketClose(socket: WebSocket): void {
