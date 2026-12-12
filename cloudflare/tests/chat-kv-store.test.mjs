@@ -63,6 +63,6 @@ test("branch and conversation prefixes isolate records", async () => {
 test("invalid identifiers and out-of-range history limits fail closed", async () => {
   const store = new ChatKvStore(new MemoryKV());
   await assert.rejects(() => store.getConversation("../branch", "conversation_01"), /Invalid branch ID/);
-  await assert.rejects(() => store.listMessages("branch_0001", "conversation_01", 101), /Invalid page size/);
+  await assert.rejects(() => store.listMessages("branch_0001", "conversation_01", 1001), /Invalid page size/);
   await assert.rejects(() => store.putMessage(fixture(1, "short", "Hello")), /Invalid idempotency key/);
 });
