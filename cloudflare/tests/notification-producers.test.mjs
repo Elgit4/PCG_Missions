@@ -95,3 +95,24 @@ test("team-owned follow-up tasks notify only eligible active leaders on create, 
   assert.match(reassignment, /teamNotificationStatementIndex = statements\.length/);
   assert.match(reassignment, /teamNotificationStatementIndex !== null && batchSummary\.notificationChanges < 1/);
 });
+
+const chatWorker = readFileSync(new URL("../src/chat-kv-api.ts", import.meta.url), "utf8");
+
+test("chat messages create idempotent recipient inbox notifications and web push without notifying the sender", () => {
+  const start = chatWorker.indexOf("async function sendMessage");
+  const end = chatWorker.indexOf("async function markRead", start);
+  assert.ok(start >= 0 && end > start);
+  const producer = chatWorker.slice(start, end);
+  assert.match(producer, /action: "list_members", conversation_id: conversationId/);
+  assert.match(producer, /member\.left_at === null && member\.profile_id !== result\.message\.sender_profile_id/);
+  assert.match(producer, /cap\.code='chat\.use'/);
+  assert.match(producer, /INSERT OR IGNORE INTO staff_notification/);
+  assert.match(producer, /'New chat message'/);
+  assert.match(producer, /chat-message:/);
+  assert.match(producer, /FROM staff_push_subscription/);
+  assert.match(producer, /sendWebPushNotification\(device, payload, vapid\)/);
+  assert.match(producer, /Promise\.allSettled\(devices\.map/);
+  assert.match(producer, /if \(!result\.replayed\)/);
+  assert.match(producer, /chat_message_notification_failed/);
+  assert.doesNotMatch(producer, /message\.body/);
+});
