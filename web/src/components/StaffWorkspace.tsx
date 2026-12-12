@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import * as Dialog from "@radix-ui/react-dialog";
 import { Activity, AlertTriangle, CalendarClock, CalendarDays, CheckCircle2, ClipboardList, HandHeart, KeyRound, LogOut, MessageSquareText, MoreHorizontal, Network, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, ShieldCheck, Users, X, XCircle } from "lucide-react";
 import { StaffNotificationCenter } from "./StaffNotificationCenter";
+import { TeamLeaderOperations } from "./TeamLeaderOperations";
 import { ElTechWordmark } from "./ElTechWordmark";
 import { canOpenStaffPage, getAvailableStaffPages, hasCapability, hasIdentityCapture, hasIdentityRead } from "../lib/capabilities";
 import type { ContactAssignmentSummary, ContactCreateInput, ContactRecord, FollowUpTask, StaffAccountCreateInput, StaffDirectoryEntry, StaffPasswordResetRequest, StaffRoleApprovalRequest, StaffSession, StandardStaffRoleCode, TaskCreateInput, TaskReassignmentInput, TeamRecord } from "../lib/cmi-api";
@@ -1361,6 +1362,17 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
           {actionError && <FeedbackMessage kind="error" message={actionError} onDismiss={() => setActionError("")} />}
           {actionNotice && <FeedbackMessage kind="success" message={actionNotice} onDismiss={() => setActionNotice("")} />}
           {loading && <WorkspaceSkeleton page={page} /> }
+
+          {page === "Overview" && session.roles.some((role) => role.branch_id === branchId && role.code === "team_leader") && canReadTeams && (
+            <TeamLeaderOperations
+              teams={teams}
+              tasks={tasks}
+              tasksHasMore={tasksHasMore}
+              canReadTasks={canReadTasks}
+              timeZone={branchTimeZone}
+              onOpenFollowUp={() => setPage("Follow-up")}
+            />
+          )}
 
           {page === "Overview" && (
             <OverviewDashboard
