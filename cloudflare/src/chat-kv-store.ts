@@ -65,6 +65,16 @@ export interface ChatReadReceipt {
   delivered_at: string | null;
   read_at: string | null;
 }
+export interface ChatAuditRecord {
+  id: string;
+  branch_id: string;
+  conversation_id: string;
+  actor_profile_id: string;
+  target_profile_id: string | null;
+  action: "member_added" | "member_removed";
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
 
 const ROOT = "pcg-chat:v1";
 const ID = /^[A-Za-z0-9_-]{8,128}$/;
@@ -162,6 +172,14 @@ export class ChatKvStore {
       .sort((a, b) => b.sequence - a.sequence || b.id.localeCompare(a.id))
       .slice(0, limit)
       .reverse();
+  }
+  async putAudit(record: ChatAuditRecord): Promise<void> {
+    assertId(record.id, "audit ID");
+    assertId(record.conversation_id, "conversation ID");
+    assertId(record.actor_profile_id, "actor profile ID");
+    if (record.target_profile_id !== null) assertId(record.target_profile_id, "target profile ID");
+    const key = prefix(record.branch_id) + "audit:" + segment(record.conversation_id) + ":" + segment(record.created_at) + ":" + segment(record.id);
+    await this.kv.put(key, serialize(record));
   }
   async putReceipt(record: ChatReadReceipt): Promise<void> {
     assertId(record.message_id, "message ID");
