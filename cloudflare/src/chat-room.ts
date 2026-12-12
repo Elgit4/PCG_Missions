@@ -158,38 +158,18 @@ export class ChatRoom {
       event.message.sender_profile_id, event.message.client_request_id);
     if (!canonical || canonical.id !== event.message.id) return new Response("Not committed", { status: 409 });
     const members = await store.listMembers(event.message.branch_id, event.conversation_id);
-    const allowed = new Set<string>();
-    for (const member of members) {
-      if (member.left_at !== null) continue;
-      const ticket: Ticket = {
-        aud: "pcg-chat-room", conversation_id: event.conversation_id,
-        branch_id: event.message.branch_id, profile_id: member.profile_id,
-        session_id: "", exp: Math.floor(Date.now() / 1000) + 1, nonce: "broadcast-check",
-      };
-      const active = await this.env.DB.prepare(`
-        SELECT auth_session.id AS session_id FROM staff_profile sp
-        JOIN session auth_session ON auth_session.userId=sp.auth_user_id AND auth_session.expiresAt>?
-        WHERE sp.id=? AND sp.account_status='active'
-          AND EXISTS (SELECT 1 FROM staff_role_assignment sra JOIN role r
-            ON r.id=sra.role_id AND r.is_active=1 JOIN role_capability rc ON rc.role_id=r.id
-            JOIN capability cap ON cap.id=rc.capability_id AND cap.code='chat.use' AND cap.is_active=1
-            JOIN branch b ON b.id=sra.branch_id AND b.is_active=1
-            WHERE sra.staff_profile_id=sp.id AND sra.branch_id=? AND sra.revoked_at IS NULL
-              AND sra.starts_at<=? AND (sra.ends_at IS NULL OR sra.ends_at>?))
-        ORDER BY auth_session.createdAt DESC LIMIT 1
-      `).bind(Date.now(), member.profile_id, member.branch_id, new Date().toISOString(), new Date().toISOString())
-        .first<{ session_id: string }>();
-      if (active) {
-        ticket.session_id = active.session_id;
-        if (await this.currentMember(ticket)) allowed.add(member.profile_id + ":" + member.branch_id + ":" + active.session_id);
-      }
-    }
+    const activeMemberIds = new Set(members.filter((member) => member.left_at === null).map((member) => member.profile_id));
     const payload = JSON.stringify({ type: "message", data: canonical });
     const delivered: SocketAttachment[] = [];
     for (const socket of this.state.getWebSockets()) {
       const attachment = socket.deserializeAttachment() as SocketAttachment | null;
-      if (!attachment || !allowed.has(attachment.profileId + ":" + attachment.branchId + ":" + attachment.sessionId) ||
-          attachment.conversationId !== event.conversation_id) {
+      if (!attachment || attachment.conversationId !== event.conversation_id ||
+          attachment.branchId !== event.message.branch_id || !activeMemberIds.has(attachment.profileId) ||
+          !await this.currentMember({
+            aud: "pcg-chat-room", conversation_id: attachment.conversationId,
+            branch_id: attachment.branchId, profile_id: attachment.profileId,
+            session_id: attachment.sessionId, exp: Math.floor(Date.now() / 1000) + 1, nonce: "broadcast",
+          })) {
         try { socket.close(1008, "Membership revoked"); } catch { /* already closed */ }
         continue;
       }
