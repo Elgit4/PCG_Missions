@@ -166,4 +166,32 @@ export class ChatKvStore {
       ":" + segment(record.message_id) + ":" + segment(record.profile_id);
     await this.kv.put(key, serialize(record));
   }
+
+  async listMembers(branchId: string, conversationId?: string): Promise<ChatMembershipRecord[]> {
+    const memberPrefix = prefix(branchId) + "member:" +
+      (conversationId ? segment(conversationId) + ":" : "");
+    const listed = await this.kv.list({ prefix: memberPrefix, limit: 1000 });
+    const records = await Promise.all(listed.keys.map(async ({ name }) =>
+      parse<ChatMembershipRecord>(await this.kv.get(name, "text"))));
+    return records.filter((item): item is ChatMembershipRecord =>
+      item !== null && item.branch_id === branchId &&
+      (!conversationId || item.conversation_id === conversationId));
+  }
+
+  async listConversationsForMember(branchId: string, profileId: string): Promise<Array<{
+    conversation: ChatConversationRecord;
+    member: ChatMembershipRecord;
+  }>> {
+    assertId(profileId, "profile ID");
+    const memberships = (await this.listMembers(branchId))
+      .filter((member) => member.profile_id === profileId && member.left_at === null);
+    const rows = await Promise.all(memberships.map(async (member) => {
+      const conversation = await this.getConversation(branchId, member.conversation_id);
+      return conversation && conversation.status === "active" ? { conversation, member } : null;
+    }));
+    return rows.filter((item): item is { conversation: ChatConversationRecord; member: ChatMembershipRecord } =>
+      item !== null).sort((a, b) =>
+      (b.conversation.last_message_at ?? b.conversation.created_at)
+        .localeCompare(a.conversation.last_message_at ?? a.conversation.created_at));
+  }
 }
