@@ -590,6 +590,12 @@ try {
   await page.locator(".cmi-chat-connection.is-connected").waitFor({ state: "visible", timeout: 20_000 });
   await page.locator(".cmi-chat-composer textarea").waitFor({ state: "visible", timeout: 10_000 });
 
+  // Keep the initial navigation and socket handshake covered at mobile width.
+  // On mobile, selecting any thread intentionally hides the conversation list;
+  // the direct-conversation identity assertion below needs the desktop split view.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator(".cmi-chat-sidebar").waitFor({ state: "visible", timeout: 10_000 });
+
   const browserStaffRows = await d1(
     "SELECT id FROM staff_profile WHERE auth_user_id=? AND account_status='active' LIMIT 1",
     [credentials.userId],
