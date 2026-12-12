@@ -2600,3 +2600,17 @@ html[data-theme="dark"] .cmi-chat-error { border-color: #6f3030; color: #fecaca;
 }
 .cmi-chat-load-older:hover { color: var(--chat-accent); border-color: var(--chat-accent); }
 .cmi-chat-load-older:disabled { opacity: .55; cursor: progress; }
+
+
+/* Explicit, restrained indicator for the isolated Chat visual demo. */
+.cmi-chat-demo-note {
+  margin: 0 0 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--chat-line);
+  border-radius: 8px;
+  color: var(--chat-muted);
+  background: var(--chat-surface-soft);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .055em;
+}
