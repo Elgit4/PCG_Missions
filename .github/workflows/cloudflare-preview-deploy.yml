@@ -149,9 +149,9 @@ jobs:
             exit "$migration_status"
           fi
 
-      - name: Preflight Worker script write permission without changing traffic
-        run: npx wrangler versions upload --env preview --message "PCG Missions Better Auth schema 60 deployment preflight"
-
+      # Wrangler versions upload cannot apply pending Durable Object migrations.
+      # Deploy directly to the isolated preview Worker; this applies the declared
+      # preview-only migrations before publishing the new Worker version.
       # BETTER_AUTH_SECRET was provisioned directly on the isolated preview Worker.
       # Keep it out of GitHub logs and repository configuration.
 
