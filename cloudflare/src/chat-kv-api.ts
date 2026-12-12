@@ -171,6 +171,9 @@ async function createDirect(request: Request, env: ChatKvEnvironment, requestId:
     status: "active", created_by: auth.access.profileId, created_at: timestamp,
     updated_at: timestamp, last_message_at: null, last_sequence: 0,
   };
+  const existingConversation = await coordinator(env, auth.access.branchId, {
+    action: "get_conversation", conversation_id: conversationId,
+  }) as ChatConversationRecord | null;
   await coordinator(env, auth.access.branchId, { action: "put_conversation", conversation });
   for (const profileId of members) {
     const existing = await coordinator(env, auth.access.branchId, {
@@ -185,12 +188,14 @@ async function createDirect(request: Request, env: ChatKvEnvironment, requestId:
       await coordinator(env, auth.access.branchId, { action: "put_member", member });
     }
   }
-  const audit: ChatAuditRecord = {
-    id: uuid(), branch_id: auth.access.branchId, conversation_id: conversationId,
-    actor_profile_id: auth.access.profileId, target_profile_id: target.id,
-    action: "conversation_created", metadata: { conversation_type: "direct" }, created_at: timestamp,
-  };
-  await coordinator(env, auth.access.branchId, { action: "put_audit", audit });
+  if (!existingConversation) {
+    const audit: ChatAuditRecord = {
+      id: uuid(), branch_id: auth.access.branchId, conversation_id: conversationId,
+      actor_profile_id: auth.access.profileId, target_profile_id: target.id,
+      action: "conversation_created", metadata: { conversation_type: "direct" }, created_at: timestamp,
+    };
+    await coordinator(env, auth.access.branchId, { action: "put_audit", audit });
+  }
   return json(200, { ok: true, data: { id: conversationId, conversation_type: "direct" } }, requestId);
 }
 async function createGroup(request: Request, env: ChatKvEnvironment, requestId: string): Promise<Response> {
