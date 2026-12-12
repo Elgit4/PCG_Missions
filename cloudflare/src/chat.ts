@@ -664,6 +664,7 @@ async function manageMembers(
     .bind(targetProfileId, access.access.branchId, isoNow(), isoNow()).first<{ id: string }>();
   if (action === "add" && !target) return fail(404, "STAFF_MEMBER_NOT_FOUND", requestId);
   const now = isoNow();
+  const actorGuard = groupManagerWriteBindings(conversationId, access.access.branchId, access.access.profileId, now);
   try {
     if (action === "add") {
       const conversation = await env.DB.prepare("SELECT team_id, history_policy FROM chat_conversation WHERE id=? AND branch_id=? AND status='active'")
@@ -672,15 +673,18 @@ async function manageMembers(
       const results = await env.DB.batch([
         env.DB.prepare(`INSERT INTO chat_member
           (id, conversation_id, branch_id, staff_profile_id, member_role, joined_at, added_by, created_at)
-          VALUES (?, ?, ?, ?, 'member', ?, ?, ?)`)
-          .bind(uuid(), conversationId, access.access.branchId, targetProfileId, now, access.access.profileId, now),
+          SELECT ?, ?, ?, ?, 'member', ?, ?, ?
+          WHERE ${groupManagerWritePredicate()}`)
+          .bind(uuid(), conversationId, access.access.branchId, targetProfileId, now, access.access.profileId, now,
+            ...actorGuard),
         env.DB.prepare(`INSERT INTO chat_audit
           (id, branch_id, conversation_id, actor_profile_id, target_profile_id, action, metadata, created_at)
           SELECT ?, ?, ?, ?, ?, 'member_added', json_object('history_policy',?), ?
           WHERE EXISTS (SELECT 1 FROM chat_member WHERE conversation_id=? AND branch_id=?
-            AND staff_profile_id=? AND left_at IS NULL)`)
+            AND staff_profile_id=? AND left_at IS NULL)
+            AND ${groupManagerWritePredicate()}`)
           .bind(uuid(), access.access.branchId, conversationId, access.access.profileId, targetProfileId,
-            conversation.history_policy, now, conversationId, access.access.branchId, targetProfileId),
+            conversation.history_policy, now, conversationId, access.access.branchId, targetProfileId, ...actorGuard),
       ]);
       if (results.some((result) => !result.success) || (results[0]?.meta?.changes ?? 0) !== 1 ||
           (results[1]?.meta?.changes ?? 0) !== 1) throw new Error("CHAT_MEMBER_ADD_AUDIT_FAILED");
@@ -689,15 +693,16 @@ async function manageMembers(
       const results = await env.DB.batch([
         env.DB.prepare(`UPDATE chat_member SET left_at = ?
           WHERE conversation_id = ? AND branch_id = ? AND staff_profile_id = ? AND left_at IS NULL
-            AND member_role <> 'owner'`)
-          .bind(now, conversationId, access.access.branchId, targetProfileId),
+            AND member_role <> 'owner' AND ${groupManagerWritePredicate()}`)
+          .bind(now, conversationId, access.access.branchId, targetProfileId, ...actorGuard),
         env.DB.prepare(`INSERT INTO chat_audit
           (id, branch_id, conversation_id, actor_profile_id, target_profile_id, action, metadata, created_at)
           SELECT ?, ?, ?, ?, ?, 'member_removed', json_object('access_revoked',true), ?
           WHERE EXISTS (SELECT 1 FROM chat_member WHERE conversation_id=? AND branch_id=?
-            AND staff_profile_id=? AND left_at=?)`)
+            AND staff_profile_id=? AND left_at=?)
+            AND ${groupManagerWritePredicate()}`)
           .bind(uuid(), access.access.branchId, conversationId, access.access.profileId, targetProfileId,
-            now, conversationId, access.access.branchId, targetProfileId, now),
+            now, conversationId, access.access.branchId, targetProfileId, now, ...actorGuard),
       ]);
       if (results.some((result) => !result.success) || (results[0]?.meta?.changes ?? 0) !== 1 ||
           (results[1]?.meta?.changes ?? 0) !== 1) return fail(404, "ACTIVE_GROUP_MEMBER_NOT_FOUND", requestId);
