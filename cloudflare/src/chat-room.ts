@@ -105,7 +105,7 @@ export class ChatRoom {
       return true;
     });
     if (!consumed) return new Response("Unauthorized", { status: 401 });
-    if (!(await this.state.storage.getAlarm())) await this.state.storage.setAlarm(Date.now() + 120_000);
+    if (!(await this.state.storage.getAlarm())) await this.state.storage.setAlarm(Date.now() + 60_000);
     const openSockets = this.state.getWebSockets();
     const sameStaffConnections = openSockets.filter((socket) => {
       const attachment = socket.deserializeAttachment() as SocketAttachment | null;
@@ -253,12 +253,40 @@ export class ChatRoom {
   async alarm(): Promise<void> {
     const entries = await this.state.storage.list<number>({ prefix: "ticket:" });
     const now = Date.now();
-    let remaining = false;
+    let pendingTicketExpiry = false;
     for (const [key, expiresAt] of entries) {
       if (expiresAt <= now) await this.state.storage.delete(key);
-      else remaining = true;
+      else pendingTicketExpiry = true;
     }
-    if (remaining) await this.state.storage.setAlarm(now + 120_000);
+
+    // A WebSocket can remain idle after its staff member loses a role or team
+    // assignment. Message and typing fan-out already filter every event, while
+    // this periodic check also closes the stale connection without waiting for
+    // another frame or message. A fresh join still gets a separately issued ticket.
+    const nowSeconds = Math.floor(now / 1000);
+    for (const socket of this.state.getWebSockets()) {
+      const attachment = socket.deserializeAttachment() as SocketAttachment | null;
+      if (!attachment) {
+        try { socket.close(1008, "Membership revoked"); } catch { /* already closed */ }
+        continue;
+      }
+      const active = await this.currentMember({
+        aud: "pcg-chat-room",
+        conversation_id: attachment.conversationId,
+        branch_id: attachment.branchId,
+        profile_id: attachment.profileId,
+        exp: nowSeconds + 1,
+        nonce: "alarm-live-check",
+      });
+      if (!active) {
+        try { socket.close(1008, "Membership revoked"); } catch { /* already closed */ }
+      }
+    }
+
+    const connectedSockets = this.state.getWebSockets().length > 0;
+    if (connectedSockets || pendingTicketExpiry) {
+      await this.state.storage.setAlarm(now + (connectedSockets ? 60_000 : 120_000));
+    }
   }
 
   webSocketClose(socket: WebSocket): void {
