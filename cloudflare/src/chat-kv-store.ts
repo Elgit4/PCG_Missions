@@ -71,7 +71,7 @@ export interface ChatAuditRecord {
   conversation_id: string;
   actor_profile_id: string;
   target_profile_id: string | null;
-  action: "member_added" | "member_removed";
+  action: "conversation_created" | "member_added" | "member_removed";
   metadata: Record<string, unknown>;
   created_at: string;
 }
