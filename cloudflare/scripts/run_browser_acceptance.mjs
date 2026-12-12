@@ -615,6 +615,8 @@ try {
   assert(Number(persistedBrowserChatMessage[0]?.count) === 1,
     "A browser-sent Chat message was not committed exactly once to the isolated D1 conversation.");
   console.log("BROWSER_PCG_CHAT_PAGES_WORKER_DURABLE_OBJECT_WEBSOCKET_PASSED");
+  await homeButton.click();
+  await page.getByRole("heading", { name: "Overview", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
 
   const initialCookies = await context.cookies(baseUrl);
   assert(
