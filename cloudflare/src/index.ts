@@ -5,6 +5,7 @@ import { digestArrayBuffer, digestBytesEqual } from "./event-idempotency.ts";
 import { isValidStaffLoginEmail } from "./staff-account-validation.ts";
 import { getLiveSmsStatus, listLiveSmsHistory, recordSmsConsent, receiveLiveSmsCallback, sendLiveSms } from "./sms-live.ts";
 import { isValidPushKeyMaterial, isAllowedPushEndpoint, ensureWebPushVapidKeys, sendWebPushNotification } from "./web-push.ts";
+import { handleChatRequest, type ChatEnvironment } from "./chat.ts";
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -32,6 +33,8 @@ interface Env extends Omit<StaffEnvironment, "DB"> {
     delete(key: string): Promise<void>;
   };
   BETTER_AUTH_SECRET: string;
+  CHAT_ROOMS?: DurableObjectNamespace;
+  CHAT_TICKET_SECRET?: string;
 }
 
 function json(status: number, body: Record<string, unknown>, requestId: string, origin?: string): Response {
@@ -7412,6 +7415,15 @@ export default {
     if (request.method === "OPTIONS") {
       if (!origin) return new Response(null, { status: 204 });
       return new Response(null, { status: 204, headers: authCorsHeaders(origin) });
+    }
+
+    if (url.pathname === "/api/v1/chat" || url.pathname.startsWith("/api/v1/chat/")) {
+      try {
+        const chatResponse = await handleChatRequest(request, env as unknown as ChatEnvironment, requestId);
+        if (chatResponse) return withSecurityHeaders(chatResponse, origin);
+      } catch {
+        return json(503, { ok: false, error: { code: "CHAT_SERVICE_UNAVAILABLE" } }, requestId, origin);
+      }
     }
 
     // Owner-directed product-scope retirement. These legacy module APIs are
