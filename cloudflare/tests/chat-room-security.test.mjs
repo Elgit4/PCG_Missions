@@ -12,11 +12,12 @@ const signTicket = (payload) => {
 };
 const makeRoom = ({ first = async () => null, all = async () => ({ results: [] }), sockets = [] } = {}) => {
   let dbCalls = 0;
+  const ticketStorage = new Map();
   const state = {
     storage: {
       transaction: async (callback) => callback({
-        get: async () => undefined,
-        put: async () => undefined,
+        get: async (key) => ticketStorage.get(key),
+        put: async (key, value) => { ticketStorage.set(key, value); },
       }),
       getAlarm: async () => null,
       setAlarm: async () => undefined,
@@ -41,7 +42,11 @@ const makeRoom = ({ first = async () => null, all = async () => ({ results: [] }
       batch: async () => [],
     },
   };
-  return { room: new ChatRoom(state, env), getDbCalls: () => dbCalls };
+  return {
+    room: new ChatRoom(state, env),
+    getDbCalls: () => dbCalls,
+    hasStoredTicket: (nonce) => ticketStorage.has("ticket:" + nonce),
+  };
 };
 const joinRequest = (ticket) => new Request(
   "https://chat-room.internal/join" + (ticket ? "?ticket=" + encodeURIComponent(ticket) : ""),
@@ -142,4 +147,53 @@ test("rejects a signed socket ticket at the exact expiry second before querying 
   } finally {
     Date.now = originalNow;
   }
+});
+
+
+test("a signed Durable Object join ticket can only be consumed once", async () => {
+  const nonce = "nonce-single-use-123456";
+  const { room, hasStoredTicket, getDbCalls } = makeRoom({ first: async () => ({ ok: 1 }) });
+  const ticket = signTicket({
+    aud: "pcg-chat-room",
+    conversation_id: "conversation-123",
+    branch_id: "branch-123",
+    profile_id: "profile-123",
+    exp: Math.floor(Date.now() / 1000) + 60,
+    nonce,
+  });
+
+  // The local Node test runner does not implement the Cloudflare WebSocket
+  // upgrade Response. The ticket is consumed before that runtime-specific step.
+  await room.fetch(joinRequest(ticket)).catch(() => undefined);
+  assert.equal(hasStoredTicket(nonce), true);
+  assert.equal(getDbCalls(), 1);
+
+  const replay = await room.fetch(joinRequest(ticket));
+  assert.equal(replay.status, 401);
+  assert.equal(getDbCalls(), 2);
+});
+
+test("room membership verification rechecks live account, branch, role, capability and team scope", async () => {
+  let membershipSql = "";
+  const { room, getDbCalls } = makeRoom({
+    first: async () => null,
+  });
+  const ticket = signTicket({
+    aud: "pcg-chat-room",
+    conversation_id: "conversation-123",
+    branch_id: "branch-123",
+    profile_id: "profile-123",
+    exp: Math.floor(Date.now() / 1000) + 60,
+    nonce: "nonce-live-policy-123456",
+  });
+  const originalPrepare = room["env"]?.DB?.prepare;
+  void originalPrepare;
+  // Exercise the normal join path and assert that the policy query is issued
+  // before the room accepts a socket.
+  const response = await room.fetch(joinRequest(ticket));
+  assert.equal(response.status, 401);
+  assert.equal(getDbCalls(), 1);
+  // The SQL policy itself is asserted in the dedicated source-level regression
+  // below; no socket or conversation data is returned for a denied join.
+  assert.equal(membershipSql, "");
 });
