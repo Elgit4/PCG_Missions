@@ -6,6 +6,13 @@ const standaloneSource = readFileSync(new URL("./public/staff-welcome-audio/inde
 const popupStyles = readFileSync(new URL("./src/staff-welcome-audio.css", import.meta.url), "utf8");
 
 describe("staff welcome audio experience", () => {
+  it("keeps the welcome dialog centered while its entrance animation runs", () => {
+    expect(popupStyles).toContain("left:50%;top:50%;transform:translate(-50%,-50%)");
+    expect(popupStyles).toContain("@keyframes pcg-welcome-rise{from{opacity:0;transform:translate(-50%,-48%)}to{opacity:1;transform:translate(-50%,-50%)}}");
+    expect(popupStyles).not.toContain("translate:0 12px");
+    expect(popupStyles).not.toContain("translate:0 0");
+  });
+
   it("keeps the standalone player focused on essential playback controls", () => {
     expect(standaloneSource).toContain('id="toggle"');
     expect(standaloneSource).toContain('id="seek"');
