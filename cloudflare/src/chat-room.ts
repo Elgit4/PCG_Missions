@@ -7,6 +7,10 @@ interface RoomEnvironment {
     };
   };
   CHAT_DATA: ChatDataKV;
+  CHAT_COORDINATORS: {
+    idFromName(name: string): DurableObjectId;
+    get(id: DurableObjectId): { fetch(request: Request): Promise<Response> };
+  };
   CHAT_TICKET_SECRET?: string;
 }
 interface Ticket {
@@ -56,11 +60,33 @@ export class ChatRoom {
     return new Response("Not found", { status: 404 });
   }
 
+  private async coordinator(branchId: string, command: Record<string, unknown>): Promise<unknown> {
+    if (!this.env.CHAT_TICKET_SECRET) throw new Error("CHAT_COORDINATOR_UNAVAILABLE");
+    const body = JSON.stringify({ ...command, branch_id: branchId });
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(this.env.CHAT_TICKET_SECRET),
+      { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const signed = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("coordinator:v1:" + body));
+    let binary = "";
+    for (const byte of new Uint8Array(signed)) binary += String.fromCharCode(byte);
+    const token = btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+    const id = this.env.CHAT_COORDINATORS.idFromName("chat-branch:" + branchId);
+    const response = await this.env.CHAT_COORDINATORS.get(id).fetch(new Request("https://chat-coordinator.internal/internal/command", {
+      method: "POST", headers: { "content-type": "application/json", "x-chat-coordinator-signature": token },
+      body,
+    }));
+    const result = await response.json() as { ok?: boolean; data?: unknown };
+    if (!response.ok || result.ok !== true) throw new Error("CHAT_COORDINATOR_FAILED");
+    return result.data;
+  }
+
   private async currentMember(ticket: Ticket): Promise<boolean> {
-    const store = new ChatKvStore(this.env.CHAT_DATA);
-    const conversation = await store.getConversation(ticket.branch_id, ticket.conversation_id);
+    const conversation = await this.coordinator(ticket.branch_id, {
+      action: "get_conversation", conversation_id: ticket.conversation_id,
+    }) as { status?: string; team_id?: string | null } | null;
     if (!conversation || conversation.status !== "active") return false;
-    const member = await store.getMember(ticket.branch_id, ticket.conversation_id, ticket.profile_id);
+    const member = await this.coordinator(ticket.branch_id, {
+      action: "get_member", conversation_id: ticket.conversation_id, profile_id: ticket.profile_id,
+    }) as { left_at: string | null; branch_id: string; profile_id: string; conversation_id: string } | null;
     if (!member || member.left_at !== null || member.branch_id !== ticket.branch_id ||
         member.profile_id !== ticket.profile_id || member.conversation_id !== ticket.conversation_id) return false;
     const now = new Date().toISOString();
@@ -175,11 +201,13 @@ export class ChatRoom {
         event.message.branch_id.length < 8 || !event.message.client_request_id) {
       return new Response("Bad request", { status: 400 });
     }
-    const store = new ChatKvStore(this.env.CHAT_DATA);
-    const canonical = await store.getMessage(event.message.branch_id, event.conversation_id,
-      event.message.sender_profile_id, event.message.client_request_id);
+    const canonical = await this.coordinator(event.message.branch_id, {
+      action: "get_message", conversation_id: event.conversation_id, message_id: event.message.id,
+    }) as ChatStoredMessage | null;
     if (!canonical || canonical.id !== event.message.id) return new Response("Not committed", { status: 409 });
-    const members = await store.listMembers(event.message.branch_id, event.conversation_id);
+    const members = await this.coordinator(event.message.branch_id, {
+      action: "list_members", conversation_id: event.conversation_id,
+    }) as ChatMembershipRecord[];
     const activeMemberIds = new Set(members.filter((member) => member.left_at === null).map((member) => member.profile_id));
     const payload = JSON.stringify({ type: "message", data: canonical });
     const delivered: SocketAttachment[] = [];
@@ -199,9 +227,12 @@ export class ChatRoom {
       catch { try { socket.close(1011, "Delivery failed"); } catch { /* closed */ } }
     }
     const deliveredAt = new Date().toISOString();
-    await Promise.all(delivered.map((recipient) => store.putReceipt({
-      conversation_id: event.conversation_id!, branch_id: recipient.branchId,
-      message_id: canonical.id, profile_id: recipient.profileId, delivered_at: deliveredAt, read_at: null,
+    await Promise.all(delivered.map((recipient) => this.coordinator(recipient.branchId, {
+      action: "put_receipt",
+      receipt: {
+        conversation_id: event.conversation_id!, branch_id: recipient.branchId,
+        message_id: canonical.id, profile_id: recipient.profileId, delivered_at: deliveredAt, read_at: null,
+      },
     })));
     return new Response(JSON.stringify({ ok: true }), { headers: { "content-type": "application/json" } });
   }
@@ -221,8 +252,9 @@ export class ChatRoom {
     const currentTime = Date.now();
     if (currentTime - (this.typingAt.get(socket) ?? 0) < 300) return;
     this.typingAt.set(socket, currentTime);
-    const store = new ChatKvStore(this.env.CHAT_DATA);
-    const members = await store.listMembers(attachment.branchId, attachment.conversationId);
+    const members = await this.coordinator(attachment.branchId, {
+      action: "list_members", conversation_id: attachment.conversationId,
+    }) as ChatMembershipRecord[];
     const payload = JSON.stringify({ type: "typing", profile_id: attachment.profileId, active: event.active, at: new Date().toISOString() });
     for (const peer of this.state.getWebSockets()) {
       if (peer === socket) continue;
