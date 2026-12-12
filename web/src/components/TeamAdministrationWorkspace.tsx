@@ -83,7 +83,16 @@ export function TeamAdministrationWorkspace({
     try {
       const [teamResult, staffResult] = await Promise.all([
         canViewTeams ? api.listTeams(branchId) : Promise.resolve(null),
-        canReadStaff ? (async () => {\n          const all: StaffDirectoryEntry[] = [];\n          const pageSize = 50;\n          for (let offset = 0; offset < 5000; offset += pageSize) {\n            const page = await api.listStaffDirectory(branchId, { limit: pageSize, offset });\n            all.push(...page.data);\n            if (page.data.length < pageSize) break;\n          }\n          return { data: all };\n        })() : Promise.resolve(null),
+        canReadStaff ? (async () => {
+          const all: StaffDirectoryEntry[] = [];
+          const pageSize = 50;
+          for (let offset = 0; offset < 5000; offset += pageSize) {
+            const page = await api.listStaffDirectory(branchId, { limit: pageSize, offset });
+            all.push(...page.data);
+            if (page.data.length < pageSize) break;
+          }
+          return { data: all };
+        })() : Promise.resolve(null),
       ]);
       if (requestId !== loadVersion.current) return;
       if (teamResult) {
