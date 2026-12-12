@@ -24,6 +24,8 @@ interface Command {
   message_id?: string;
   joined_at?: string;
   history_policy?: "from_joined_at" | "all_history";
+  bucket?: string;
+  window_seconds?: number;
 }
 const encoder = new TextEncoder();
 const ID = /^[A-Za-z0-9_-]{8,128}$/;
@@ -87,12 +89,38 @@ export class ChatCoordinator {
     const operation = this.queue.then(() => this.execute(command as Command));
     this.queue = operation.then(() => undefined, () => undefined);
     try { return json(200, { ok: true, data: await operation }); }
-    catch { return json(409, { error: "CHAT_PERSISTENCE_FAILED" }); }
+    catch (error) {
+      if (error instanceof Error && error.message === "CHAT_RATE_LIMITED") return json(429, { error: "CHAT_RATE_LIMITED" });
+      return json(409, { error: "CHAT_PERSISTENCE_FAILED" });
+    }
+  }
+
+  private async consumeRate(branchId: string, profileId: string, bucket: string, limit: number, windowSeconds: number): Promise<void> {
+    if (!/^[a-z_]{3,32}$/.test(bucket) || !Number.isInteger(limit) || limit < 1 ||
+        !Number.isInteger(windowSeconds) || windowSeconds < 1 || windowSeconds > 86400) {
+      throw new Error("Invalid rate policy");
+    }
+    const key = "rate:" + branchId + ":" + profileId + ":" + bucket;
+    const timestamp = Date.now();
+    const current = await this.state.storage.get<{ started_at: number; count: number }>(key);
+    if (current && timestamp - current.started_at < windowSeconds * 1000 && current.count >= limit) {
+      throw new Error("CHAT_RATE_LIMITED");
+    }
+    const next = current && timestamp - current.started_at < windowSeconds * 1000
+      ? { started_at: current.started_at, count: current.count + 1 }
+      : { started_at: timestamp, count: 1 };
+    await this.state.storage.put(key, next);
   }
 
   private async execute(command: Command): Promise<unknown> {
     const store = new ChatKvStore(this.env.CHAT_DATA);
     const branchId = command.branch_id;
+    if (command.action === "consume_rate" && validId(command.profile_id) &&
+        typeof command.bucket === "string" && typeof command.limit === "number" &&
+        typeof command.window_seconds === "number") {
+      await this.consumeRate(branchId, command.profile_id, command.bucket, command.limit, command.window_seconds);
+      return { allowed: true };
+    }
     if (command.action === "put_conversation" && command.conversation) {
       if (command.conversation.branch_id !== branchId) throw new Error("Branch mismatch");
       const existing = await store.getConversation(branchId, command.conversation.id);
@@ -156,6 +184,7 @@ export class ChatCoordinator {
         if (!replyTarget || (conversation.history_policy === "from_joined_at" &&
             replyTarget.created_at < member.joined_at)) throw new Error("Reply target unavailable");
       }
+      await this.consumeRate(branchId, input.sender_profile_id, "message_send", 40, 60);
       const now = new Date().toISOString();
       const currentSequence = await this.state.storage.get<number>("sequence:" + input.conversation_id) ?? conversation.last_sequence;
       const result = await store.putMessage({
