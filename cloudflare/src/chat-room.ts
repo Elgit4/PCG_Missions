@@ -46,7 +46,7 @@ export class ChatRoom {
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname === "/join" && request.method === "GET") return this.join(request);
+    if ((url.pathname === "/join" || url.pathname === "/api/v1/chat/socket") && request.method === "GET") return this.join(request);
     if (url.pathname === "/internal/broadcast" && request.method === "POST") return this.broadcast(request);
     return new Response("Not found", { status: 404 });
   }
