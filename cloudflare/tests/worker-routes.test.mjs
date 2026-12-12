@@ -3353,17 +3353,20 @@ test("Arkesel sandbox send remains available without callback signing configured
 });
 
 test("Arkesel delivery callback verifies HMAC, scopes accepted IDs and deduplicates replays", async () => {
-  const fixture = authorizedDirectoryEnv("coordinator", [["sms.sandbox.test", "branch"]]);
+  const fixture = authorizedDirectoryEnv("coordinator", [["sms.live.send", "branch"]]);
+  fixture.env.APP_ENV = "production";
   fixture.env.ARKESEL_WEBHOOK_SECRET = "synthetic-preview-webhook-secret";
   const insertedRows = [];
   const basePrepare = fixture.env.DB.prepare.bind(fixture.env.DB);
   fixture.env.DB.prepare = (sql) => {
-    if (sql.includes("SELECT branch_id, actor_profile_id") && sql.includes("FROM sms_sandbox_test_audit")) {
+    if (sql.includes("FROM sms_live_send_audit") && sql.includes("provider_message_id = ?")) {
       return { values: [], bind(...values) { this.values = values; return this; },
         async first() { return this.values[0] === "sandbox-message-reference-1"
-          ? { branch_id: BRANCH_ID, actor_profile_id: STAFF_PROFILE_ID } : null; } };
+          ? { branch_id: BRANCH_ID, actor_profile_id: STAFF_PROFILE_ID, contact_id: CONTACT_ID,
+              idempotency_key: "callback-test-idempotency", sender_id: "PCG", message_characters: 12,
+              recipient_masked: "+233200••••01" } : null; } };
     }
-    if (sql.includes("INSERT INTO sms_sandbox_delivery_callback")) {
+    if (sql.includes("INSERT INTO sms_live_delivery_callback")) {
       return { values: [], bind(...values) { this.values = values; return this; },
         async run() {
           const [callbackId, fingerprint] = this.values;
@@ -3374,10 +3377,14 @@ test("Arkesel delivery callback verifies HMAC, scopes accepted IDs and deduplica
           return { success: true, meta: { changes: 1 } };
         } };
     }
-    if (sql.includes("SELECT callback_id, payload_fingerprint") && sql.includes("FROM sms_sandbox_delivery_callback")) {
+    if (sql.includes("SELECT payload_fingerprint FROM sms_live_delivery_callback")) {
       return { values: [], bind(...values) { this.values = values; return this; },
         async first() { return insertedRows.find(row =>
           row.callback_id === this.values[0] || row.payload_fingerprint === this.values[1]) ?? null; } };
+    }
+    if (sql.includes("INSERT INTO sms_live_send_audit")) {
+      return { values: [], bind(...values) { this.values = values; return this; },
+        async run() { return { success: true, meta: { changes: 1 } }; } };
     }
     return basePrepare(sql);
   };
