@@ -76,7 +76,7 @@ async function coordinator(env: ChatKvEnvironment, branchId: string, command: Re
     body: bodyText,
   }));
   const payload = await response.json() as { ok?: boolean; data?: unknown; error?: string };
-  if (!response.ok || payload.ok !== true) throw new Error(payload.error ?? "CHAT_COORDINATOR_FAILED");
+  if (!response.ok || payload.ok !== true) throw new Error(response.status === 429 ? "CHAT_RATE_LIMITED" : payload.error ?? "CHAT_COORDINATOR_FAILED");
   return payload.data;
 }
 async function activeMember(env: ChatKvEnvironment, access: Access, conversationId: string):
@@ -229,6 +229,14 @@ async function createGroup(request: Request, env: ChatKvEnvironment, requestId: 
   `).bind(...ids, access.branchId, now(), now(), ...(teamId ? [teamId, access.branchId, now(), now()] : []))
     .all<{ id: string }>();
   if ((candidates.results ?? []).length !== ids.length) return fail(403, "GROUP_MEMBER_NOT_AUTHORIZED", requestId);
+  try {
+    await coordinator(env, access.branchId, {
+      action: "consume_rate", profile_id: access.profileId, bucket: "group_create", limit: 5, window_seconds: 3600,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "CHAT_RATE_LIMITED") return fail(429, "CHAT_RATE_LIMITED", requestId);
+    throw error;
+  }
   const timestamp = now();
   const conversationId = uuid();
   const conversation: ChatConversationRecord = {
@@ -290,14 +298,20 @@ async function sendMessage(request: Request, env: ChatKvEnvironment, conversatio
       (input.reply_to_message_id !== undefined && input.reply_to_message_id !== null && !isId(input.reply_to_message_id))) {
     return fail(400, "INVALID_CHAT_MESSAGE", requestId);
   }
-  const result = await coordinator(env, auth.access.branchId, {
-    action: "append_message",
-    message: {
-      conversation_id: conversationId, branch_id: auth.access.branchId,
-      sender_profile_id: auth.access.profileId, client_request_id: idempotencyKey,
-      body: input.body.trim(), reply_to_message_id: (input.reply_to_message_id as string | null | undefined) ?? null,
-    },
-  }) as { message: ChatStoredMessage; replayed: boolean };
+  let result: { message: ChatStoredMessage; replayed: boolean };
+  try {
+    result = await coordinator(env, auth.access.branchId, {
+      action: "append_message",
+      message: {
+        conversation_id: conversationId, branch_id: auth.access.branchId,
+        sender_profile_id: auth.access.profileId, client_request_id: idempotencyKey,
+        body: input.body.trim(), reply_to_message_id: (input.reply_to_message_id as string | null | undefined) ?? null,
+      },
+    }) as { message: ChatStoredMessage; replayed: boolean };
+  } catch (error) {
+    if (error instanceof Error && error.message === "CHAT_RATE_LIMITED") return fail(429, "CHAT_RATE_LIMITED", requestId);
+    throw error;
+  }
   if (!result.replayed) {
     try { await broadcast(env, result.message); } catch { /* history sync recovers after reconnect */ }
   }
@@ -388,6 +402,14 @@ async function manageMembers(
         AND tm.starts_at<=? AND (tm.ends_at IS NULL OR tm.ends_at>?) LIMIT 1
     `).bind(targetProfileId, conversation.team_id, auth.access.branchId, now(), now()).first<{ ok: number }>();
     if (!teamMember) return fail(403, "GROUP_MEMBER_NOT_AUTHORIZED", requestId);
+  }
+  try {
+    await coordinator(env, auth.access.branchId, {
+      action: "consume_rate", profile_id: auth.access.profileId, bucket: "member_add", limit: 20, window_seconds: 3600,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "CHAT_RATE_LIMITED") return fail(429, "CHAT_RATE_LIMITED", requestId);
+    throw error;
   }
   const joinedAt = now();
   const member: ChatMembershipRecord = {
