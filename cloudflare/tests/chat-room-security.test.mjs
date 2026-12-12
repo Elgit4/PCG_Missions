@@ -49,6 +49,12 @@ async function makeRoom({ activeSessions = new Set(), sockets = [], seed = true 
   const coordinatorState = { storage: {
     get: async (key) => coordinatorValues.get(key),
     put: async (key, value) => coordinatorValues.set(key, value),
+    delete: async (key) => coordinatorValues.delete(key),
+    transaction: async (callback) => callback({
+      get: async (key) => coordinatorValues.get(key),
+      put: async (key, value) => coordinatorValues.set(key, value),
+      delete: async (key) => coordinatorValues.delete(key),
+    }),
   } };
   const coordinator = new ChatCoordinator(coordinatorState, { CHAT_DATA: kv, CHAT_TICKET_SECRET: secret });
   const calls = [];
