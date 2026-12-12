@@ -64,3 +64,8 @@ The API accepts opaque IDs, never arbitrary KV keys or prefixes. Validate IDs be
 - The existing D1 schema and production data are not migrated or modified for chat.
 - Keep production Durable Object and chat namespace bindings absent until the owner explicitly approves a guarded release.
 - Preview acceptance must cover two real authorized staff sessions, direct/group messaging, duplicate retry, simultaneous sends, membership revocation, branch isolation, read receipts, socket reconnect, restart recovery and mobile browser behavior.
+
+
+## Legacy preview database note
+
+The existing non-production migration-test D1 database may retain tables created by an earlier D1 chat prototype. This branch does not read or write those legacy chat tables, and migration 0060 does not create them on a fresh schema. They are intentionally not dropped as part of this implementation; cleanup requires a separate data-retention review. Production data and schema have not been changed.
