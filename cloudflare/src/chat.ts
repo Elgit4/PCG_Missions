@@ -19,6 +19,7 @@ interface StaffAccess {
   profileId: string;
   userId: string;
   branchId: string;
+  sessionId?: string;
 }
 interface ChatMessage {
   id: string;
@@ -135,6 +136,7 @@ Promise<{ access: StaffAccess } | { response: Response }> {
     profileId: result.staff.profileId,
     userId: result.staff.userId,
     branchId: result.activeBranch.branchId,
+    ...(result.staff.sessionId ? { sessionId: result.staff.sessionId } : {}),
   } };
 }
 async function rateAllowed(
@@ -856,15 +858,22 @@ async function issueSocketTicket(request: Request, env: ChatEnvironment, convers
   if (!env.CHAT_TICKET_SECRET || env.CHAT_TICKET_SECRET.length < 32 || !env.CHAT_ROOMS) {
     return fail(503, "CHAT_REALTIME_NOT_CONFIGURED", requestId);
   }
+  if (!auth.access.sessionId) return fail(401, "CHAT_SESSION_BINDING_REQUIRED", requestId);
   if (!await activeMember(env, conversationId, auth.access)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
   const now = Math.floor(Date.now() / 1000);
   const token = await signedToken(env.CHAT_TICKET_SECRET, {
     aud: "pcg-chat-room", conversation_id: conversationId, branch_id: auth.access.branchId,
-    profile_id: auth.access.profileId, exp: now + 60, nonce: uuid(),
+    profile_id: auth.access.profileId, session_id: auth.access.sessionId, exp: now + 60, nonce: uuid(),
   });
   return json(200, { ok: true, data: { ticket: token, expires_in: 60 } }, requestId);
 }
-async function verifySocketTicket(ticket: string, secret: string): Promise<string | null> {
+interface VerifiedSocketTicket {
+  conversation_id: string;
+  branch_id: string;
+  profile_id: string;
+  session_id: string;
+}
+async function verifySocketTicket(ticket: string, secret: string): Promise<VerifiedSocketTicket | null> {
   try {
     const [encoded, signature, extra] = ticket.split(".");
     if (!encoded || !signature || extra !== undefined ||
@@ -875,9 +884,15 @@ async function verifySocketTicket(ticket: string, secret: string): Promise<strin
         typeof parsed.conversation_id !== "string" || !isId(parsed.conversation_id) ||
         typeof parsed.branch_id !== "string" || !isId(parsed.branch_id) ||
         typeof parsed.profile_id !== "string" || !isId(parsed.profile_id) ||
+        typeof parsed.session_id !== "string" || parsed.session_id.length < 8 || parsed.session_id.length > 128 ||
         typeof parsed.nonce !== "string" || parsed.nonce.length < 8 || parsed.nonce.length > 128 ||
         !Number.isInteger(parsed.exp) || (parsed.exp as number) <= now || (parsed.exp as number) > now + 65) return null;
-    return parsed.conversation_id;
+    return {
+      conversation_id: parsed.conversation_id,
+      branch_id: parsed.branch_id,
+      profile_id: parsed.profile_id,
+      session_id: parsed.session_id,
+    };
   } catch { return null; }
 }
 async function socketProxy(request: Request, env: ChatEnvironment, requestId: string): Promise<Response> {
@@ -885,9 +900,9 @@ async function socketProxy(request: Request, env: ChatEnvironment, requestId: st
   const ticket = new URL(request.url).searchParams.get("ticket") ?? "";
   if (!ticket || ticket.length > 2048) return fail(401, "CHAT_SOCKET_TICKET_INVALID", requestId);
   if (!env.CHAT_TICKET_SECRET || env.CHAT_TICKET_SECRET.length < 32) return fail(503, "CHAT_REALTIME_NOT_CONFIGURED", requestId);
-  const conversationId = await verifySocketTicket(ticket, env.CHAT_TICKET_SECRET);
-  if (!conversationId) return fail(401, "CHAT_SOCKET_TICKET_INVALID", requestId);
-  const id = env.CHAT_ROOMS.idFromName(conversationId);
+  const verifiedTicket = await verifySocketTicket(ticket, env.CHAT_TICKET_SECRET);
+  if (!verifiedTicket) return fail(401, "CHAT_SOCKET_TICKET_INVALID", requestId);
+  const id = env.CHAT_ROOMS.idFromName(verifiedTicket.conversation_id);
   const forwarded = new Request("https://chat-room.internal/join?ticket=" + encodeURIComponent(ticket), request);
   return env.CHAT_ROOMS.get(id).fetch(forwarded);
 }
