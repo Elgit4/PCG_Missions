@@ -131,6 +131,24 @@ export class ChatCoordinator {
     await this.state.storage.put(key, next);
   }
 
+  private async rememberMessage(message: ChatStoredMessage, key: string): Promise<void> {
+    // KV is eventually consistent. Keep the just-committed record in the
+    // coordinator's durable storage so immediate history reads and retries
+    // never depend on KV read-after-write visibility.
+    await this.state.storage.put("message-record:" + message.conversation_id + ":" + message.id, message);
+    await this.state.storage.put(
+      "message-request:" + message.conversation_id + ":" + message.sender_profile_id + ":" + message.client_request_id,
+      message,
+    );
+    const indexKey = "message-index:" + message.conversation_id;
+    const index = await this.state.storage.get<Array<{ key: string; id: string; sequence: number; created_at: string }>>(indexKey) ?? [];
+    if (!index.some((item) => item.id === message.id)) {
+      index.push({ key, id: message.id, sequence: message.sequence, created_at: message.created_at });
+      index.sort((a, b) => a.sequence - b.sequence);
+      await this.state.storage.put(indexKey, index);
+    }
+  }
+
   private async execute(command: Command): Promise<unknown> {
     const store = new ChatKvStore(this.env.CHAT_DATA);
     const branchId = command.branch_id;
@@ -185,18 +203,15 @@ export class ChatCoordinator {
       if (!conversation || conversation.status !== "active") throw new Error("Conversation unavailable");
       const member = await store.getMember(branchId, input.conversation_id, input.sender_profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
-      const existing = await store.getMessage(branchId, input.conversation_id, input.sender_profile_id, input.client_request_id);
+      const cachedRequest = await this.state.storage.get<ChatStoredMessage>(
+        "message-request:" + input.conversation_id + ":" + input.sender_profile_id + ":" + input.client_request_id,
+      );
+      const existing = cachedRequest ?? await store.getMessage(branchId, input.conversation_id, input.sender_profile_id, input.client_request_id);
       if (existing) {
+        const existingKey = await store.messageKey(branchId, input.conversation_id, input.sender_profile_id, input.client_request_id);
+        await this.rememberMessage(existing, existingKey);
         const currentSequence = await this.state.storage.get<number>("sequence:" + input.conversation_id) ?? conversation.last_sequence;
         if (existing.sequence > currentSequence) await this.state.storage.put("sequence:" + input.conversation_id, existing.sequence);
-        const existingKey = await store.messageKey(branchId, input.conversation_id, input.sender_profile_id, input.client_request_id);
-        const existingIndexKey = "message-index:" + input.conversation_id;
-        const existingIndex = await this.state.storage.get<Array<{ key: string; id: string; sequence: number; created_at: string }>>(existingIndexKey) ?? [];
-        if (!existingIndex.some((item) => item.id === existing.id)) {
-          existingIndex.push({ key: existingKey, id: existing.id, sequence: existing.sequence, created_at: existing.created_at });
-          existingIndex.sort((a, b) => a.sequence - b.sequence);
-          await this.state.storage.put(existingIndexKey, existingIndex);
-        }
         if (existing.sequence > conversation.last_sequence) await store.putConversation({
           ...conversation, last_sequence: existing.sequence, last_message_at: existing.created_at, updated_at: existing.created_at,
         });
@@ -222,15 +237,9 @@ export class ChatCoordinator {
         edited_at: null,
         deleted_at: null,
       });
-      if (result.replayed) return { message: result.message, replayed: true };
       const messageKey = await store.messageKey(branchId, input.conversation_id, input.sender_profile_id, input.client_request_id);
-      const indexKey = "message-index:" + input.conversation_id;
-      const index = await this.state.storage.get<Array<{ key: string; id: string; sequence: number; created_at: string }>>(indexKey) ?? [];
-      if (!index.some((item) => item.id === result.message.id)) {
-        index.push({ key: messageKey, id: result.message.id, sequence: result.message.sequence, created_at: result.message.created_at });
-        index.sort((a, b) => a.sequence - b.sequence);
-        await this.state.storage.put(indexKey, index);
-      }
+      await this.rememberMessage(result.message, messageKey);
+      if (result.replayed) return { message: result.message, replayed: true };
       await this.state.storage.put("sequence:" + input.conversation_id, result.message.sequence);
       await store.putConversation({
         ...conversation,
@@ -244,7 +253,10 @@ export class ChatCoordinator {
     if (command.action === "get_message" && validId(command.conversation_id) && validId(command.message_id)) {
       const index = await this.state.storage.get<Array<{ key: string; id: string }>>("message-index:" + command.conversation_id) ?? [];
       const found = index.find((item) => item.id === command.message_id);
-      return found ? store.getMessageByKey(found.key) : null;
+      if (!found) return null;
+      return await this.state.storage.get<ChatStoredMessage>(
+        "message-record:" + command.conversation_id + ":" + command.message_id,
+      ) ?? await store.getMessageByKey(found.key);
     }
     if (command.action === "list_messages" && validId(command.conversation_id)) {
       const conversation = await store.getConversation(branchId, command.conversation_id);
@@ -275,7 +287,9 @@ export class ChatCoordinator {
       }
       const start = Math.max(0, end - limit);
       const selected = visibleIndex.slice(start, end);
-      const data = (await Promise.all(selected.map((item) => store.getMessageByKey(item.key))))
+      const data = (await Promise.all(selected.map(async (item) =>
+        await this.state.storage.get<ChatStoredMessage>("message-record:" + command.conversation_id + ":" + item.id)
+          ?? await store.getMessageByKey(item.key))))
         .filter((item): item is ChatStoredMessage => item !== null);
       return {
         data,
@@ -298,7 +312,9 @@ export class ChatCoordinator {
       if (cached !== undefined) return { unread_count: cached };
       let unread = 0;
       for (const item of visibleIndex) {
-        const message = await store.getMessageByKey(item.key);
+        const message = await this.state.storage.get<ChatStoredMessage>(
+          "message-record:" + command.conversation_id + ":" + item.id,
+        ) ?? await store.getMessageByKey(item.key);
         if (!message || message.sender_profile_id === command.profile_id) continue;
         const receipt = await store.getReceipt(branchId, command.conversation_id, message.id, command.profile_id);
         if (!receipt?.read_at) unread += 1;
@@ -326,7 +342,9 @@ export class ChatCoordinator {
       const readAt = new Date().toISOString();
       let changed = 0;
       for (const item of visibleIndex.slice(0, targetIndex + 1)) {
-        const message = await store.getMessageByKey(item.key);
+        const message = await this.state.storage.get<ChatStoredMessage>(
+          "message-record:" + command.conversation_id + ":" + item.id,
+        ) ?? await store.getMessageByKey(item.key);
         if (!message || message.sender_profile_id === command.profile_id) continue;
         const previousReceipt = await store.getReceipt(branchId, command.conversation_id, message.id, command.profile_id);
         await store.putReceipt({
