@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import test from "node:test";
-import worker from "../src/index.ts";
+import worker, { withSecurityHeaders } from "../src/index.ts";
 
 function unauthenticatedEnv() {
   const queries = [];
@@ -953,4 +953,40 @@ test("chat socket proxy rejects a signed ticket without an exact session binding
   assert.equal(payload.error.code, "CHAT_SOCKET_TICKET_INVALID");
   assert.equal(roomResolutions, 0);
   assert.equal(queries.length, 0);
+});
+
+
+test("security headers preserve the Durable Object WebSocket upgrade response", () => {
+  const NativeResponse = globalThis.Response;
+  class CloudflareResponse extends NativeResponse {
+    constructor(body, init = {}) {
+      const { webSocket, ...nativeInit } = init;
+      if (nativeInit.status === 101 && webSocket) {
+        // Node's standard Response intentionally rejects status 101. This
+        // test shim models the Cloudflare Workers Response extension so the
+        // header wrapper can be verified without opening a network socket.
+        super(null, { ...nativeInit, status: 200 });
+        Object.defineProperty(this, "status", { value: 101 });
+        Object.defineProperty(this, "webSocket", { value: webSocket });
+        return;
+      }
+      super(body, init);
+    }
+  }
+
+  try {
+    globalThis.Response = CloudflareResponse;
+    const clientSocket = { marker: "durable-object-client-socket" };
+    const upstream = new Response(null, { status: 101, webSocket: clientSocket });
+    const secured = withSecurityHeaders(upstream, "https://preview.example");
+
+    assert.equal(secured.status, 101);
+    assert.equal(secured.webSocket, clientSocket);
+    assert.equal(secured.headers.get("Cache-Control"), "no-store, max-age=0");
+    assert.equal(secured.headers.get("Access-Control-Allow-Origin"), "https://preview.example");
+    assert.equal(secured.headers.get("Access-Control-Allow-Credentials"), "true");
+    assert.equal(secured.headers.get("X-Frame-Options"), "DENY");
+  } finally {
+    globalThis.Response = NativeResponse;
+  }
 });
