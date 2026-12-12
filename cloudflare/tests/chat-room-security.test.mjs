@@ -13,6 +13,7 @@ const signTicket = (payload) => {
 const makeRoom = ({ first = async () => null, all = async () => ({ results: [] }), sockets = [] } = {}) => {
   let dbCalls = 0;
   const preparedSql = [];
+  const scheduledAlarms = [];
   const ticketStorage = new Map();
   const state = {
     storage: {
@@ -21,7 +22,7 @@ const makeRoom = ({ first = async () => null, all = async () => ({ results: [] }
         put: async (key, value) => { ticketStorage.set(key, value); },
       }),
       getAlarm: async () => null,
-      setAlarm: async () => undefined,
+      setAlarm: async (value) => { scheduledAlarms.push(value); },
       list: async () => new Map(),
       delete: async () => undefined,
     },
@@ -48,6 +49,7 @@ const makeRoom = ({ first = async () => null, all = async () => ({ results: [] }
     room: new ChatRoom(state, env),
     getDbCalls: () => dbCalls,
     getPreparedSql: () => preparedSql,
+    getScheduledAlarms: () => scheduledAlarms,
     hasStoredTicket: (nonce) => ticketStorage.has("ticket:" + nonce),
   };
 };
@@ -263,4 +265,52 @@ test("broadcast delivers only to current members of the exact conversation room"
   assert.ok(memberQuery.includes("cap.code='chat.use' AND cap.is_active=1"));
   assert.ok(memberQuery.includes("tm.revoked_at IS NULL"));
   assert.ok(getPreparedSql().some((sql) => sql.includes("UPDATE chat_message_receipt")));
+});
+
+
+test("Durable Object alarm closes a revoked member's idle socket", async () => {
+  const socket = {
+    closed: [],
+    deserializeAttachment: () => ({
+      conversationId: "conversation-123",
+      branchId: "branch-123",
+      profileId: "profile-revoked",
+    }),
+    close(code, reason) { this.closed.push({ code, reason }); },
+  };
+  const { room, getDbCalls, getScheduledAlarms } = makeRoom({
+    first: async () => null,
+    sockets: [socket],
+  });
+
+  await room.alarm();
+
+  assert.equal(getDbCalls(), 1);
+  assert.deepEqual(socket.closed, [{ code: 1008, reason: "Membership revoked" }]);
+  assert.equal(getScheduledAlarms().length, 0);
+});
+
+test("Durable Object alarm keeps an active socket under periodic authorization checks", async () => {
+  const socket = {
+    closed: [],
+    deserializeAttachment: () => ({
+      conversationId: "conversation-123",
+      branchId: "branch-123",
+      profileId: "profile-active",
+    }),
+    close(code, reason) { this.closed.push({ code, reason }); },
+  };
+  const { room, getDbCalls, getScheduledAlarms } = makeRoom({
+    first: async () => ({ ok: 1 }),
+    sockets: [socket],
+  });
+
+  const before = Date.now();
+  await room.alarm();
+
+  assert.equal(getDbCalls(), 1);
+  assert.deepEqual(socket.closed, []);
+  assert.equal(getScheduledAlarms().length, 1);
+  assert.ok(getScheduledAlarms()[0] >= before + 60_000);
+  assert.ok(getScheduledAlarms()[0] <= Date.now() + 60_000);
 });
