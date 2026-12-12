@@ -181,7 +181,7 @@ async function waitForSignInRateLimitSlot() {
   lastSignInAttemptAt = Date.now();
 }
 
-async function signIn(identity, label, rememberMe = false) {
+async function signIn(identity, label, rememberMe = true) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await waitForSignInRateLimitSlot();
     console.log("AUTH_SIGNIN_ATTEMPT", label, new Date().toISOString(), attempt + 1);
