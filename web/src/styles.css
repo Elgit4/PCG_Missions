@@ -2585,3 +2585,18 @@ html[data-theme="dark"] .cmi-chat-error { border-color: #6f3030; color: #fecaca;
   .cmi-chat-conversation-list { padding-right: 6px; padding-left: 6px; }
   .cmi-chat-error { bottom: 82px; }
 }
+
+.cmi-chat-load-older {
+  align-self: center;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--chat-line);
+  border-radius: 8px;
+  color: var(--chat-muted);
+  background: var(--chat-surface);
+  font-size: 10px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.cmi-chat-load-older:hover { color: var(--chat-accent); border-color: var(--chat-accent); }
+.cmi-chat-load-older:disabled { opacity: .55; cursor: progress; }
