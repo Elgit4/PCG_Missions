@@ -12,6 +12,8 @@ Make Teams a dependable ministry operating unit connecting staff onboarding, mem
 4. **Operational readiness visibility.** The team detail view displays the existing Worker-derived eligibility indicators for contact assignment and follow-up assignment.
 5. **Actionable lifecycle errors.** The Worker preserves the database's `TEAM_HAS_ACTIVE_MEMBERS` invariant as a 409 response, and the workspace explains how to resolve it. Team Leader role and duplicate-membership errors also receive explicit user-facing guidance.
 
+6. **Team Leader operations overview.** The staff Overview now shows active teams the signed-in Team Leader currently leads, effective active members, and team-assigned follow-up workload from the existing team-scoped API response. It does not treat individually assigned tasks as team-owned work. Counts are explicitly qualified when the task list is paginated; this is not yet a full-period productivity report.
+
 ## Operating model and invariants
 
 - **Branch** identifies where the staff member serves.
