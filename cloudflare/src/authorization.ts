@@ -7,7 +7,7 @@ export type AuthorizationScope =
   | "explicit_share"
   | "oversight";
 
-export type AssignableResource = "contact" | "followup_task" | "prayer_request" | "pastoral_case";
+export type AssignableResource = "contact" | "followup_task" | "prayer_request" | "pastoral_case" | "chat_conversation";
 
 export interface D1Statement {
   bind(...values: unknown[]): D1Statement;

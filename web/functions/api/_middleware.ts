@@ -47,6 +47,10 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
   const request = context.request;
   const url = new URL(request.url);
   const requestId = crypto.randomUUID();
+  const isWebSocketUpgrade = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
+  if (isWebSocketUpgrade && (request.method !== "GET" || url.pathname !== "/api/v1/chat/socket")) {
+    return json(404, "WEBSOCKET_ROUTE_NOT_FOUND", "WebSocket upgrades are only supported for PCG Chat.", requestId);
+  }
   if (!ALLOWED_METHODS.has(request.method)) return json(405, "METHOD_NOT_ALLOWED", "This request method is not supported.", requestId);
 
   const origin = request.headers.get("Origin");
@@ -74,16 +78,43 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
+  if (isWebSocketUpgrade) {
+    headers.set("Upgrade", "websocket");
+    const protocol = request.headers.get("Sec-WebSocket-Protocol");
+    if (protocol) headers.set("Sec-WebSocket-Protocol", protocol);
+  }
   headers.set("X-Request-ID", requestId);
 
   try {
-    const upstream = await fetch(target, {
-      method: request.method,
-      headers,
-      ...(request.method === "GET" || request.method === "HEAD" ? {} : { body: request.body }),
-      redirect: "manual",
-      cache: "no-store",
-    });
+    // Cloudflare's WebSocket proxy requires the original Upgrade Request to be
+    // forwarded. Building fetch(target, { method, headers }) turns it into an
+    // ordinary GET and can make the upstream Worker return 503.
+    let upstream: Response;
+    if (isWebSocketUpgrade) {
+      // Clone the incoming Request so the platform retains WebSocket upgrade
+      // state, then apply the same header allowlist used by ordinary API calls.
+      const websocketRequest = new Request(target, request);
+      const websocketHeaders = new Set([
+        "upgrade", "sec-websocket-key", "sec-websocket-version",
+        "sec-websocket-protocol", "sec-websocket-extensions",
+      ]);
+      for (const name of websocketRequest.headers.keys()) {
+        const normalized = name.toLowerCase();
+        if (!FORWARDED_HEADERS.includes(normalized) && !websocketHeaders.has(normalized)) {
+          websocketRequest.headers.delete(name);
+        }
+      }
+      websocketRequest.headers.set("X-Request-ID", requestId);
+      upstream = await fetch(websocketRequest);
+    } else {
+      upstream = await fetch(target, {
+          method: request.method,
+          headers,
+          ...(request.method === "GET" || request.method === "HEAD" ? {} : { body: request.body }),
+          redirect: "manual",
+          cache: "no-store",
+        });
+    }
     if (!upstream.ok) {
       const localSignOut = deviceOnlySignOut(request, requestId);
       if (localSignOut) return localSignOut;
@@ -103,6 +134,18 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
     responseHeaders.set("Cache-Control", "no-store, max-age=0");
     responseHeaders.set("X-Content-Type-Options", "nosniff");
     responseHeaders.set("X-Request-ID", requestId);
+    if (isWebSocketUpgrade) {
+      const webSocket = (upstream as Response & { webSocket?: WebSocket | null }).webSocket;
+      if (upstream.status === 101 && webSocket) {
+        // Cloudflare's upgrade response is a platform-owned object. Do not
+        // reconstruct it through the standard Response constructor: Node and
+        // some Workers runtimes reject status 101 or discard the socket.
+        return upstream;
+      }
+      if (upstream.status === 101) {
+        return json(502, "CHAT_WEBSOCKET_UPSTREAM_INVALID", "The chat service did not return a valid WebSocket connection.", requestId);
+      }
+    }
     return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: responseHeaders });
   } catch (error) {
     const localSignOut = deviceOnlySignOut(request, requestId);

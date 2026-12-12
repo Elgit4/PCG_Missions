@@ -5,6 +5,7 @@ import { digestArrayBuffer, digestBytesEqual } from "./event-idempotency.ts";
 import { isValidStaffLoginEmail } from "./staff-account-validation.ts";
 import { getLiveSmsStatus, listLiveSmsHistory, recordSmsConsent, receiveLiveSmsCallback, sendLiveSms } from "./sms-live.ts";
 import { isValidPushKeyMaterial, isAllowedPushEndpoint, ensureWebPushVapidKeys, sendWebPushNotification } from "./web-push.ts";
+import { handleChatRequest, type ChatEnvironment } from "./chat.ts";
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -32,6 +33,8 @@ interface Env extends Omit<StaffEnvironment, "DB"> {
     delete(key: string): Promise<void>;
   };
   BETTER_AUTH_SECRET: string;
+  CHAT_ROOMS?: DurableObjectNamespace;
+  CHAT_TICKET_SECRET?: string;
 }
 
 function json(status: number, body: Record<string, unknown>, requestId: string, origin?: string): Response {
@@ -99,7 +102,7 @@ function authCorsHeaders(origin: string): Headers {
   });
 }
 
-function withSecurityHeaders(response: Response, origin?: string): Response {
+export function withSecurityHeaders(response: Response, origin?: string): Response {
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", "no-store, max-age=0");
   headers.set("X-Content-Type-Options", "nosniff");
@@ -109,6 +112,18 @@ function withSecurityHeaders(response: Response, origin?: string): Response {
     headers.set("Access-Control-Allow-Origin", origin);
     headers.set("Access-Control-Allow-Credentials", "true");
     headers.append("Vary", "Origin");
+  }
+  // A Durable Object WebSocket upgrade is represented by status 101 plus the
+  // platform-only webSocket property. Reconstructing it from response.body
+  // throws (and previously converted every Chat connection into a 503).
+  if (response.status === 101) {
+    const webSocket = (response as Response & { webSocket?: WebSocket | null }).webSocket;
+    if (!webSocket) throw new Error("CHAT_WEBSOCKET_UPGRADE_MISSING_SOCKET");
+    // Cloudflare's 101 response is a platform-owned upgrade response. The
+    // standard Response constructor rejects status 101, even when webSocket
+    // is supplied. Preserve the original response and its accepted socket.
+    // Upgrade responses do not need the ordinary document security headers.
+    return response;
   }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
@@ -5879,7 +5894,9 @@ async function listTeamOperationsCollection(
 
   // Staff names are an independent, branch-scoped permission. Team Leaders can
   // inspect their own team directory without receiving the wider staff directory.
-  const includeStaffNames = branchRead || teamRead;
+  const includeStaffNames = context.activeBranch.capabilities.some(
+    (item) => item.code === "staff.directory.read" && item.scopeMode === "branch",
+  );
   const now = new Date().toISOString();
 
   try {
@@ -6294,12 +6311,6 @@ async function handleTeamOperationsMutation(
     return json(200, { ok: true, data: { ...updated, is_active: Boolean(updated.is_active) } }, requestId, origin);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    if (message.includes("TEAM_HAS_ACTIVE_MEMBERS")) {
-      return json(409, { ok: false, error: { code: "TEAM_HAS_ACTIVE_MEMBERS" } }, requestId, origin);
-    }
-    if (message.includes("TEAM_LEADER_ROLE_REQUIRED")) {
-      return json(409, { ok: false, error: { code: "TEAM_LEADER_ROLE_REQUIRED" } }, requestId, origin);
-    }
     const conflict = message.includes("UNIQUE") || message.includes("constraint");
     return json(conflict ? 409 : 500, {
       ok: false,
@@ -7416,6 +7427,22 @@ export default {
     if (request.method === "OPTIONS") {
       if (!origin) return new Response(null, { status: 204 });
       return new Response(null, { status: 204, headers: authCorsHeaders(origin) });
+    }
+
+    if (url.pathname === "/api/v1/chat" || url.pathname.startsWith("/api/v1/chat/")) {
+      try {
+        const chatResponse = await handleChatRequest(request, env as unknown as ChatEnvironment, requestId);
+        if (chatResponse) return withSecurityHeaders(chatResponse, origin);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : "Unknown chat request failure";
+        console.error("CHAT_REQUEST_FAILED", JSON.stringify({
+          requestId,
+          path: url.pathname,
+          errorName: error instanceof Error ? error.name : "UnknownError",
+          detail: detail.replace(/ticket=[^&\\s]*/gi, "ticket=[redacted]").slice(0, 240),
+        }));
+        return json(503, { ok: false, error: { code: "CHAT_SERVICE_UNAVAILABLE" } }, requestId, origin);
+      }
     }
 
     // Owner-directed product-scope retirement. These legacy module APIs are

@@ -16,6 +16,7 @@ const mobileTopbarStyles = readFileSync(new URL('../mobile-topbar-polish.css', i
 const refinementStyles = readFileSync(new URL('../staff-workspace-refinement.css', import.meta.url), 'utf8');
 const appEntry = readFileSync(new URL('../main.tsx', import.meta.url), 'utf8');
 const smsLiveWorkspace = readFileSync(new URL('./SmsLiveWorkspace.tsx', import.meta.url), 'utf8');
+const chatWorkspace = readFileSync(new URL('./ChatWorkspace.tsx', import.meta.url), 'utf8');
 
 describe('staff workspace shell layout contract', () => {
   it('keeps the attribution in the desktop sidebar and out of the page footer', () => {
@@ -667,4 +668,29 @@ describe('contact activity retry and duplicate protection', () => {
 
 
 
+});
+
+
+describe('PCG Chat thread privacy and asynchronous state', () => {
+  it('stores each unsent draft under its own conversation ID', () => {
+    expect(chatWorkspace).toContain('const [drafts, setDrafts] = useState<Record<string, string>>({})');
+    expect(chatWorkspace).toContain('const draft = selectedId ? drafts[selectedId] ?? "" : ""');
+    expect(chatWorkspace).toContain('[selectedId]: value');
+    expect(chatWorkspace).toContain('[conversationId]: ""');
+  });
+
+  it('does not append an in-flight message to a different selected conversation', () => {
+    expect(chatWorkspace).toContain('const selectedIdRef = useRef<string | null>(null)');
+    expect(chatWorkspace).toContain('if (selectedIdRef.current === conversationId)');
+    const sendStart = chatWorkspace.indexOf('const sendMessage = async');
+    const sendEnd = chatWorkspace.indexOf('const notifyTyping', sendStart);
+    const sendHandler = chatWorkspace.slice(sendStart, sendEnd);
+    expect(sendHandler).toContain('await refreshConversations()');
+    expect(sendHandler).not.toContain('await refreshConversations(selectedId)');
+  });
+
+  it('rejects older-page responses after the user has switched conversations', () => {
+    expect(chatWorkspace).toContain('if (selectedIdRef.current !== conversationId)');
+    expect(chatWorkspace).toContain('prependScrollRef.current = null');
+  });
 });

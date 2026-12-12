@@ -63,7 +63,7 @@ jobs:
         run: node --check scripts/run_authenticated_acceptance.mjs
 
   authenticated-chat-browser-acceptance:
-    name: Authenticated Chat browser acceptance (local D1)
+    name: Authenticated Chat browser acceptance (local D1; two independent staff sessions)
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/fix/pcg-chat-websocket'))
     needs:
       - sqlite-foundation
