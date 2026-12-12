@@ -197,3 +197,109 @@ test("chat socket proxy rejects an unsigned forged ticket before Durable Object 
   assert.equal(roomResolutions, 0);
   assert.equal(queries.length, 0);
 });
+
+
+test("chat people directory rejects anonymous requests before D1 access", async () => {
+  const { env, queries } = unauthenticatedEnv();
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/chat/people"), env);
+  const payload = await response.json();
+  assert.equal(response.status, 401);
+  assert.equal(payload.error.code, "UNAUTHENTICATED");
+  assert.equal(queries.length, 0);
+});
+
+test("group member insertion and audit repeat the actor's live chat and manager grants in D1", async () => {
+  const userId = "10000000-0000-4000-8000-000000000001";
+  const profileId = "20000000-0000-4000-8000-000000000001";
+  const branchId = "30000000-0000-4000-8000-000000000001";
+  const targetId = "20000000-0000-4000-8000-000000000002";
+  const conversationId = "90000000-0000-4000-8000-000000000001";
+  const statements = [];
+  const env = {
+    APP_ENV: "non-production",
+    BETTER_AUTH_SECRET: "integration-test-secret-that-is-long-enough-123456",
+    BETTER_AUTH_URL: "https://worker.example",
+    BETTER_AUTH_TRUSTED_ORIGINS: "https://preview.example",
+    APP_ALLOWED_ORIGINS: "https://preview.example",
+    __TEST_SESSION_RESOLVER: async (request) => request.headers.has("Cookie")
+      ? { user: { id: userId, email: "staff@example.com" } } : null,
+    DB: {
+      prepare(sql) {
+        return {
+          sql, values: [],
+          bind(...values) { this.values = values; return this; },
+          async first() {
+            if (sql.includes("WHERE auth_user_id = ?")) {
+              return { id: profileId, auth_user_id: userId, full_name: "Staff Manager",
+                email: "staff@example.com", account_status: "active",
+                must_change_password: 0, password_setup_expires_at: null };
+            }
+            if (sql.includes("SELECT rc.scope_mode AS scope_mode")) {
+              return { scope_mode: "branch", sensitivity: "restricted" };
+            }
+            if (sql.includes("SELECT cm.id AS member_id")) {
+              return { member_id: "member-actor-0001", member_role: "owner",
+                joined_at: "2026-12-01T00:00:00.000Z", history_policy: "all_history", team_id: null };
+            }
+            if (sql.includes("SELECT 1 AS ok FROM chat_member cm")) return { ok: 1 };
+            if (sql.includes("RETURNING hit_count")) return { hit_count: 1 };
+            if (sql.includes("SELECT sp.id FROM staff_profile sp")) return { id: targetId };
+            if (sql.includes("SELECT team_id, history_policy")) {
+              return { team_id: null, history_policy: "from_joined_at" };
+            }
+            return null;
+          },
+          async all() {
+            if (sql.includes("SELECT DISTINCT b.id, b.name, b.timezone")) {
+              return { results: [{ id: branchId, name: "Main Branch", timezone: "Africa/Accra" }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.id AS role_id")) {
+              return { results: [{ role_id: "role-coordinator", code: "coordinator", name: "Coordinator", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT c.code, rc.scope_mode, sra.branch_id")) {
+              return { results: [
+                { code: "chat.use", scope_mode: "branch", branch_id: branchId },
+                { code: "chat.group.manage", scope_mode: "branch", branch_id: branchId },
+              ] };
+            }
+            if (sql.includes("SELECT DISTINCT r.code AS role_code")) {
+              return { results: [
+                { role_code: "coordinator", capability_code: "chat.use", scope_mode: "branch", sensitivity: "restricted" },
+                { role_code: "coordinator", capability_code: "chat.group.manage", scope_mode: "branch", sensitivity: "restricted" },
+              ] };
+            }
+            return { results: [] };
+          },
+        };
+      },
+      async batch(batchStatements) {
+        statements.push(...batchStatements);
+        return batchStatements.map(() => ({ success: true, meta: { changes: 1 } }));
+      },
+    },
+  };
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/chat/conversations/" + conversationId + "/members",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=synthetic-session",
+        "X-Branch-Id": branchId,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ staff_profile_id: targetId }),
+    },
+  ), env);
+  assert.equal(response.status, 200);
+  assert.equal(statements.length, 2);
+  for (const statement of statements) {
+    assert.ok(statement.sql.includes("actor_cm.member_role IN ('owner','admin')"));
+    assert.ok(statement.sql.includes("manage_cap.code = 'chat.group.manage'"));
+    assert.ok(statement.sql.includes("manage_rc.scope_mode = 'branch'"));
+    assert.ok(statement.sql.includes("use_cap.code = 'chat.use'"));
+    assert.ok(statement.sql.includes("manage_sra.revoked_at IS NULL"));
+    assert.ok(statement.sql.includes("manage_sra.starts_at <= ?"));
+    assert.ok(statement.sql.includes("(manage_sra.ends_at IS NULL OR manage_sra.ends_at > ?)"));
+    assert.ok(statement.values.length >= 18);
+  }
+});
