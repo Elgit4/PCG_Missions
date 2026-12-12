@@ -134,9 +134,13 @@ export class ChatKvStore {
   async putMember(record: ChatMembershipRecord): Promise<void> {
     await this.kv.put(this.memberKey(record.branch_id, record.conversation_id, record.profile_id), serialize(record));
   }
+  async getMessageByKey(key: string): Promise<ChatStoredMessage | null> {
+    if (!key.startsWith(ROOT + ":branch:")) throw new TypeError("Invalid chat message key");
+    return parse<ChatStoredMessage>(await this.kv.get(key, "text"));
+  }
   async getMessage(branchId: string, conversationId: string, senderId: string, clientRequestId: string): Promise<ChatStoredMessage | null> {
     const key = await this.messageKey(branchId, conversationId, senderId, clientRequestId);
-    return parse<ChatStoredMessage>(await this.kv.get(key, "text"));
+    return this.getMessageByKey(key);
   }
   /**
    * One KV put is the canonical idempotent message write. Sequence allocation
