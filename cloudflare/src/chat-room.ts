@@ -67,7 +67,7 @@ export class ChatRoom {
     const signed = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("coordinator:v1:" + body));
     let binary = "";
     for (const byte of new Uint8Array(signed)) binary += String.fromCharCode(byte);
-    const token = btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+    const token = btoa(binary).split("+").join("-").split("/").join("_").replace(/=+$/g, "");
     const id = this.env.CHAT_COORDINATORS.idFromName("chat-branch:" + branchId);
     const response = await this.env.CHAT_COORDINATORS.get(id).fetch(new Request("https://chat-coordinator.internal/internal/command", {
       method: "POST", headers: { "content-type": "application/json", "x-chat-coordinator-signature": token },
