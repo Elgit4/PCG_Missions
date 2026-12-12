@@ -343,7 +343,7 @@ const secondAdminCookie = await signIn(secondAdmin, "Second Admin/Pastor");
 const elevationTargetCookie = await signIn(elevationTarget, "Admin/Pastor elevation target");
 const otherBranchAdminCookie = await signIn(otherBranchAdmin, "Other-branch Admin/Pastor");
 const otherBranchWorkerCookie = await signIn(otherBranchWorker, "Other-branch Field Worker");
-const workerCookie = await signIn(worker, "Field Worker");
+let workerCookie = await signIn(worker, "Field Worker");
 const reviewerCookie = await signIn(reviewer, "Coordinator");
 const unassignedCookie = await signIn(unassigned, "Unassigned Field Worker");
 const teamLeaderCookie = await signIn(teamLeader, "Team Leader");
@@ -455,20 +455,66 @@ if (chatRevokedList.status !== 200 ||
   throw new Error("A removed group member retained conversation-list visibility.");
 }
 
+// Removing the capability while retaining an active role/session is a 403
+// authorization denial. This is distinct from revoking the user's final role,
+// which intentionally deletes all Better Auth sessions (and must return 401).
+const workerChatGrant = await d1(
+  "SELECT rc.role_id, rc.capability_id, rc.scope_mode, rc.created_at " +
+    "FROM role_capability rc JOIN role r ON r.id=rc.role_id " +
+    "JOIN capability cap ON cap.id=rc.capability_id " +
+    "WHERE r.code='field_worker' AND cap.code='chat.use' AND rc.scope_mode='branch'",
+);
+if (workerChatGrant.length !== 1) {
+  throw new Error("The synthetic field-worker chat.use grant was not uniquely resolved.");
+}
+const workerChatGrantRow = workerChatGrant[0];
+await d1("DELETE FROM role_capability WHERE role_id=? AND capability_id=? AND scope_mode=?",
+  [workerChatGrantRow.role_id, workerChatGrantRow.capability_id, workerChatGrantRow.scope_mode]);
+const chatCapabilityRevokedList = await api(workerCookie, "/api/v1/chat/conversations");
+if (chatCapabilityRevokedList.status !== 403) {
+  throw new Error("Conversation metadata remained visible after chat.use capability revocation: " +
+    chatCapabilityRevokedList.status + " " + JSON.stringify(chatCapabilityRevokedList.payload?.error?.code));
+}
+const chatCapabilityRevokedHistory = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages");
+if (chatCapabilityRevokedHistory.status !== 403) {
+  throw new Error("Message history remained accessible after chat.use capability revocation: " +
+    chatCapabilityRevokedHistory.status + " " + JSON.stringify(chatCapabilityRevokedHistory.payload?.error?.code));
+}
+await d1("INSERT INTO role_capability (role_id, capability_id, scope_mode, created_at) VALUES (?, ?, ?, ?)",
+  [workerChatGrantRow.role_id, workerChatGrantRow.capability_id, workerChatGrantRow.scope_mode, workerChatGrantRow.created_at]);
+const restoredWorkerChatGrant = await d1(
+  "SELECT COUNT(*) AS count FROM role_capability WHERE role_id=? AND capability_id=? AND scope_mode=?",
+  [workerChatGrantRow.role_id, workerChatGrantRow.capability_id, workerChatGrantRow.scope_mode],
+);
+if (Number(restoredWorkerChatGrant[0]?.count) !== 1) {
+  throw new Error("The synthetic field-worker chat.use capability grant was not restored.");
+}
+
+// The final-role revocation trigger is intentionally stronger: it invalidates
+// every existing session immediately, so the former cookie must return 401.
 const chatRoleRevokedAt = new Date().toISOString();
 await d1("UPDATE staff_role_assignment SET revoked_at=? WHERE staff_profile_id=? AND branch_id=? AND revoked_at IS NULL",
   [chatRoleRevokedAt, worker.profileId, branchId]);
-const chatRoleRevokedList = await api(workerCookie, "/api/v1/chat/conversations");
-if (chatRoleRevokedList.status !== 403) {
-  throw new Error("Conversation metadata remained visible after the member's chat.use role assignment was revoked.");
+const revokedWorkerSessions = await d1("SELECT COUNT(*) AS count FROM session WHERE userId=?", [worker.userId]);
+if (Number(revokedWorkerSessions[0]?.count) !== 0) {
+  throw new Error("Revoking the final active role assignment did not delete the staff member's Better Auth sessions.");
 }
-const chatRoleRevokedHistory = await api(workerCookie,
+const chatFinalRoleRevokedList = await api(workerCookie, "/api/v1/chat/conversations");
+if (chatFinalRoleRevokedList.status !== 401) {
+  throw new Error("A session remained usable after the member's final active role assignment was revoked: " +
+    chatFinalRoleRevokedList.status + " " + JSON.stringify(chatFinalRoleRevokedList.payload?.error?.code));
+}
+const chatFinalRoleRevokedHistory = await api(workerCookie,
   "/api/v1/chat/conversations/" + chatDirectId + "/messages");
-if (chatRoleRevokedHistory.status !== 403) {
-  throw new Error("Message history remained accessible after the member's chat.use role assignment was revoked.");
+if (chatFinalRoleRevokedHistory.status !== 401) {
+  throw new Error("Message history remained accessible after final-role session revocation: " +
+    chatFinalRoleRevokedHistory.status + " " + JSON.stringify(chatFinalRoleRevokedHistory.payload?.error?.code));
 }
 await d1("UPDATE staff_role_assignment SET revoked_at=NULL WHERE staff_profile_id=? AND branch_id=? AND revoked_at=?",
   [worker.profileId, branchId, chatRoleRevokedAt]);
+// Reassignment must not revive the old session; a fresh authenticated sign-in is required.
+workerCookie = await signIn(worker, "Field Worker after role reinstatement");
 console.log("PCG_CHAT_AUTHENTICATED_MULTI_USER_ACCEPTANCE_PASSED");
 
 
