@@ -549,7 +549,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
             <div className="cmi-chat-composer-footer">
               <span>Enter to send · Shift + Enter for a new line</span>
               <span className="cmi-chat-compose-actions"><small>{draft.length}/4000</small>
-                <button type="submit" disabled={!draft.trim() || sending}><Send size={17} /><span>{sending ? "Sending…" : "Send"}</span></button>
+                <button type="button" onClick={() => void sendMessage()} disabled={!draft.trim() || sending}><Send size={17} /><span>{sending ? "Sending…" : "Send"}</span></button>
               </span>
             </div>
           </form>
