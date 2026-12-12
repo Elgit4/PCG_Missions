@@ -62,9 +62,17 @@ migrations_dir = "migrations"
 name = "CHAT_ROOMS"
 class_name = "ChatRoom"
 
+[[env.preview.durable_objects.bindings]]
+name = "CHAT_COORDINATORS"
+class_name = "ChatCoordinator"
+
 [[env.preview.migrations]]
 tag = "chat-v1"
 new_sqlite_classes = ["ChatRoom"]
+
+[[env.preview.migrations]]
+tag = "chat-coordinator-v1"
+new_sqlite_classes = ["ChatCoordinator"]
 
 [env.production]
 name = "pcg-missions-api-production"
