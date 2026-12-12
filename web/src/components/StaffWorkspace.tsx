@@ -523,7 +523,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         .then((result) => {
           if (current) {
             setTasks(result.data);
-            setTasksHasMore(result.data.length === 50);
+            setTasksHasMore(result.total !== undefined ? result.data.length < result.total : result.data.length === 50);
           }
         })
         .catch((error: unknown) => {
@@ -672,7 +672,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       }
       if (taskResult) {
         setTasks(taskResult.data);
-        setTasksHasMore(taskResult.data.length === 50);
+        setTasksHasMore(taskResult.total !== undefined ? taskResult.data.length < taskResult.total : taskResult.data.length === 50);
       }
       if (resetResult) setResetRequests(resetResult.data);
       if (staffResult) setStaffMembers(staffResult.data);
@@ -981,7 +981,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       const result = await api.listFollowUpTasks(branchId, { limit: 50, offset: tasks.length, status: "all" });
       if (requestId !== paginationVersion.current) return;
       setTasks((current) => [...current, ...result.data]);
-      setTasksHasMore(result.data.length === 50);
+      setTasksHasMore(result.total !== undefined ? tasks.length + result.data.length < result.total : result.data.length === 50);
     } catch (error) {
       if (requestId !== paginationVersion.current) return;
       handleActionError(error);
