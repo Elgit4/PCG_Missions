@@ -1,0 +1,169 @@
+/**
+ * KV-backed PCG Chat record store.
+ *
+ * All mutating calls are made by the branch-scoped ChatCoordinator Durable
+ * Object. KV does not provide transactions or strong global consistency; the
+ * coordinator serializes writes and owns sequence allocation/idempotency.
+ * D1 is intentionally not used for chat records by this module.
+ */
+export interface ChatDataKV {
+  get(key: string, type?: "text"): Promise<string | null>;
+  put(key: string, value: string, options?: { metadata?: Record<string, unknown> }): Promise<void>;
+  list(options?: { prefix?: string; limit?: number; cursor?: string }): Promise<{
+    keys: Array<{ name: string }>;
+    list_complete: boolean;
+    cursor?: string;
+  }>;
+  delete(key: string): Promise<void>;
+}
+
+export interface ChatConversationRecord {
+  id: string;
+  branch_id: string;
+  conversation_type: "direct" | "group";
+  title: string | null;
+  description: string | null;
+  team_id: string | null;
+  history_policy: "from_joined_at" | "all_history";
+  status: "active" | "archived";
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  last_message_at: string | null;
+  last_sequence: number;
+}
+
+export interface ChatMembershipRecord {
+  conversation_id: string;
+  branch_id: string;
+  profile_id: string;
+  member_role: "owner" | "admin" | "member";
+  joined_at: string;
+  left_at: string | null;
+  added_by: string;
+}
+
+export interface ChatStoredMessage {
+  id: string;
+  conversation_id: string;
+  branch_id: string;
+  sender_profile_id: string;
+  client_request_id: string;
+  sequence: number;
+  body: string;
+  reply_to_message_id: string | null;
+  created_at: string;
+  edited_at: string | null;
+  deleted_at: string | null;
+}
+
+export interface ChatReadReceipt {
+  conversation_id: string;
+  branch_id: string;
+  message_id: string;
+  profile_id: string;
+  delivered_at: string | null;
+  read_at: string | null;
+}
+
+const ROOT = "pcg-chat:v1";
+const ID = /^[A-Za-z0-9_-]{8,128}$/;
+const MAX_JSON_BYTES = 24_000;
+
+function assertId(value: string, label: string): void {
+  if (!ID.test(value)) throw new TypeError("Invalid " + label);
+}
+function segment(value: string): string {
+  return encodeURIComponent(value);
+}
+function prefix(branchId: string): string {
+  assertId(branchId, "branch ID");
+  return ROOT + ":branch:" + segment(branchId) + ":";
+}
+function parse<T>(value: string | null): T | null {
+  if (value === null) return null;
+  try { return JSON.parse(value) as T; } catch { return null; }
+}
+function serialize(value: unknown): string {
+  const encoded = JSON.stringify(value);
+  if (new TextEncoder().encode(encoded).byteLength > MAX_JSON_BYTES) {
+    throw new RangeError("Chat record exceeds the KV record size limit");
+  }
+  return encoded;
+}
+async function digest(value: string): Promise<string> {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+  let binary = "";
+  for (const byte of hash) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+export class ChatKvStore {
+  constructor(private readonly kv: ChatDataKV) {}
+
+  conversationKey(branchId: string, conversationId: string): string {
+    assertId(conversationId, "conversation ID");
+    return prefix(branchId) + "conversation:" + segment(conversationId);
+  }
+  memberKey(branchId: string, conversationId: string, profileId: string): string {
+    assertId(conversationId, "conversation ID");
+    assertId(profileId, "profile ID");
+    return prefix(branchId) + "member:" + segment(conversationId) + ":" + segment(profileId);
+  }
+  messagePrefix(branchId: string, conversationId: string): string {
+    assertId(conversationId, "conversation ID");
+    return prefix(branchId) + "message:" + segment(conversationId) + ":";
+  }
+  async messageKey(branchId: string, conversationId: string, senderId: string, clientRequestId: string): Promise<string> {
+    assertId(conversationId, "conversation ID");
+    assertId(senderId, "sender profile ID");
+    if (!/^[A-Za-z0-9_-]{16,128}$/.test(clientRequestId)) throw new TypeError("Invalid idempotency key");
+    return this.messagePrefix(branchId) + await digest(senderId + ":" + clientRequestId);
+  }
+
+  async getConversation(branchId: string, conversationId: string): Promise<ChatConversationRecord | null> {
+    return parse<ChatConversationRecord>(await this.kv.get(this.conversationKey(branchId, conversationId), "text"));
+  }
+  async putConversation(record: ChatConversationRecord): Promise<void> {
+    if (record.branch_id.length === 0 || record.id.length === 0) throw new TypeError("Invalid conversation");
+    await this.kv.put(this.conversationKey(record.branch_id, record.id), serialize(record));
+  }
+  async getMember(branchId: string, conversationId: string, profileId: string): Promise<ChatMembershipRecord | null> {
+    return parse<ChatMembershipRecord>(await this.kv.get(this.memberKey(branchId, conversationId, profileId), "text"));
+  }
+  async putMember(record: ChatMembershipRecord): Promise<void> {
+    await this.kv.put(this.memberKey(record.branch_id, record.conversation_id, record.profile_id), serialize(record));
+  }
+  async getMessage(branchId: string, conversationId: string, senderId: string, clientRequestId: string): Promise<ChatStoredMessage | null> {
+    const key = await this.messageKey(branchId, conversationId, senderId, clientRequestId);
+    return parse<ChatStoredMessage>(await this.kv.get(key, "text"));
+  }
+  /**
+   * One KV put is the canonical idempotent message write. Sequence allocation
+   * and membership validation must happen in the serializing coordinator.
+   */
+  async putMessage(record: ChatStoredMessage): Promise<{ message: ChatStoredMessage; replayed: boolean }> {
+    const key = await this.messageKey(record.branch_id, record.conversation_id, record.sender_profile_id, record.client_request_id);
+    const existing = parse<ChatStoredMessage>(await this.kv.get(key, "text"));
+    if (existing) return { message: existing, replayed: true };
+    await this.kv.put(key, serialize(record), { metadata: { sequence: record.sequence, created_at: record.created_at } });
+    return { message: record, replayed: false };
+  }
+  async listMessages(branchId: string, conversationId: string, limit = 60): Promise<ChatStoredMessage[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError("Invalid page size");
+    const listed = await this.kv.list({ prefix: this.messagePrefix(branchId, conversationId), limit: 1000 });
+    const records = await Promise.all(listed.keys.map(async ({ name }) =>
+      parse<ChatStoredMessage>(await this.kv.get(name, "text"))));
+    return records.filter((item): item is ChatStoredMessage => item !== null)
+      .sort((a, b) => b.sequence - a.sequence || b.id.localeCompare(a.id))
+      .slice(0, limit)
+      .reverse();
+  }
+  async putReceipt(record: ChatReadReceipt): Promise<void> {
+    assertId(record.message_id, "message ID");
+    assertId(record.profile_id, "profile ID");
+    const key = prefix(record.branch_id) + "receipt:" + segment(record.conversation_id) +
+      ":" + segment(record.message_id) + ":" + segment(record.profile_id);
+    await this.kv.put(key, serialize(record));
+  }
+}
