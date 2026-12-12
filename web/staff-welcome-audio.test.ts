@@ -1,12 +1,30 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+const appSource = readFileSync(new URL("./src/App.tsx", import.meta.url), "utf8");
 const componentSource = readFileSync(new URL("./src/components/StaffWelcomeAudio.tsx", import.meta.url), "utf8");
 const standaloneSource = readFileSync(new URL("./public/staff-welcome-audio/index.html", import.meta.url), "utf8");
 const popupStyles = readFileSync(new URL("./src/staff-welcome-audio.css", import.meta.url), "utf8");
 const dialogStyles = popupStyles.match(/\.pcg-welcome-dialog\{[^}]*\}/)?.[0] ?? "";
 
 describe("staff welcome audio experience", () => {
+
+  it("keeps the first-login welcome pending until the staff member completes it", () => {
+    expect(appSource).toContain('window.localStorage.setItem(pendingKey, "1")');
+    expect(appSource).toContain('window.localStorage.getItem(pendingKey) === "1"');
+    expect(appSource).toContain('window.localStorage.removeItem(pendingKey)');
+    expect(appSource).toContain('await loadStaffSession({ showWelcome: true })');
+    expect(appSource).not.toContain("sessionStorage.getItem(pendingKey)");
+    expect(appSource).not.toContain("sessionStorage.setItem(pendingKey");
+  });
+
+  it("uses clear, staff-focused welcome copy without a redundant second player link", () => {
+    expect(componentSource).toContain("You're part of the PCG Missions team.");
+    expect(componentSource).toContain("Your responsibilities on the team");
+    expect(componentSource).toContain("Protecting personal information");
+    expect(componentSource).not.toContain("pcg-welcome-open-player");
+  });
+
   it("centers the dialog with fixed insets without transform-dependent positioning", () => {
     expect(popupStyles).toContain("position:fixed;z-index:1001;inset:12px;margin:auto");
     expect(popupStyles).toContain("height:max-content;max-height:calc(100dvh - 24px);overflow-y:auto");
