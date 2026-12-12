@@ -406,7 +406,9 @@ test("team-scoped group creation repeats the active leader grant in the D1 conve
     createConversation.values[createConversation.values.length - 1],
   ]);
   assert.equal(createConversation.values.at(-4), teamId);
-  assert.equal(createConversation.values.at(-3), createConversation.values.at(-2));
+  assert.equal(createConversation.values.at(-3), teamId);
+  assert.equal(createConversation.values.at(-6), createConversation.values.at(-5));
+  assert.equal(createConversation.values.at(-2), createConversation.values.at(-1));
   assert.ok(statements[1].sql.includes("INSERT INTO chat_member"));
   assert.ok(statements[2].sql.includes("INSERT INTO chat_member"));
   assert.ok(statements[3].sql.includes("INSERT INTO chat_audit"));
