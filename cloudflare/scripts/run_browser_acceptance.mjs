@@ -541,6 +541,7 @@ try {
   }
 
   const moreRoutes = [
+    ["PCG Chat", "Chat"],
     ["Teams", "Teams"],
     ["Prayer requests", "Prayer"],
     ["Staff", "Staff"],
@@ -553,6 +554,10 @@ try {
     await moreButton.click();
     await page.locator("#cmi-mobile-more-list").waitFor({ state: "visible", timeout: 5_000 });
     const destination = page.locator("#cmi-mobile-more-list").getByRole("button", { name: navigationLabel, exact: true });
+    if (navigationLabel === "PCG Chat") {
+      assert(await destination.count() === 1,
+        "The authorized Admin/Pastor browser account cannot see the Chat navigation destination.");
+    }
     if (await destination.count() === 0) {
       await moreButton.click();
       continue;
@@ -562,6 +567,28 @@ try {
     const skeleton = page.locator(".cmi-loading-skeleton");
     if (await skeleton.count()) await skeleton.waitFor({ state: "detached", timeout: 20_000 });
     await assertMobileViewportGeometry(page, heading + " workspace");
+    if (navigationLabel === "PCG Chat") {
+      const chatWorkspace = page.locator(".cmi-chat-workspace");
+      await chatWorkspace.waitFor({ state: "visible", timeout: 15_000 });
+      await assertMobileViewportGeometry(page, "PCG Chat workspace");
+      const backToConversations = page.getByRole("button", { name: "Back to conversations", exact: true });
+      if (await backToConversations.isVisible()) {
+        await backToConversations.click();
+      }
+      const chatSidebar = page.locator(".cmi-chat-sidebar");
+      await chatSidebar.waitFor({ state: "visible", timeout: 5_000 });
+      const startConversation = chatSidebar.getByRole("button", { name: "Start a new conversation", exact: true });
+      await startConversation.click();
+      const createPanel = chatSidebar.locator(".cmi-chat-create-panel");
+      await createPanel.waitFor({ state: "visible", timeout: 5_000 });
+      await assertMobileViewportGeometry(page, "PCG Chat new-conversation panel");
+      assert(await createPanel.getByRole("textbox", { name: "Find a staff member", exact: true }).count() === 1,
+        "The Chat new-conversation staff search is missing.");
+      assert(await createPanel.locator(".cmi-chat-person-option").count() > 0,
+        "The Chat staff directory did not render eligible colleagues for a new conversation.");
+      await startConversation.click();
+      await createPanel.waitFor({ state: "detached", timeout: 5_000 });
+    }
     if (navigationLabel === "SMS") {
       const unavailable = page.locator(".cmi-sms-unavailable");
       await unavailable.waitFor({ state: "visible", timeout: 5_000 });
