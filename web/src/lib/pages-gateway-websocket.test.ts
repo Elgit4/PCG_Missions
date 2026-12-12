@@ -115,4 +115,19 @@ describe("Cloudflare Pages API gateway WebSocket forwarding", () => {
     expect(new Headers(init.headers).get("Upgrade")).toBe("websocket");
   });
 
+
+  it("fails closed when the upstream signals 101 without returning a WebSocket", async () => {
+    const upstreamFetch = vi.fn(async () => new GatewayTestResponse(null, { status: 101 }));
+    vi.stubGlobal("Response", GatewayTestResponse);
+    vi.stubGlobal("fetch", upstreamFetch);
+
+    const response = await onRequest({
+      request: pagesRequest("/api/v1/chat/socket?ticket=invalid-upstream", { Upgrade: "websocket" }),
+      env: { PCG_MISSIONS_API_ORIGIN: "https://worker.example" },
+    });
+
+    expect(response.status).toBe(502);
+    expect(upstreamFetch).toHaveBeenCalledTimes(1);
+  });
+
 });
