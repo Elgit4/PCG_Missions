@@ -264,12 +264,16 @@ async function listMessages(request: Request, env: ChatKvEnvironment, conversati
       (before !== null && (!/^\d{4}-\d{2}-\d{2}T/.test(before) || !isId(cursorId)))) {
     return fail(400, "INVALID_MESSAGE_CURSOR", requestId);
   }
+  const conversation = await coordinator(env, auth.access.branchId, {
+    action: "get_conversation", conversation_id: conversationId,
+  }) as ChatConversationRecord | null;
+  if (!conversation) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
   const result = await coordinator(env, auth.access.branchId, {
     action: "list_messages", conversation_id: conversationId, limit,
     ...(before ? { before } : {}), ...(cursorId ? { cursor_id: cursorId } : {}),
   }) as { data: ChatStoredMessage[]; has_more: boolean; next_cursor: { before: string; cursor_id: string } | null };
   const page = result.data.filter((message) =>
-    member.history_policy === "all_history" || member.joined_at <= message.created_at);
+    conversation.history_policy === "all_history" || member.joined_at <= message.created_at);
   return json(200, {
     ok: true, data: page, has_more: result.has_more, next_cursor: result.next_cursor,
   }, requestId);
