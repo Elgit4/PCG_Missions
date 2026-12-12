@@ -923,3 +923,33 @@ test("Chat socket ticket issuance fails closed without a verified Better Auth se
   assert.equal(response.status, 401);
   assert.equal(payload.error.code, "CHAT_SESSION_BINDING_REQUIRED");
 });
+
+
+test("chat socket proxy rejects a signed ticket without an exact session binding before room resolution", async () => {
+  const { env, queries } = unauthenticatedEnv();
+  let roomResolutions = 0;
+  const secret = "pcg-chat-test-secret-with-at-least-32-characters";
+  env.CHAT_TICKET_SECRET = secret;
+  env.CHAT_ROOMS = {
+    idFromName() { roomResolutions += 1; throw new Error("Tickets without a session binding must not resolve a room"); },
+    get() { throw new Error("Tickets without a session binding must not reach a room"); },
+  };
+  const encoded = Buffer.from(JSON.stringify({
+    aud: "pcg-chat-room",
+    conversation_id: "90000000-0000-4000-8000-000000000001",
+    branch_id: "30000000-0000-4000-8000-000000000001",
+    profile_id: "20000000-0000-4000-8000-000000000001",
+    exp: Math.floor(Date.now() / 1000) + 60,
+    nonce: "session-binding-missing",
+  })).toString("base64url");
+  const signature = createHmac("sha256", secret).update("ticket:v1:" + encoded).digest("base64url");
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/chat/socket?ticket=" + encoded + "." + signature,
+    { headers: { Upgrade: "websocket" } },
+  ), env);
+  const payload = await response.json();
+  assert.equal(response.status, 401);
+  assert.equal(payload.error.code, "CHAT_SOCKET_TICKET_INVALID");
+  assert.equal(roomResolutions, 0);
+  assert.equal(queries.length, 0);
+});
