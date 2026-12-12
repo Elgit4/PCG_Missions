@@ -104,6 +104,8 @@ test("chat messages create idempotent recipient inbox notifications and web push
   assert.ok(start >= 0 && end > start);
   const producer = chatWorker.slice(start, end);
   assert.match(producer, /action: "list_members", conversation_id: conversationId/);
+  assert.match(producer, /action: "get_conversation", conversation_id: conversationId/);
+  assert.match(producer, /activeTeamMember\(env/);
   assert.match(producer, /member\.left_at === null && member\.profile_id !== result\.message\.sender_profile_id/);
   assert.match(producer, /cap\.code='chat\.use'/);
   assert.match(producer, /INSERT OR IGNORE INTO staff_notification/);
