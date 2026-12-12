@@ -89,15 +89,32 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
     // Cloudflare's WebSocket proxy requires the original Upgrade Request to be
     // forwarded. Building fetch(target, { method, headers }) turns it into an
     // ordinary GET and can make the upstream Worker return 503.
-    const upstream = isWebSocketUpgrade
-      ? await fetch(new Request(target, request))
-      : await fetch(target, {
+    let upstream: Response;
+    if (isWebSocketUpgrade) {
+      // Clone the incoming Request so the platform retains WebSocket upgrade
+      // state, then apply the same header allowlist used by ordinary API calls.
+      const websocketRequest = new Request(target, request);
+      const websocketHeaders = new Set([
+        "upgrade", "sec-websocket-key", "sec-websocket-version",
+        "sec-websocket-protocol", "sec-websocket-extensions",
+      ]);
+      for (const name of websocketRequest.headers.keys()) {
+        const normalized = name.toLowerCase();
+        if (!FORWARDED_HEADERS.includes(normalized) && !websocketHeaders.has(normalized)) {
+          websocketRequest.headers.delete(name);
+        }
+      }
+      websocketRequest.headers.set("X-Request-ID", requestId);
+      upstream = await fetch(websocketRequest);
+    } else {
+      upstream = await fetch(target, {
           method: request.method,
           headers,
           ...(request.method === "GET" || request.method === "HEAD" ? {} : { body: request.body }),
           redirect: "manual",
           cache: "no-store",
         });
+    }
     if (!upstream.ok) {
       const localSignOut = deviceOnlySignOut(request, requestId);
       if (localSignOut) return localSignOut;
