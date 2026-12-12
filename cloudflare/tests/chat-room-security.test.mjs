@@ -124,3 +124,22 @@ test("typing events are not delivered to sockets whose membership has been revok
   assert.equal(removedPeer.sent.length, 0);
   assert.deepEqual(removedPeer.closed, [{ code: 1008, reason: "Membership revoked" }]);
 });
+
+
+test("rejects a signed socket ticket at the exact expiry second before querying membership", async () => {
+  const originalNow = Date.now;
+  Date.now = () => 1_800_000_000_000;
+  try {
+    const { room, getDbCalls } = makeRoom();
+    const ticket = signTicket({
+      aud: "pcg-chat-room", conversation_id: "conversation-123",
+      branch_id: "branch-123", profile_id: "profile-123",
+      exp: 1_800_000_000, nonce: "nonce-exact-expiry",
+    });
+    const response = await room.fetch(joinRequest(ticket));
+    assert.equal(response.status, 401);
+    assert.equal(getDbCalls(), 0);
+  } finally {
+    Date.now = originalNow;
+  }
+});
