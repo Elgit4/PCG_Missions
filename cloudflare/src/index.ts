@@ -7421,7 +7421,14 @@ export default {
       try {
         const chatResponse = await handleChatRequest(request, env as unknown as ChatEnvironment, requestId);
         if (chatResponse) return withSecurityHeaders(chatResponse, origin);
-      } catch {
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : "Unknown chat request failure";
+        console.error("CHAT_REQUEST_FAILED", JSON.stringify({
+          requestId,
+          path: url.pathname,
+          errorName: error instanceof Error ? error.name : "UnknownError",
+          detail: detail.replace(/ticket=[^&\\s]*/gi, "ticket=[redacted]").slice(0, 240),
+        }));
         return json(503, { ok: false, error: { code: "CHAT_SERVICE_UNAVAILABLE" } }, requestId, origin);
       }
     }
