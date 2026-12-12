@@ -192,3 +192,60 @@ test("socket join rejects a ticket after its exact Better Auth session is revoke
   assert.ok(query.values.includes("session-revoked-123456"));
   assert.ok(query.values.some((value) => typeof value === "number" && value > 0));
 });
+
+
+test("message broadcasts are limited to the exact live Better Auth session", async () => {
+  const makeSocket = (profileId, sessionId) => ({
+    sent: [],
+    closed: [],
+    deserializeAttachment: () => ({
+      conversationId: "conversation-123",
+      branchId: "branch-123",
+      profileId,
+      sessionId,
+    }),
+    send(value) { this.sent.push(value); },
+    close(code, reason) { this.closed.push({ code, reason }); },
+  });
+  const currentMember = makeSocket("profile-current", "session-current-123456");
+  const activePeer = makeSocket("profile-peer", "session-peer-123456");
+  const stalePeer = makeSocket("profile-peer", "session-peer-revoked-123456");
+  const removedMember = makeSocket("profile-removed", "session-removed-123456");
+  const { room } = makeRoom({
+    all: async (sql) => sql.includes("auth_session.id AS session_id") ? ({ results: [
+      { staff_profile_id: "profile-current", branch_id: "branch-123", session_id: "session-current-123456" },
+      { staff_profile_id: "profile-peer", branch_id: "branch-123", session_id: "session-peer-123456" },
+    ] }) : ({ results: [] }),
+    sockets: [currentMember, activePeer, stalePeer, removedMember],
+  });
+  const body = JSON.stringify({
+    type: "message",
+    conversation_id: "conversation-123",
+    message: {
+      id: "message-123",
+      conversation_id: "conversation-123",
+      branch_id: "branch-123",
+      sender_profile_id: "profile-current",
+      body: "A persisted chat message",
+    },
+  });
+  const signature = createHmac("sha256", secret)
+    .update("broadcast:v1:" + body)
+    .digest("base64url");
+  const response = await room.fetch(new Request("https://chat-room.internal/internal/broadcast", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-chat-internal-signature": signature,
+    },
+    body,
+  }));
+
+  assert.equal(response.status, 200);
+  assert.equal(currentMember.sent.length, 1);
+  assert.equal(activePeer.sent.length, 1);
+  assert.equal(stalePeer.sent.length, 0);
+  assert.deepEqual(stalePeer.closed, [{ code: 1008, reason: "Membership revoked" }]);
+  assert.equal(removedMember.sent.length, 0);
+  assert.deepEqual(removedMember.closed, [{ code: 1008, reason: "Membership revoked" }]);
+});
