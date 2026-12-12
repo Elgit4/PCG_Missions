@@ -303,3 +303,111 @@ test("group member insertion and audit repeat the actor's live chat and manager 
     assert.ok(statement.values.length >= 18);
   }
 });
+
+
+test("team-scoped group creation repeats the active leader grant in the D1 conversation insert", async () => {
+  const userId = "10000000-0000-4000-8000-000000000001";
+  const profileId = "20000000-0000-4000-8000-000000000001";
+  const targetId = "20000000-0000-4000-8000-000000000002";
+  const branchId = "30000000-0000-4000-8000-000000000001";
+  const teamId = "40000000-0000-4000-8000-000000000001";
+  const statements = [];
+  const env = {
+    APP_ENV: "non-production",
+    BETTER_AUTH_SECRET: "integration-test-secret-that-is-long-enough-123456",
+    BETTER_AUTH_URL: "https://worker.example",
+    BETTER_AUTH_TRUSTED_ORIGINS: "https://preview.example",
+    APP_ALLOWED_ORIGINS: "https://preview.example",
+    __TEST_SESSION_RESOLVER: async (request) => request.headers.has("Cookie")
+      ? { user: { id: userId, email: "leader@example.com" } } : null,
+    DB: {
+      prepare(sql) {
+        return {
+          sql, values: [],
+          bind(...values) { this.values = values; return this; },
+          async first() {
+            if (sql.includes("WHERE auth_user_id = ?")) {
+              return { id: profileId, auth_user_id: userId, full_name: "Team Leader",
+                email: "leader@example.com", account_status: "active",
+                must_change_password: 0, password_setup_expires_at: null };
+            }
+            if (sql.includes("SELECT rc.scope_mode AS scope_mode")) {
+              return { scope_mode: "team", sensitivity: "restricted" };
+            }
+            if (sql.includes("RETURNING hit_count")) return { hit_count: 1 };
+            if (sql.includes("SELECT id FROM team WHERE id = ?")) return { id: teamId };
+            return null;
+          },
+          async all() {
+            if (sql.includes("SELECT DISTINCT b.id, b.name, b.timezone")) {
+              return { results: [{ id: branchId, name: "Main Branch", timezone: "Africa/Accra" }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.id AS role_id")) {
+              return { results: [{ role_id: "role-team-leader", code: "team_leader", name: "Team Leader", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT c.code, rc.scope_mode, sra.branch_id")) {
+              return { results: [
+                { code: "chat.use", scope_mode: "branch", branch_id: branchId },
+                { code: "chat.group.create", scope_mode: "team", branch_id: branchId },
+              ] };
+            }
+            if (sql.includes("SELECT DISTINCT r.code AS role_code")) {
+              return { results: [
+                { role_code: "team_leader", capability_code: "chat.use", scope_mode: "branch", sensitivity: "restricted" },
+                { role_code: "team_leader", capability_code: "chat.group.create", scope_mode: "team", sensitivity: "restricted" },
+              ] };
+            }
+            if (sql.includes("SELECT sp.id FROM staff_profile sp")) {
+              return { results: [{ id: profileId }, { id: targetId }] };
+            }
+            return { results: [] };
+          },
+        };
+      },
+      async batch(batchStatements) {
+        statements.push(...batchStatements);
+        return batchStatements.map(() => ({ success: true, meta: { changes: 1 } }));
+      },
+    },
+  };
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/chat/conversations/group", {
+    method: "POST",
+    headers: {
+      Cookie: "better-auth.session_token=synthetic-session",
+      "X-Branch-Id": branchId,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      title: "Welcome Team",
+      team_id: teamId,
+      member_profile_ids: [targetId],
+      history_policy: "from_joined_at",
+    }),
+  }), env);
+  assert.equal(response.status, 201);
+  assert.equal(statements.length, 4);
+  const createConversation = statements[0];
+  assert.ok(createConversation.sql.includes("INSERT INTO chat_conversation"));
+  assert.ok(createConversation.sql.includes("WHERE EXISTS"));
+  assert.ok(createConversation.sql.includes("create_cap.code = 'chat.group.create'"));
+  assert.ok(createConversation.sql.includes("create_rc.scope_mode = 'branch'"));
+  assert.ok(createConversation.sql.includes("create_rc.scope_mode = 'team'"));
+  assert.ok(createConversation.sql.includes("leader_tm.membership_role = 'leader'"));
+  assert.ok(createConversation.sql.includes("leader_team.is_active = 1"));
+  assert.ok(createConversation.sql.includes("leader_tm.revoked_at IS NULL"));
+  assert.ok(createConversation.sql.includes("leader_tm.starts_at <= ?"));
+  assert.ok(createConversation.sql.includes("(leader_tm.ends_at IS NULL OR leader_tm.ends_at > ?)"));
+  assert.deepEqual(createConversation.values.slice(-8), [
+    profileId, branchId,
+    createConversation.values[createConversation.values.length - 6],
+    createConversation.values[createConversation.values.length - 5],
+    teamId, teamId,
+    createConversation.values[createConversation.values.length - 2],
+    createConversation.values[createConversation.values.length - 1],
+  ]);
+  assert.equal(createConversation.values.at(-4), teamId);
+  assert.equal(createConversation.values.at(-3), createConversation.values.at(-2));
+  assert.ok(statements[1].sql.includes("INSERT INTO chat_member"));
+  assert.ok(statements[2].sql.includes("INSERT INTO chat_member"));
+  assert.ok(statements[3].sql.includes("INSERT INTO chat_audit"));
+});
