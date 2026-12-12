@@ -80,6 +80,10 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
   const request = context.request;
   const url = new URL(request.url);
   const requestId = crypto.randomUUID();
+  const isWebSocketUpgrade = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
+  if (isWebSocketUpgrade && (request.method !== "GET" || url.pathname !== "/api/v1/chat/socket")) {
+    return json(404, "WEBSOCKET_ROUTE_NOT_FOUND", "WebSocket upgrades are only supported for PCG Chat.", requestId);
+  }
 
   if (!ALLOWED_METHODS.has(request.method)) {
     return json(405, "METHOD_NOT_ALLOWED", "This request method is not supported.", requestId);
@@ -118,6 +122,11 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
+  if (isWebSocketUpgrade) {
+    headers.set("Upgrade", "websocket");
+    const protocol = request.headers.get("Sec-WebSocket-Protocol");
+    if (protocol) headers.set("Sec-WebSocket-Protocol", protocol);
+  }
   headers.set("X-Request-ID", requestId);
 
   try {
@@ -153,6 +162,21 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
     responseHeaders.set("Cache-Control", "no-store, max-age=0");
     responseHeaders.set("X-Content-Type-Options", "nosniff");
     responseHeaders.set("X-Request-ID", requestId);
+
+    if (isWebSocketUpgrade) {
+      const webSocket = (upstream as Response & { webSocket?: WebSocket | null }).webSocket;
+      if (upstream.status === 101 && webSocket) {
+        return new Response(null, {
+          status: 101,
+          statusText: upstream.statusText,
+          headers: responseHeaders,
+          webSocket,
+        } as ResponseInit & { webSocket: WebSocket });
+      }
+      if (upstream.status === 101) {
+        return json(502, "CHAT_WEBSOCKET_UPSTREAM_INVALID", "The chat service did not return a valid WebSocket connection.", requestId);
+      }
+    }
 
     if (!upstream.ok) {
       const localSignOut = deviceOnlySignOut(request, requestId);
