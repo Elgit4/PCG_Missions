@@ -595,15 +595,29 @@ try {
     [credentials.userId],
   );
   assert(browserStaffRows[0]?.id, "The authenticated browser staff profile was not found in isolated D1.");
+  assert(credentials.secondStaff?.email && credentials.secondStaff?.password && credentials.secondStaff?.userId,
+    "The second synthetic staff identity is missing from the temporary browser credentials.");
+  const workerProfileRows = await d1(
+    "SELECT id FROM staff_profile WHERE auth_user_id=? AND account_status='active' LIMIT 1",
+    [credentials.secondStaff.userId],
+  );
+  assert(workerProfileRows[0]?.id, "The second browser staff profile was not found in isolated D1.");
   const browserConversationRows = await d1(
-    "SELECT cc.id FROM chat_conversation cc JOIN chat_member cm " +
-      "ON cm.conversation_id=cc.id AND cm.branch_id=cc.branch_id " +
-      "WHERE cm.staff_profile_id=? AND cm.left_at IS NULL AND cc.status='active' " +
+    "SELECT cc.id FROM chat_conversation cc " +
+      "JOIN chat_member admin_member ON admin_member.conversation_id=cc.id AND admin_member.branch_id=cc.branch_id " +
+      "JOIN chat_member worker_member ON worker_member.conversation_id=cc.id AND worker_member.branch_id=cc.branch_id " +
+      "WHERE admin_member.staff_profile_id=? AND admin_member.left_at IS NULL " +
+      "AND worker_member.staff_profile_id=? AND worker_member.left_at IS NULL AND cc.status='active' " +
       "ORDER BY COALESCE(cc.last_message_at,cc.updated_at) DESC LIMIT 1",
-    [browserStaffRows[0].id],
+    [browserStaffRows[0].id, workerProfileRows[0].id],
   );
   const browserConversationId = browserConversationRows[0]?.id;
-  assert(browserConversationId, "Authenticated Chat acceptance did not leave a usable staff conversation.");
+  assert(browserConversationId, "Authenticated Chat acceptance did not leave the expected admin/worker direct conversation.");
+  const adminDirectConversation = page.locator('.cmi-chat-conversation[data-conversation-id="' + browserConversationId + '"]');
+  await adminDirectConversation.waitFor({ state: "visible", timeout: 15_000 });
+  await adminDirectConversation.click();
+  assert(await page.locator(".cmi-chat-conversation.is-active").getAttribute("data-conversation-id") === browserConversationId,
+    "The admin browser did not select the expected admin/worker direct conversation.");
   const browserChatMessage = "PCG Chat Pages WebSocket browser acceptance " + Date.now();
   await page.getByLabel("Write a message", { exact: true }).fill(browserChatMessage);
   await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -615,14 +629,7 @@ try {
   assert(Number(persistedBrowserChatMessage[0]?.count) === 1,
     "A browser-sent Chat message was not committed exactly once to the isolated D1 conversation.");
   // Verify true two-person delivery over two independently authenticated browser sessions.
-  // The API acceptance fixture creates the direct admin/field-worker conversation first.
-  assert(credentials.secondStaff?.email && credentials.secondStaff?.password && credentials.secondStaff?.userId,
-    "The second synthetic staff identity is missing from the temporary browser credentials.");
-  const workerProfileRows = await d1(
-    "SELECT id FROM staff_profile WHERE auth_user_id=? AND account_status='active' LIMIT 1",
-    [credentials.secondStaff.userId],
-  );
-  assert(workerProfileRows[0]?.id, "The second browser staff profile was not found in isolated D1.");
+  // Both browsers must select the same direct conversation identified from isolated D1.
   const workerContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: "block" });
   const workerPage = await workerContext.newPage();
   try {
@@ -657,6 +664,8 @@ try {
       .filter({ hasText: "PCG QA admin" }).first();
     await workerConversation.waitFor({ state: "visible", timeout: 15_000 });
     await workerConversation.click();
+    assert(await workerPage.locator(".cmi-chat-conversation.is-active").getAttribute("data-conversation-id") === browserConversationId,
+      "The worker browser did not select the same admin/worker direct conversation as the admin browser.");
     await workerPage.locator(".cmi-chat-thread").waitFor({ state: "visible", timeout: 10_000 });
     await workerPage.locator(".cmi-chat-composer textarea").waitFor({ state: "visible", timeout: 10_000 });
     await workerPage.locator(".cmi-chat-connection.is-connected").waitFor({ state: "visible", timeout: 20_000 });
