@@ -576,6 +576,46 @@ try {
   await assertMobileViewportGeometry(page, "Overview after workspace navigation");
   await page.setViewportSize({ width: 414, height: 896 });
 
+  // Exercise the actual Pages -> Worker -> Durable Object WebSocket path.
+  // This runs against the disposable local D1/DO fixture created by the CI job.
+  const chatNavigationButton = mobileNav.getByRole("button", { name: "Chat", exact: true });
+  assert(await chatNavigationButton.count() === 1, "The authenticated staff account does not have the Chat navigation item.");
+  const chatWebSocketPromise = page.waitForEvent("websocket", { timeout: 30_000 });
+  await chatNavigationButton.click();
+  await page.locator(".cmi-chat-workspace").waitFor({ state: "visible", timeout: 20_000 });
+  const chatWebSocket = await chatWebSocketPromise;
+  const chatWebSocketPath = new URL(chatWebSocket.url()).pathname;
+  assert(chatWebSocketPath === "/api/v1/chat/socket",
+    "The browser Chat socket did not use the same-origin Pages gateway: " + chatWebSocketPath);
+  await page.locator(".cmi-chat-connection.is-connected").waitFor({ state: "visible", timeout: 20_000 });
+  await page.locator(".cmi-chat-composer textarea").waitFor({ state: "visible", timeout: 10_000 });
+
+  const browserStaffRows = await d1(
+    "SELECT id FROM staff_profile WHERE auth_user_id=? AND account_status='active' LIMIT 1",
+    [credentials.userId],
+  );
+  assert(browserStaffRows[0]?.id, "The authenticated browser staff profile was not found in isolated D1.");
+  const browserConversationRows = await d1(
+    "SELECT cc.id FROM chat_conversation cc JOIN chat_member cm " +
+      "ON cm.conversation_id=cc.id AND cm.branch_id=cc.branch_id " +
+      "WHERE cm.staff_profile_id=? AND cm.left_at IS NULL AND cc.status='active' " +
+      "ORDER BY COALESCE(cc.last_message_at,cc.updated_at) DESC LIMIT 1",
+    [browserStaffRows[0].id],
+  );
+  const browserConversationId = browserConversationRows[0]?.id;
+  assert(browserConversationId, "Authenticated Chat acceptance did not leave a usable staff conversation.");
+  const browserChatMessage = "PCG Chat Pages WebSocket browser acceptance " + Date.now();
+  await page.getByLabel("Write a message", { exact: true }).fill(browserChatMessage);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByText(browserChatMessage, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+  const persistedBrowserChatMessage = await d1(
+    "SELECT COUNT(*) AS count FROM chat_message WHERE conversation_id=? AND sender_profile_id=? AND body=?",
+    [browserConversationId, browserStaffRows[0].id, browserChatMessage],
+  );
+  assert(Number(persistedBrowserChatMessage[0]?.count) === 1,
+    "A browser-sent Chat message was not committed exactly once to the isolated D1 conversation.");
+  console.log("BROWSER_PCG_CHAT_PAGES_WORKER_DURABLE_OBJECT_WEBSOCKET_PASSED");
+
   const initialCookies = await context.cookies(baseUrl);
   assert(
     initialCookies.some((cookie) => cookie.name.includes("session_token") && cookie.httpOnly && cookie.value),
