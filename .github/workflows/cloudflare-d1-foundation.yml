@@ -93,7 +93,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "cloudflare/$PCG_D1_PERSIST_TO"
-          cat > cloudflare/wrangler.chat-acceptance.toml <<EOF
+          cat > cloudflare/wrangler.restore-rehearsal.toml <<EOF
           name = "pcg-missions-chat-browser-acceptance"
           main = "src/worker.ts"
           account_id = "1697f36d4227453d2e25cfb49b347e5f"
@@ -128,9 +128,9 @@ jobs:
           EOF
 
           cd cloudflare
-          npx wrangler d1 migrations apply "$DB_NAME" --local --persist-to "$PCG_D1_PERSIST_TO" --config wrangler.chat-acceptance.toml
+          npx wrangler d1 migrations apply "$DB_NAME" --local --persist-to "$PCG_D1_PERSIST_TO" --config wrangler.restore-rehearsal.toml
           EXPECTED_SCHEMA="$(find migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
-          VERIFY="$(npx wrangler d1 execute "$DB_NAME" --local --json --persist-to "$PCG_D1_PERSIST_TO" --config wrangler.chat-acceptance.toml --command "SELECT (SELECT schema_version FROM app_meta WHERE id=1) AS schema_version, (SELECT environment FROM app_meta WHERE id=1) AS environment, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;")"
+          VERIFY="$(npx wrangler d1 execute "$DB_NAME" --local --json --persist-to "$PCG_D1_PERSIST_TO" --config wrangler.restore-rehearsal.toml --command "SELECT (SELECT schema_version FROM app_meta WHERE id=1) AS schema_version, (SELECT environment FROM app_meta WHERE id=1) AS environment, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;")"
           SCHEMA="$(echo "$VERIFY" | jq -r '.[0].results[0].schema_version // empty')"
           ENVIRONMENT="$(echo "$VERIFY" | jq -r '.[0].results[0].environment // empty')"
           MIGRATIONS="$(echo "$VERIFY" | jq -r '.[0].results[0].migration_count // empty')"
@@ -148,7 +148,7 @@ jobs:
         run: |
           set -euo pipefail
           PAGES_PID=""
-          npx wrangler dev --config wrangler.chat-acceptance.toml --persist-to "$PCG_D1_PERSIST_TO" --ip 0.0.0.0 --port 8787 </dev/null > "$RUNNER_TEMP/pcg-chat-acceptance-worker.log" 2>&1 &
+          npx wrangler dev --config wrangler.restore-rehearsal.toml --persist-to "$PCG_D1_PERSIST_TO" --ip 0.0.0.0 --port 8787 </dev/null > "$RUNNER_TEMP/pcg-chat-acceptance-worker.log" 2>&1 &
           WORKER_PID=$!
           cleanup() {
             if [[ -n "$PAGES_PID" ]]; then
@@ -230,6 +230,6 @@ jobs:
         if: always()
         shell: bash
         run: |
-          rm -f cloudflare/wrangler.chat-acceptance.toml
+          rm -f cloudflare/wrangler.restore-rehearsal.toml
           rm -f "$RUNNER_TEMP/pcg-browser-credentials.json"
           rm -f web/.dev.vars cloudflare/.dev.vars
