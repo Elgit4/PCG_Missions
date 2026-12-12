@@ -132,6 +132,14 @@ export class ChatCoordinator {
       if (existing) {
         const currentSequence = await this.state.storage.get<number>("sequence:" + input.conversation_id) ?? conversation.last_sequence;
         if (existing.sequence > currentSequence) await this.state.storage.put("sequence:" + input.conversation_id, existing.sequence);
+        const existingKey = await store.messageKey(branchId, input.conversation_id, input.sender_profile_id, input.client_request_id);
+        const existingIndexKey = "message-index:" + input.conversation_id;
+        const existingIndex = await this.state.storage.get<Array<{ key: string; id: string; sequence: number; created_at: string }>>(existingIndexKey) ?? [];
+        if (!existingIndex.some((item) => item.id === existing.id)) {
+          existingIndex.push({ key: existingKey, id: existing.id, sequence: existing.sequence, created_at: existing.created_at });
+          existingIndex.sort((a, b) => a.sequence - b.sequence);
+          await this.state.storage.put(existingIndexKey, existingIndex);
+        }
         if (existing.sequence > conversation.last_sequence) await store.putConversation({
           ...conversation, last_sequence: existing.sequence, last_message_at: existing.created_at, updated_at: existing.created_at,
         });
