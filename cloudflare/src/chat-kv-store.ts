@@ -167,7 +167,7 @@ export class ChatKvStore {
     return { message: record, replayed: false };
   }
   async listMessages(branchId: string, conversationId: string, limit = 60): Promise<ChatStoredMessage[]> {
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError("Invalid page size");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new RangeError("Invalid page size");
     const names: string[] = [];
     let cursor: string | undefined;
     do {
