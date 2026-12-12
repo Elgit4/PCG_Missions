@@ -127,7 +127,7 @@ export class ChatKvStore {
   async messageKey(branchId: string, conversationId: string, senderId: string, clientRequestId: string): Promise<string> {
     assertId(conversationId, "conversation ID");
     assertId(senderId, "sender profile ID");
-    if (!/^[A-Za-z0-9_-]{16,128}$/.test(clientRequestId)) throw new TypeError("Invalid idempotency key");
+    if (!/^[A-Za-z0-9._:-]{16,128}$/.test(clientRequestId)) throw new TypeError("Invalid idempotency key");
     return this.messagePrefix(branchId, conversationId) + await hashKey(senderId + ":" + clientRequestId);
   }
 
