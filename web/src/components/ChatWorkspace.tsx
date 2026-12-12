@@ -48,8 +48,15 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const [conversations, setConversations] = useState<ChatConversationRecord[]>([]);
   const [people, setPeople] = useState<ChatPersonRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedIdRef = useRef<string | null>(null);
+  selectedIdRef.current = selectedId;
   const [messages, setMessages] = useState<ChatMessageRecord[]>([]);
-  const [draft, setDraft] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const draft = selectedId ? drafts[selectedId] ?? "" : "";
+  const setDraft = useCallback((value: string) => {
+    if (!selectedId) return;
+    setDrafts((current) => ({ ...current, [selectedId]: value }));
+  }, [selectedId]);
   const [conversationSearch, setConversationSearch] = useState("");
   const [peopleSearch, setPeopleSearch] = useState("");
   const [selectedPeople, setSelectedPeople] = useState<string[]>([]);
@@ -168,6 +175,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     let active = true;
     let retryCount = 0;
     let connecting = false;
+    setTypingProfileId(null);
     setSocketStatus("connecting");
     const connect = async () => {
       if (!active || connecting) return;
@@ -266,7 +274,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
       const result = await api.listChatMessages(branchId, conversationId, {
         limit: 60, before: cursor.before, cursor_id: cursor.cursor_id,
       });
-      if (selectedId !== conversationId) {
+      if (selectedIdRef.current !== conversationId) {
         prependScrollRef.current = null;
         return;
       }
@@ -278,7 +286,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
       setHasMoreMessages(result.has_more === true);
       setMessageCursor(result.next_cursor ?? null);
     } catch (cause) {
-      if (selectedId === conversationId) handleFailure(cause);
+      if (selectedIdRef.current === conversationId) handleFailure(cause);
       prependScrollRef.current = null;
     } finally {
       setLoadingOlderMessages(false);
@@ -344,15 +352,20 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
 
   const sendMessage = async (event?: FormEvent) => {
     event?.preventDefault();
-    if (!selectedId || !draft.trim() || sending) return;
+    const conversationId = selectedId;
+    const content = draft.trim();
+    if (!conversationId || !content || sending) return;
     setSending(true);
     setError("");
     try {
-      const result = await api.sendChatMessage(branchId, selectedId, draft.trim(), crypto.randomUUID());
-      setMessages((current) => current.some((item) => item.id === result.data.id)
-        ? current : [...current, result.data]);
-      setDraft("");
-      await refreshConversations(selectedId);
+      const result = await api.sendChatMessage(branchId, conversationId, content, crypto.randomUUID());
+      setDrafts((current) => ({ ...current, [conversationId]: "" }));
+      if (selectedIdRef.current === conversationId) {
+        setMessages((current) => current.some((item) => item.id === result.data.id)
+          ? current : [...current, result.data]);
+      }
+      // Preserve the user's current thread if they switched while the write was in flight.
+      await refreshConversations();
     } catch (cause) { handleFailure(cause); }
     finally { setSending(false); }
   };
