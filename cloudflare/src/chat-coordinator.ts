@@ -99,9 +99,11 @@ export class ChatCoordinator {
     store: ChatKvStore, branchId: string, conversationId: string, message: ChatStoredMessage,
   ): Promise<void> {
     const members = await store.listMembers(branchId, conversationId);
+    const conversation = await store.getConversation(branchId, conversationId);
     await this.state.storage.transaction(async (txn) => {
       for (const member of members) {
-        if (member.left_at !== null || member.profile_id === message.sender_profile_id) continue;
+        if (member.left_at !== null || member.profile_id === message.sender_profile_id ||
+            (conversation?.history_policy === "from_joined_at" && message.created_at < member.joined_at)) continue;
         const marker = "unread-applied:" + conversationId + ":" + message.id + ":" + member.profile_id;
         if (await txn.get<boolean>(marker)) continue;
         const key = "unread:" + conversationId + ":" + member.profile_id;
