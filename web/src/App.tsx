@@ -122,7 +122,7 @@ function StaffApp() {
     return outcome;
   }, [auth]);
 
-  const loadStaffSession = useCallback(async () => {
+  const loadStaffSession = useCallback(async ({ showWelcome = false }: { showWelcome?: boolean } = {}) => {
     if (!api) throw new Error("The staff API is not configured.");
     const result = await api.getStaffSession();
     const next = result.data;
@@ -140,11 +140,15 @@ function StaffApp() {
     try {
       const seenKey = "pcg-missions:staff-welcome:v1:" + next.staff.id;
       const pendingKey = "pcg-missions:staff-welcome-pending:" + next.staff.id;
-      if (window.sessionStorage.getItem(pendingKey) === "1" && window.localStorage.getItem(seenKey) !== "1") {
+      if (showWelcome && window.localStorage.getItem(seenKey) !== "1") {
+        window.localStorage.setItem(pendingKey, "1");
+      }
+      if (window.localStorage.getItem(pendingKey) === "1" && window.localStorage.getItem(seenKey) !== "1") {
         setWelcomeAudioOpen(true);
       }
     } catch {
-      // The password-change handler still opens the guide in the current session.
+      // Storage may be blocked; do not prevent a just-onboarded staff member from seeing the guide.
+      if (showWelcome) setWelcomeAudioOpen(true);
     }
     setView("sign-in");
     setError("");
@@ -313,15 +317,7 @@ function StaffApp() {
     setNotice("");
     try {
       await auth.completePasswordChange(password);
-      const updatedSession = await loadStaffSession();
-      const seenKey = "pcg-missions:staff-welcome:v1:" + updatedSession.staff.id;
-      const pendingKey = "pcg-missions:staff-welcome-pending:" + updatedSession.staff.id;
-      try {
-        window.sessionStorage.setItem(pendingKey, "1");
-        setWelcomeAudioOpen(window.localStorage.getItem(seenKey) !== "1");
-      } catch {
-        setWelcomeAudioOpen(true);
-      }
+      await loadStaffSession({ showWelcome: true });
     } catch (cause) {
       if (cause instanceof CmiApiError && cause.code === "PASSWORD_SETUP_EXPIRED") {
         // The temporary credential is no longer eligible for first-login
@@ -346,7 +342,7 @@ function StaffApp() {
       const pendingKey = "pcg-missions:staff-welcome-pending:" + staffSession.staff.id;
       try {
         window.localStorage.setItem(seenKey, "1");
-        window.sessionStorage.removeItem(pendingKey);
+        window.localStorage.removeItem(pendingKey);
       } catch {
         // Keep the completion in this mounted app even when browser storage is unavailable.
       }
