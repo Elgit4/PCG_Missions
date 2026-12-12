@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowLeft, Check, Circle, MessageCircle, MoreHorizontal, Plus, RefreshCw, Search, Send, ShieldCheck, Users, X } from "lucide-react";
-import { CmiApiClient, CmiApiError, type ChatConversationRecord, type ChatMessageCursor, type ChatMessageRecord, type ChatPersonRecord, type TeamRecord } from "../lib/cmi-api";
+import { CmiApiClient, CmiApiError, type ChatConversationRecord, type ChatMessageRecord, type ChatPersonRecord, type TeamRecord } from "../lib/cmi-api";
 
 interface ChatWorkspaceProps {
   branchId: string;
@@ -49,7 +49,7 @@ function mergeMessages(current: ChatMessageRecord[], incoming: ChatMessageRecord
   return [...records.values()].sort((left, right) =>
     left.created_at.localeCompare(right.created_at) || left.id.localeCompare(right.id));
 }
-function messagePosition(message: ChatMessageRecord): ChatMessageCursor {
+function messagePosition(message: ChatMessageRecord): { after: string; cursor_id: string } {
   return { after: message.created_at, cursor_id: message.id };
 }
 
@@ -79,7 +79,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const messageScrollRef = useRef<HTMLDivElement | null>(null);
   const prependScrollRef = useRef<{ height: number; top: number } | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
-  const syncedMessageCursorRef = useRef<ChatMessageCursor | null>(null);
+  const syncedMessageCursorRef = useRef<{ after: string; cursor_id: string } | null>(null);
   const retryTimerRef = useRef<number | undefined>(undefined);
   const typingTimerRef = useRef<number | undefined>(undefined);
   const typingOffTimerRef = useRef<number | undefined>(undefined);
@@ -338,7 +338,9 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
         return [...result.data.filter((message) => !existing.has(message.id)), ...current];
       });
       setHasMoreMessages(result.has_more === true);
-      setMessageCursor(result.next_cursor ?? null);
+      setMessageCursor(result.next_cursor?.before
+        ? { before: result.next_cursor.before, cursor_id: result.next_cursor.cursor_id }
+        : null);
     } catch (cause) {
       if (selectedId === conversationId) handleFailure(cause);
       prependScrollRef.current = null;
