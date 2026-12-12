@@ -69,3 +69,8 @@ The API accepts opaque IDs, never arbitrary KV keys or prefixes. Validate IDs be
 ## Legacy preview database note
 
 The existing non-production migration-test D1 database may retain tables created by an earlier D1 chat prototype. This branch does not read or write those legacy chat tables, and migration 0060 does not create them on a fresh schema. They are intentionally not dropped as part of this implementation; cleanup requires a separate data-retention review. Production data and schema have not been changed.
+
+
+## Preview release trigger
+
+The repository default-branch Cloudflare preview workflow is configured to run for `feat/pcg-chat-kv-live`. It deploys only the isolated non-production Worker and Pages preview; it does not deploy or mutate production resources.
