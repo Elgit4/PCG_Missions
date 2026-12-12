@@ -369,9 +369,20 @@ async function sendMessage(request: Request, env: ChatKvEnvironment, conversatio
       const members = await coordinator(env, auth.access.branchId, {
         action: "list_members", conversation_id: conversationId,
       }) as ChatMembershipRecord[];
-      const profileIds = [...new Set(members
-        .filter((member) => member.left_at === null && member.profile_id !== result.message.sender_profile_id)
-        .map((member) => member.profile_id))];
+      const chatConversation = await coordinator(env, auth.access.branchId, {
+        action: "get_conversation", conversation_id: conversationId,
+      }) as ChatConversationRecord | null;
+      const candidateMembers = members.filter((member) =>
+        member.left_at === null && member.profile_id !== result.message.sender_profile_id);
+      const authorizedMembers = chatConversation?.team_id
+        ? (await Promise.all(candidateMembers.map(async (member) => ({
+            member,
+            active: await activeTeamMember(env, {
+              profileId: member.profile_id, userId: "", branchId: auth.access.branchId,
+            }, chatConversation.team_id as string),
+          })))).filter((entry) => entry.active).map((entry) => entry.member)
+        : candidateMembers;
+      const profileIds = [...new Set(authorizedMembers.map((member) => member.profile_id))];
       if (profileIds.length > 0) {
         const timestamp = now();
         const recipients = await env.DB.prepare(
