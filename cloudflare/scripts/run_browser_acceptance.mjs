@@ -652,14 +652,15 @@ try {
   await page.getByLabel("Write a message", { exact: true }).fill(browserChatMessage);
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await page.getByText(browserChatMessage, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
-  const persistedBrowserChatMessage = await page.evaluate(async ({ conversationId, message }) => {
+  const persistedBrowserChatMessage = await page.evaluate(async ({ conversationId, message, branchId }) => {
     const response = await fetch("/api/v1/chat/conversations/" + encodeURIComponent(conversationId) + "/messages", {
       credentials: "include",
+      headers: { "X-Branch-Id": branchId },
     });
     if (!response.ok) throw new Error("KV chat history could not be reloaded: " + response.status);
     const payload = await response.json();
     return (payload.data ?? []).filter((item) => item.body === message).length;
-  }, { conversationId: browserConversationId, message: browserChatMessage });
+  }, { conversationId: browserConversationId, message: browserChatMessage, branchId: browserStaffRows[0].branch_id });
   assert(Number(persistedBrowserChatMessage) === 1,
     "A browser-sent Chat message was not committed exactly once to KV-backed conversation history.");
   // Verify true two-person delivery over two independently authenticated browser sessions.
@@ -716,18 +717,23 @@ try {
     await workerPage.getByRole("button", { name: "Send", exact: true }).click();
     await page.getByText(workerToAdmin, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
 
-    for (const [senderProfileId, body] of [
-      [browserStaffRows[0].id, adminToWorker],
-      [workerProfileRows[0].id, workerToAdmin],
-    ]) {
-      const rows = await d1(
-        "SELECT COUNT(*) AS count FROM chat_message WHERE conversation_id=? AND sender_profile_id=? AND body=?",
-        [browserConversationId, senderProfileId, body],
-      );
-      assert(Number(rows[0]?.count) === 1,
-        "A live browser-to-browser Chat message was not persisted exactly once for sender " + senderProfileId + ".");
-    }
-    console.log("BROWSER_PCG_CHAT_TWO_STAFF_LIVE_DELIVERY_AND_D1_PERSISTENCE_PASSED");
+    const persistedTwoWayMessages = await workerPage.evaluate(async ({ conversationId, branchId, expectedBodies }) => {
+      const response = await fetch("/api/v1/chat/conversations/" + encodeURIComponent(conversationId) + "/messages", {
+        credentials: "include",
+        headers: { "X-Branch-Id": branchId },
+      });
+      if (!response.ok) throw new Error("Second staff session could not reload KV chat history: " + response.status);
+      const payload = await response.json();
+      return expectedBodies.map((body) => (payload.data ?? []).filter((item) => item.body === body).length);
+    }, {
+      conversationId: browserConversationId,
+      branchId: browserStaffRows[0].branch_id,
+      expectedBodies: [adminToWorker, workerToAdmin],
+    });
+    assert(persistedTwoWayMessages.every((count) => count === 1),
+      "Two-staff messages were not each persisted exactly once in canonical KV history: "
+        + JSON.stringify(persistedTwoWayMessages));
+    console.log("BROWSER_PCG_CHAT_TWO_STAFF_LIVE_DELIVERY_AND_KV_HISTORY_PASSED");
   } finally {
     await workerContext.close();
   }
