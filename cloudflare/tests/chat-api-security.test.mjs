@@ -984,7 +984,8 @@ test("security header wrapper returns Cloudflare WebSocket upgrades unchanged", 
     const secured = withSecurityHeaders(upstream, "https://preview.example");
 
     // Upgrade responses are platform-owned: rebuilding one with ordinary
-    // HTTP security headers would discard the WebSocket or throw on status 101.
+    // HTTP security headers would discard the socket or throw on status 101.
+    // Keep this regression tied to the original platform response identity.
     assert.equal(secured, upstream);
     assert.equal(secured.status, 101);
     assert.equal(secured.webSocket, clientSocket);
