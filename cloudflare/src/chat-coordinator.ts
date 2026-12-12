@@ -20,6 +20,7 @@ interface Command {
   limit?: number;
   before?: string | null;
   cursor_id?: string | null;
+  message_id?: string;
 }
 const encoder = new TextEncoder();
 const ID = /^[A-Za-z0-9_-]{8,128}$/;
@@ -163,6 +164,11 @@ export class ChatCoordinator {
         updated_at: now,
       });
       return { message: result.message, replayed: false };
+    }
+    if (command.action === "get_message" && validId(command.conversation_id) && validId(command.message_id)) {
+      const index = await this.state.storage.get<Array<{ key: string; id: string }>>("message-index:" + command.conversation_id) ?? [];
+      const found = index.find((item) => item.id === command.message_id);
+      return found ? store.getMessageByKey(found.key) : null;
     }
     if (command.action === "list_messages" && validId(command.conversation_id)) {
       const conversation = await store.getConversation(branchId, command.conversation_id);
