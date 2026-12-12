@@ -203,3 +203,64 @@ test("room membership verification rechecks live account, branch, role, capabili
   assert.ok(membershipSql.includes("tm.starts_at<=?"));
   assert.ok(membershipSql.includes("(tm.ends_at IS NULL OR tm.ends_at>?)"));
 });
+
+
+test("broadcast delivers only to current members of the exact conversation room", async () => {
+  const makeSocket = (profileId, conversationId = "conversation-123") => ({
+    sent: [],
+    closed: [],
+    deserializeAttachment: () => ({
+      conversationId, branchId: "branch-123", profileId,
+    }),
+    send(value) { this.sent.push(value); },
+    close(code, reason) { this.closed.push({ code, reason }); },
+  });
+  const sender = makeSocket("profile-sender");
+  const activePeer = makeSocket("profile-active");
+  const removedPeer = makeSocket("profile-removed");
+  const foreignRoomSocket = makeSocket("profile-active", "conversation-other");
+  const { room, getPreparedSql } = makeRoom({
+    all: async () => ({ results: [
+      { staff_profile_id: "profile-sender", branch_id: "branch-123" },
+      { staff_profile_id: "profile-active", branch_id: "branch-123" },
+    ] }),
+    sockets: [sender, activePeer, removedPeer, foreignRoomSocket],
+  });
+  const eventBody = JSON.stringify({
+    type: "message",
+    conversation_id: "conversation-123",
+    message: {
+      id: "message-123",
+      conversation_id: "conversation-123",
+      branch_id: "branch-123",
+      sender_profile_id: "profile-sender",
+      body: "A committed group message",
+      created_at: "2026-12-12T10:00:00.000Z",
+    },
+  });
+  const signature = createHmac("sha256", secret)
+    .update("broadcast:v1:" + eventBody).digest("base64url");
+  const response = await room.fetch(new Request("https://chat-room.internal/internal/broadcast", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-chat-internal-signature": signature,
+    },
+    body: eventBody,
+  }));
+
+  assert.equal(response.status, 200);
+  assert.equal(sender.sent.length, 1);
+  assert.equal(activePeer.sent.length, 1);
+  assert.equal(JSON.parse(activePeer.sent[0]).data.id, "message-123");
+  assert.equal(removedPeer.sent.length, 0);
+  assert.deepEqual(removedPeer.closed, [{ code: 1008, reason: "Membership revoked" }]);
+  assert.equal(foreignRoomSocket.sent.length, 0);
+  assert.deepEqual(foreignRoomSocket.closed, [{ code: 1008, reason: "Membership revoked" }]);
+  const memberQuery = getPreparedSql().find((sql) => sql.includes("FROM chat_member cm"));
+  assert.ok(memberQuery);
+  assert.ok(memberQuery.includes("sp.account_status='active'"));
+  assert.ok(memberQuery.includes("cap.code='chat.use' AND cap.is_active=1"));
+  assert.ok(memberQuery.includes("tm.revoked_at IS NULL"));
+  assert.ok(getPreparedSql().some((sql) => sql.includes("UPDATE chat_message_receipt")));
+});
