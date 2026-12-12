@@ -174,6 +174,16 @@ async function createDirect(request: Request, env: ChatKvEnvironment, requestId:
   const existingConversation = await coordinator(env, auth.access.branchId, {
     action: "get_conversation", conversation_id: conversationId,
   }) as ChatConversationRecord | null;
+  if (!existingConversation) {
+    try {
+      await coordinator(env, auth.access.branchId, {
+        action: "consume_rate", profile_id: auth.access.profileId, bucket: "direct_create", limit: 20, window_seconds: 3600,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message === "CHAT_RATE_LIMITED") return fail(429, "CHAT_RATE_LIMITED", requestId);
+      throw error;
+    }
+  }
   await coordinator(env, auth.access.branchId, { action: "put_conversation", conversation });
   for (const profileId of members) {
     const existing = await coordinator(env, auth.access.branchId, {
