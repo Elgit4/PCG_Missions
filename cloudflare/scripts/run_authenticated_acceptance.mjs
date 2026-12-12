@@ -401,8 +401,8 @@ const chatRead = await api(workerCookie,
   "/api/v1/chat/conversations/" + chatDirectId + "/read", "POST", {
     message_id: chatMessageId,
   });
-if (chatRead.status !== 200) {
-  throw new Error("The second member could not record a chat read receipt.");
+if (chatRead.status !== 200 || Number(chatRead.payload?.data?.updated_receipts) !== 1) {
+  throw new Error("The second member could not persist a KV-backed read-through receipt.");
 }
 // The read endpoint persists the member's receipt in CHAT_DATA KV; no D1
 // chat tables are queried by this acceptance harness.
