@@ -621,7 +621,19 @@ try {
   assert(browserConversationId, "Authenticated Chat acceptance did not leave the expected admin/worker direct conversation.");
   const adminDirectConversation = page.locator('.cmi-chat-conversation[data-conversation-id="' + browserConversationId + '"]');
   await adminDirectConversation.waitFor({ state: "visible", timeout: 15_000 });
-  await adminDirectConversation.click();
+  const activeAdminConversationId = await page.locator(".cmi-chat-conversation.is-active").getAttribute("data-conversation-id");
+  if (activeAdminConversationId !== browserConversationId) {
+    // The admin may land on a newer group thread. Wait for the replacement
+    // socket after selecting the direct thread, not merely the old group socket.
+    const directConversationSocketPromise = page.waitForEvent("websocket", { timeout: 30_000 });
+    await adminDirectConversation.click();
+    const directConversationSocket = await directConversationSocketPromise;
+    assert(new URL(directConversationSocket.url()).pathname === "/api/v1/chat/socket",
+      "The admin browser did not open a same-origin WebSocket for the direct conversation.");
+  } else {
+    await adminDirectConversation.click();
+  }
+  await page.locator(".cmi-chat-connection.is-connected").waitFor({ state: "visible", timeout: 20_000 });
   assert(await page.locator(".cmi-chat-conversation.is-active").getAttribute("data-conversation-id") === browserConversationId,
     "The admin browser did not select the expected admin/worker direct conversation.");
   const browserChatMessage = "PCG Chat Pages WebSocket browser acceptance " + Date.now();
