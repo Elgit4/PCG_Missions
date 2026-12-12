@@ -1,5 +1,14 @@
-import type { ChatEnvironment } from "./chat.ts";
+import { ChatKvStore, type ChatDataKV, type ChatMembershipRecord, type ChatStoredMessage } from "./chat-kv-store.ts";
 
+interface RoomEnvironment {
+  DB: {
+    prepare(sql: string): {
+      bind(...values: unknown[]): { first<T = Record<string, unknown>>(): Promise<T | null> };
+    };
+  };
+  CHAT_DATA: ChatDataKV;
+  CHAT_TICKET_SECRET?: string;
+}
 interface Ticket {
   aud: string;
   conversation_id: string;
@@ -15,31 +24,26 @@ interface SocketAttachment {
   profileId: string;
   sessionId: string;
 }
-function base64UrlDecode(value: string): Uint8Array {
+function decode(value: string): Uint8Array {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
   const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
-}
-function base64UrlEncode(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 async function verifyHmac(secret: string, value: string, signature: string): Promise<boolean> {
   try {
     const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret),
       { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
-    const decoded = base64UrlDecode(signature);
-    const signatureBuffer = new ArrayBuffer(decoded.length);
-    new Uint8Array(signatureBuffer).set(decoded);
-    return await crypto.subtle.verify("HMAC", key, signatureBuffer, new TextEncoder().encode(value));
+    const bytes = decode(signature);
+    const buffer = new ArrayBuffer(bytes.length);
+    new Uint8Array(buffer).set(bytes);
+    return crypto.subtle.verify("HMAC", key, buffer, new TextEncoder().encode(value));
   } catch { return false; }
 }
 export class ChatRoom {
   private readonly typingAt = new WeakMap<WebSocket, number>();
   private readonly state: DurableObjectState;
-  private readonly env: ChatEnvironment;
-  constructor(state: DurableObjectState, env: ChatEnvironment) {
+  private readonly env: RoomEnvironment;
+  constructor(state: DurableObjectState, env: RoomEnvironment) {
     this.state = state;
     this.env = env;
   }
@@ -52,33 +56,40 @@ export class ChatRoom {
   }
 
   private async currentMember(ticket: Ticket): Promise<boolean> {
+    const store = new ChatKvStore(this.env.CHAT_DATA);
+    const conversation = await store.getConversation(ticket.branch_id, ticket.conversation_id);
+    if (!conversation || conversation.status !== "active") return false;
+    const member = await store.getMember(ticket.branch_id, ticket.conversation_id, ticket.profile_id);
+    if (!member || member.left_at !== null || member.branch_id !== ticket.branch_id ||
+        member.profile_id !== ticket.profile_id || member.conversation_id !== ticket.conversation_id) return false;
     const now = new Date().toISOString();
     const row = await this.env.DB.prepare(`
-      SELECT 1 AS ok
-      FROM chat_member cm
-      JOIN chat_conversation cc ON cc.id=cm.conversation_id AND cc.branch_id=cm.branch_id
-      JOIN staff_profile sp ON sp.id=cm.staff_profile_id
+      SELECT 1 AS ok FROM staff_profile sp
       JOIN session auth_session ON auth_session.id=? AND auth_session.userId=sp.auth_user_id
         AND auth_session.expiresAt>?
-      WHERE cm.conversation_id=? AND cm.branch_id=? AND cm.staff_profile_id=?
-        AND cm.left_at IS NULL AND cc.status='active' AND sp.account_status='active'
+      WHERE sp.id=? AND sp.account_status='active'
         AND EXISTS (SELECT 1 FROM staff_role_assignment sra JOIN role r
           ON r.id=sra.role_id AND r.is_active=1
           JOIN role_capability rc ON rc.role_id=r.id
           JOIN capability cap ON cap.id=rc.capability_id AND cap.code='chat.use' AND cap.is_active=1
           JOIN branch b ON b.id=sra.branch_id AND b.is_active=1
-          WHERE sra.staff_profile_id=sp.id AND sra.branch_id=cc.branch_id
+          WHERE sra.staff_profile_id=sp.id AND sra.branch_id=?
             AND sra.revoked_at IS NULL AND sra.starts_at<=?
             AND (sra.ends_at IS NULL OR sra.ends_at>?))
-        AND (cc.team_id IS NULL OR EXISTS (SELECT 1 FROM staff_team_membership tm
-          JOIN team t ON t.id=tm.team_id AND t.branch_id=tm.branch_id AND t.is_active=1
-          WHERE tm.staff_profile_id=sp.id AND tm.team_id=cc.team_id
-            AND tm.branch_id=cc.branch_id AND tm.revoked_at IS NULL
-            AND tm.starts_at<=? AND (tm.ends_at IS NULL OR tm.ends_at>?)))
-      LIMIT 1
-    `).bind(ticket.session_id,Date.now(),ticket.conversation_id,ticket.branch_id,ticket.profile_id,now,now,now,now)
-      .first<{ok:number}>();
-    return !!row;
+    `).bind(ticket.session_id, Date.now(), ticket.profile_id, ticket.branch_id, now, now)
+      .first<{ ok: number }>();
+    if (!row) return false;
+    if (conversation.team_id) {
+      const team = await this.env.DB.prepare(`
+        SELECT 1 AS ok FROM staff_team_membership tm JOIN team t
+          ON t.id=tm.team_id AND t.branch_id=tm.branch_id AND t.is_active=1
+        WHERE tm.staff_profile_id=? AND tm.team_id=? AND tm.branch_id=?
+          AND tm.revoked_at IS NULL AND tm.starts_at<=?
+          AND (tm.ends_at IS NULL OR tm.ends_at>?) LIMIT 1
+      `).bind(ticket.profile_id, conversation.team_id, ticket.branch_id, now, now).first<{ ok: number }>();
+      if (!team) return false;
+    }
+    return true;
   }
 
   private async join(request: Request): Promise<Response> {
@@ -92,7 +103,7 @@ export class ChatRoom {
       return new Response("Unauthorized", { status: 401 });
     }
     let ticket: Ticket;
-    try { ticket = JSON.parse(new TextDecoder().decode(base64UrlDecode(encoded))) as Ticket; }
+    try { ticket = JSON.parse(new TextDecoder().decode(decode(encoded))) as Ticket; }
     catch { return new Response("Unauthorized", { status: 401 }); }
     const now = Math.floor(Date.now() / 1000);
     if (ticket.aud !== "pcg-chat-room" || !ticket.nonce ||
@@ -111,23 +122,19 @@ export class ChatRoom {
     });
     if (!consumed) return new Response("Unauthorized", { status: 401 });
     if (!(await this.state.storage.getAlarm())) await this.state.storage.setAlarm(Date.now() + 120_000);
-    const openSockets = this.state.getWebSockets();
-    const sameStaffConnections = openSockets.filter((socket) => {
+    const sockets = this.state.getWebSockets();
+    const sameStaff = sockets.filter((socket) => {
       const attachment = socket.deserializeAttachment() as SocketAttachment | null;
       return attachment?.profileId === ticket.profile_id && attachment.branchId === ticket.branch_id;
     }).length;
-    if (openSockets.length >= 100 || sameStaffConnections >= 5) {
-      return new Response("Connection limit reached", { status: 429 });
-    }
+    if (sockets.length >= 100 || sameStaff >= 5) return new Response("Connection limit reached", { status: 429 });
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
     this.state.acceptWebSocket(server);
     server.serializeAttachment({
-      conversationId: ticket.conversation_id,
-      branchId: ticket.branch_id,
-      profileId: ticket.profile_id,
-      sessionId: ticket.session_id,
+      conversationId: ticket.conversation_id, branchId: ticket.branch_id,
+      profileId: ticket.profile_id, sessionId: ticket.session_id,
     } as SocketAttachment);
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -136,40 +143,49 @@ export class ChatRoom {
     if (!this.env.CHAT_TICKET_SECRET) return new Response("Unavailable", { status: 503 });
     const body = await request.text();
     if (body.length > 12000 || !await verifyHmac(
-      this.env.CHAT_TICKET_SECRET, "broadcast:v1:" + body, request.headers.get("x-chat-internal-signature") ?? "",
+      this.env.CHAT_TICKET_SECRET, "broadcast:v1:" + body,
+      request.headers.get("x-chat-internal-signature") ?? "",
     )) return new Response("Unauthorized", { status: 401 });
-    let event: { type?: string; conversation_id?: string; message?: Record<string, unknown> };
+    let event: { type?: string; conversation_id?: string; message?: ChatStoredMessage };
     try { event = JSON.parse(body) as typeof event; } catch { return new Response("Bad request", { status: 400 }); }
-    const branchId = typeof event.message?.branch_id === "string" ? event.message.branch_id : "";
-    if (event.type !== "message" || !event.conversation_id || !event.message || !branchId ||
-        event.message.conversation_id !== event.conversation_id) return new Response("Bad request", { status: 400 });
-    const now = new Date().toISOString();
-    const active = await this.env.DB.prepare(`
-      SELECT cm.staff_profile_id, cm.branch_id, auth_session.id AS session_id
-      FROM chat_member cm JOIN staff_profile sp ON sp.id=cm.staff_profile_id
-      JOIN chat_conversation cc ON cc.id=cm.conversation_id AND cc.branch_id=cm.branch_id
-      JOIN session auth_session ON auth_session.userId=sp.auth_user_id AND auth_session.expiresAt>?
-      WHERE cm.conversation_id=? AND cm.branch_id=? AND cm.left_at IS NULL AND cc.status='active'
-        AND sp.account_status='active'
-        AND EXISTS (SELECT 1 FROM staff_role_assignment sra JOIN role r
-          ON r.id=sra.role_id AND r.is_active=1
-          JOIN role_capability rc ON rc.role_id=r.id
-          JOIN capability cap ON cap.id=rc.capability_id AND cap.code='chat.use' AND cap.is_active=1
-          JOIN branch b ON b.id=sra.branch_id AND b.is_active=1
-          WHERE sra.staff_profile_id=sp.id AND sra.branch_id=cm.branch_id
-            AND sra.revoked_at IS NULL AND sra.starts_at<=?
-            AND (sra.ends_at IS NULL OR sra.ends_at>?))
-        AND (cc.team_id IS NULL OR EXISTS (SELECT 1 FROM staff_team_membership tm
-          JOIN team t ON t.id=tm.team_id AND t.branch_id=tm.branch_id AND t.is_active=1
-          WHERE tm.staff_profile_id=sp.id AND tm.team_id=cc.team_id
-            AND tm.branch_id=cc.branch_id AND tm.revoked_at IS NULL
-            AND tm.starts_at<=? AND (tm.ends_at IS NULL OR tm.ends_at>?)))
-    `).bind(Date.now(),event.conversation_id,branchId,now,now,now,now)
-      .all<{staff_profile_id:string;branch_id:string;session_id:string}>();
-    const allowed = new Set((active.results ?? [])
-      .map((row) => row.staff_profile_id + ":" + row.branch_id + ":" + row.session_id));
-    const payload = JSON.stringify({ type: "message", data: event.message });
-    const delivered: Array<{ profileId: string; branchId: string }> = [];
+    if (event.type !== "message" || !event.conversation_id || !event.message ||
+        event.message.conversation_id !== event.conversation_id ||
+        event.message.branch_id.length < 8 || !event.message.client_request_id) {
+      return new Response("Bad request", { status: 400 });
+    }
+    const store = new ChatKvStore(this.env.CHAT_DATA);
+    const canonical = await store.getMessage(event.message.branch_id, event.conversation_id,
+      event.message.sender_profile_id, event.message.client_request_id);
+    if (!canonical || canonical.id !== event.message.id) return new Response("Not committed", { status: 409 });
+    const members = await store.listMembers(event.message.branch_id, event.conversation_id);
+    const allowed = new Set<string>();
+    for (const member of members) {
+      if (member.left_at !== null) continue;
+      const ticket: Ticket = {
+        aud: "pcg-chat-room", conversation_id: event.conversation_id,
+        branch_id: event.message.branch_id, profile_id: member.profile_id,
+        session_id: "", exp: Math.floor(Date.now() / 1000) + 1, nonce: "broadcast-check",
+      };
+      const active = await this.env.DB.prepare(`
+        SELECT auth_session.id AS session_id FROM staff_profile sp
+        JOIN session auth_session ON auth_session.userId=sp.auth_user_id AND auth_session.expiresAt>?
+        WHERE sp.id=? AND sp.account_status='active'
+          AND EXISTS (SELECT 1 FROM staff_role_assignment sra JOIN role r
+            ON r.id=sra.role_id AND r.is_active=1 JOIN role_capability rc ON rc.role_id=r.id
+            JOIN capability cap ON cap.id=rc.capability_id AND cap.code='chat.use' AND cap.is_active=1
+            JOIN branch b ON b.id=sra.branch_id AND b.is_active=1
+            WHERE sra.staff_profile_id=sp.id AND sra.branch_id=? AND sra.revoked_at IS NULL
+              AND sra.starts_at<=? AND (sra.ends_at IS NULL OR sra.ends_at>?))
+        ORDER BY auth_session.createdAt DESC LIMIT 1
+      `).bind(Date.now(), member.profile_id, member.branch_id, new Date().toISOString(), new Date().toISOString())
+        .first<{ session_id: string }>();
+      if (active) {
+        ticket.session_id = active.session_id;
+        if (await this.currentMember(ticket)) allowed.add(member.profile_id + ":" + member.branch_id + ":" + active.session_id);
+      }
+    }
+    const payload = JSON.stringify({ type: "message", data: canonical });
+    const delivered: SocketAttachment[] = [];
     for (const socket of this.state.getWebSockets()) {
       const attachment = socket.deserializeAttachment() as SocketAttachment | null;
       if (!attachment || !allowed.has(attachment.profileId + ":" + attachment.branchId + ":" + attachment.sessionId) ||
@@ -177,122 +193,74 @@ export class ChatRoom {
         try { socket.close(1008, "Membership revoked"); } catch { /* already closed */ }
         continue;
       }
-      try {
-        socket.send(payload);
-        delivered.push({ profileId: attachment.profileId, branchId: attachment.branchId });
-      } catch { try { socket.close(1011, "Delivery failed"); } catch { /* closed */ } }
+      try { socket.send(payload); delivered.push(attachment); }
+      catch { try { socket.close(1011, "Delivery failed"); } catch { /* closed */ } }
     }
-    if (delivered.length && typeof event.message.id === "string") {
-      const deliveredAt = new Date().toISOString();
-      await this.env.DB.batch(delivered.map((recipient) => this.env.DB.prepare(`
-        UPDATE chat_message_receipt SET delivered_at = COALESCE(delivered_at, ?)
-        WHERE message_id = ? AND conversation_id = ? AND branch_id = ?
-          AND chat_member_id = (SELECT id FROM chat_member WHERE conversation_id = ?
-            AND branch_id = ? AND staff_profile_id = ? AND left_at IS NULL LIMIT 1)
-      `).bind(deliveredAt, event.message?.id, event.conversation_id, recipient.branchId,
-        event.conversation_id, recipient.branchId, recipient.profileId)));
-    }
+    const deliveredAt = new Date().toISOString();
+    await Promise.all(delivered.map((recipient) => store.putReceipt({
+      conversation_id: event.conversation_id!, branch_id: recipient.branchId,
+      message_id: canonical.id, profile_id: recipient.profileId, delivered_at: deliveredAt, read_at: null,
+    })));
     return new Response(JSON.stringify({ ok: true }), { headers: { "content-type": "application/json" } });
   }
 
   async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const attachment = socket.deserializeAttachment() as SocketAttachment | null;
-    if (!attachment || typeof message !== "string" || message.length > 512) {
-      socket.close(1008, "Invalid event"); return;
-    }
+    if (!attachment || typeof message !== "string" || message.length > 512) { socket.close(1008, "Invalid event"); return; }
     let event: { type?: string; active?: boolean };
     try { event = JSON.parse(message) as typeof event; } catch { socket.close(1008, "Invalid event"); return; }
-    if (event.type !== "typing" || typeof event.active !== "boolean") {
-      socket.close(1008, "Unsupported event"); return;
-    }
-    const now = new Date().toISOString();
-    const current = await this.currentMember({
-      aud: "pcg-chat-room", conversation_id: attachment.conversationId,
-      branch_id: attachment.branchId, profile_id: attachment.profileId,
-      session_id: attachment.sessionId,
-      exp: Math.floor(Date.now() / 1000) + 1, nonce: "live",
-    });
-    if (!current) { socket.close(1008, "Membership revoked"); return; }
+    if (event.type !== "typing" || typeof event.active !== "boolean") { socket.close(1008, "Unsupported event"); return; }
+    const ticket: Ticket = {
+      aud: "pcg-chat-room", conversation_id: attachment.conversationId, branch_id: attachment.branchId,
+      profile_id: attachment.profileId, session_id: attachment.sessionId,
+      exp: Math.floor(Date.now() / 1000) + 1, nonce: "typing",
+    };
+    if (!await this.currentMember(ticket)) { socket.close(1008, "Membership revoked"); return; }
     const currentTime = Date.now();
-    const previousTime = this.typingAt.get(socket) ?? 0;
-    if (currentTime - previousTime < 300) return;
+    if (currentTime - (this.typingAt.get(socket) ?? 0) < 300) return;
     this.typingAt.set(socket, currentTime);
-    // A socket can outlive a membership change. Rebuild the authorized recipient
-    // set for every typing event; never trust the socket attachment as current access.
-    const activeMembers = await this.env.DB.prepare(`
-      SELECT cm.staff_profile_id, cm.branch_id, auth_session.id AS session_id
-      FROM chat_member cm
-      JOIN staff_profile sp ON sp.id = cm.staff_profile_id
-      JOIN session auth_session ON auth_session.userId=sp.auth_user_id AND auth_session.expiresAt>?
-      JOIN chat_conversation cc ON cc.id = cm.conversation_id AND cc.branch_id = cm.branch_id
-      WHERE cm.conversation_id = ? AND cm.branch_id = ? AND cm.left_at IS NULL
-        AND cc.status = 'active' AND sp.account_status = 'active'
-        AND EXISTS (SELECT 1 FROM staff_role_assignment sra JOIN role r
-          ON r.id = sra.role_id AND r.is_active = 1
-          JOIN role_capability rc ON rc.role_id = r.id
-          JOIN capability cap ON cap.id = rc.capability_id
-            AND cap.code = 'chat.use' AND cap.is_active = 1
-          JOIN branch b ON b.id = sra.branch_id AND b.is_active = 1
-          WHERE sra.staff_profile_id = sp.id AND sra.branch_id = cc.branch_id
-            AND sra.revoked_at IS NULL AND sra.starts_at <= ?
-            AND (sra.ends_at IS NULL OR sra.ends_at > ?))
-        AND (cc.team_id IS NULL OR EXISTS (SELECT 1 FROM staff_team_membership tm
-          JOIN team t ON t.id = tm.team_id AND t.branch_id = tm.branch_id AND t.is_active = 1
-          WHERE tm.staff_profile_id = sp.id AND tm.team_id = cc.team_id
-            AND tm.branch_id = cc.branch_id AND tm.revoked_at IS NULL
-            AND tm.starts_at <= ? AND (tm.ends_at IS NULL OR tm.ends_at > ?)))
-    `).bind(Date.now(),attachment.conversationId, attachment.branchId, now, now, now, now)
-      .all<{ staff_profile_id: string; branch_id: string; session_id: string }>();
-    const allowed = new Set((activeMembers.results ?? [])
-      .map((member) => member.staff_profile_id + ":" + member.branch_id + ":" + member.session_id));
-    const payload = JSON.stringify({ type: "typing", profile_id: attachment.profileId, active: event.active, at: now });
+    const store = new ChatKvStore(this.env.CHAT_DATA);
+    const members = await store.listMembers(attachment.branchId, attachment.conversationId);
+    const payload = JSON.stringify({ type: "typing", profile_id: attachment.profileId, active: event.active, at: new Date().toISOString() });
     for (const peer of this.state.getWebSockets()) {
       if (peer === socket) continue;
       const peerAttachment = peer.deserializeAttachment() as SocketAttachment | null;
       if (!peerAttachment || peerAttachment.conversationId !== attachment.conversationId ||
           peerAttachment.branchId !== attachment.branchId ||
-          !allowed.has(peerAttachment.profileId + ":" + peerAttachment.branchId + ":" + peerAttachment.sessionId)) {
+          !members.some((member: ChatMembershipRecord) => member.profile_id === peerAttachment.profileId && member.left_at === null) ||
+          !await this.currentMember({
+            aud: "pcg-chat-room", conversation_id: peerAttachment.conversationId,
+            branch_id: peerAttachment.branchId, profile_id: peerAttachment.profileId,
+            session_id: peerAttachment.sessionId, exp: Math.floor(Date.now() / 1000) + 1, nonce: "typing-peer",
+          })) {
         if (peerAttachment?.conversationId === attachment.conversationId) {
           try { peer.close(1008, "Membership revoked"); } catch { /* already closed */ }
         }
         continue;
       }
-      try { peer.send(payload); } catch { try { peer.close(1011, "Delivery failed"); } catch { /* closed */ } }
+      try { peer.send(payload); } catch { try { peer.close(1011, "Delivery failed"); } catch { /* already closed */ } }
     }
   }
 
   async alarm(): Promise<void> {
     const entries = await this.state.storage.list<number>({ prefix: "ticket:" });
-    const now = Date.now();
+    const timestamp = Date.now();
     let remaining = false;
     for (const [key, expiresAt] of entries) {
-      if (expiresAt <= now) await this.state.storage.delete(key);
+      if (expiresAt <= timestamp) await this.state.storage.delete(key);
       else remaining = true;
     }
     for (const socket of this.state.getWebSockets()) {
       const attachment = socket.deserializeAttachment() as SocketAttachment | null;
       const valid = attachment ? await this.currentMember({
-        aud: "pcg-chat-room",
-        conversation_id: attachment.conversationId,
-        branch_id: attachment.branchId,
-        profile_id: attachment.profileId,
-        session_id: attachment.sessionId,
-        exp: Math.floor(now / 1000) + 1,
-        nonce: "alarm",
+        aud: "pcg-chat-room", conversation_id: attachment.conversationId,
+        branch_id: attachment.branchId, profile_id: attachment.profileId,
+        session_id: attachment.sessionId, exp: Math.floor(timestamp / 1000) + 1, nonce: "alarm",
       }) : false;
-      if (!valid) {
-        try { socket.close(1008, "Session or membership revoked"); } catch { /* already closed */ }
-      }
+      if (!valid) { try { socket.close(1008, "Session or membership revoked"); } catch { /* already closed */ } }
     }
-    if (remaining || this.state.getWebSockets().length > 0) {
-      await this.state.storage.setAlarm(now + 120_000);
-    }
+    if (remaining || this.state.getWebSockets().length > 0) await this.state.storage.setAlarm(timestamp + 120_000);
   }
-
-  webSocketClose(socket: WebSocket): void {
-    try { socket.close(1000, "Closed"); } catch { /* already closed */ }
-  }
-  webSocketError(socket: WebSocket): void {
-    try { socket.close(1011, "Socket error"); } catch { /* already closed */ }
-  }
+  webSocketClose(socket: WebSocket): void { try { socket.close(1000, "Closed"); } catch { /* already closed */ } }
+  webSocketError(socket: WebSocket): void { try { socket.close(1011, "Socket error"); } catch { /* already closed */ } }
 }
