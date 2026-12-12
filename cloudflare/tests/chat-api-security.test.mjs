@@ -638,3 +638,171 @@ test("message history repeats active membership, capability and team scope in th
   assert.ok(historySql.includes("gate_cc.team_id IS NULL OR EXISTS"));
   assert.ok(historySql.includes("gate_tm.revoked_at IS NULL"));
 });
+
+
+test("read-receipt updates repeat current membership and chat capability in the D1 write", async () => {
+  const userId = "10000000-0000-4000-8000-000000000001";
+  const profileId = "20000000-0000-4000-8000-000000000001";
+  const branchId = "30000000-0000-4000-8000-000000000001";
+  const conversationId = "90000000-0000-4000-8000-000000000001";
+  const messageId = "80000000-0000-4000-8000-000000000001";
+  const member = {
+    member_id: "member-actor-0001", member_role: "member",
+    joined_at: "2026-12-01T00:00:00.000Z", history_policy: "from_joined_at", team_id: null,
+  };
+  let receiptUpdateSql = "";
+  let receiptUpdateValues = [];
+  const env = {
+    APP_ENV: "non-production",
+    BETTER_AUTH_SECRET: "integration-test-secret-that-is-long-enough-123456",
+    BETTER_AUTH_URL: "https://worker.example",
+    BETTER_AUTH_TRUSTED_ORIGINS: "https://preview.example",
+    APP_ALLOWED_ORIGINS: "https://preview.example",
+    __TEST_SESSION_RESOLVER: async (request) => request.headers.has("Cookie")
+      ? { user: { id: userId, email: "staff@example.com" } } : null,
+    DB: {
+      prepare(sql) {
+        return {
+          sql, values: [],
+          bind(...values) { this.values = values; return this; },
+          async first() {
+            if (sql.includes("WHERE auth_user_id = ?")) {
+              return { id: profileId, auth_user_id: userId, full_name: "Staff Member",
+                email: "staff@example.com", account_status: "active",
+                must_change_password: 0, password_setup_expires_at: null };
+            }
+            if (sql.includes("SELECT rc.scope_mode AS scope_mode")) {
+              return { scope_mode: "branch", sensitivity: "restricted" };
+            }
+            if (sql.includes("SELECT cm.id AS member_id")) return member;
+            if (sql.includes("SELECT created_at FROM chat_message")) {
+              return { created_at: "2026-12-11T10:00:00.000Z" };
+            }
+            return null;
+          },
+          async all() {
+            if (sql.includes("SELECT DISTINCT b.id, b.name, b.timezone")) {
+              return { results: [{ id: branchId, name: "Main Branch", timezone: "Africa/Accra" }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.id AS role_id")) {
+              return { results: [{ role_id: "role-field-worker", code: "field_worker", name: "Field Worker", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT c.code, rc.scope_mode, sra.branch_id")) {
+              return { results: [{ code: "chat.use", scope_mode: "branch", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.code AS role_code")) {
+              return { results: [{ role_code: "field_worker", capability_code: "chat.use", scope_mode: "branch", sensitivity: "restricted" }] };
+            }
+            return { results: [] };
+          },
+          async run() {
+            if (sql.includes("UPDATE chat_message_receipt")) {
+              receiptUpdateSql = sql;
+              receiptUpdateValues = this.values;
+            }
+            return { success: true, meta: { changes: 1 } };
+          },
+        };
+      },
+    },
+  };
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/chat/conversations/" + conversationId + "/read",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=synthetic-session",
+        "X-Branch-Id": branchId,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ message_id: messageId }),
+    },
+  ), env);
+  assert.equal(response.status, 200);
+  assert.ok(receiptUpdateSql.includes("gate_cm.id = ?"));
+  assert.ok(receiptUpdateSql.includes("gate_cm.left_at IS NULL AND gate_cc.status = 'active'"));
+  assert.ok(receiptUpdateSql.includes("gate_sp.account_status = 'active'"));
+  assert.ok(receiptUpdateSql.includes("gate_cap.code = 'chat.use' AND gate_cap.is_active = 1"));
+  assert.ok(receiptUpdateSql.includes("gate_cc.team_id IS NULL OR EXISTS"));
+  assert.ok(receiptUpdateSql.includes("gate_tm.revoked_at IS NULL"));
+  assert.ok(receiptUpdateValues.includes(member.member_id));
+  assert.ok(receiptUpdateValues.includes(profileId));
+});
+
+test("a failed D1 message write never resolves or broadcasts to a Durable Object room", async () => {
+  const userId = "10000000-0000-4000-8000-000000000001";
+  const profileId = "20000000-0000-4000-8000-000000000001";
+  const branchId = "30000000-0000-4000-8000-000000000001";
+  const conversationId = "90000000-0000-4000-8000-000000000001";
+  const member = {
+    member_id: "member-actor-0001", member_role: "member",
+    joined_at: "2026-12-01T00:00:00.000Z", history_policy: "all_history", team_id: null,
+  };
+  let roomResolutions = 0;
+  const env = {
+    APP_ENV: "non-production",
+    BETTER_AUTH_SECRET: "integration-test-secret-that-is-long-enough-123456",
+    BETTER_AUTH_URL: "https://worker.example",
+    BETTER_AUTH_TRUSTED_ORIGINS: "https://preview.example",
+    APP_ALLOWED_ORIGINS: "https://preview.example",
+    CHAT_TICKET_SECRET: "pcg-chat-test-secret-with-at-least-32-characters",
+    CHAT_ROOMS: {
+      idFromName() { roomResolutions += 1; throw new Error("Failed writes must not resolve a room"); },
+      get() { throw new Error("Failed writes must not broadcast"); },
+    },
+    __TEST_SESSION_RESOLVER: async (request) => request.headers.has("Cookie")
+      ? { user: { id: userId, email: "staff@example.com" } } : null,
+    DB: {
+      prepare(sql) {
+        return {
+          sql, values: [],
+          bind(...values) { this.values = values; return this; },
+          async first() {
+            if (sql.includes("WHERE auth_user_id = ?")) {
+              return { id: profileId, auth_user_id: userId, full_name: "Staff Member",
+                email: "staff@example.com", account_status: "active",
+                must_change_password: 0, password_setup_expires_at: null };
+            }
+            if (sql.includes("SELECT rc.scope_mode AS scope_mode")) {
+              return { scope_mode: "branch", sensitivity: "restricted" };
+            }
+            if (sql.includes("SELECT cm.id AS member_id")) return member;
+            if (sql.includes("RETURNING hit_count")) return { hit_count: 1 };
+            return null;
+          },
+          async all() {
+            if (sql.includes("SELECT DISTINCT b.id, b.name, b.timezone")) {
+              return { results: [{ id: branchId, name: "Main Branch", timezone: "Africa/Accra" }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.id AS role_id")) {
+              return { results: [{ role_id: "role-field-worker", code: "field_worker", name: "Field Worker", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT c.code, rc.scope_mode, sra.branch_id")) {
+              return { results: [{ code: "chat.use", scope_mode: "branch", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.code AS role_code")) {
+              return { results: [{ role_code: "field_worker", capability_code: "chat.use", scope_mode: "branch", sensitivity: "restricted" }] };
+            }
+            return { results: [] };
+          },
+        };
+      },
+      async batch() { throw new Error("Simulated D1 write failure"); },
+    },
+  };
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/chat/conversations/" + conversationId + "/messages",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=synthetic-session",
+        "X-Branch-Id": branchId,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "failed-message-request-001",
+      },
+      body: JSON.stringify({ body: "This message must not broadcast." }),
+    },
+  ), env);
+  assert.equal(response.status, 409);
+  assert.equal(roomResolutions, 0);
+});
