@@ -102,7 +102,7 @@ function authCorsHeaders(origin: string): Headers {
   });
 }
 
-function withSecurityHeaders(response: Response, origin?: string): Response {
+export function withSecurityHeaders(response: Response, origin?: string): Response {
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", "no-store, max-age=0");
   headers.set("X-Content-Type-Options", "nosniff");
