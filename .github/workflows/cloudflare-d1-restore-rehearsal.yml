@@ -86,10 +86,12 @@ jobs:
         run: |
           set -euo pipefail
           AUTH_SECRET="$(openssl rand -hex 32)"
+          CHAT_TICKET_SECRET="$(openssl rand -hex 32)"
           echo "::add-mask::$AUTH_SECRET"
+          echo "::add-mask::$CHAT_TICKET_SECRET"
           cat > cloudflare/wrangler.restore-rehearsal.toml <<EOF
           name = "pcg-missions-restore-rehearsal"
-          main = "src/index.ts"
+          main = "src/worker.ts"
           account_id = "${CLOUDFLARE_ACCOUNT_ID}"
           compatibility_date = "2026-11-22"
           compatibility_flags = ["nodejs_compat"]
@@ -100,6 +102,7 @@ jobs:
           BETTER_AUTH_URL = "http://localhost:8787"
           BETTER_AUTH_TRUSTED_ORIGINS = "http://localhost:8787,http://localhost:8788,http://127.0.0.1:8788"
           BETTER_AUTH_SECRET = "${AUTH_SECRET}"
+          CHAT_TICKET_SECRET = "${CHAT_TICKET_SECRET}"
 
           [[d1_databases]]
           binding = "DB"
@@ -108,11 +111,31 @@ jobs:
           migrations_dir = "migrations"
           remote = true
 
-          # Keep EVENT_MEDIA local to this disposable Wrangler/Miniflare rehearsal.
-          # D1 is explicitly remote above; no remote=true is set for KV, so no shared namespace is touched.
+          # All non-D1 bindings are local to this disposable Miniflare rehearsal.
+          # No production/preview KV namespace or Durable Object storage is touched.
           [[kv_namespaces]]
           binding = "EVENT_MEDIA"
           id = "00000000000000000000000000000000"
+
+          [[kv_namespaces]]
+          binding = "CHAT_DATA"
+          id = "00000000000000000000000000000001"
+
+          [[durable_objects.bindings]]
+          name = "CHAT_ROOMS"
+          class_name = "ChatRoom"
+
+          [[durable_objects.bindings]]
+          name = "CHAT_COORDINATORS"
+          class_name = "ChatCoordinator"
+
+          [[migrations]]
+          tag = "chat-v1"
+          new_sqlite_classes = ["ChatRoom"]
+
+          [[migrations]]
+          tag = "chat-coordinator-v1"
+          new_sqlite_classes = ["ChatCoordinator"]
           EOF
           cd cloudflare
           set +e
@@ -133,11 +156,20 @@ jobs:
           elif [[ "$migration_status" -ne 0 ]]; then
             exit "$migration_status"
           fi
-          npx wrangler d1 execute "$DB_NAME" --remote --config wrangler.restore-rehearsal.toml \
-            --command "SELECT CASE WHEN schema_version=60 AND environment='non-production' THEN 'SCHEMA_60_READY' ELSE 'SCHEMA_INVALID' END AS status FROM app_meta WHERE id=1;"
-          npx wrangler d1 execute "$DB_NAME" --remote --config wrangler.restore-rehearsal.toml \
-            --command "SELECT CASE WHEN COUNT(*)=59 THEN 'MIGRATION_LEDGER_60_READY' ELSE 'MIGRATION_LEDGER_INVALID' END AS status FROM d1_migrations;"
-          echo "Remote D1 binding enabled for the authenticated Worker acceptance run."
+          schema_status="$(npx wrangler d1 execute "$DB_NAME" --remote --config wrangler.restore-rehearsal.toml --command "SELECT CASE WHEN schema_version=60 AND environment='non-production' THEN 'SCHEMA_60_READY' ELSE 'SCHEMA_INVALID' END AS status FROM app_meta WHERE id=1;" 2>&1)"
+          printf '%s\\n' "$schema_status"
+          grep -q "SCHEMA_60_READY" <<<"$schema_status" || {
+            echo "::error title=D1 schema verification failed::The restored database did not report the expected schema version and environment."
+            exit 1
+          }
+          expected_migrations="$(find migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
+          ledger_status="$(npx wrangler d1 execute "$DB_NAME" --remote --config wrangler.restore-rehearsal.toml --command "SELECT CASE WHEN COUNT(*)=${expected_migrations} THEN 'MIGRATION_LEDGER_READY' ELSE 'MIGRATION_LEDGER_INVALID' END AS status FROM d1_migrations;" 2>&1)"
+          printf '%s\\n' "$ledger_status"
+          grep -q "MIGRATION_LEDGER_READY" <<<"$ledger_status" || {
+            echo "::error title=D1 migration ledger verification failed::The applied migration ledger does not match the repository migration files."
+            exit 1
+          }
+          echo "Remote D1 binding enabled for the authenticated Worker acceptance run; Chat KV and Durable Objects remain local to Miniflare."
 
       - name: Verify D1 write budget before authenticated acceptance
         working-directory: cloudflare
