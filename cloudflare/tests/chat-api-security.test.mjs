@@ -388,7 +388,7 @@ test("team-scoped group creation repeats the active leader grant in the D1 conve
   assert.equal(statements.length, 4);
   const createConversation = statements[0];
   assert.ok(createConversation.sql.includes("INSERT INTO chat_conversation"));
-  assert.ok(createConversation.sql.includes("WHERE EXISTS"));
+  assert.match(createConversation.sql, /WHERE\\s+EXISTS/);
   assert.ok(createConversation.sql.includes("create_cap.code = 'chat.group.create'"));
   assert.ok(createConversation.sql.includes("create_rc.scope_mode = 'branch'"));
   assert.ok(createConversation.sql.includes("create_rc.scope_mode = 'team'"));
