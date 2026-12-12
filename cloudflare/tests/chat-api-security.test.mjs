@@ -554,6 +554,9 @@ test("authenticated chat people listing limits its directory to active chat-enab
   assert.equal(response.status, 200);
   assert.equal(payload.data[0].full_name, "Eligible Worker");
   assert.ok(peopleSql.includes("sp.account_status = 'active'"));
+  assert.ok(peopleSql.includes("actor.account_status = 'active'"));
+  assert.ok(peopleSql.includes("actor_cap.code = 'chat.use' AND actor_cap.is_active = 1"));
+  assert.ok(peopleSql.includes("actor_sra.revoked_at IS NULL"));
   assert.ok(peopleSql.includes("cap.code = 'chat.use' AND cap.is_active = 1"));
   assert.ok(peopleSql.includes("sra.branch_id = ?"));
   assert.ok(peopleSql.includes("sra.revoked_at IS NULL"));
@@ -650,6 +653,8 @@ test("read-receipt updates repeat current membership and chat capability in the 
     member_id: "member-actor-0001", member_role: "member",
     joined_at: "2026-12-01T00:00:00.000Z", history_policy: "from_joined_at", team_id: null,
   };
+  let targetQuerySql = "";
+  let targetQueryValues = [];
   let receiptUpdateSql = "";
   let receiptUpdateValues = [];
   const env = {
@@ -676,6 +681,8 @@ test("read-receipt updates repeat current membership and chat capability in the 
             }
             if (sql.includes("SELECT cm.id AS member_id")) return member;
             if (sql.includes("SELECT created_at FROM chat_message")) {
+              targetQuerySql = sql;
+              targetQueryValues = this.values;
               return { created_at: "2026-12-11T10:00:00.000Z" };
             }
             return null;
@@ -719,6 +726,10 @@ test("read-receipt updates repeat current membership and chat capability in the 
     },
   ), env);
   assert.equal(response.status, 200);
+  assert.ok(targetQuerySql.includes("gate_cm.id = ?"));
+  assert.ok(targetQuerySql.includes("gate_sp.account_status = 'active'"));
+  assert.ok(targetQuerySql.includes("cap.code = 'chat.use' AND cap.is_active = 1"));
+  assert.ok(targetQueryValues.includes(member.member_id));
   assert.ok(receiptUpdateSql.includes("gate_cm.id = ?"));
   assert.ok(receiptUpdateSql.includes("gate_cm.left_at IS NULL AND gate_cc.status = 'active'"));
   assert.ok(receiptUpdateSql.includes("gate_sp.account_status = 'active'"));
