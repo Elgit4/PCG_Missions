@@ -29,7 +29,9 @@ interface TeamAdministrationWorkspaceProps {
 function apiMessage(error: unknown): string {
   if (error instanceof CmiApiError) {
     if (error.code === "TEAM_LEADER_ROLE_REQUIRED") return "Assign this staff member the Team Leader role before adding them as a team leader.";
-    if (error.code === "TEAM_HAS_ACTIVE_MEMBERS") return "This team still has active members. Reassign or end their memberships before deactivating the team.";\n    if (error.code === "ACTIVE_ASSIGNMENTS_EXIST") return "This team still has active assignments. Reassign or revoke those assignments before deactivating it.";\n    if (error.code === "TEAM_MEMBER_ALREADY_ACTIVE") return "This staff member already belongs to this team.";
+    if (error.code === "TEAM_HAS_ACTIVE_MEMBERS") return "This team still has active members. Reassign or end their memberships before deactivating the team.";
+    if (error.code === "ACTIVE_ASSIGNMENTS_EXIST") return "This team still has active assignments. Reassign or revoke those assignments before deactivating it.";
+    if (error.code === "TEAM_MEMBER_ALREADY_ACTIVE") return "This staff member already belongs to this team.";
     if (error.code === "DUPLICATE_RECORD") return "A team or membership with these details already exists. Review the existing records and try again.";
   }
   return formatApplicationError(error, "We could not save the team change. Please try again.");
@@ -50,7 +52,10 @@ export function TeamAdministrationWorkspace({
 }: TeamAdministrationWorkspaceProps) {
   const canManageTeams = hasCapability(session, "team.manage", branchId);
   const canViewTeams = canManageTeams || hasCapability(session, "team.read", branchId);
-  const canReadStaff = hasCapability(session, "staff.directory.read", branchId);\n  // Team-scoped readers may see identities inside their own team without receiving\n  // the branch-wide staff directory. Membership mutations remain admin-only.\n  const canReadTeamMembers = canReadStaff || hasCapability(session, "team.read", branchId);
+  const canReadStaff = hasCapability(session, "staff.directory.read", branchId);
+  // Team-scoped readers may see identities inside their own team without receiving
+  // the branch-wide staff directory. Membership mutations remain admin-only.
+  const canReadTeamMembers = canReadStaff || hasCapability(session, "team.read", branchId);
 
   const [teams, setTeams] = useState<TeamRecord[]>([]);
   const [staff, setStaff] = useState<StaffDirectoryEntry[]>([]);
@@ -299,7 +304,11 @@ export function TeamAdministrationWorkspace({
                     <div><strong>{selectedTeam.member_count ?? selectedTeam.members.length}</strong><span>Active members</span></div>
                     <div><strong>{canReadTeamMembers ? selectedTeam.members.filter((member) => member.membership_role === "leader").length : "—"}</strong><span>{canReadTeamMembers ? "Team leaders" : "Member identities restricted"}</span></div>
                   </div>
-                  <div className="cmi-structure-metrics" aria-label="Team operational readiness">\n                    <div><strong>{selectedTeam.has_eligible_contact_leader ? "Ready" : "Needs setup"}</strong><span>Contact assignment</span></div>\n                    <div><strong>{selectedTeam.has_eligible_followup_leader ? "Ready" : "Needs setup"}</strong><span>Follow-up assignment</span></div>\n                  </div>\n                  <div className="cmi-structure-action-row">
+                  <div className="cmi-structure-metrics" aria-label="Team operational readiness">
+                    <div><strong>{selectedTeam.has_eligible_contact_leader ? "Ready" : "Needs setup"}</strong><span>Contact assignment</span></div>
+                    <div><strong>{selectedTeam.has_eligible_followup_leader ? "Ready" : "Needs setup"}</strong><span>Follow-up assignment</span></div>
+                  </div>
+                  <div className="cmi-structure-action-row">
                     {canManageTeams && (
                       <>
                         <button type="button" className="cmi-button cmi-button-secondary" onClick={() => beginTeamEdit(selectedTeam)} disabled={saving}><Users size={14} />Edit details</button>
