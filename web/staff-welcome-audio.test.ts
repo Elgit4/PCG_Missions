@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 const componentSource = readFileSync(new URL("./src/components/StaffWelcomeAudio.tsx", import.meta.url), "utf8");
 const standaloneSource = readFileSync(new URL("./public/staff-welcome-audio/index.html", import.meta.url), "utf8");
 const popupStyles = readFileSync(new URL("./src/staff-welcome-audio.css", import.meta.url), "utf8");
-const dialogStyles = popupStyles.match(/\\.pcg-welcome-dialog\\{[^}]*\\}/)?.[0] ?? "";
+const dialogStyles = popupStyles.match(/\.pcg-welcome-dialog\{[^}]*\}/)?.[0] ?? "";
 
 describe("staff welcome audio experience", () => {
   it("centers the dialog with fixed insets without transform-dependent positioning", () => {
