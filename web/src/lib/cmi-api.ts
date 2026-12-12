@@ -17,6 +17,8 @@ export interface ApiEnvelope<T> {
   total?: number;
   /** True when the Worker returned the original committed result for an idempotent retry. */
   idempotent_replay?: boolean;
+  has_more?: boolean;
+  next_cursor?: { before: string; cursor_id: string } | null;
 }
 export interface ApiErrorBody { error?: { code?: string; message?: string }; request_id?: string }
 
