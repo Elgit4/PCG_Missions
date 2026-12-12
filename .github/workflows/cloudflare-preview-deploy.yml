@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - feat/pcg-chat-kv-live
     paths:
       - cloudflare/src/**
       - cloudflare/migrations/**
