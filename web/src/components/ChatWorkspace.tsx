@@ -44,10 +44,45 @@ function conversationTime(value: string | null): string {
     : new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(date);
 }
 
-export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup, groupCreateScope, teams, onSessionExpired }: ChatWorkspaceProps) {
-  const [conversations, setConversations] = useState<ChatConversationRecord[]>([]);
-  const [people, setPeople] = useState<ChatPersonRecord[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+function demoChatData(branchId: string, currentProfileId: string) {
+  const now = Date.now();
+  const stamp = (minutesAgo: number) => new Date(now - minutesAgo * 60_000).toISOString();
+  const people: ChatPersonRecord[] = [
+    { id: "demo-nana-sei", full_name: "Nana Sei" },
+    { id: "demo-joseph-k", full_name: "Joseph K." },
+    { id: "demo-akua-m", full_name: "Akua Mensah" },
+    { id: "demo-missions-team", full_name: "Missions Team" },
+  ];
+  const conversations: ChatConversationRecord[] = [
+    { id: "demo-direct-nana", conversation_type: "direct", title: null, description: null, team_id: null, history_policy: "from_joined_at", created_at: stamp(260), updated_at: stamp(2), last_message_at: stamp(2), member_role: "member", joined_at: stamp(260), unread_count: 0, member_count: 2, participant_names: "Nana Sei" },
+    { id: "demo-group-missions", conversation_type: "group", title: "Missions Team", description: null, team_id: null, history_policy: "from_joined_at", created_at: stamp(1440), updated_at: stamp(24), last_message_at: stamp(24), member_role: "member", joined_at: stamp(1440), unread_count: 2, member_count: 5, participant_names: null },
+    { id: "demo-direct-joseph", conversation_type: "direct", title: null, description: null, team_id: null, history_policy: "from_joined_at", created_at: stamp(4320), updated_at: stamp(2880), last_message_at: stamp(2880), member_role: "member", joined_at: stamp(4320), unread_count: 0, member_count: 2, participant_names: "Joseph K." },
+  ];
+  const messages: Record<string, ChatMessageRecord[]> = {
+    "demo-direct-nana": [
+      { id: "demo-nana-1", conversation_id: "demo-direct-nana", branch_id: branchId, sender_profile_id: "demo-nana-sei", body: "Good morning! How are we progressing with the new visitor follow-ups?", reply_to_message_id: null, created_at: stamp(8), edited_at: null, deleted_at: null },
+      { id: "demo-nana-2", conversation_id: "demo-direct-nana", branch_id: branchId, sender_profile_id: currentProfileId, body: "Good morning. We have started contacting the visitors. I'll share an update shortly.", reply_to_message_id: null, created_at: stamp(6), edited_at: null, deleted_at: null },
+      { id: "demo-nana-3", conversation_id: "demo-direct-nana", branch_id: branchId, sender_profile_id: "demo-nana-sei", body: "Excellent. Please make sure every visitor receives a warm welcome and a proper follow-up.", reply_to_message_id: null, created_at: stamp(4), edited_at: null, deleted_at: null },
+      { id: "demo-nana-4", conversation_id: "demo-direct-nana", branch_id: branchId, sender_profile_id: currentProfileId, body: "Absolutely. I'll check the outstanding contacts and update the team.", reply_to_message_id: null, created_at: stamp(2), edited_at: null, deleted_at: null },
+    ],
+    "demo-group-missions": [
+      { id: "demo-group-1", conversation_id: "demo-group-missions", branch_id: branchId, sender_profile_id: "demo-akua-m", body: "The outreach schedule for this weekend is ready.", reply_to_message_id: null, created_at: stamp(31), edited_at: null, deleted_at: null },
+      { id: "demo-group-2", conversation_id: "demo-group-missions", branch_id: branchId, sender_profile_id: "demo-nana-sei", body: "Thank you. I've shared the assignments with the Welcome Team.", reply_to_message_id: null, created_at: stamp(27), edited_at: null, deleted_at: null },
+      { id: "demo-group-3", conversation_id: "demo-group-missions", branch_id: branchId, sender_profile_id: currentProfileId, body: "Please remember to record each visitor response after the follow-up.", reply_to_message_id: null, created_at: stamp(24), edited_at: null, deleted_at: null },
+    ],
+    "demo-direct-joseph": [
+      { id: "demo-joseph-1", conversation_id: "demo-direct-joseph", branch_id: branchId, sender_profile_id: "demo-joseph-k", body: "I've completed the assigned follow-up. The visitor is happy to attend the next service.", reply_to_message_id: null, created_at: stamp(2880), edited_at: null, deleted_at: null },
+    ],
+  };
+  return { people, conversations, messages };
+}
+\nexport function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup, groupCreateScope, teams, onSessionExpired }: ChatWorkspaceProps) {
+  const demoMode = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("chat-demo") === "1";
+  const demoData = useMemo(() => demoMode ? demoChatData(branchId, currentProfileId) : null, [demoMode, branchId, currentProfileId]);
+  const [conversations, setConversations] = useState<ChatConversationRecord[]>(() => demoData?.conversations ?? []);
+  const [people, setPeople] = useState<ChatPersonRecord[]>(() => demoData?.people ?? []);
+  const [selectedId, setSelectedId] = useState<string | null>(() => demoData?.conversations[0]?.id ?? null);
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
   const [messages, setMessages] = useState<ChatMessageRecord[]>([]);
@@ -71,7 +106,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const [sending, setSending] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
-  const [socketStatus, setSocketStatus] = useState<SocketStatus>("connecting");
+  const [socketStatus, setSocketStatus] = useState<SocketStatus>(demoMode ? "offline" : "connecting");
   const [typingProfileId, setTypingProfileId] = useState<string | null>(null);
   const endOfMessagesRef = useRef<HTMLDivElement | null>(null);
   const messageScrollRef = useRef<HTMLDivElement | null>(null);
@@ -106,7 +141,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     setError(chatError(cause));
   }, [onSessionExpired]);
 
-  const refreshConversations = useCallback(async (preferId?: string) => {
+  const refreshConversations = useCallback(async (preferId?: string) => {\n    if (demoMode) return;
     const [conversationResult, peopleResult] = await Promise.all([
       api.listChatConversations(branchId), api.listChatPeople(branchId),
     ]);
@@ -133,7 +168,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
       .catch((cause) => { if (active) handleFailure(cause); })
       .finally(() => { if (active) setWorkspaceLoading(false); });
     return () => { active = false; };
-  }, [api, branchId, handleFailure]);
+  }, [api, branchId, handleFailure, demoMode, demoData]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -165,7 +200,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
       .catch((cause) => { if (active) handleFailure(cause); })
       .finally(() => { if (active) setMessagesLoading(false); });
     return () => { active = false; };
-  }, [api, branchId, selectedId, handleFailure, onSessionExpired, refreshConversations]);
+  }, [api, branchId, selectedId, handleFailure, onSessionExpired, refreshConversations, demoMode, demoData]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -250,7 +285,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
         try { socket.close(1000, "Conversation changed"); } catch { /* already closed */ }
       }
     };
-  }, [api, branchId, selectedId, refreshConversations, onSessionExpired]);
+  }, [api, branchId, selectedId, refreshConversations, onSessionExpired, demoMode]);
 
   useEffect(() => {
     const container = messageScrollRef.current;
@@ -263,7 +298,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     }
   }, [messages, selectedId]);
 
-  const loadOlderMessages = async () => {
+  const loadOlderMessages = async () => {\n    if (demoMode) return;
     const conversationId = selectedId;
     const cursor = messageCursor;
     const container = messageScrollRef.current;
@@ -444,7 +479,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                 (selectedPeople.length > 1 && groupTitle.trim().length < 2) ||
                 (selectedPeople.length > 1 && groupCreateScope === "team" &&
                   (!selectedTeamId || availableLeaderTeams.length === 0))}>
-              {creating ? "Creating…" : selectedPeople.length > 1 ? "Create group" : "Open conversation"}
+              {demoMode ? "Preview only" : creating ? "Creating…" : selectedPeople.length > 1 ? "Create group" : "Open conversation"}
             </button>
             {!canCreateGroup && <p className="cmi-chat-scope-hint">Group creation is limited to authorized administrators, coordinators and team leaders.</p>}
             {canCreateGroup && groupCreateScope === "team" && availableLeaderTeams.length === 0 &&
@@ -547,9 +582,9 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
               onKeyDown={onDraftKeyDown} maxLength={4000} rows={1} placeholder="Write a message…"
               aria-label="Write a message" disabled={sending} />
             <div className="cmi-chat-composer-footer">
-              <span>Enter to send · Shift + Enter for a new line</span>
+              <span>{demoMode ? "Sample conversation · sending disabled" : "Enter to send · Shift + Enter for a new line"}</span>
               <span className="cmi-chat-compose-actions"><small>{draft.length}/4000</small>
-                <button type="submit" disabled={!draft.trim() || sending}><Send size={17} /><span>{sending ? "Sending…" : "Send"}</span></button>
+                <button type="submit" disabled={demoMode || !draft.trim() || sending}><Send size={17} /><span>{sending ? "Sending…" : "Send"}</span></button>
               </span>
             </div>
           </form>
