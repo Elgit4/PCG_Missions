@@ -104,6 +104,17 @@ async function hmac(secret: string, value: string): Promise<string> {
   );
   return base64Url(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value))));
 }
+async function verifyHmac(secret: string, value: string, signature: string): Promise<boolean> {
+  try {
+    const key = await crypto.subtle.importKey(
+      "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"],
+    );
+    const decoded = fromBase64Url(signature);
+    const buffer = new ArrayBuffer(decoded.length);
+    new Uint8Array(buffer).set(decoded);
+    return await crypto.subtle.verify("HMAC", key, buffer, new TextEncoder().encode(value));
+  } catch { return false; }
+}
 async function signedToken(secret: string, payload: Record<string, unknown>): Promise<string> {
   const encoded = base64Url(new TextEncoder().encode(JSON.stringify(payload)));
   return encoded + "." + await hmac(secret, "ticket:v1:" + encoded);
@@ -600,19 +611,28 @@ async function issueSocketTicket(request: Request, env: ChatEnvironment, convers
   });
   return json(200, { ok: true, data: { ticket: token, expires_in: 60 } }, requestId);
 }
-function decodeTicketConversation(ticket: string): string | null {
+async function verifySocketTicket(ticket: string, secret: string): Promise<string | null> {
   try {
-    const [payload] = ticket.split(".");
-    if (!payload) return null;
-    const parsed = JSON.parse(new TextDecoder().decode(fromBase64Url(payload))) as Record<string, unknown>;
-    return typeof parsed.conversation_id === "string" && isId(parsed.conversation_id) ? parsed.conversation_id : null;
+    const [encoded, signature, extra] = ticket.split(".");
+    if (!encoded || !signature || extra !== undefined ||
+        !await verifyHmac(secret, "ticket:v1:" + encoded, signature)) return null;
+    const parsed = JSON.parse(new TextDecoder().decode(fromBase64Url(encoded))) as Record<string, unknown>;
+    const now = Math.floor(Date.now() / 1000);
+    if (parsed.aud !== "pcg-chat-room" ||
+        typeof parsed.conversation_id !== "string" || !isId(parsed.conversation_id) ||
+        typeof parsed.branch_id !== "string" || !isId(parsed.branch_id) ||
+        typeof parsed.profile_id !== "string" || !isId(parsed.profile_id) ||
+        typeof parsed.nonce !== "string" || parsed.nonce.length < 8 || parsed.nonce.length > 128 ||
+        !Number.isInteger(parsed.exp) || (parsed.exp as number) <= now || (parsed.exp as number) > now + 65) return null;
+    return parsed.conversation_id;
   } catch { return null; }
 }
 async function socketProxy(request: Request, env: ChatEnvironment, requestId: string): Promise<Response> {
   if (!env.CHAT_ROOMS || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return fail(426, "WEBSOCKET_UPGRADE_REQUIRED", requestId);
   const ticket = new URL(request.url).searchParams.get("ticket") ?? "";
   if (!ticket || ticket.length > 2048) return fail(401, "CHAT_SOCKET_TICKET_INVALID", requestId);
-  const conversationId = decodeTicketConversation(ticket);
+  if (!env.CHAT_TICKET_SECRET || env.CHAT_TICKET_SECRET.length < 32) return fail(503, "CHAT_REALTIME_NOT_CONFIGURED", requestId);
+  const conversationId = await verifySocketTicket(ticket, env.CHAT_TICKET_SECRET);
   if (!conversationId) return fail(401, "CHAT_SOCKET_TICKET_INVALID", requestId);
   const id = env.CHAT_ROOMS.idFromName(conversationId);
   const forwarded = new Request("https://chat-room.internal/join?ticket=" + encodeURIComponent(ticket), request);
