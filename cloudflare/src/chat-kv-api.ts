@@ -197,7 +197,7 @@ async function createGroup(request: Request, env: ChatKvEnvironment, requestId: 
       (input.team_id !== undefined && input.team_id !== null && !isId(input.team_id)) ||
       (input.history_policy !== undefined && !["from_joined_at","all_history"].includes(String(input.history_policy))) ||
       (input.member_profile_ids !== undefined && (!Array.isArray(input.member_profile_ids) ||
-        input.member_profile_ids.length > 49 || input.member_profile_ids.some((id) => !isId(id)))) {
+        input.member_profile_ids.length > 49 || input.member_profile_ids.some((id) => !isId(id))))) {
     return fail(400, "INVALID_GROUP_CONVERSATION", requestId);
   }
   const teamId = typeof input.team_id === "string" ? input.team_id : undefined;
