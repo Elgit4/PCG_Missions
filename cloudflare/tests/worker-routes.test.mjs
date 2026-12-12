@@ -820,7 +820,7 @@ function authenticatedDirectoryRequest(path) {
   });
 }
 
-test("Team Leader directory reads return only own-team data and omit staff identities", async (t) => {
+test("Team Leader directory reads return identities only for their own team", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
     assert.equal(url.pathname, "/auth/v1/user");
@@ -837,8 +837,10 @@ test("Team Leader directory reads return only own-team data and omit staff ident
   assert.equal(teamsResponse.status, 200);
   assert.deepEqual(teamsPayload.data.teams.map((team) => team.id), [OWN_TEAM_ID]);
   assert.equal(teamsPayload.data.teams[0].member_count, 1);
-  assert.deepEqual(teamsPayload.data.teams[0].members, []);
-  assert.doesNotMatch(JSON.stringify(teamsPayload), /Assigned Worker|Other Worker/);
+  assert.equal(teamsPayload.data.teams[0].members.length, 1);
+  assert.equal(teamsPayload.data.teams[0].members[0].staff.full_name, "Assigned Worker");
+  assert.equal(teamsPayload.data.teams[0].members[0].staff.id, COVERED_STAFF_ID);
+  assert.doesNotMatch(JSON.stringify(teamsPayload), /Other Worker/);
 
   const contactsResponse = await worker.fetch(
     authenticatedDirectoryRequest("/api/v1/contacts?limit=50&offset=0"),
