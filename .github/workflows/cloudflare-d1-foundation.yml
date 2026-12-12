@@ -123,13 +123,25 @@ jobs:
           binding = "EVENT_MEDIA"
           id = "00000000000000000000000000000000"
 
+          [[kv_namespaces]]
+          binding = "CHAT_DATA"
+          id = "11111111111111111111111111111111"
+
           [[durable_objects.bindings]]
           name = "CHAT_ROOMS"
           class_name = "ChatRoom"
 
+          [[durable_objects.bindings]]
+          name = "CHAT_COORDINATORS"
+          class_name = "ChatCoordinator"
+
           [[migrations]]
           tag = "chat-v1"
           new_sqlite_classes = ["ChatRoom"]
+
+          [[migrations]]
+          tag = "chat-coordinator-v1"
+          new_sqlite_classes = ["ChatCoordinator"]
           EOF
 
           cd cloudflare
