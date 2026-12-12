@@ -47,6 +47,7 @@ describe("Cloudflare Pages API gateway WebSocket forwarding", () => {
         Upgrade: "websocket",
         Cookie: "better-auth.session_token=private-session",
         "Sec-WebSocket-Protocol": "pcg-chat-v1",
+        "X-Untrusted-Header": "must-not-forward",
       }),
       env: { PCG_MISSIONS_API_ORIGIN: "https://worker.example" },
     });
@@ -62,6 +63,8 @@ describe("Cloudflare Pages API gateway WebSocket forwarding", () => {
     expect(forwardedRequest.headers.get("Cookie")).toBe("better-auth.session_token=private-session");
     expect(forwardedRequest.headers.get("Origin")).toBe("https://pcg.example");
     expect(forwardedRequest.headers.get("Sec-WebSocket-Protocol")).toBe("pcg-chat-v1");
+    expect(forwardedRequest.headers.get("X-Request-ID")).toBeTruthy();
+    expect(forwardedRequest.headers.get("X-Untrusted-Header")).toBeNull();
   });
 
   it("does not proxy WebSocket upgrades on non-Chat paths", async () => {
