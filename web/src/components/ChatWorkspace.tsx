@@ -461,7 +461,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
               {workspaceLoading ? <div className="cmi-chat-loading-list">
                 {[1, 2, 3, 4].map((item) => <div key={item}><i /><span><b /><em /></span></div>)}
               </div> : filteredConversations.map((conversation) => (
-                <button type="button" key={conversation.id}
+                <button type="button" key={conversation.id} data-conversation-id={conversation.id}
                   className={"cmi-chat-conversation" + (selectedId === conversation.id ? " is-active" : "")}
                   onClick={() => { setSelectedId(conversation.id); setError(""); }}>
                   <span className={"cmi-chat-avatar" + (conversation.conversation_type === "group" ? " is-group" : "")}>
