@@ -152,9 +152,18 @@ function demoChatData(branchId: string, currentProfileId: string) {
       ? preferId
       : current && conversationResult.data.some((item) => item.id === current)
         ? current : conversationResult.data[0]?.id ?? null);
-  }, [api, branchId]);
+  }, [api, branchId, demoMode]);
 
   useEffect(() => {
+    if (demoMode && demoData) {
+      setConversations(demoData.conversations);
+      setPeople(demoData.people);
+      setSelectedId((current) => current && demoData.conversations.some((item) => item.id === current)
+        ? current : demoData.conversations[0]?.id ?? null);
+      setWorkspaceLoading(false);
+      setError("");
+      return;
+    }
     let active = true;
     setWorkspaceLoading(true);
     setError("");
@@ -172,6 +181,14 @@ function demoChatData(branchId: string, currentProfileId: string) {
   }, [api, branchId, handleFailure, demoMode, demoData]);
 
   useEffect(() => {
+    if (demoMode && demoData) {
+      setMessages(selectedId ? demoData.messages[selectedId] ?? [] : []);
+      setMessagesLoading(false);
+      setHasMoreMessages(false);
+      setMessageCursor(null);
+      setTypingProfileId(null);
+      return;
+    }
     if (!selectedId) {
       setMessages([]);
       setMessagesLoading(false);
@@ -204,6 +221,7 @@ function demoChatData(branchId: string, currentProfileId: string) {
   }, [api, branchId, selectedId, handleFailure, onSessionExpired, refreshConversations, demoMode, demoData]);
 
   useEffect(() => {
+    if (demoMode) { setSocketStatus("offline"); return; }
     if (!selectedId) {
       setSocketStatus("offline");
       return;
