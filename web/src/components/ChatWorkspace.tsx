@@ -58,12 +58,17 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [workspaceLoading, setWorkspaceLoading] = useState(true);
   const [messagesLoading, setMessagesLoading] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [messageCursor, setMessageCursor] = useState<{ before: string; cursor_id: string } | null>(null);
   const [sending, setSending] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const [socketStatus, setSocketStatus] = useState<SocketStatus>("connecting");
   const [typingProfileId, setTypingProfileId] = useState<string | null>(null);
   const endOfMessagesRef = useRef<HTMLDivElement | null>(null);
+  const messageScrollRef = useRef<HTMLDivElement | null>(null);
+  const prependScrollRef = useRef<{ height: number; top: number } | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const retryTimerRef = useRef<number | undefined>(undefined);
   const typingTimerRef = useRef<number | undefined>(undefined);
@@ -131,11 +136,15 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     }
     let active = true;
     setMessages([]);
+    setHasMoreMessages(false);
+    setMessageCursor(null);
     setMessagesLoading(true);
     api.listChatMessages(branchId, selectedId, { limit: 60 })
       .then(async (result) => {
         if (!active) return;
         setMessages(result.data);
+        setHasMoreMessages(result.has_more === true);
+        setMessageCursor(result.next_cursor ?? null);
         const lastMessage = result.data[result.data.length - 1];
         if (lastMessage) {
           try {
@@ -236,8 +245,41 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   }, [api, branchId, selectedId, refreshConversations, onSessionExpired]);
 
   useEffect(() => {
-    endOfMessagesRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    const container = messageScrollRef.current;
+    const previous = prependScrollRef.current;
+    if (container && previous) {
+      container.scrollTop = previous.top + (container.scrollHeight - previous.height);
+      prependScrollRef.current = null;
+    } else {
+      endOfMessagesRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
   }, [messages, selectedId]);
+
+  const loadOlderMessages = async () => {
+    const conversationId = selectedId;
+    const cursor = messageCursor;
+    const container = messageScrollRef.current;
+    if (!conversationId || !cursor || !hasMoreMessages || loadingOlderMessages) return;
+    if (container) prependScrollRef.current = { height: container.scrollHeight, top: container.scrollTop };
+    setLoadingOlderMessages(true);
+    try {
+      const result = await api.listChatMessages(branchId, conversationId, {
+        limit: 60, before: cursor.before, cursor_id: cursor.cursor_id,
+      });
+      if (selectedId !== conversationId) return;
+      setMessages((current) => {
+        const existing = new Set(current.map((message) => message.id));
+        return [...result.data.filter((message) => !existing.has(message.id)), ...current];
+      });
+      setHasMoreMessages(result.has_more === true);
+      setMessageCursor(result.next_cursor ?? null);
+    } catch (cause) {
+      if (selectedId === conversationId) handleFailure(cause);
+      prependScrollRef.current = null;
+    } finally {
+      setLoadingOlderMessages(false);
+    }
+  };
 
   const filteredConversations = useMemo(() => {
     const query = conversationSearch.trim().toLocaleLowerCase();
@@ -445,11 +487,15 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
             </div>
             <button type="button" className="cmi-chat-icon-action" onClick={() => {
               void api.listChatMessages(branchId, selectedConversation.id, { limit: 60 })
-                .then((result) => setMessages(result.data)).catch(handleFailure);
+                .then((result) => {
+                  setMessages(result.data);
+                  setHasMoreMessages(result.has_more === true);
+                  setMessageCursor(result.next_cursor ?? null);
+                }).catch(handleFailure);
             }} aria-label="Refresh messages" title="Refresh messages"><RefreshCw size={17} /></button>
             <button type="button" className="cmi-chat-icon-action" disabled aria-label="Conversation options unavailable" title="More options"><MoreHorizontal size={18} /></button>
           </header>
-          <div className="cmi-chat-message-scroll">
+          <div className="cmi-chat-message-scroll" ref={messageScrollRef}>
             <div className="cmi-chat-thread-intro">
               <span className="cmi-chat-thread-intro-mark"><MessageCircle size={22} /></span>
               <strong>{conversationName(selectedConversation)}</strong>
@@ -457,6 +503,12 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                 ? "A private space for coordinating ministry work."
                 : "Messages here are visible only to active members of this conversation."}</p>
             </div>
+            {hasMoreMessages && !messagesLoading && (
+              <button type="button" className="cmi-chat-load-older"
+                onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages}>
+                {loadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}
+              </button>
+            )}
             {messagesLoading ? <div className="cmi-chat-message-loading"><i /><i /><i /></div> :
               messages.map((message) => {
                 const ownMessage = message.sender_profile_id === currentProfileId;
