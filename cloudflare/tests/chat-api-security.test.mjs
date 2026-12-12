@@ -817,3 +817,109 @@ test("a failed D1 message write never resolves or broadcasts to a Durable Object
   assert.equal(response.status, 409);
   assert.equal(roomResolutions, 0);
 });
+
+
+function sessionTicketEnvironment(sessionId) {
+  const userId = "10000000-0000-4000-8000-000000000001";
+  const profileId = "20000000-0000-4000-8000-000000000001";
+  const branchId = "30000000-0000-4000-8000-000000000001";
+  const conversationId = "90000000-0000-4000-8000-000000000001";
+  const member = {
+    member_id: "member-actor-0001", member_role: "member",
+    joined_at: "2026-12-01T00:00:00.000Z", history_policy: "all_history", team_id: null,
+  };
+  const env = {
+    APP_ENV: "non-production",
+    BETTER_AUTH_SECRET: "integration-test-secret-that-is-long-enough-123456",
+    BETTER_AUTH_URL: "https://worker.example",
+    BETTER_AUTH_TRUSTED_ORIGINS: "https://preview.example",
+    APP_ALLOWED_ORIGINS: "https://preview.example",
+    CHAT_TICKET_SECRET: "pcg-chat-test-secret-with-at-least-32-characters",
+    CHAT_ROOMS: {},
+    __TEST_SESSION_RESOLVER: async (request) => request.headers.has("Cookie")
+      ? {
+          user: { id: userId, email: "staff@example.com" },
+          ...(sessionId ? { session: { id: sessionId } } : {}),
+        }
+      : null,
+    DB: {
+      prepare(sql) {
+        return {
+          sql, values: [],
+          bind(...values) { this.values = values; return this; },
+          async first() {
+            if (sql.includes("WHERE auth_user_id = ?")) {
+              return { id: profileId, auth_user_id: userId, full_name: "Staff Member",
+                email: "staff@example.com", account_status: "active",
+                must_change_password: 0, password_setup_expires_at: null };
+            }
+            if (sql.includes("SELECT rc.scope_mode AS scope_mode")) {
+              return { scope_mode: "branch", sensitivity: "restricted" };
+            }
+            if (sql.includes("SELECT cm.id AS member_id")) return member;
+            return null;
+          },
+          async all() {
+            if (sql.includes("SELECT DISTINCT b.id, b.name, b.timezone")) {
+              return { results: [{ id: branchId, name: "Main Branch", timezone: "Africa/Accra" }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.id AS role_id")) {
+              return { results: [{ role_id: "role-field-worker", code: "field_worker", name: "Field Worker", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT c.code, rc.scope_mode, sra.branch_id")) {
+              return { results: [{ code: "chat.use", scope_mode: "branch", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.code AS role_code")) {
+              return { results: [{ role_code: "field_worker", capability_code: "chat.use", scope_mode: "branch", sensitivity: "restricted" }] };
+            }
+            return { results: [] };
+          },
+        };
+      },
+    },
+  };
+  return { env, branchId, conversationId };
+}
+
+test("Chat WebSocket tickets carry the exact Better Auth session ID", async () => {
+  const sessionId = "better-auth-session-qa-123456";
+  const { env, branchId, conversationId } = sessionTicketEnvironment(sessionId);
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/chat/conversations/" + conversationId + "/socket-ticket",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=synthetic-session",
+        Origin: "https://preview.example",
+        "X-Branch-Id": branchId,
+      },
+    },
+  ), env);
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  const [encoded, signature] = payload.data.ticket.split(".");
+  assert.ok(encoded);
+  assert.ok(signature);
+  const decoded = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+  assert.equal(decoded.aud, "pcg-chat-room");
+  assert.equal(decoded.session_id, sessionId);
+  assert.equal(decoded.profile_id, "20000000-0000-4000-8000-000000000001");
+});
+
+test("Chat socket ticket issuance fails closed without a verified Better Auth session ID", async () => {
+  const { env, branchId, conversationId } = sessionTicketEnvironment(undefined);
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/chat/conversations/" + conversationId + "/socket-ticket",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=synthetic-session",
+        Origin: "https://preview.example",
+        "X-Branch-Id": branchId,
+      },
+    },
+  ), env);
+  const payload = await response.json();
+  assert.equal(response.status, 401);
+  assert.equal(payload.error.code, "CHAT_SESSION_BINDING_REQUIRED");
+});
