@@ -608,16 +608,16 @@ try {
     [credentials.secondStaff.userId],
   );
   assert(workerProfileRows[0]?.id, "The second browser staff profile was not found in isolated D1.");
-  const browserConversationRows = await d1(
-    "SELECT cc.id FROM chat_conversation cc " +
-      "JOIN chat_member admin_member ON admin_member.conversation_id=cc.id AND admin_member.branch_id=cc.branch_id " +
-      "JOIN chat_member worker_member ON worker_member.conversation_id=cc.id AND worker_member.branch_id=cc.branch_id " +
-      "WHERE admin_member.staff_profile_id=? AND admin_member.left_at IS NULL " +
-      "AND worker_member.staff_profile_id=? AND worker_member.left_at IS NULL AND cc.status='active' " +
-      "ORDER BY COALESCE(cc.last_message_at,cc.updated_at) DESC LIMIT 1",
-    [browserStaffRows[0].id, workerProfileRows[0].id],
-  );
-  const browserConversationId = browserConversationRows[0]?.id;
+  const browserConversation = await page.evaluate(async (targetProfileId) => {
+    const response = await fetch("/api/v1/chat/conversations", { credentials: "include" });
+    if (!response.ok) throw new Error("Could not list authenticated KV chat conversations: " + response.status);
+    const payload = await response.json();
+    return (payload.data ?? []).find((item) =>
+      item.conversation_type === "direct" &&
+      Array.isArray(item.participant_profile_ids) &&
+      item.participant_profile_ids.includes(targetProfileId)) ?? null;
+  }, workerProfileRows[0].id);
+  const browserConversationId = browserConversation?.id;
   assert(browserConversationId, "Authenticated Chat acceptance did not leave the expected admin/worker direct conversation.");
   const adminDirectConversation = page.locator('.cmi-chat-conversation[data-conversation-id="' + browserConversationId + '"]');
   await adminDirectConversation.waitFor({ state: "visible", timeout: 15_000 });
@@ -640,12 +640,16 @@ try {
   await page.getByLabel("Write a message", { exact: true }).fill(browserChatMessage);
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await page.getByText(browserChatMessage, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
-  const persistedBrowserChatMessage = await d1(
-    "SELECT COUNT(*) AS count FROM chat_message WHERE conversation_id=? AND sender_profile_id=? AND body=?",
-    [browserConversationId, browserStaffRows[0].id, browserChatMessage],
-  );
-  assert(Number(persistedBrowserChatMessage[0]?.count) === 1,
-    "A browser-sent Chat message was not committed exactly once to the isolated D1 conversation.");
+  const persistedBrowserChatMessage = await page.evaluate(async ({ conversationId, message }) => {
+    const response = await fetch("/api/v1/chat/conversations/" + encodeURIComponent(conversationId) + "/messages", {
+      credentials: "include",
+    });
+    if (!response.ok) throw new Error("KV chat history could not be reloaded: " + response.status);
+    const payload = await response.json();
+    return (payload.data ?? []).filter((item) => item.body === message).length;
+  }, { conversationId: browserConversationId, message: browserChatMessage });
+  assert(Number(persistedBrowserChatMessage) === 1,
+    "A browser-sent Chat message was not committed exactly once to KV-backed conversation history.");
   // Verify true two-person delivery over two independently authenticated browser sessions.
   // Both browsers must select the same direct conversation identified from isolated D1.
   const workerContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: "block" });
