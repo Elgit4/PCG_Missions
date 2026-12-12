@@ -169,3 +169,31 @@ test("authenticated conversation listing repeats active staff and chat capabilit
   assert.ok(listingSql.includes("(sra.ends_at IS NULL OR sra.ends_at > ?)"));
   assert.ok(listingSql.includes("JOIN branch b ON b.id = sra.branch_id AND b.is_active = 1"));
 });
+
+
+test("chat socket proxy rejects an unsigned forged ticket before Durable Object resolution", async () => {
+  const { env, queries } = unauthenticatedEnv();
+  let roomResolutions = 0;
+  env.CHAT_TICKET_SECRET = "pcg-chat-test-secret-with-at-least-32-characters";
+  env.CHAT_ROOMS = {
+    idFromName() { roomResolutions += 1; throw new Error("Unsigned tickets must not resolve a room"); },
+    get() { throw new Error("Unsigned tickets must not reach a room"); },
+  };
+  const payload = Buffer.from(JSON.stringify({
+    aud: "pcg-chat-room",
+    conversation_id: "90000000-0000-4000-8000-000000000001",
+    branch_id: "30000000-0000-4000-8000-000000000001",
+    profile_id: "20000000-0000-4000-8000-000000000001",
+    exp: Math.floor(Date.now() / 1000) + 60,
+    nonce: "forged-ticket-nonce",
+  })).toString("base64url");
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/chat/socket?ticket=" + payload + ".unsigned",
+    { headers: { Upgrade: "websocket" } },
+  ), env);
+  const body = await response.json();
+  assert.equal(response.status, 401);
+  assert.equal(body.error.code, "CHAT_SOCKET_TICKET_INVALID");
+  assert.equal(roomResolutions, 0);
+  assert.equal(queries.length, 0);
+});
