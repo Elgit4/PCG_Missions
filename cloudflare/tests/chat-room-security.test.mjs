@@ -12,6 +12,7 @@ const signTicket = (payload) => {
 };
 const makeRoom = ({ first = async () => null, all = async () => ({ results: [] }), sockets = [] } = {}) => {
   let dbCalls = 0;
+  const preparedSql = [];
   const ticketStorage = new Map();
   const state = {
     storage: {
@@ -30,8 +31,9 @@ const makeRoom = ({ first = async () => null, all = async () => ({ results: [] }
   const env = {
     CHAT_TICKET_SECRET: secret,
     DB: {
-      prepare: () => {
+      prepare: (sql) => {
         dbCalls += 1;
+        preparedSql.push(sql);
         return {
           bind() { return this; },
           first,
@@ -45,6 +47,7 @@ const makeRoom = ({ first = async () => null, all = async () => ({ results: [] }
   return {
     room: new ChatRoom(state, env),
     getDbCalls: () => dbCalls,
+    getPreparedSql: () => preparedSql,
     hasStoredTicket: (nonce) => ticketStorage.has("ticket:" + nonce),
   };
 };
@@ -174,10 +177,7 @@ test("a signed Durable Object join ticket can only be consumed once", async () =
 });
 
 test("room membership verification rechecks live account, branch, role, capability and team scope", async () => {
-  let membershipSql = "";
-  const { room, getDbCalls } = makeRoom({
-    first: async () => null,
-  });
+  const { room, getDbCalls, getPreparedSql } = makeRoom({ first: async () => null });
   const ticket = signTicket({
     aud: "pcg-chat-room",
     conversation_id: "conversation-123",
@@ -186,14 +186,20 @@ test("room membership verification rechecks live account, branch, role, capabili
     exp: Math.floor(Date.now() / 1000) + 60,
     nonce: "nonce-live-policy-123456",
   });
-  const originalPrepare = room["env"]?.DB?.prepare;
-  void originalPrepare;
-  // Exercise the normal join path and assert that the policy query is issued
-  // before the room accepts a socket.
   const response = await room.fetch(joinRequest(ticket));
   assert.equal(response.status, 401);
   assert.equal(getDbCalls(), 1);
-  // The SQL policy itself is asserted in the dedicated source-level regression
-  // below; no socket or conversation data is returned for a denied join.
-  assert.equal(membershipSql, "");
+  const membershipSql = getPreparedSql().find((sql) => sql.includes("FROM chat_member cm"));
+  assert.ok(membershipSql);
+  assert.ok(membershipSql.includes("sp.account_status='active'"));
+  assert.ok(membershipSql.includes("cap.code='chat.use' AND cap.is_active=1"));
+  assert.ok(membershipSql.includes("sra.revoked_at IS NULL"));
+  assert.ok(membershipSql.includes("sra.starts_at<=?"));
+  assert.ok(membershipSql.includes("(sra.ends_at IS NULL OR sra.ends_at>?)"));
+  assert.ok(membershipSql.includes("JOIN branch b ON b.id=sra.branch_id AND b.is_active=1"));
+  assert.ok(membershipSql.includes("cc.team_id IS NULL OR EXISTS"));
+  assert.ok(membershipSql.includes("t.id=tm.team_id AND t.branch_id=tm.branch_id AND t.is_active=1"));
+  assert.ok(membershipSql.includes("tm.revoked_at IS NULL"));
+  assert.ok(membershipSql.includes("tm.starts_at<=?"));
+  assert.ok(membershipSql.includes("(tm.ends_at IS NULL OR tm.ends_at>?)"));
 });
