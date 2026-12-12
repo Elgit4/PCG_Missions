@@ -597,10 +597,17 @@ try {
   await page.locator(".cmi-chat-sidebar").waitFor({ state: "visible", timeout: 10_000 });
 
   const browserStaffRows = await d1(
-    "SELECT id FROM staff_profile WHERE auth_user_id=? AND account_status='active' LIMIT 1",
-    [credentials.userId],
+    `SELECT sp.id,
+      (SELECT sra.branch_id FROM staff_role_assignment sra
+       JOIN role r ON r.id=sra.role_id AND r.is_active=1
+       WHERE sra.staff_profile_id=sp.id AND sra.revoked_at IS NULL
+         AND sra.starts_at<=? AND (sra.ends_at IS NULL OR sra.ends_at>?)
+       ORDER BY sra.starts_at DESC, sra.branch_id LIMIT 1) AS branch_id
+     FROM staff_profile sp WHERE sp.auth_user_id=? AND sp.account_status='active' LIMIT 1`,
+    [new Date().toISOString(), new Date().toISOString(), credentials.userId],
   );
-  assert(browserStaffRows[0]?.id, "The authenticated browser staff profile was not found in isolated D1.");
+  assert(browserStaffRows[0]?.id && browserStaffRows[0]?.branch_id,
+    "The authenticated browser staff profile or active branch was not found in isolated D1.");
   assert(credentials.secondStaff?.email && credentials.secondStaff?.password && credentials.secondStaff?.userId,
     "The second synthetic staff identity is missing from the temporary browser credentials.");
   const workerProfileRows = await d1(
@@ -608,15 +615,20 @@ try {
     [credentials.secondStaff.userId],
   );
   assert(workerProfileRows[0]?.id, "The second browser staff profile was not found in isolated D1.");
-  const browserConversation = await page.evaluate(async (targetProfileId) => {
-    const response = await fetch("/api/v1/chat/conversations", { credentials: "include" });
+  const browserConversation = await page.evaluate(async ({ targetProfileId, branchId }) => {
+    // Raw fetch bypasses CmiApiClient, so it must carry the same explicit
+    // branch context header as every normal staff API request.
+    const response = await fetch("/api/v1/chat/conversations", {
+      credentials: "include",
+      headers: { "X-Branch-Id": branchId },
+    });
     if (!response.ok) throw new Error("Could not list authenticated KV chat conversations: " + response.status);
     const payload = await response.json();
     return (payload.data ?? []).find((item) =>
       item.conversation_type === "direct" &&
       Array.isArray(item.participant_profile_ids) &&
       item.participant_profile_ids.includes(targetProfileId)) ?? null;
-  }, workerProfileRows[0].id);
+  }, { targetProfileId: workerProfileRows[0].id, branchId: browserStaffRows[0].branch_id });
   const browserConversationId = browserConversation?.id;
   assert(browserConversationId, "Authenticated Chat acceptance did not leave the expected admin/worker direct conversation.");
   const adminDirectConversation = page.locator('.cmi-chat-conversation[data-conversation-id="' + browserConversationId + '"]');
