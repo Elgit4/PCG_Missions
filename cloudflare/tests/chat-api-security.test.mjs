@@ -904,11 +904,11 @@ test("message history supports stable forward cursors for reconnect catch-up", a
   });
   assert.ok(historySql.includes("msg.created_at > ? OR (msg.created_at = ? AND msg.id > ?)"));
   assert.ok(historySql.includes("ORDER BY msg.created_at ASC, msg.id ASC LIMIT ?"));
-  assert.deepEqual(historyValues.slice(-3), [
+  assert.deepEqual(historyValues.slice(2, 5), [
     "2026-12-11T10:00:00.000Z",
     "2026-12-11T10:00:00.000Z",
     cursorId,
-  ].slice(0, 3));
+  ]);
   assert.equal(historyValues.at(-1), 3);
 });
 
