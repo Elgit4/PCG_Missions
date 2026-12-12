@@ -632,17 +632,32 @@ async function listMessages(request: Request, env: ChatEnvironment, conversation
   if (!member) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
   const url = new URL(request.url);
   const before = url.searchParams.get("before");
+  const after = url.searchParams.get("after");
   const cursorId = url.searchParams.get("cursor_id");
   const limit = Number(url.searchParams.get("limit") ?? "50");
+  const hasBefore = before !== null;
+  const hasAfter = after !== null;
+  const hasCursor = hasBefore || hasAfter;
   if (!Number.isInteger(limit) || limit < 1 || limit > 100 ||
-      [...url.searchParams.keys()].some((key) => !["before","cursor_id","limit"].includes(key)) ||
-      (before !== null && (!/^\d{4}-\d{2}-\d{2}T/.test(before) || !isId(cursorId)))) {
+      [...url.searchParams.keys()].some((key) => !["before","after","cursor_id","limit"].includes(key)) ||
+      (hasBefore && hasAfter) ||
+      (hasCursor && (!/^\\d{4}-\\d{2}-\\d{2}T/.test((before ?? after) as string) || !isId(cursorId))) ||
+      (!hasCursor && cursorId !== null)) {
     return fail(400, "INVALID_MESSAGE_CURSOR", requestId);
   }
-  const cursorClause = before ? "AND (msg.created_at < ? OR (msg.created_at = ? AND msg.id < ?))" : "";
-  const cursorValues = before ? [before, before, cursorId as string] : [];
+  const direction = hasAfter ? "after" : "before";
+  const cursorTimestamp = before ?? after;
+  const cursorClause = hasBefore
+    ? "AND (msg.created_at < ? OR (msg.created_at = ? AND msg.id < ?))"
+    : hasAfter
+      ? "AND (msg.created_at > ? OR (msg.created_at = ? AND msg.id > ?))"
+      : "";
+  const cursorValues = hasCursor
+    ? [cursorTimestamp as string, cursorTimestamp as string, cursorId as string]
+    : [];
   const joinClause = member.history_policy === "from_joined_at" ? "AND msg.created_at >= ?" : "";
   const joinValues = member.history_policy === "from_joined_at" ? [member.joined_at] : [];
+  const order = hasAfter ? "ASC" : "DESC";
   const rows = await env.DB.prepare(`
     SELECT msg.id, msg.conversation_id, msg.branch_id, msg.sender_profile_id, msg.body,
       msg.reply_to_message_id, msg.created_at, msg.edited_at, msg.deleted_at
@@ -650,22 +665,29 @@ async function listMessages(request: Request, env: ChatEnvironment, conversation
     WHERE msg.conversation_id = ? AND msg.branch_id = ?
       ${joinClause} ${cursorClause}
       AND ${activeMemberWritePredicate()}
-    ORDER BY msg.created_at DESC, msg.id DESC LIMIT ?
+    ORDER BY msg.created_at ${order}, msg.id ${order} LIMIT ?
   `).bind(conversationId, auth.access.branchId, ...joinValues, ...cursorValues,
     ...activeMemberWriteBindings(member.member_id, conversationId, auth.access.branchId, auth.access.profileId, isoNow()),
-    limit).all<ChatMessage>();
+    limit + 1).all<ChatMessage>();
   const currentMember = await activeMember(env, conversationId, auth.access);
   if (!currentMember || currentMember.member_id !== member.member_id) {
     return fail(404, "CONVERSATION_NOT_FOUND", requestId);
   }
-  const descending = rows.results ?? [];
-  const oldest = descending[descending.length - 1];
-  const hasMore = descending.length === limit;
+  const fetched = rows.results ?? [];
+  const hasMore = fetched.length > limit;
+  const page = fetched.slice(0, limit);
+  const edge = page[page.length - 1];
+  const data = hasAfter ? page : [...page].reverse();
+  const nextCursor = hasMore && edge
+    ? hasAfter
+      ? { after: edge.created_at, cursor_id: edge.id }
+      : { before: edge.created_at, cursor_id: edge.id }
+    : null;
   return json(200, {
     ok: true,
-    data: descending.reverse(),
+    data,
     has_more: hasMore,
-    next_cursor: hasMore && oldest ? { before: oldest.created_at, cursor_id: oldest.id } : null,
+    next_cursor: nextCursor,
   }, requestId);
 }
 async function sendMessage(request: Request, env: ChatEnvironment, conversationId: string, requestId: string): Promise<Response> {
