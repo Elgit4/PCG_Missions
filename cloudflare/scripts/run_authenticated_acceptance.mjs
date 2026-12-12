@@ -290,7 +290,7 @@ const admin = await insertUser("admin_pastor", "admin", null, true);
 if (process.env.PCG_BROWSER_CREDENTIALS_PATH) {
   writeFileSync(
     process.env.PCG_BROWSER_CREDENTIALS_PATH,
-    JSON.stringify({ email: admin.email, password: admin.password, userId: admin.userId }),
+    JSON.stringify({ email: admin.email, password: admin.password, userId: admin.userId, secondStaff: { email: worker.email, password: worker.password, userId: worker.userId } }),
     { mode: 0o600 },
   );
 }
