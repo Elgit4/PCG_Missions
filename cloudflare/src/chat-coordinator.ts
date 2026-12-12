@@ -234,7 +234,6 @@ export class ChatCoordinator {
         "message-index:" + command.conversation_id,
       ) ?? [];
       const conversation = await store.getConversation(branchId, command.conversation_id);
-      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
       const visibleIndex = conversation?.history_policy === "from_joined_at" && member
         ? index.filter((item) => item.created_at >= member.joined_at) : index;
       let unread = 0;
