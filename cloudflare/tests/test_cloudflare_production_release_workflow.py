@@ -51,7 +51,8 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
 
     def test_restore_rehearsal_verifies_schema_60_bookmark_and_migration_ledger(self):
         self.assertIn('if [ "$SCHEMA" = "60" ]', self.restore)
-        self.assertIn('[ "$MIGRATIONS" = "59" ]', self.restore)
+        self.assertIn('EXPECTED_MIGRATIONS="$(find migrations -maxdepth 1 -type f -name \'*.sql\' | wc -l | tr -d \' \')"', self.restore)
+        self.assertIn('[ "$MIGRATIONS" = "$EXPECTED_MIGRATIONS" ]', self.restore)
         self.assertIn("schema_version=60", self.restore)
 
 
