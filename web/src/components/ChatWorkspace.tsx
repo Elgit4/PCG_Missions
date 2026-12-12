@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowLeft, Check, Circle, MessageCircle, MoreHorizontal, Plus, RefreshCw, Search, Send, ShieldCheck, Users, X } from "lucide-react";
-import { CmiApiClient, CmiApiError, type ChatConversationRecord, type ChatMessageRecord, type ChatPersonRecord, type TeamRecord } from "../lib/cmi-api";
+import { CmiApiClient, CmiApiError, type ChatConversationRecord, type ChatMessageCursor, type ChatMessageRecord, type ChatPersonRecord, type TeamRecord } from "../lib/cmi-api";
 
 interface ChatWorkspaceProps {
   branchId: string;
@@ -43,6 +43,15 @@ function conversationTime(value: string | null): string {
     ? messageTime(value)
     : new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(date);
 }
+function mergeMessages(current: ChatMessageRecord[], incoming: ChatMessageRecord[]): ChatMessageRecord[] {
+  const records = new Map(current.map((message) => [message.id, message]));
+  for (const message of incoming) records.set(message.id, message);
+  return [...records.values()].sort((left, right) =>
+    left.created_at.localeCompare(right.created_at) || left.id.localeCompare(right.id));
+}
+function messagePosition(message: ChatMessageRecord): ChatMessageCursor {
+  return { after: message.created_at, cursor_id: message.id };
+}
 
 export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup, groupCreateScope, teams, onSessionExpired }: ChatWorkspaceProps) {
   const [conversations, setConversations] = useState<ChatConversationRecord[]>([]);
@@ -70,6 +79,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const messageScrollRef = useRef<HTMLDivElement | null>(null);
   const prependScrollRef = useRef<{ height: number; top: number } | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
+  const syncedMessageCursorRef = useRef<ChatMessageCursor | null>(null);
   const retryTimerRef = useRef<number | undefined>(undefined);
   const typingTimerRef = useRef<number | undefined>(undefined);
   const typingOffTimerRef = useRef<number | undefined>(undefined);
@@ -131,20 +141,33 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   useEffect(() => {
     if (!selectedId) {
       setMessages([]);
+      syncedMessageCursorRef.current = null;
       setMessagesLoading(false);
       return;
     }
     let active = true;
     setMessages([]);
+    syncedMessageCursorRef.current = null;
     setHasMoreMessages(false);
     setMessageCursor(null);
     setMessagesLoading(true);
     api.listChatMessages(branchId, selectedId, { limit: 60 })
       .then(async (result) => {
         if (!active) return;
-        setMessages(result.data);
+        setMessages((current) => mergeMessages(current, result.data));
+        const newest = result.data[result.data.length - 1];
+        if (newest) {
+          const currentCursor = syncedMessageCursorRef.current;
+          const candidate = messagePosition(newest);
+          if (!currentCursor || candidate.after! > (currentCursor.after ?? "") ||
+              (candidate.after === currentCursor.after && candidate.cursor_id > currentCursor.cursor_id)) {
+            syncedMessageCursorRef.current = candidate;
+          }
+        }
         setHasMoreMessages(result.has_more === true);
-        setMessageCursor(result.next_cursor ?? null);
+        setMessageCursor(result.next_cursor?.before
+          ? { before: result.next_cursor.before, cursor_id: result.next_cursor.cursor_id }
+          : null);
         const lastMessage = result.data[result.data.length - 1];
         if (lastMessage) {
           try {
@@ -177,10 +200,50 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
         if (!active) return;
         const socket = api.openChatSocket(ticket.data.ticket);
         socketRef.current = socket;
+        const synchronizeFromD1 = async () => {
+          let cursor = syncedMessageCursorRef.current;
+          let pageCount = 0;
+          const recovered: ChatMessageRecord[] = [];
+          try {
+            if (!cursor?.after) {
+              const latest = await api.listChatMessages(branchId, selectedId, { limit: 100 });
+              if (!active) return;
+              recovered.push(...latest.data);
+              const newest = latest.data[latest.data.length - 1];
+              if (newest) syncedMessageCursorRef.current = messagePosition(newest);
+            } else {
+              let hasMoreAfter = true;
+              while (active && hasMoreAfter && pageCount < 100) {
+                pageCount += 1;
+                const page = await api.listChatMessages(branchId, selectedId, {
+                  limit: 100, after: cursor.after, cursor_id: cursor.cursor_id,
+                });
+                if (!active) return;
+                if (!page.data.length) break;
+                recovered.push(...page.data);
+                const newest = page.data[page.data.length - 1];
+                const nextCursor = messagePosition(newest);
+                if (nextCursor.after < cursor.after ||
+                    (nextCursor.after === cursor.after && nextCursor.cursor_id <= cursor.cursor_id)) break;
+                cursor = nextCursor;
+                syncedMessageCursorRef.current = nextCursor;
+                hasMoreAfter = page.has_more === true;
+              }
+            }
+            if (!active || !recovered.length) return;
+            setMessages((current) => mergeMessages(current, recovered));
+            const newestRecovered = recovered[recovered.length - 1];
+            await api.markChatRead(branchId, selectedId, newestRecovered.id);
+            if (active) await refreshConversations(selectedId);
+          } catch (cause) {
+            if (active) handleFailure(cause);
+          }
+        };
         socket.onopen = () => {
           if (!active) return;
           retryCount = 0;
           setSocketStatus("connected");
+          void synchronizeFromD1();
         };
         socket.onmessage = (event) => {
           if (!active || typeof event.data !== "string") return;
@@ -190,8 +253,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
             };
             if (payload.type === "message" && payload.data?.id && payload.data.conversation_id === selectedId) {
               const incoming = payload.data;
-              setMessages((current) => current.some((item) => item.id === incoming.id)
-                ? current : [...current, incoming].slice(-200));
+              setMessages((current) => mergeMessages(current, [incoming]));
               void api.markChatRead(branchId, selectedId, incoming.id)
                 .then(() => refreshConversations(selectedId))
                 .catch((cause) => { if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired(); });
@@ -349,8 +411,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     setError("");
     try {
       const result = await api.sendChatMessage(branchId, selectedId, draft.trim(), crypto.randomUUID());
-      setMessages((current) => current.some((item) => item.id === result.data.id)
-        ? current : [...current, result.data]);
+      setMessages((current) => mergeMessages(current, [result.data]));
       setDraft("");
       await refreshConversations(selectedId);
     } catch (cause) { handleFailure(cause); }
@@ -492,9 +553,13 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
             <button type="button" className="cmi-chat-icon-action" onClick={() => {
               void api.listChatMessages(branchId, selectedConversation.id, { limit: 60 })
                 .then((result) => {
-                  setMessages(result.data);
+                  setMessages((current) => mergeMessages(current, result.data));
+                  const newest = result.data[result.data.length - 1];
+                  if (newest) syncedMessageCursorRef.current = messagePosition(newest);
                   setHasMoreMessages(result.has_more === true);
-                  setMessageCursor(result.next_cursor ?? null);
+                  setMessageCursor(result.next_cursor?.before
+                    ? { before: result.next_cursor.before, cursor_id: result.next_cursor.cursor_id }
+                    : null);
                 }).catch(handleFailure);
             }} aria-label="Refresh messages" title="Refresh messages"><RefreshCw size={17} /></button>
             <button type="button" className="cmi-chat-icon-action" disabled aria-label="Conversation options unavailable" title="More options"><MoreHorizontal size={18} /></button>
