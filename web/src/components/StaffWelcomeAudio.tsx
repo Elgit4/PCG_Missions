@@ -141,8 +141,9 @@ export function StaffWelcomeAudio({ staffName, onComplete }: { staffName: string
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) complete(); }}>
       <Dialog.Portal container={document.body}>
-        <Dialog.Overlay className="pcg-welcome-overlay" />
-        <Dialog.Content className="pcg-welcome-dialog" aria-describedby="pcg-welcome-description">
+        <div className="pcg-welcome-layer">
+          <Dialog.Overlay className="pcg-welcome-overlay" />
+          <Dialog.Content className="pcg-welcome-dialog" aria-describedby="pcg-welcome-description">
           <div className="pcg-welcome-stage">
             <div className="pcg-welcome-orbit pcg-welcome-orbit-one" />
             <div className="pcg-welcome-orbit pcg-welcome-orbit-two" />
@@ -202,7 +203,8 @@ export function StaffWelcomeAudio({ staffName, onComplete }: { staffName: string
               <button type="button" className="pcg-welcome-continue" onClick={complete}>Go to dashboard</button>
             </div>
           </div>
-        </Dialog.Content>
+          </Dialog.Content>
+        </div>
       </Dialog.Portal>
     </Dialog.Root>
   );
