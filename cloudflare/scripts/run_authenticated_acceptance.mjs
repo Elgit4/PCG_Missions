@@ -459,13 +459,12 @@ const chatRoleRevokedAt = new Date().toISOString();
 await d1("UPDATE staff_role_assignment SET revoked_at=? WHERE staff_profile_id=? AND branch_id=? AND revoked_at IS NULL",
   [chatRoleRevokedAt, worker.profileId, branchId]);
 const chatRoleRevokedList = await api(workerCookie, "/api/v1/chat/conversations");
-if (chatRoleRevokedList.status !== 200 ||
-    chatRoleRevokedList.payload?.data?.some((item) => item.id === chatDirectId)) {
+if (chatRoleRevokedList.status !== 403) {
   throw new Error("Conversation metadata remained visible after the member's chat.use role assignment was revoked.");
 }
 const chatRoleRevokedHistory = await api(workerCookie,
   "/api/v1/chat/conversations/" + chatDirectId + "/messages");
-if (chatRoleRevokedHistory.status !== 404) {
+if (chatRoleRevokedHistory.status !== 403) {
   throw new Error("Message history remained accessible after the member's chat.use role assignment was revoked.");
 }
 await d1("UPDATE staff_role_assignment SET revoked_at=NULL WHERE staff_profile_id=? AND branch_id=? AND revoked_at=?",
