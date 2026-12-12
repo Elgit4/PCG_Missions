@@ -6,7 +6,8 @@ export type StaffPage =
   | "Follow-up"
   | "Events"
   | "Teams"
-  | "Prayer";
+  | "Prayer"
+  | "Chat";
 
 const PAGE_CAPABILITIES: Partial<Record<StaffPage, readonly string[]>> = {
   Contacts: ["contact.read.scoped"],
@@ -14,6 +15,7 @@ const PAGE_CAPABILITIES: Partial<Record<StaffPage, readonly string[]>> = {
   Events: ["event.read.scoped", "event.manage.scoped"],
   Teams: ["team.read", "team.manage"],
   Prayer: ["prayer.request.read.assigned"],
+  Chat: ["chat.use"],
 };
 
 /**
@@ -58,6 +60,7 @@ export function getAvailableStaffPages(session: StaffSession, branchId?: string)
     "Events",
     "Teams",
     "Prayer",
+    "Chat",
   ];
   return candidates.filter((page) => canOpenStaffPage(session, page, branchId));
 }
