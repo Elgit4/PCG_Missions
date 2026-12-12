@@ -315,6 +315,31 @@ async function broadcastCommittedMessage(env: ChatEnvironment, message: ChatMess
     body,
   });
 }
+async function listChatPeople(request: Request, env: ChatEnvironment, requestId: string): Promise<Response> {
+  const auth = await accessFor(request, env, requestId);
+  if ("response" in auth) return auth.response;
+  const rows = await env.DB.prepare(`
+    SELECT sp.id, sp.full_name
+    FROM staff_profile sp
+    WHERE sp.id <> ? AND sp.account_status = 'active'
+      AND EXISTS (
+        SELECT 1 FROM staff_role_assignment sra
+        JOIN role r ON r.id = sra.role_id AND r.is_active = 1
+        JOIN role_capability rc ON rc.role_id = r.id
+        JOIN capability cap ON cap.id = rc.capability_id
+          AND cap.code = 'chat.use' AND cap.is_active = 1
+        JOIN branch b ON b.id = sra.branch_id AND b.is_active = 1
+        WHERE sra.staff_profile_id = sp.id AND sra.branch_id = ?
+          AND sra.revoked_at IS NULL AND sra.starts_at <= ?
+          AND (sra.ends_at IS NULL OR sra.ends_at > ?)
+      )
+    ORDER BY sp.full_name COLLATE NOCASE, sp.id
+    LIMIT 100
+  `).bind(auth.access.profileId, auth.access.branchId, isoNow(), isoNow())
+    .all<{ id: string; full_name: string }>();
+  return json(200, { ok: true, data: rows.results ?? [] }, requestId);
+}
+
 async function listConversations(request: Request, env: ChatEnvironment, requestId: string): Promise<Response> {
   const auth = await accessFor(request, env, requestId);
   if ("response" in auth) return auth.response;
@@ -757,6 +782,7 @@ export async function handleChatRequest(request: Request, env: ChatEnvironment, 
   const url = new URL(request.url);
   if (url.pathname === "/api/v1/chat/socket" && request.method === "GET") return socketProxy(request, env, requestId);
   if (!url.pathname.startsWith("/api/v1/chat/") && url.pathname !== "/api/v1/chat") return null;
+  if (url.pathname === "/api/v1/chat/people" && request.method === "GET") return listChatPeople(request, env, requestId);
   if (url.pathname === "/api/v1/chat/conversations" && request.method === "GET") return listConversations(request, env, requestId);
   if (url.pathname === "/api/v1/chat/conversations/direct" && request.method === "POST") return createDirect(request, env, requestId);
   if (url.pathname === "/api/v1/chat/conversations/group" && request.method === "POST") return createGroup(request, env, requestId);
