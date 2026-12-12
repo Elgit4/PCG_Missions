@@ -446,35 +446,84 @@ async function createDirect(request: Request, env: ChatEnvironment, requestId: s
   if (!target) return fail(404, "STAFF_MEMBER_NOT_FOUND", requestId);
   const pairKey = JSON.stringify([auth.access.profileId, target.id].sort());
   const now = isoNow();
-  const id = uuid();
+
+  const persistDirectMembers = async (conversationId: string, createConversation: boolean): Promise<boolean> => {
+    const statements: Statement[] = [];
+    if (createConversation) {
+      statements.push(env.DB.prepare(`
+        INSERT OR IGNORE INTO chat_conversation
+          (id, branch_id, conversation_type, history_policy, direct_pair_key, created_by, created_at, updated_at)
+        SELECT ?, ?, 'direct', 'all_history', ?, ?, ?, ?
+        WHERE EXISTS (
+          SELECT 1 FROM staff_profile creator
+          JOIN staff_role_assignment sra ON sra.staff_profile_id = creator.id
+          JOIN role r ON r.id = sra.role_id AND r.is_active = 1
+          JOIN role_capability rc ON rc.role_id = r.id
+          JOIN capability cap ON cap.id = rc.capability_id
+            AND cap.code = 'chat.use' AND cap.is_active = 1
+          JOIN branch b ON b.id = sra.branch_id AND b.is_active = 1
+          WHERE creator.id = ? AND creator.account_status = 'active'
+            AND sra.branch_id = ? AND sra.revoked_at IS NULL
+            AND sra.starts_at <= ? AND (sra.ends_at IS NULL OR sra.ends_at > ?)
+        )
+      `).bind(conversationId, auth.access.branchId, pairKey, auth.access.profileId, now, now,
+        auth.access.profileId, auth.access.branchId, now, now));
+    }
+    statements.push(
+      env.DB.prepare(`INSERT OR IGNORE INTO chat_member
+        (id, conversation_id, branch_id, staff_profile_id, member_role, joined_at, added_by, created_at)
+        VALUES (?, ?, ?, ?, 'owner', ?, ?, ?)`)
+        .bind(uuid(), conversationId, auth.access.branchId, auth.access.profileId, now, auth.access.profileId, now),
+      env.DB.prepare(`INSERT OR IGNORE INTO chat_member
+        (id, conversation_id, branch_id, staff_profile_id, member_role, joined_at, added_by, created_at)
+        VALUES (?, ?, ?, ?, 'member', ?, ?, ?)`)
+        .bind(uuid(), conversationId, auth.access.branchId, target.id, now, auth.access.profileId, now),
+      env.DB.prepare(`INSERT INTO chat_audit
+        (id, branch_id, conversation_id, actor_profile_id, action, metadata, created_at)
+        SELECT ?, ?, ?, ?, 'conversation_created', json_object('type','direct'), ?
+        WHERE NOT EXISTS (SELECT 1 FROM chat_audit WHERE conversation_id = ? AND action = 'conversation_created')
+          AND EXISTS (SELECT 1 FROM chat_member WHERE conversation_id = ? AND branch_id = ?
+            AND staff_profile_id = ? AND left_at IS NULL)
+          AND EXISTS (SELECT 1 FROM chat_member WHERE conversation_id = ? AND branch_id = ?
+            AND staff_profile_id = ? AND left_at IS NULL)`)
+        .bind(uuid(), auth.access.branchId, conversationId, auth.access.profileId, now,
+          conversationId, conversationId, auth.access.branchId, auth.access.profileId,
+          conversationId, auth.access.branchId, target.id),
+    );
+    const results = await env.DB.batch(statements);
+    if (results.length !== statements.length || results.some((item) => !item.success)) {
+      throw new Error("CHAT_DIRECT_BATCH_FAILED");
+    }
+    return !createConversation || (results[0]?.meta?.changes ?? 0) === 1;
+  };
+
   try {
-    await env.DB.prepare(`
-      INSERT OR IGNORE INTO chat_conversation
-        (id, branch_id, conversation_type, history_policy, direct_pair_key, created_by, created_at, updated_at)
-      VALUES (?, ?, 'direct', 'all_history', ?, ?, ?, ?)
-    `).bind(id, auth.access.branchId, pairKey, auth.access.profileId, now, now).run();
-    const conversation = await env.DB.prepare(`
+    const existing = await env.DB.prepare(`
       SELECT id FROM chat_conversation
       WHERE branch_id = ? AND direct_pair_key = ? AND conversation_type = 'direct' AND status = 'active'
       LIMIT 1
     `).bind(auth.access.branchId, pairKey).first<{ id: string }>();
-    if (!conversation) return fail(503, "CHAT_CONVERSATION_CREATE_FAILED", requestId);
-    await env.DB.batch([
-      env.DB.prepare(`INSERT OR IGNORE INTO chat_member
-        (id, conversation_id, branch_id, staff_profile_id, member_role, joined_at, added_by, created_at)
-        VALUES (?, ?, ?, ?, 'owner', ?, ?, ?)`)
-        .bind(uuid(), conversation.id, auth.access.branchId, auth.access.profileId, now, auth.access.profileId, now),
-      env.DB.prepare(`INSERT OR IGNORE INTO chat_member
-        (id, conversation_id, branch_id, staff_profile_id, member_role, joined_at, added_by, created_at)
-        VALUES (?, ?, ?, ?, 'member', ?, ?, ?)`)
-        .bind(uuid(), conversation.id, auth.access.branchId, target.id, now, auth.access.profileId, now),
-      env.DB.prepare(`INSERT INTO chat_audit
-        (id, branch_id, conversation_id, actor_profile_id, action, metadata, created_at)
-        SELECT ?, ?, ?, ?, 'conversation_created', json_object('type','direct'), ?
-        WHERE NOT EXISTS (SELECT 1 FROM chat_audit WHERE conversation_id = ? AND action = 'conversation_created')`)
-        .bind(uuid(), auth.access.branchId, conversation.id, auth.access.profileId, now, conversation.id),
-    ]);
-    return json(200, { ok: true, data: { id: conversation.id, conversation_type: "direct" } }, requestId);
+    if (existing) {
+      await persistDirectMembers(existing.id, false);
+      return json(200, { ok: true, data: { id: existing.id, conversation_type: "direct" } }, requestId);
+    }
+
+    const newConversationId = uuid();
+    const inserted = await persistDirectMembers(newConversationId, true);
+    if (inserted) {
+      return json(200, { ok: true, data: { id: newConversationId, conversation_type: "direct" } }, requestId);
+    }
+
+    // A concurrent request may have won the canonical pair-key insert. Reuse
+    // that conversation and add the two current member intervals atomically.
+    const canonical = await env.DB.prepare(`
+      SELECT id FROM chat_conversation
+      WHERE branch_id = ? AND direct_pair_key = ? AND conversation_type = 'direct' AND status = 'active'
+      LIMIT 1
+    `).bind(auth.access.branchId, pairKey).first<{ id: string }>();
+    if (!canonical) return fail(409, "CHAT_CONVERSATION_CREATE_CONFLICT", requestId);
+    await persistDirectMembers(canonical.id, false);
+    return json(200, { ok: true, data: { id: canonical.id, conversation_type: "direct" } }, requestId);
   } catch {
     return fail(409, "CHAT_CONVERSATION_CREATE_CONFLICT", requestId);
   }
