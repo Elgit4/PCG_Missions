@@ -359,6 +359,7 @@ jobs:
         run: |
           set -euo pipefail
           cd cloudflare
+          EXPECTED_MIGRATIONS="$(find migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
           npx wrangler d1 execute "$DB_NAME" --remote --config wrangler.restore-rehearsal.toml \
             --command "CREATE TABLE restore_rehearsal_probe(id TEXT PRIMARY KEY, marker TEXT NOT NULL); INSERT INTO restore_rehearsal_probe(id,marker) VALUES('probe-1','before-restore');"
           npx wrangler d1 execute "$DB_NAME" --remote --config wrangler.restore-rehearsal.toml \
@@ -381,8 +382,8 @@ jobs:
             REPORTS="$(echo "$VERIFY" | jq -r '.[0].results[0].qa_report_count // empty')"
             EVENTS="$(echo "$VERIFY" | jq -r '.[0].results[0].qa_event_count // empty')"
             BUSINESS_ROWS="$(echo "$VERIFY" | jq -r '.[0].results[0].qa_business_rows // empty')"
-            if [ "$SCHEMA" = "60" ] && [ "$ENVIRONMENT" = "non-production" ] && [ "$MIGRATIONS" = "59" ] && [ "$PROBE" = "0" ] && [ "$PROFILES" = "0" ] && [ "$REPORTS" = "0" ] && [ "$EVENTS" = "0" ] && [ "$BUSINESS_ROWS" = "0" ]; then
-              echo "RESTORE_REHEARSAL_PASSED: schema 60 and all 59 migration records preserved; all synthetic business/audit rows and the post-bookmark probe removed."
+            if [ "$SCHEMA" = "60" ] && [ "$ENVIRONMENT" = "non-production" ] && [ "$MIGRATIONS" = "$EXPECTED_MIGRATIONS" ] && [ "$PROBE" = "0" ] && [ "$PROFILES" = "0" ] && [ "$REPORTS" = "0" ] && [ "$EVENTS" = "0" ] && [ "$BUSINESS_ROWS" = "0" ]; then
+              echo "RESTORE_REHEARSAL_PASSED: schema 60 and all $EXPECTED_MIGRATIONS migration records preserved; all synthetic business/audit rows and the post-bookmark probe removed."
               exit 0
             fi
             sleep 5
