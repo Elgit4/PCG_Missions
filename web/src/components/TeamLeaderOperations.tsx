@@ -43,16 +43,9 @@ export function TeamLeaderOperations({
   const teamTasks = tasks.filter((task) => !!task.team_id && teamIds.has(task.team_id));
   const openTasks = teamTasks.filter(isOpen);
   const overdueTasks = openTasks.filter(isOverdue);
-  const completedTasks = teamTasks.filter((task) => task.status === "completed");
   const activeMembers = ledTeams.reduce((count, team) =>
     count + team.members.filter(isActiveMember).length, 0
   );
-  const formatDue = (value: string | null) => {
-    if (!value) return "No due date";
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? "Date unavailable" :
-      new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", timeZone }).format(date);
-  };
 
   return (
     <section className="cmi-panel" aria-labelledby="cmi-team-leader-operations-title" style={{ marginBottom: 20 }}>
