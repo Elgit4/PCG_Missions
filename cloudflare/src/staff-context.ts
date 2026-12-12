@@ -51,10 +51,11 @@ export async function resolveStaffContext(
   env: StaffEnvironment,
 ): Promise<StaffContextResult> {
   let user: { id: string; email: string };
+  let authSession: Awaited<ReturnType<typeof getAuthSession>>;
   try {
-    const session = await getAuthSession(env, request);
-    if (!session?.user?.id) return { state: "unauthenticated" };
-    user = { id: session.user.id, email: session.user.email ?? "" };
+    authSession = await getAuthSession(env, request);
+    if (!authSession?.user?.id) return { state: "unauthenticated" };
+    user = { id: authSession.user.id, email: authSession.user.email ?? "" };
   } catch {
     return { state: "auth_unavailable" };
   }
@@ -97,9 +98,9 @@ export async function resolveStaffContext(
     ORDER BY b.name COLLATE NOCASE
   `).bind(profile.id, now, now).all<{ id: string; name: string; timezone: string }>();
 
-  const sessionId = typeof session.session?.id === "string" &&
-    session.session.id.length >= 8 && session.session.id.length <= 128
-    ? session.session.id
+  const sessionId = typeof authSession.session?.id === "string" &&
+    authSession.session.id.length >= 8 && authSession.session.id.length <= 128
+    ? authSession.session.id
     : undefined;
   const staff: AuthenticatedStaff = {
     userId: user.id,
