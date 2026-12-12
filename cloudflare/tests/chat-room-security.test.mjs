@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { ChatRoom } from "../src/chat-room.ts";
 import { ChatKvStore } from "../src/chat-kv-store.ts";
+import { ChatCoordinator } from "../src/chat-coordinator.ts";
 
 const secret = "pcg-chat-test-secret-with-at-least-32-characters";
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -44,6 +45,12 @@ async function makeRoom({ activeSessions = new Set(), sockets = [], seed = true 
   const kv = new MemoryKV();
   const store = new ChatKvStore(kv);
   if (seed) await store.putConversation(conversation);
+  const coordinatorValues = new Map();
+  const coordinatorState = { storage: {
+    get: async (key) => coordinatorValues.get(key),
+    put: async (key, value) => coordinatorValues.set(key, value),
+  } };
+  const coordinator = new ChatCoordinator(coordinatorState, { CHAT_DATA: kv, CHAT_TICKET_SECRET: secret });
   const calls = [];
   const stateValues = new Map();
   const state = {
@@ -62,7 +69,10 @@ async function makeRoom({ activeSessions = new Set(), sockets = [], seed = true 
   };
   const env = {
     CHAT_TICKET_SECRET: secret,
-    CHAT_DATA: kv,
+    CHAT_COORDINATORS: {
+      idFromName: (name) => name,
+      get: () => ({ fetch: (request) => coordinator.fetch(request) }),
+    },
     DB: {
       prepare(sql) {
         return {
