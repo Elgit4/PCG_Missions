@@ -817,3 +817,166 @@ test("a failed D1 message write never resolves or broadcasts to a Durable Object
   assert.equal(response.status, 409);
   assert.equal(roomResolutions, 0);
 });
+
+
+test("message history supports stable forward cursors for reconnect catch-up", async () => {
+  const userId = "10000000-0000-4000-8000-000000000001";
+  const profileId = "20000000-0000-4000-8000-000000000001";
+  const branchId = "30000000-0000-4000-8000-000000000001";
+  const conversationId = "90000000-0000-4000-8000-000000000001";
+  const cursorId = "80000000-0000-4000-8000-000000000001";
+  const member = {
+    member_id: "member-actor-0001", member_role: "member",
+    joined_at: "2026-12-01T00:00:00.000Z", history_policy: "all_history", team_id: null,
+  };
+  const messages = [
+    { id: "80000000-0000-4000-8000-000000000002", created_at: "2026-12-11T10:01:00.000Z" },
+    { id: "80000000-0000-4000-8000-000000000003", created_at: "2026-12-11T10:02:00.000Z" },
+    { id: "80000000-0000-4000-8000-000000000004", created_at: "2026-12-11T10:03:00.000Z" },
+  ].map((message) => ({
+    ...message, conversation_id: conversationId, branch_id: branchId,
+    sender_profile_id: profileId, body: "Recovered message " + message.id,
+    reply_to_message_id: null, edited_at: null, deleted_at: null,
+  }));
+  let historySql = "";
+  let historyValues = [];
+  const env = {
+    APP_ENV: "non-production",
+    BETTER_AUTH_SECRET: "integration-test-secret-that-is-long-enough-123456",
+    BETTER_AUTH_URL: "https://worker.example",
+    BETTER_AUTH_TRUSTED_ORIGINS: "https://preview.example",
+    APP_ALLOWED_ORIGINS: "https://preview.example",
+    __TEST_SESSION_RESOLVER: async (request) => request.headers.has("Cookie")
+      ? { user: { id: userId, email: "staff@example.com" } } : null,
+    DB: {
+      prepare(sql) {
+        return {
+          sql, values: [],
+          bind(...values) { this.values = values; return this; },
+          async first() {
+            if (sql.includes("WHERE auth_user_id = ?")) {
+              return { id: profileId, auth_user_id: userId, full_name: "Staff Member",
+                email: "staff@example.com", account_status: "active",
+                must_change_password: 0, password_setup_expires_at: null };
+            }
+            if (sql.includes("SELECT rc.scope_mode AS scope_mode")) {
+              return { scope_mode: "branch", sensitivity: "restricted" };
+            }
+            if (sql.includes("SELECT cm.id AS member_id")) return member;
+            return null;
+          },
+          async all() {
+            if (sql.includes("SELECT DISTINCT b.id, b.name, b.timezone")) {
+              return { results: [{ id: branchId, name: "Main Branch", timezone: "Africa/Accra" }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.id AS role_id")) {
+              return { results: [{ role_id: "role-field-worker", code: "field_worker", name: "Field Worker", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT c.code, rc.scope_mode, sra.branch_id")) {
+              return { results: [{ code: "chat.use", scope_mode: "branch", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.code AS role_code")) {
+              return { results: [{ role_code: "field_worker", capability_code: "chat.use", scope_mode: "branch", sensitivity: "restricted" }] };
+            }
+            if (sql.includes("SELECT msg.id, msg.conversation_id")) {
+              historySql = sql;
+              historyValues = this.values;
+              return { results: messages };
+            }
+            return { results: [] };
+          },
+        };
+      },
+    },
+  };
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/chat/conversations/" + conversationId +
+      "/messages?limit=2&after=2026-12-11T10%3A00%3A00.000Z&cursor_id=" + cursorId,
+    { headers: { Cookie: "better-auth.session_token=synthetic-session", "X-Branch-Id": branchId } },
+  ), env);
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(payload.data.map((item) => item.id), messages.slice(0, 2).map((item) => item.id));
+  assert.equal(payload.has_more, true);
+  assert.deepEqual(payload.next_cursor, {
+    after: messages[1].created_at,
+    cursor_id: messages[1].id,
+  });
+  assert.ok(historySql.includes("msg.created_at > ? OR (msg.created_at = ? AND msg.id > ?)"));
+  assert.ok(historySql.includes("ORDER BY msg.created_at ASC, msg.id ASC LIMIT ?"));
+  assert.deepEqual(historyValues.slice(-3), [
+    "2026-12-11T10:00:00.000Z",
+    "2026-12-11T10:00:00.000Z",
+    cursorId,
+  ].slice(0, 3));
+  assert.equal(historyValues.at(-1), 3);
+});
+
+test("message history rejects simultaneous backward and forward cursors", async () => {
+  const userId = "10000000-0000-4000-8000-000000000001";
+  const profileId = "20000000-0000-4000-8000-000000000001";
+  const branchId = "30000000-0000-4000-8000-000000000001";
+  const conversationId = "90000000-0000-4000-8000-000000000001";
+  const member = {
+    member_id: "member-actor-0001", member_role: "member",
+    joined_at: "2026-12-01T00:00:00.000Z", history_policy: "all_history", team_id: null,
+  };
+  let historyQueries = 0;
+  const env = {
+    APP_ENV: "non-production",
+    BETTER_AUTH_SECRET: "integration-test-secret-that-is-long-enough-123456",
+    BETTER_AUTH_URL: "https://worker.example",
+    BETTER_AUTH_TRUSTED_ORIGINS: "https://preview.example",
+    APP_ALLOWED_ORIGINS: "https://preview.example",
+    __TEST_SESSION_RESOLVER: async (request) => request.headers.has("Cookie")
+      ? { user: { id: userId, email: "staff@example.com" } } : null,
+    DB: {
+      prepare(sql) {
+        return {
+          sql,
+          bind() { return this; },
+          async first() {
+            if (sql.includes("WHERE auth_user_id = ?")) {
+              return { id: profileId, auth_user_id: userId, full_name: "Staff Member",
+                email: "staff@example.com", account_status: "active",
+                must_change_password: 0, password_setup_expires_at: null };
+            }
+            if (sql.includes("SELECT rc.scope_mode AS scope_mode")) {
+              return { scope_mode: "branch", sensitivity: "restricted" };
+            }
+            if (sql.includes("SELECT cm.id AS member_id")) return member;
+            return null;
+          },
+          async all() {
+            if (sql.includes("SELECT DISTINCT b.id, b.name, b.timezone")) {
+              return { results: [{ id: branchId, name: "Main Branch", timezone: "Africa/Accra" }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.id AS role_id")) {
+              return { results: [{ role_id: "role-field-worker", code: "field_worker", name: "Field Worker", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT c.code, rc.scope_mode, sra.branch_id")) {
+              return { results: [{ code: "chat.use", scope_mode: "branch", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.code AS role_code")) {
+              return { results: [{ role_code: "field_worker", capability_code: "chat.use", scope_mode: "branch", sensitivity: "restricted" }] };
+            }
+            if (sql.includes("SELECT msg.id, msg.conversation_id")) {
+              historyQueries += 1;
+              return { results: [] };
+            }
+            return { results: [] };
+          },
+        };
+      },
+    },
+  };
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/chat/conversations/" + conversationId +
+      "/messages?before=2026-12-11T10%3A00%3A00.000Z&after=2026-12-11T10%3A00%3A00.000Z&cursor_id=80000000-0000-4000-8000-000000000001",
+    { headers: { Cookie: "better-auth.session_token=synthetic-session", "X-Branch-Id": branchId } },
+  ), env);
+  const payload = await response.json();
+  assert.equal(response.status, 400);
+  assert.equal(payload.error.code, "INVALID_MESSAGE_CURSOR");
+  assert.equal(historyQueries, 0);
+});
