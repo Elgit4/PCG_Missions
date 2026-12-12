@@ -903,8 +903,10 @@ async function socketProxy(request: Request, env: ChatEnvironment, requestId: st
   const verifiedTicket = await verifySocketTicket(ticket, env.CHAT_TICKET_SECRET);
   if (!verifiedTicket) return fail(401, "CHAT_SOCKET_TICKET_INVALID", requestId);
   const id = env.CHAT_ROOMS.idFromName(verifiedTicket.conversation_id);
-  const forwarded = new Request("https://chat-room.internal/join?ticket=" + encodeURIComponent(ticket), request);
-  return env.CHAT_ROOMS.get(id).fetch(forwarded);
+  // Forward the original upgrade Request unchanged. Reconstructing a Request around
+  // a WebSocket upgrade can discard runtime-specific upgrade state in local workerd.
+  // The Durable Object accepts this exact route and validates the same signed ticket.
+  return env.CHAT_ROOMS.get(id).fetch(request);
 }
 export async function handleChatRequest(request: Request, env: ChatEnvironment, requestId: string): Promise<Response | null> {
   const url = new URL(request.url);
