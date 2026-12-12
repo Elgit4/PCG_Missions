@@ -8,16 +8,8 @@ on:
       - ".github/workflows/cloudflare-preview-deploy.yml"
       - ".github/workflows/cloudflare-d1-restore-rehearsal.yml"
       - ".github/workflows/cloudflare-production-worker-deploy.yml"
-  pull_request_target:
-    branches: [main]
-    paths:
-      - "cloudflare/**"
-      - ".github/workflows/cloudflare-d1-foundation.yml"
-      - ".github/workflows/cloudflare-preview-deploy.yml"
-      - ".github/workflows/cloudflare-d1-restore-rehearsal.yml"
-      - ".github/workflows/cloudflare-production-worker-deploy.yml"
   push:
-    branches: [main, 'migration/**', 'feat/**']
+    branches: [main, 'migration/**', 'feat/**', 'fix/**']
     paths:
       - "cloudflare/**"
       - ".github/workflows/cloudflare-d1-foundation.yml"
@@ -70,7 +62,7 @@ jobs:
 
   authenticated-chat-browser-acceptance:
     name: Authenticated Chat browser acceptance (local D1)
-    if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/fix/pcg-chat-websocket'))
     needs:
       - sqlite-foundation
       - worker-typecheck
@@ -86,7 +78,7 @@ jobs:
       - name: Check out pull request code
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@v4
