@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import * as Dialog from "@radix-ui/react-dialog";
 import { Activity, AlertTriangle, CalendarClock, CalendarDays, CheckCircle2, ClipboardList, HandHeart, KeyRound, LogOut, MessageSquareText, MoreHorizontal, Network, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, ShieldCheck, Users, X, XCircle } from "lucide-react";
 import { StaffNotificationCenter } from "./StaffNotificationCenter";
+import { TeamLeaderOperations } from "./TeamLeaderOperations";
 import { ElTechWordmark } from "./ElTechWordmark";
 import { canOpenStaffPage, getAvailableStaffPages, hasCapability, hasIdentityCapture, hasIdentityRead } from "../lib/capabilities";
 import type { ContactAssignmentSummary, ContactCreateInput, ContactRecord, FollowUpTask, StaffAccountCreateInput, StaffDirectoryEntry, StaffPasswordResetRequest, StaffRoleApprovalRequest, StaffSession, StandardStaffRoleCode, TaskCreateInput, TaskReassignmentInput, TeamRecord } from "../lib/cmi-api";
@@ -522,7 +523,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         .then((result) => {
           if (current) {
             setTasks(result.data);
-            setTasksHasMore(result.data.length === 50);
+            setTasksHasMore(result.total !== undefined ? result.data.length < result.total : result.data.length === 50);
           }
         })
         .catch((error: unknown) => {
@@ -671,7 +672,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       }
       if (taskResult) {
         setTasks(taskResult.data);
-        setTasksHasMore(taskResult.data.length === 50);
+        setTasksHasMore(taskResult.total !== undefined ? taskResult.data.length < taskResult.total : taskResult.data.length === 50);
       }
       if (resetResult) setResetRequests(resetResult.data);
       if (staffResult) setStaffMembers(staffResult.data);
@@ -980,7 +981,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       const result = await api.listFollowUpTasks(branchId, { limit: 50, offset: tasks.length, status: "all" });
       if (requestId !== paginationVersion.current) return;
       setTasks((current) => [...current, ...result.data]);
-      setTasksHasMore(result.data.length === 50);
+      setTasksHasMore(result.total !== undefined ? tasks.length + result.data.length < result.total : result.data.length === 50);
     } catch (error) {
       if (requestId !== paginationVersion.current) return;
       handleActionError(error);
@@ -1361,6 +1362,17 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
           {actionError && <FeedbackMessage kind="error" message={actionError} onDismiss={() => setActionError("")} />}
           {actionNotice && <FeedbackMessage kind="success" message={actionNotice} onDismiss={() => setActionNotice("")} />}
           {loading && <WorkspaceSkeleton page={page} /> }
+
+          {page === "Overview" && session.roles.some((role) => role.branch_id === branchId && role.code === "team_leader") && canReadTeams && (
+            <TeamLeaderOperations
+              teams={teams}
+              tasks={tasks}
+              tasksHasMore={tasksHasMore}
+              canReadTasks={canReadTasks}
+              timeZone={branchTimeZone}
+              onOpenFollowUp={() => setPage("Follow-up")}
+            />
+          )}
 
           {page === "Overview" && (
             <OverviewDashboard
