@@ -17,6 +17,16 @@ describe("staff welcome audio experience", () => {
     expect(popupStyles).toContain("@media(max-width:520px){.pcg-welcome-dialog{inset:8px;width:calc(100vw - 16px)");
   });
 
+  it("keeps the welcome popup visible above workspace layers and within every viewport", () => {
+    expect(popupStyles).toContain("z-index:2147483646!important");
+    expect(popupStyles).toContain("z-index:2147483647!important");
+    expect(popupStyles).toContain("position:fixed!important");
+    expect(popupStyles).toContain("height:auto!important");
+    expect(popupStyles).toContain("max-height:calc(100dvh - 16px)!important");
+    expect(popupStyles).toContain("env(safe-area-inset-bottom)");
+    expect(popupStyles).toContain("visibility:visible!important");
+  });
+
   it("keeps the standalone player focused on essential playback controls", () => {
     expect(standaloneSource).toContain('id="toggle"');
     expect(standaloneSource).toContain('id="seek"');
