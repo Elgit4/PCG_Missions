@@ -413,7 +413,7 @@ async function sendMessage(request: Request, env: ChatKvEnvironment, conversatio
             const payload = {
               title: "New chat message",
               body: "You have a new message in PCG Missions.",
-              url: "/",
+              url: "/?view=chat",
               tag: "pcg-chat-" + conversationId,
             };
             const deliveries = await Promise.allSettled(devices.map(async (device) => ({
