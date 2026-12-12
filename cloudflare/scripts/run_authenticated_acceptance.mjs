@@ -350,6 +350,128 @@ const teamLeaderCookie = await signIn(teamLeader, "Team Leader");
 const followupVolunteerCookie = await signIn(followupVolunteer, "Follow-up Volunteer");
 const prayerIntercessorCookie = await signIn(prayerIntercessor, "Prayer Intercessor");
 console.log("BETTER_AUTH_SESSIONS_CREATED");
+ 
+// PCG Chat authenticated multi-user acceptance. These identities and D1 rows
+// exist only in the disposable local acceptance database created by this job.
+const chatDirectCreate = await api(adminCookie, "/api/v1/chat/conversations/direct", "POST", {
+  target_profile_id: worker.profileId,
+});
+if (![200, 201].includes(chatDirectCreate.status) || !chatDirectCreate.payload?.data?.id) {
+  throw new Error("Admin/Pastor could not create a direct PCG Chat conversation: " +
+    chatDirectCreate.status + " " + JSON.stringify(chatDirectCreate.payload?.error?.code));
+}
+const chatDirectId = chatDirectCreate.payload.data.id;
+const chatDirectRetry = await api(adminCookie, "/api/v1/chat/conversations/direct", "POST", {
+  target_profile_id: worker.profileId,
+});
+if (chatDirectRetry.status !== 200 || chatDirectRetry.payload?.data?.id !== chatDirectId) {
+  throw new Error("Repeated direct-conversation creation did not return the canonical conversation.");
+}
+const chatWorkerList = await api(workerCookie, "/api/v1/chat/conversations");
+if (chatWorkerList.status !== 200 ||
+    !chatWorkerList.payload?.data?.some((item) => item.id === chatDirectId)) {
+  throw new Error("The direct conversation was not visible to its active second member.");
+}
+const chatIdempotencyKey = "pcg-chat-acceptance-" + runId + "-message-001";
+const chatSend = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages", "POST",
+  { body: "Synthetic PCG Chat acceptance message." }, chatIdempotencyKey);
+if (chatSend.status !== 201 || !chatSend.payload?.data?.id) {
+  throw new Error("The first direct chat message was not persisted: " +
+    chatSend.status + " " + JSON.stringify(chatSend.payload?.error?.code));
+}
+const chatMessageId = chatSend.payload.data.id;
+const chatRetry = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages", "POST",
+  { body: "Synthetic PCG Chat acceptance message." }, chatIdempotencyKey);
+if (chatRetry.status !== 200 || chatRetry.payload?.data?.id !== chatMessageId) {
+  throw new Error("Message idempotency retry created a duplicate or returned a different message.");
+}
+const chatStoredCount = await d1("SELECT COUNT(*) AS count FROM chat_message WHERE id=?", [chatMessageId]);
+if (Number(chatStoredCount[0]?.count) !== 1) {
+  throw new Error("Chat message idempotency did not preserve exactly one D1 message row.");
+}
+const chatHistory = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages");
+if (chatHistory.status !== 200 ||
+    !chatHistory.payload?.data?.some((item) => item.id === chatMessageId &&
+      item.body === "Synthetic PCG Chat acceptance message.")) {
+  throw new Error("The second member could not read the persisted direct chat message.");
+}
+const chatRead = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/read", "POST", {
+    message_id: chatMessageId,
+  });
+if (chatRead.status !== 200) {
+  throw new Error("The second member could not record a chat read receipt.");
+}
+const chatReceipt = await d1("SELECT COUNT(*) AS count " +
+  "FROM chat_message_receipt mr JOIN chat_member cm " +
+  "ON cm.id=mr.chat_member_id AND cm.conversation_id=mr.conversation_id AND cm.branch_id=mr.branch_id " +
+  "WHERE mr.message_id=? AND cm.staff_profile_id=? AND mr.read_at IS NOT NULL",
+  [chatMessageId, worker.profileId]);
+if (Number(chatReceipt[0]?.count) !== 1) {
+  throw new Error("The direct chat read receipt was not persisted for the receiving member.");
+}
+const chatNonMemberHistory = await api(unassignedCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages");
+if (chatNonMemberHistory.status !== 404) {
+  throw new Error("A same-branch non-member could read a private direct conversation.");
+}
+const chatCrossBranchHistory = await api(otherBranchWorkerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages", "GET", undefined, undefined, otherBranchId);
+if (chatCrossBranchHistory.status !== 404) {
+  throw new Error("A staff member in another branch could read a private direct conversation.");
+}
+
+const chatGroupCreate = await api(adminCookie, "/api/v1/chat/conversations/group", "POST", {
+  title: "Synthetic Chat Membership Acceptance",
+  member_profile_ids: [worker.profileId],
+  history_policy: "from_joined_at",
+});
+if (chatGroupCreate.status !== 201 || !chatGroupCreate.payload?.data?.id) {
+  throw new Error("Admin/Pastor could not create a staff group conversation: " +
+    chatGroupCreate.status + " " + JSON.stringify(chatGroupCreate.payload?.error?.code));
+}
+const chatGroupId = chatGroupCreate.payload.data.id;
+const chatGroupVisible = await api(workerCookie, "/api/v1/chat/conversations");
+if (!chatGroupVisible.payload?.data?.some((item) => item.id === chatGroupId)) {
+  throw new Error("The newly added group member could not see the group conversation.");
+}
+const chatMemberRemove = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/members/" + worker.profileId, "DELETE");
+if (chatMemberRemove.status !== 200) {
+  throw new Error("The group owner could not revoke the member's access: " +
+    chatMemberRemove.status + " " + JSON.stringify(chatMemberRemove.payload?.error?.code));
+}
+const chatRevokedHistory = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/messages");
+if (chatRevokedHistory.status !== 404) {
+  throw new Error("A removed group member retained message-history access.");
+}
+const chatRevokedList = await api(workerCookie, "/api/v1/chat/conversations");
+if (chatRevokedList.status !== 200 ||
+    chatRevokedList.payload?.data?.some((item) => item.id === chatGroupId)) {
+  throw new Error("A removed group member retained conversation-list visibility.");
+}
+
+const chatRoleRevokedAt = new Date().toISOString();
+await d1("UPDATE staff_role_assignment SET revoked_at=? WHERE staff_profile_id=? AND branch_id=? AND revoked_at IS NULL",
+  [chatRoleRevokedAt, worker.profileId, branchId]);
+const chatRoleRevokedList = await api(workerCookie, "/api/v1/chat/conversations");
+if (chatRoleRevokedList.status !== 200 ||
+    chatRoleRevokedList.payload?.data?.some((item) => item.id === chatDirectId)) {
+  throw new Error("Conversation metadata remained visible after the member's chat.use role assignment was revoked.");
+}
+const chatRoleRevokedHistory = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages");
+if (chatRoleRevokedHistory.status !== 404) {
+  throw new Error("Message history remained accessible after the member's chat.use role assignment was revoked.");
+}
+await d1("UPDATE staff_role_assignment SET revoked_at=NULL WHERE staff_profile_id=? AND branch_id=? AND revoked_at=?",
+  [worker.profileId, branchId, chatRoleRevokedAt]);
+console.log("PCG_CHAT_AUTHENTICATED_MULTI_USER_ACCEPTANCE_PASSED");
+
 
 const staffAccountEmail = "pcg-account-create-" + runId + "@example.test";
 const staffAccountReason = "Authenticated acceptance verifies valid staff account provisioning.";
