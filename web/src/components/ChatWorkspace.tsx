@@ -461,6 +461,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
             {newChatOpen ? <X size={18} /> : <Plus size={18} />}
           </button>
         </div>
+        {demoMode && <div className="cmi-chat-demo-note">DEMO PREVIEW · SAMPLE CONTENT ONLY</div>}
         {newChatOpen ? (
           <div className="cmi-chat-create-panel">
             <div className="cmi-chat-create-title"><strong>New conversation</strong><span>Select one person or several for a group.</span></div>
@@ -498,7 +499,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
               {!filteredPeople.length && <p className="cmi-chat-empty-small">No matching staff members found.</p>}
             </div>
             <button type="button" className="cmi-chat-create-submit" onClick={() => void createConversation()}
-              disabled={!selectedPeople.length || creating || (selectedPeople.length > 1 && !canCreateGroup) ||
+              disabled={demoMode || !selectedPeople.length || creating || (selectedPeople.length > 1 && !canCreateGroup) ||
                 (selectedPeople.length > 1 && groupTitle.trim().length < 2) ||
                 (selectedPeople.length > 1 && groupCreateScope === "team" &&
                   (!selectedTeamId || availableLeaderTeams.length === 0))}>
@@ -560,7 +561,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
             <div className={"cmi-chat-connection is-" + socketStatus} title={"Live connection: " + socketStatus}>
               <Circle size={8} fill="currentColor" /><span>{socketStatus === "connected" ? "Live" : socketStatus === "connecting" ? "Connecting" : socketStatus === "reconnecting" ? "Reconnecting" : "Offline"}</span>
             </div>
-            <button type="button" className="cmi-chat-icon-action" onClick={() => {
+            <button type="button" className="cmi-chat-icon-action" disabled={demoMode} onClick={() => {
               void api.listChatMessages(branchId, selectedConversation.id, { limit: 60 })
                 .then((result) => {
                   setMessages(result.data);
@@ -603,7 +604,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
           <form className="cmi-chat-composer" onSubmit={(event) => void sendMessage(event)}>
             <textarea value={draft} onChange={(event) => { setDraft(event.target.value); notifyTyping(); }}
               onKeyDown={onDraftKeyDown} maxLength={4000} rows={1} placeholder="Write a message…"
-              aria-label="Write a message" disabled={sending} />
+              aria-label="Write a message" disabled={sending || demoMode} />
             <div className="cmi-chat-composer-footer">
               <span>{demoMode ? "Sample conversation · sending disabled" : "Enter to send · Shift + Enter for a new line"}</span>
               <span className="cmi-chat-compose-actions"><small>{draft.length}/4000</small>
