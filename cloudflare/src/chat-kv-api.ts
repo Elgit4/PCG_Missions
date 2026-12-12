@@ -185,6 +185,12 @@ async function createDirect(request: Request, env: ChatKvEnvironment, requestId:
       await coordinator(env, auth.access.branchId, { action: "put_member", member });
     }
   }
+  const audit: ChatAuditRecord = {
+    id: uuid(), branch_id: auth.access.branchId, conversation_id: conversationId,
+    actor_profile_id: auth.access.profileId, target_profile_id: target.id,
+    action: "conversation_created", metadata: { conversation_type: "direct" }, created_at: timestamp,
+  };
+  await coordinator(env, auth.access.branchId, { action: "put_audit", audit });
   return json(200, { ok: true, data: { id: conversationId, conversation_type: "direct" } }, requestId);
 }
 async function createGroup(request: Request, env: ChatKvEnvironment, requestId: string): Promise<Response> {
@@ -255,6 +261,13 @@ async function createGroup(request: Request, env: ChatKvEnvironment, requestId: 
     };
     await coordinator(env, access.branchId, { action: "put_member", member });
   }
+  const audit: ChatAuditRecord = {
+    id: uuid(), branch_id: access.branchId, conversation_id: conversationId,
+    actor_profile_id: access.profileId, target_profile_id: null,
+    action: "conversation_created", metadata: { conversation_type: "group", member_count: ids.length, team_id: teamId ?? null },
+    created_at: timestamp,
+  };
+  await coordinator(env, access.branchId, { action: "put_audit", audit });
   return json(201, { ok: true, data: { id: conversationId, conversation_type: "group", title: conversation.title, member_count: ids.length } }, requestId);
 }
 async function listMessages(request: Request, env: ChatKvEnvironment, conversationId: string, requestId: string): Promise<Response> {
