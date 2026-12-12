@@ -37,3 +37,4 @@ export default {
 };
 
 export { ChatRoom } from "./chat-room.ts";
+export { ChatCoordinator } from "./chat-coordinator.ts";
