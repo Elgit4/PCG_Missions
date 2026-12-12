@@ -95,6 +95,23 @@ export class ChatCoordinator {
     }
   }
 
+  private async incrementUnreadForMessage(
+    store: ChatKvStore, branchId: string, conversationId: string, message: ChatStoredMessage,
+  ): Promise<void> {
+    const members = await store.listMembers(branchId, conversationId);
+    await this.state.storage.transaction(async (txn) => {
+      for (const member of members) {
+        if (member.left_at !== null || member.profile_id === message.sender_profile_id) continue;
+        const marker = "unread-applied:" + conversationId + ":" + message.id + ":" + member.profile_id;
+        if (await txn.get<boolean>(marker)) continue;
+        const key = "unread:" + conversationId + ":" + member.profile_id;
+        const current = await txn.get<number>(key) ?? 0;
+        await txn.put(key, current + 1);
+        await txn.put(marker, true);
+      }
+    });
+  }
+
   private async consumeRate(branchId: string, profileId: string, bucket: string, limit: number, windowSeconds: number): Promise<void> {
     if (!/^[a-z_]{3,32}$/.test(bucket) || !Number.isInteger(limit) || limit < 1 ||
         !Number.isInteger(windowSeconds) || windowSeconds < 1 || windowSeconds > 86400) {
@@ -142,7 +159,14 @@ export class ChatCoordinator {
       if (command.member.branch_id !== branchId) throw new Error("Branch mismatch");
       const conversation = await store.getConversation(branchId, command.member.conversation_id);
       if (!conversation || conversation.status !== "active") throw new Error("Conversation unavailable");
+      const previous = await store.getMember(branchId, command.member.conversation_id, command.member.profile_id);
       await store.putMember(command.member);
+      const unreadKey = "unread:" + command.member.conversation_id + ":" + command.member.profile_id;
+      if (command.member.left_at !== null) {
+        await this.state.storage.delete(unreadKey);
+      } else if (!previous || previous.left_at !== null) {
+        await this.state.storage.put(unreadKey, 0);
+      }
       return command.member;
     }
     if (command.action === "get_member" && validId(command.conversation_id) && validId(command.profile_id)) {
@@ -174,6 +198,7 @@ export class ChatCoordinator {
         if (existing.sequence > conversation.last_sequence) await store.putConversation({
           ...conversation, last_sequence: existing.sequence, last_message_at: existing.created_at, updated_at: existing.created_at,
         });
+        await this.incrementUnreadForMessage(store, branchId, input.conversation_id, existing);
         return { message: existing, replayed: true };
       }
       if (input.reply_to_message_id) {
@@ -211,6 +236,7 @@ export class ChatCoordinator {
         last_message_at: now,
         updated_at: now,
       });
+      await this.incrementUnreadForMessage(store, branchId, input.conversation_id, result.message);
       return { message: result.message, replayed: false };
     }
     if (command.action === "get_message" && validId(command.conversation_id) && validId(command.message_id)) {
@@ -265,13 +291,17 @@ export class ChatCoordinator {
       const conversation = await store.getConversation(branchId, command.conversation_id);
       const visibleIndex = conversation?.history_policy === "from_joined_at" && member
         ? index.filter((item) => item.created_at >= member.joined_at) : index;
+      const unreadKey = "unread:" + command.conversation_id + ":" + command.profile_id;
+      const cached = await this.state.storage.get<number>(unreadKey);
+      if (cached !== undefined) return { unread_count: cached };
       let unread = 0;
-      for (const item of visibleIndex.slice(-1000)) {
+      for (const item of visibleIndex) {
         const message = await store.getMessageByKey(item.key);
         if (!message || message.sender_profile_id === command.profile_id) continue;
         const receipt = await store.getReceipt(branchId, command.conversation_id, message.id, command.profile_id);
         if (!receipt?.read_at) unread += 1;
       }
+      await this.state.storage.put(unreadKey, unread);
       return { unread_count: unread };
     }
     if (command.action === "get_receipt" && validId(command.conversation_id) &&
@@ -296,13 +326,19 @@ export class ChatCoordinator {
       for (const item of visibleIndex.slice(0, targetIndex + 1)) {
         const message = await store.getMessageByKey(item.key);
         if (!message || message.sender_profile_id === command.profile_id) continue;
+        const previousReceipt = await store.getReceipt(branchId, command.conversation_id, message.id, command.profile_id);
         await store.putReceipt({
           conversation_id: command.conversation_id, branch_id: branchId,
           message_id: message.id, profile_id: command.profile_id,
-          delivered_at: readAt, read_at: readAt,
+          delivered_at: previousReceipt?.delivered_at ?? readAt, read_at: readAt,
         });
-        changed += 1;
+        if (!previousReceipt?.read_at) changed += 1;
       }
+      const unreadKey = "unread:" + command.conversation_id + ":" + command.profile_id;
+      await this.state.storage.transaction(async (txn) => {
+        const current = await txn.get<number>(unreadKey) ?? 0;
+        await txn.put(unreadKey, Math.max(0, current - changed));
+      });
       return { read_through_message_id: command.message_id, read_at: readAt, updated_receipts: changed };
     }
     if (command.action === "put_audit" && command.audit) {
