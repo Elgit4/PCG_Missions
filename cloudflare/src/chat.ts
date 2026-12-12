@@ -360,6 +360,18 @@ async function listChatPeople(request: Request, env: ChatEnvironment, requestId:
     FROM staff_profile sp
     WHERE sp.id <> ? AND sp.account_status = 'active'
       AND EXISTS (
+        SELECT 1 FROM staff_profile actor
+        JOIN staff_role_assignment actor_sra ON actor_sra.staff_profile_id = actor.id
+        JOIN role actor_role ON actor_role.id = actor_sra.role_id AND actor_role.is_active = 1
+        JOIN role_capability actor_rc ON actor_rc.role_id = actor_role.id
+        JOIN capability actor_cap ON actor_cap.id = actor_rc.capability_id
+          AND actor_cap.code = 'chat.use' AND actor_cap.is_active = 1
+        JOIN branch actor_branch ON actor_branch.id = actor_sra.branch_id AND actor_branch.is_active = 1
+        WHERE actor.id = ? AND actor.account_status = 'active'
+          AND actor_sra.branch_id = ? AND actor_sra.revoked_at IS NULL
+          AND actor_sra.starts_at <= ? AND (actor_sra.ends_at IS NULL OR actor_sra.ends_at > ?)
+      )
+      AND EXISTS (
         SELECT 1 FROM staff_role_assignment sra
         JOIN role r ON r.id = sra.role_id AND r.is_active = 1
         JOIN role_capability rc ON rc.role_id = r.id
@@ -372,7 +384,8 @@ async function listChatPeople(request: Request, env: ChatEnvironment, requestId:
       )
     ORDER BY sp.full_name COLLATE NOCASE, sp.id
     LIMIT 100
-  `).bind(auth.access.profileId, auth.access.branchId, isoNow(), isoNow())
+  `).bind(auth.access.profileId, auth.access.profileId, auth.access.branchId,
+    isoNow(), isoNow(), auth.access.branchId, isoNow(), isoNow())
     .all<{ id: string; full_name: string }>();
   return json(200, { ok: true, data: rows.results ?? [] }, requestId);
 }
@@ -748,8 +761,12 @@ async function markRead(request: Request, env: ChatEnvironment, conversationId: 
     return fail(400, "INVALID_READ_CURSOR", requestId);
   }
   const target = await env.DB.prepare(`SELECT created_at FROM chat_message
-    WHERE id = ? AND conversation_id = ? AND branch_id = ? LIMIT 1`)
-    .bind(body.message_id, conversationId, auth.access.branchId).first<{ created_at: string }>();
+    WHERE id = ? AND conversation_id = ? AND branch_id = ?
+      AND ${activeMemberWritePredicate()}
+    LIMIT 1`)
+    .bind(body.message_id, conversationId, auth.access.branchId,
+      ...activeMemberWriteBindings(member.member_id, conversationId, auth.access.branchId, auth.access.profileId, isoNow()))
+    .first<{ created_at: string }>();
   if (!target) return fail(404, "MESSAGE_NOT_FOUND", requestId);
   const now = isoNow();
   await env.DB.prepare(`UPDATE chat_message_receipt SET delivered_at = COALESCE(delivered_at, ?), read_at = ?
