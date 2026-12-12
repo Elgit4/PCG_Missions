@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowLeft, Check, Circle, MessageCircle, MoreHorizontal, Plus, RefreshCw, Search, Send, ShieldCheck, Users, X } from "lucide-react";
-import { CmiApiClient, CmiApiError, type ChatConversationRecord, type ChatMessageRecord, type ChatPersonRecord } from "../lib/cmi-api";
+import { CmiApiClient, CmiApiError, type ChatConversationRecord, type ChatMessageRecord, type ChatPersonRecord, type TeamRecord } from "../lib/cmi-api";
 
 interface ChatWorkspaceProps {
   branchId: string;
   api: CmiApiClient;
   currentProfileId: string;
   canCreateGroup: boolean;
+  groupCreateScope: "branch" | "team" | null;
+  teams: TeamRecord[];
   onSessionExpired: () => void;
 }
 type SocketStatus = "connecting" | "connected" | "reconnecting" | "offline";
@@ -42,7 +44,7 @@ function conversationTime(value: string | null): string {
     : new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(date);
 }
 
-export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup, onSessionExpired }: ChatWorkspaceProps) {
+export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup, groupCreateScope, teams, onSessionExpired }: ChatWorkspaceProps) {
   const [conversations, setConversations] = useState<ChatConversationRecord[]>([]);
   const [people, setPeople] = useState<ChatPersonRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -52,6 +54,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const [peopleSearch, setPeopleSearch] = useState("");
   const [selectedPeople, setSelectedPeople] = useState<string[]>([]);
   const [groupTitle, setGroupTitle] = useState("");
+  const [selectedTeamId, setSelectedTeamId] = useState("");
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [workspaceLoading, setWorkspaceLoading] = useState(true);
   const [messagesLoading, setMessagesLoading] = useState(false);
@@ -65,6 +68,19 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const retryTimerRef = useRef<number | undefined>(undefined);
   const typingTimerRef = useRef<number | undefined>(undefined);
   const typingOffTimerRef = useRef<number | undefined>(undefined);
+
+  const availableLeaderTeams = useMemo(() => {
+    const now = Date.now();
+    return teams.filter((team) => team.is_active && team.branch_id === branchId &&
+      team.members.some((member) => {
+        const startsAt = Date.parse(member.starts_at);
+        const endsAt = member.ends_at ? Date.parse(member.ends_at) : Number.POSITIVE_INFINITY;
+        return member.staff_profile_id === currentProfileId && member.membership_role === "leader" &&
+          Number.isFinite(startsAt) && startsAt <= now &&
+          (!member.ends_at || (Number.isFinite(endsAt) && endsAt > now));
+      }));
+  }, [teams, branchId, currentProfileId]);
+  const selectedTeam = availableLeaderTeams.find((team) => team.id === selectedTeamId) ?? null;
 
   const selectedConversation = useMemo(
     () => conversations.find((conversation) => conversation.id === selectedId) ?? null,
@@ -230,8 +246,17 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   }, [conversations, conversationSearch]);
   const filteredPeople = useMemo(() => {
     const query = peopleSearch.trim().toLocaleLowerCase();
-    return people.filter((person) => person.full_name.toLocaleLowerCase().includes(query));
-  }, [people, peopleSearch]);
+    const allowedTeamMembers = groupCreateScope === "team" && selectedTeamId
+      ? new Set(selectedTeam?.members.filter((member) => {
+          const startsAt = Date.parse(member.starts_at);
+          const endsAt = member.ends_at ? Date.parse(member.ends_at) : Number.POSITIVE_INFINITY;
+          return Number.isFinite(startsAt) && startsAt <= Date.now() &&
+            (!member.ends_at || (Number.isFinite(endsAt) && endsAt > Date.now()));
+        }).map((member) => member.staff_profile_id) ?? [])
+      : null;
+    return people.filter((person) => person.full_name.toLocaleLowerCase().includes(query) &&
+      (!allowedTeamMembers || allowedTeamMembers.has(person.id)));
+  }, [people, peopleSearch, groupCreateScope, selectedTeamId, selectedTeam]);
 
   const togglePerson = (profileId: string) => {
     setSelectedPeople((current) => current.includes(profileId)
@@ -247,6 +272,11 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
       setError("Enter a group name with at least two characters.");
       return;
     }
+    if (selectedPeople.length > 1 && groupCreateScope === "team" &&
+        (!selectedTeamId || !availableLeaderTeams.some((team) => team.id === selectedTeamId))) {
+      setError("Choose an active team you are authorized to lead before creating this group.");
+      return;
+    }
     setCreating(true);
     setError("");
     try {
@@ -254,10 +284,12 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
         ? await api.createDirectChat(branchId, selectedPeople[0])
         : await api.createGroupChat(branchId, {
             title: groupTitle.trim(), member_profile_ids: selectedPeople, history_policy: "from_joined_at",
+            ...(groupCreateScope === "team" ? { team_id: selectedTeamId } : {}),
           });
       setNewChatOpen(false);
       setSelectedPeople([]);
       setGroupTitle("");
+      setSelectedTeamId("");
       setPeopleSearch("");
       await refreshConversations(result.data.id);
     } catch (cause) { handleFailure(cause); }
@@ -307,6 +339,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
           <div><p className="cmi-chat-eyebrow">STAFF COMMUNICATION</p><h2>Chat</h2><span>Private conversations for ministry teams</span></div>
           <button type="button" className="cmi-chat-new-button" onClick={() => {
             setNewChatOpen((value) => !value); setError(""); setSelectedPeople([]);
+            if (!newChatOpen && groupCreateScope === "team") setSelectedTeamId(availableLeaderTeams[0]?.id ?? "");
           }} aria-label="Start a new conversation" title="New conversation">
             {newChatOpen ? <X size={18} /> : <Plus size={18} />}
           </button>
@@ -319,10 +352,20 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                 placeholder="Find a staff member" aria-label="Find a staff member" />
             </label>
             {selectedPeople.length > 1 && canCreateGroup && (
-              <label className="cmi-chat-group-name"><span>Group name</span>
-                <input value={groupTitle} onChange={(event) => setGroupTitle(event.target.value)}
-                  maxLength={100} placeholder="e.g. Welcome Team" />
-              </label>
+              <>
+                {groupCreateScope === "team" && (
+                  <label className="cmi-chat-group-name"><span>Team scope</span>
+                    <select value={selectedTeamId} onChange={(event) => setSelectedTeamId(event.target.value)}>
+                      <option value="">Choose a team you lead</option>
+                      {availableLeaderTeams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+                    </select>
+                  </label>
+                )}
+                <label className="cmi-chat-group-name"><span>Group name</span>
+                  <input value={groupTitle} onChange={(event) => setGroupTitle(event.target.value)}
+                    maxLength={100} placeholder="e.g. Welcome Team" />
+                </label>
+              </>
             )}
             <div className="cmi-chat-people-list">
               {filteredPeople.map((person) => {
@@ -339,10 +382,14 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
             </div>
             <button type="button" className="cmi-chat-create-submit" onClick={() => void createConversation()}
               disabled={!selectedPeople.length || creating || (selectedPeople.length > 1 && !canCreateGroup) ||
-                (selectedPeople.length > 1 && groupTitle.trim().length < 2)}>
+                (selectedPeople.length > 1 && groupTitle.trim().length < 2) ||
+                (selectedPeople.length > 1 && groupCreateScope === "team" &&
+                  (!selectedTeamId || availableLeaderTeams.length === 0))}>
               {creating ? "Creating…" : selectedPeople.length > 1 ? "Create group" : "Open conversation"}
             </button>
             {!canCreateGroup && <p className="cmi-chat-scope-hint">Group creation is limited to authorized administrators, coordinators and team leaders.</p>}
+            {canCreateGroup && groupCreateScope === "team" && availableLeaderTeams.length === 0 &&
+              <p className="cmi-chat-scope-hint">No active team leadership assignment is available for group creation in this branch.</p>}
           </div>
         ) : (
           <>
