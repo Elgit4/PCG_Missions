@@ -220,3 +220,12 @@ No migration has been applied to remote preview or production D1. No chat ticket
 ## 12. Explicit non-goals for Phase 1
 
 No production migration/deployment, no live Cloudflare binding edits, no R2 provisioning, no SMS/email/push enablement, no channels, no voice/video calls, no E2EE claim, no public/member accounts, and no integration that bypasses existing contact/follow-up authorization.
+
+
+## Follow-up hardening — 12 December 2026
+
+- Conversation listing now repeats active staff, active branch, active role assignment and active `chat.use` capability predicates in the actual D1 SELECT. This prevents conversation metadata from remaining visible after account or capability revocation between request authorization and list execution.
+- Durable Object socket joins now reject tickets when `exp <= now`; the exact expiry second is no longer accepted.
+- Added authenticated conversation-list query regression coverage and an exact-expiry Durable Object regression test.
+- Cloudflare D1 Foundation run #3725 passed on commit `d0a74d28705fd5b2b0d3cc231a84bb76024e3d55`: type-check, Better Auth tests, Wrangler preview/production dry-run bundles, schema/security invariants and `npm test` (232 passed, 0 failed).
+- Staff Temporary Credential Acceptance run #447 was still running at the time this note was written; it must be checked independently and is not represented as passed here.
