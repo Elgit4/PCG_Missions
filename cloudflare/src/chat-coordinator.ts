@@ -215,6 +215,21 @@ export class ChatCoordinator {
           ? { before: selected[0].created_at, cursor_id: selected[0].id } : null,
       };
     }
+    if (command.action === "unread_count" && validId(command.conversation_id) && validId(command.profile_id)) {
+      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      if (!member || member.left_at !== null) throw new Error("Membership required");
+      const index = await this.state.storage.get<Array<{ key: string; id: string }>>(
+        "message-index:" + command.conversation_id,
+      ) ?? [];
+      let unread = 0;
+      for (const item of index.slice(-1000)) {
+        const message = await store.getMessageByKey(item.key);
+        if (!message || message.sender_profile_id === command.profile_id) continue;
+        const receipt = await store.getReceipt(branchId, command.conversation_id, message.id, command.profile_id);
+        if (!receipt?.read_at) unread += 1;
+      }
+      return { unread_count: unread };
+    }
     if (command.action === "get_receipt" && validId(command.conversation_id) &&
         validId(command.message_id) && validId(command.profile_id)) {
       const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
