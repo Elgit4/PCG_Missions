@@ -5879,9 +5879,7 @@ async function listTeamOperationsCollection(
 
   // Staff names are an independent, branch-scoped permission. Team Leaders can
   // inspect their own team directory without receiving the wider staff directory.
-  const includeStaffNames = context.activeBranch.capabilities.some(
-    (item) => item.code === "staff.directory.read" && item.scopeMode === "branch",
-  );
+  const includeStaffNames = branchRead || teamRead;
   const now = new Date().toISOString();
 
   try {
@@ -6296,6 +6294,12 @@ async function handleTeamOperationsMutation(
     return json(200, { ok: true, data: { ...updated, is_active: Boolean(updated.is_active) } }, requestId, origin);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
+    if (message.includes("TEAM_HAS_ACTIVE_MEMBERS")) {
+      return json(409, { ok: false, error: { code: "TEAM_HAS_ACTIVE_MEMBERS" } }, requestId, origin);
+    }
+    if (message.includes("TEAM_LEADER_ROLE_REQUIRED")) {
+      return json(409, { ok: false, error: { code: "TEAM_LEADER_ROLE_REQUIRED" } }, requestId, origin);
+    }
     const conflict = message.includes("UNIQUE") || message.includes("constraint");
     return json(conflict ? 409 : 500, {
       ok: false,
