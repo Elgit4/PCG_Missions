@@ -347,6 +347,11 @@ async function listConversations(request: Request, env: ChatEnvironment, request
     SELECT cc.id, cc.conversation_type, cc.title, cc.description, cc.team_id,
       cc.history_policy, cc.created_at, cc.updated_at, cc.last_message_at,
       cm.member_role, cm.joined_at,
+      (SELECT GROUP_CONCAT(other_sp.full_name, ' · ')
+       FROM chat_member other_cm
+       JOIN staff_profile other_sp ON other_sp.id = other_cm.staff_profile_id
+       WHERE other_cm.conversation_id = cc.id AND other_cm.branch_id = cc.branch_id
+         AND other_cm.left_at IS NULL AND other_cm.staff_profile_id <> cm.staff_profile_id) AS participant_names,
       (SELECT COUNT(*) FROM chat_message_receipt mr
        WHERE mr.chat_member_id = cm.id AND mr.read_at IS NULL) AS unread_count,
       (SELECT COUNT(*) FROM chat_member members
@@ -535,7 +540,7 @@ async function listMessages(request: Request, env: ChatEnvironment, conversation
   const joinClause = member.history_policy === "from_joined_at" ? "AND msg.created_at >= ?" : "";
   const joinValues = member.history_policy === "from_joined_at" ? [member.joined_at] : [];
   const rows = await env.DB.prepare(`
-    SELECT msg.id, msg.conversation_id, msg.sender_profile_id, msg.body,
+    SELECT msg.id, msg.conversation_id, msg.branch_id, msg.sender_profile_id, msg.body,
       msg.reply_to_message_id, msg.created_at, msg.edited_at, msg.deleted_at
     FROM chat_message msg
     WHERE msg.conversation_id = ? AND msg.branch_id = ?
