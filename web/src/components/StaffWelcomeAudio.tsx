@@ -6,10 +6,10 @@ import type { CSSProperties } from "react";
 const WELCOME_AUDIO_SRC = "/audio/staff-welcome.mp3";
 
 const guideTopics = [
-  "Your role in the ministry",
-  "Following up with people",
-  "Privacy and safe ministry",
-  "Getting help",
+  "Your responsibilities on the team",
+  "Following up with visitors",
+  "Protecting personal information",
+  "Getting support when you need it",
 ];
 
 type Playback = "idle" | "playing" | "paused" | "finished" | "unavailable";
@@ -186,7 +186,7 @@ export function StaffWelcomeAudio({ staffName, onComplete }: { staffName: string
             <div className="pcg-welcome-heading">
               <p className="pcg-welcome-eyebrow">YOUR FIRST VISIT</p>
               <Dialog.Title className="pcg-welcome-title">Welcome, {firstName}</Dialog.Title>
-              <Dialog.Description id="pcg-welcome-description" className="pcg-welcome-description">We're glad you're here. Take a moment to learn how to use your PCG Missions staff workspace safely and confidently.</Dialog.Description>
+              <Dialog.Description id="pcg-welcome-description" className="pcg-welcome-description">You're part of the PCG Missions team. Listen to this short guide to understand your responsibilities, support visitors and use the staff workspace safely.</Dialog.Description>
             </div>
             <ul className="pcg-welcome-topics" aria-label="Topics covered in the welcome recording">
               {guideTopics.map((title) => (
@@ -196,7 +196,7 @@ export function StaffWelcomeAudio({ staffName, onComplete }: { staffName: string
                 </li>
               ))}
             </ul>
-            <div className="pcg-welcome-audio-note"><Volume2 size={16} /><span>Listen to the recorded welcome message. Headphones are recommended if you are somewhere busy.</span><a className="pcg-welcome-open-player" href="/staff-welcome-audio/" target="_blank" rel="noreferrer">Open full player</a></div>
+            <div className="pcg-welcome-audio-note"><Volume2 size={16} /><span>Play this short welcome message before you begin. You can pause or replay it at any time.</div>
             {isUnavailable ? <p className="pcg-welcome-fallback" role="status">The recorded welcome message could not be played. You can still read the guide topics above and continue.</p> : null}
             <div className="pcg-welcome-actions">
               <button type="button" className="pcg-welcome-continue" onClick={complete}>Go to dashboard</button>
