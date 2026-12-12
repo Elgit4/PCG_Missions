@@ -6,11 +6,14 @@ const standaloneSource = readFileSync(new URL("./public/staff-welcome-audio/inde
 const popupStyles = readFileSync(new URL("./src/staff-welcome-audio.css", import.meta.url), "utf8");
 
 describe("staff welcome audio experience", () => {
-  it("keeps the welcome dialog centered while its entrance animation runs", () => {
-    expect(popupStyles).toContain("left:50%;top:50%;transform:translate(-50%,-50%)");
-    expect(popupStyles).toContain("@keyframes pcg-welcome-rise{from{opacity:0;transform:translate(-50%,-48%)}to{opacity:1;transform:translate(-50%,-50%)}}");
-    expect(popupStyles).not.toContain("translate:0 12px");
-    expect(popupStyles).not.toContain("translate:0 0");
+  it("centers the dialog with fixed insets without transform-dependent positioning", () => {
+    expect(popupStyles).toContain("position:fixed;z-index:1001;inset:12px;margin:auto");
+    expect(popupStyles).toContain("height:max-content;max-height:calc(100dvh - 24px);overflow-y:auto");
+    expect(popupStyles).toContain("@keyframes pcg-welcome-rise{from{opacity:0}to{opacity:1}}");
+    expect(popupStyles).not.toContain("left:50%;top:50%");
+    expect(popupStyles).not.toContain("translate:-50%");
+    expect(popupStyles).not.toContain("transform:translate(-50%");
+    expect(popupStyles).toContain("@media(max-width:520px){.pcg-welcome-dialog{inset:8px;width:calc(100vw - 16px)");
   });
 
   it("keeps the standalone player focused on essential playback controls", () => {
