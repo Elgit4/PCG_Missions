@@ -20,7 +20,6 @@ interface Command {
   limit?: number;
 }
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 const ID = /^[A-Za-z0-9_-]{8,128}$/;
 const json = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify(body), { status, headers: {
@@ -28,11 +27,6 @@ const json = (status: number, body: Record<string, unknown>) =>
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
   } });
-function base64Url(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
 async function verify(secret: string, body: string, signature: string): Promise<boolean> {
   try {
     const key = await crypto.subtle.importKey("raw", encoder.encode(secret),
@@ -60,12 +54,11 @@ function validCommand(value: unknown): value is Command {
  * serialization/runtime coordination and WebSocket room state.
  */
 export class ChatCoordinator {
-  private readonly state: DurableObjectState;
   private readonly env: CoordinatorEnvironment;
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(state: DurableObjectState, env: CoordinatorEnvironment) {
-    this.state = state;
+    void state;
     this.env = env;
   }
 
