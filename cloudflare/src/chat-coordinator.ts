@@ -123,7 +123,7 @@ export class ChatCoordinator {
     if (command.action === "append_message" && command.message) {
       const input = command.message;
       if (input.branch_id !== branchId || !validId(input.conversation_id) ||
-          !validId(input.sender_profile_id) || !/^[A-Za-z0-9_-]{16,128}$/.test(input.client_request_id) ||
+          !validId(input.sender_profile_id) || !/^[A-Za-z0-9._:-]{16,128}$/.test(input.client_request_id) ||
           typeof input.body !== "string" || input.body.trim().length < 1 || input.body.length > 4000) {
         throw new Error("Invalid message");
       }
