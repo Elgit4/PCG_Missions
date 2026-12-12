@@ -8,13 +8,17 @@ const dialogStyles = popupStyles.match(/\.pcg-welcome-dialog\{[^}]*\}/)?.[0] ?? 
 
 describe("staff welcome audio experience", () => {
   it("centers the dialog with fixed insets without transform-dependent positioning", () => {
-    expect(popupStyles).toContain("position:fixed;z-index:1001;inset:12px;margin:auto");
+    expect(popupStyles).toContain("z-index: 2147483001 !important;");
+    expect(popupStyles).toContain("position: fixed !important;");
+    expect(popupStyles).toContain("height: fit-content !important;");
     expect(popupStyles).toContain("height:max-content;max-height:calc(100dvh - 24px);overflow-y:auto");
     expect(popupStyles).toContain("@keyframes pcg-welcome-rise{from{opacity:0}to{opacity:1}}");
     expect(dialogStyles).not.toContain("left:50%;top:50%");
     expect(dialogStyles).not.toContain("translate:-50%");
     expect(dialogStyles).not.toContain("transform:translate(-50%");
-    expect(popupStyles).toContain("@media(max-width:520px){.pcg-welcome-dialog{inset:8px;width:calc(100vw - 16px)");
+    expect(popupStyles).toContain("@media (max-width: 520px)");
+    expect(popupStyles).toContain("env(safe-area-inset-bottom)");
+    expect(componentSource).toContain("<Dialog.Portal container={document.body}>");
   });
 
   it("keeps the standalone player focused on essential playback controls", () => {
