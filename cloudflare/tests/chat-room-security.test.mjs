@@ -87,7 +87,14 @@ async function makeRoom({ activeSessions = new Set(), sockets = [], seed = true 
       },
     },
   };
-  return { room: new ChatRoom(state, env), store, calls };
+  async function command(payload) {
+    const body = JSON.stringify({ ...payload, branch_id: conversation.branch_id });
+    const signature = sign("coordinator:v1:", body);
+    return coordinator.fetch(new Request("https://chat-coordinator.internal/internal/command", {
+      method: "POST", headers: { "content-type": "application/json", "x-chat-coordinator-signature": signature }, body,
+    }));
+  }
+  return { room: new ChatRoom(state, env), store, calls, command };
 }
 const ticket = (profileId = "profile-current", sessionId = "session-" + profileId + "-123456", exp = Math.floor(Date.now() / 1000) + 60) =>
   signTicket({ aud: "pcg-chat-room", conversation_id: conversation.id, branch_id: conversation.branch_id,
@@ -149,7 +156,7 @@ test("message broadcasts require canonical KV persistence and each socket's exac
   const activePeer = makeSocket("profile-peer");
   const stalePeer = makeSocket("profile-peer", "session-peer-revoked-123456");
   const removed = makeSocket("profile-removed");
-  const { room, store } = await makeRoom({ activeSessions: new Set([
+  const { room, store, command } = await makeRoom({ activeSessions: new Set([
     "session-profile-current-123456", "session-profile-peer-123456",
   ]), sockets: [current, activePeer, stalePeer, removed] });
   await store.putMember(membership("profile-current"));
@@ -161,8 +168,15 @@ test("message broadcasts require canonical KV persistence and each socket's exac
     sequence: 1, body: "A persisted chat message", reply_to_message_id: null,
     created_at: "2026-12-12T11:00:00.000Z", edited_at: null, deleted_at: null,
   };
-  await store.putMessage(message);
-  const body = JSON.stringify({ type: "message", conversation_id: conversation.id, message });
+  const committed = await command({ action: "append_message", message: {
+    conversation_id: conversation.id, branch_id: conversation.branch_id,
+    sender_profile_id: "profile-current", client_request_id: message.client_request_id,
+    body: message.body, reply_to_message_id: null,
+  } });
+  const committedPayload = await committed.json();
+  assert.equal(committed.status, 200);
+  const canonicalMessage = committedPayload.data.message;
+  const body = JSON.stringify({ type: "message", conversation_id: conversation.id, message: canonicalMessage });
   const response = await room.fetch(new Request("https://chat-room.internal/internal/broadcast", {
     method: "POST",
     headers: { "content-type": "application/json", "x-chat-internal-signature": sign("broadcast:v1:", body) },
