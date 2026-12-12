@@ -9,6 +9,7 @@ on:
     paths:
       - cloudflare/src/**
       - cloudflare/migrations/**
+      - cloudflare/tests/**
       - cloudflare/package.json
       - cloudflare/package-lock.json
       - cloudflare/wrangler.toml
