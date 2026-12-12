@@ -52,6 +52,7 @@ export class ChatRoom {
     const url = new URL(request.url);
     if ((url.pathname === "/join" || url.pathname === "/api/v1/chat/socket") && request.method === "GET") return this.join(request);
     if (url.pathname === "/internal/broadcast" && request.method === "POST") return this.broadcast(request);
+    if (url.pathname === "/internal/revoke" && request.method === "POST") return this.revoke(request);
     return new Response("Not found", { status: 404 });
   }
 
@@ -137,6 +138,27 @@ export class ChatRoom {
       profileId: ticket.profile_id, sessionId: ticket.session_id,
     } as SocketAttachment);
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  private async revoke(request: Request): Promise<Response> {
+    if (!this.env.CHAT_TICKET_SECRET) return new Response("Unavailable", { status: 503 });
+    const body = await request.text();
+    if (body.length > 4000 || !await verifyHmac(
+      this.env.CHAT_TICKET_SECRET, "revoke:v1:" + body,
+      request.headers.get("x-chat-revoke-signature") ?? "",
+    )) return new Response("Unauthorized", { status: 401 });
+    let event: { conversation_id?: string; branch_id?: string; profile_id?: string };
+    try { event = JSON.parse(body) as typeof event; } catch { return new Response("Bad request", { status: 400 }); }
+    if (!event.conversation_id || !event.branch_id || !event.profile_id) return new Response("Bad request", { status: 400 });
+    let closed = 0;
+    for (const socket of this.state.getWebSockets()) {
+      const attachment = socket.deserializeAttachment() as SocketAttachment | null;
+      if (attachment?.conversationId === event.conversation_id &&
+          attachment.branchId === event.branch_id && attachment.profileId === event.profile_id) {
+        try { socket.close(1008, "Membership revoked"); closed += 1; } catch { /* already closed */ }
+      }
+    }
+    return new Response(JSON.stringify({ ok: true, closed }), { headers: { "content-type": "application/json" } });
   }
 
   private async broadcast(request: Request): Promise<Response> {
