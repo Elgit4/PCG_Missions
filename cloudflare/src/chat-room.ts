@@ -1,4 +1,4 @@
-import { ChatKvStore, type ChatDataKV, type ChatMembershipRecord, type ChatStoredMessage } from "./chat-kv-store.ts";
+import { type ChatMembershipRecord, type ChatStoredMessage } from "./chat-kv-store.ts";
 
 interface RoomEnvironment {
   DB: {
@@ -6,7 +6,6 @@ interface RoomEnvironment {
       bind(...values: unknown[]): { first<T = Record<string, unknown>>(): Promise<T | null> };
     };
   };
-  CHAT_DATA: ChatDataKV;
   CHAT_COORDINATORS: {
     idFromName(name: string): DurableObjectId;
     get(id: DurableObjectId): { fetch(request: Request): Promise<Response> };
