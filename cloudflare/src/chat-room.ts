@@ -93,7 +93,7 @@ export class ChatRoom {
     const now = Math.floor(Date.now() / 1000);
     if (ticket.aud !== "pcg-chat-room" || !ticket.nonce ||
         !ticket.conversation_id || !ticket.branch_id || !ticket.profile_id ||
-        !Number.isInteger(ticket.exp) || ticket.exp < now || ticket.exp > now + 65 ||
+        !Number.isInteger(ticket.exp) || ticket.exp <= now || ticket.exp > now + 65 ||
         !await this.currentMember(ticket)) {
       return new Response("Unauthorized", { status: 401 });
     }
