@@ -641,11 +641,10 @@ async function listMessages(request: Request, env: ChatEnvironment, conversation
   if (!Number.isInteger(limit) || limit < 1 || limit > 100 ||
       [...url.searchParams.keys()].some((key) => !["before","after","cursor_id","limit"].includes(key)) ||
       (hasBefore && hasAfter) ||
-      (hasCursor && (!/^\\d{4}-\\d{2}-\\d{2}T/.test((before ?? after) as string) || !isId(cursorId))) ||
+      (hasCursor && (!/^\d{4}-\d{2}-\d{2}T/.test((before ?? after) as string) || !isId(cursorId))) ||
       (!hasCursor && cursorId !== null)) {
     return fail(400, "INVALID_MESSAGE_CURSOR", requestId);
   }
-  const direction = hasAfter ? "after" : "before";
   const cursorTimestamp = before ?? after;
   const cursorClause = hasBefore
     ? "AND (msg.created_at < ? OR (msg.created_at = ? AND msg.id < ?))"
