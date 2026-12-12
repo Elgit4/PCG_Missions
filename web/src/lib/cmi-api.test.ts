@@ -512,4 +512,45 @@ describe("Cloudflare Worker API client", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  it("loads chat history with a stable cursor and exposes the next-page metadata", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({
+      data: [{
+        id: "message-older",
+        conversation_id: "conversation-1",
+        branch_id: "branch-1",
+        sender_profile_id: "staff-1",
+        body: "Earlier message",
+        reply_to_message_id: null,
+        created_at: "2026-12-11T09:00:00.000Z",
+        edited_at: null,
+        deleted_at: null,
+      }],
+      request_id: "chat-history-page",
+      has_more: true,
+      next_cursor: { before: "2026-12-11T09:00:00.000Z", cursor_id: "message-older" },
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
+
+    const result = await api.listChatMessages("branch-1", "conversation-1", {
+      limit: 60,
+      before: "2026-12-11T09:30:00.000Z",
+      cursor_id: "message-newer",
+    });
+
+    expect(result.data[0].id).toBe("message-older");
+    expect(result.has_more).toBe(true);
+    expect(result.next_cursor).toEqual({
+      before: "2026-12-11T09:00:00.000Z",
+      cursor_id: "message-older",
+    });
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const parsed = new URL(url);
+    expect(parsed.pathname).toBe("/api/v1/chat/conversations/conversation-1/messages");
+    expect(parsed.searchParams.get("limit")).toBe("60");
+    expect(parsed.searchParams.get("before")).toBe("2026-12-11T09:30:00.000Z");
+    expect(parsed.searchParams.get("cursor_id")).toBe("message-newer");
+    expect(new Headers(init.headers).get("X-Branch-Id")).toBe("branch-1");
+    expect(init.credentials).toBe("include");
+  });
+
 });

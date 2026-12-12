@@ -17,6 +17,8 @@ export interface ApiEnvelope<T> {
   total?: number;
   /** True when the Worker returned the original committed result for an idempotent retry. */
   idempotent_replay?: boolean;
+  has_more?: boolean;
+  next_cursor?: { before: string; cursor_id: string } | null;
 }
 export interface ApiErrorBody { error?: { code?: string; message?: string }; request_id?: string }
 
@@ -32,6 +34,47 @@ export class CmiApiError extends Error {
     this.code = code;
     this.requestId = requestId;
   }
+}
+
+export interface ChatConversationRecord {
+  id: string;
+  conversation_type: "direct" | "group";
+  title: string | null;
+  description: string | null;
+  team_id: string | null;
+  history_policy: "from_joined_at" | "all_history";
+  created_at: string;
+  updated_at: string;
+  last_message_at: string | null;
+  member_role: "owner" | "admin" | "member";
+  joined_at: string;
+  unread_count: number;
+  member_count: number;
+  participant_names: string | null;
+}
+export interface ChatPersonRecord {
+  id: string;
+  full_name: string;
+}
+export interface ChatMessageRecord {
+  id: string;
+  conversation_id: string;
+  branch_id: string;
+  sender_profile_id: string;
+  body: string;
+  reply_to_message_id: string | null;
+  created_at: string;
+  edited_at: string | null;
+  deleted_at: string | null;
+}
+export interface ChatSocketTicketResult {
+  ticket: string;
+  expires_in: number;
+}
+export interface ChatMessagePage {
+  data: ChatMessageRecord[];
+  has_more: boolean;
+  next_cursor: { before: string; cursor_id: string } | null;
 }
 
 export interface StaffSession {
@@ -573,6 +616,20 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
   const verb = method.toUpperCase();
   if (functionName === "staff-session" && suffix === "") return "/api/v1/me";
 
+  if (functionName === "pcg-chat") {
+    if (suffix === "/people" && verb === "GET") return "/api/v1/chat/people";
+    if (suffix === "/conversations" && verb === "GET") return "/api/v1/chat/conversations";
+    if (suffix === "/conversations/direct" && verb === "POST") return "/api/v1/chat/conversations/direct";
+    if (suffix === "/conversations/group" && verb === "POST") return "/api/v1/chat/conversations/group";
+    const history = suffix.match(/^\/conversations\/([^/]+)\/messages$/);
+    if (history && (verb === "GET" || verb === "POST")) return "/api/v1/chat/conversations/" + history[1] + "/messages";
+    const read = suffix.match(/^\/conversations\/([^/]+)\/read$/);
+    if (read && verb === "POST") return "/api/v1/chat/conversations/" + read[1] + "/read";
+    const ticket = suffix.match(/^\/conversations\/([^/]+)\/socket-ticket$/);
+    if (ticket && verb === "POST") return "/api/v1/chat/conversations/" + ticket[1] + "/socket-ticket";
+    return null;
+  }
+
   if (functionName === "sms-sandbox") {
     if (suffix === "/provider-check" && verb === "GET") return "/api/v1/sms/provider-check";
     if (suffix === "/sandbox-test" && verb === "POST") return "/api/v1/sms/sandbox-test";
@@ -764,6 +821,69 @@ export class CmiApiClient {
   }
 
   getStaffSession() { return this.request<StaffSession>("staff-session", ""); }
+
+  listChatPeople(branchId: string) {
+    return this.request<ChatPersonRecord[]>("pcg-chat", "/people", { branchId });
+  }
+  listChatConversations(branchId: string) {
+    return this.request<ChatConversationRecord[]>("pcg-chat", "/conversations", { branchId });
+  }
+  createDirectChat(branchId: string, targetProfileId: string) {
+    return this.request<{ id: string; conversation_type: "direct" }>("pcg-chat", "/conversations/direct", {
+      method: "POST", branchId, body: { target_profile_id: targetProfileId },
+    });
+  }
+  createGroupChat(branchId: string, input: {
+    title: string; description?: string | null; team_id?: string | null;
+    member_profile_ids: string[]; history_policy?: "from_joined_at" | "all_history";
+  }) {
+    return this.request<{ id: string; conversation_type: "group"; title: string; member_count: number }>(
+      "pcg-chat", "/conversations/group", { method: "POST", branchId, body: input },
+    );
+  }
+  listChatMessages(branchId: string, conversationId: string, options: {
+    limit?: number; before?: string; cursor_id?: string;
+  } = {}) {
+    return this.request<ChatMessageRecord[]>("pcg-chat",
+      "/conversations/" + encodeURIComponent(conversationId) + "/messages", {
+        branchId, query: options,
+      });
+  }
+  sendChatMessage(branchId: string, conversationId: string, body: string, idempotencyKey: string) {
+    const content = body.trim();
+    if (!content || Array.from(content).length > 4000) {
+      throw new TypeError("Enter a message of 1–4,000 characters.");
+    }
+    if (!/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
+      throw new TypeError("A valid message request key is required.");
+    }
+    return this.request<ChatMessageRecord>("pcg-chat",
+      "/conversations/" + encodeURIComponent(conversationId) + "/messages", {
+        method: "POST", branchId, idempotencyKey, body: { body: content },
+      });
+  }
+  markChatRead(branchId: string, conversationId: string, messageId: string) {
+    return this.request<{ read_through_message_id: string; read_at: string }>(
+      "pcg-chat", "/conversations/" + encodeURIComponent(conversationId) + "/read", {
+        method: "POST", branchId, body: { message_id: messageId },
+      },
+    );
+  }
+  issueChatSocketTicket(branchId: string, conversationId: string) {
+    return this.request<ChatSocketTicketResult>(
+      "pcg-chat", "/conversations/" + encodeURIComponent(conversationId) + "/socket-ticket", {
+        method: "POST", branchId, body: {},
+      },
+    );
+  }
+  openChatSocket(ticket: string): WebSocket {
+    if (!ticket || ticket.length > 2048) throw new TypeError("A valid chat connection ticket is required.");
+    const url = new URL("/api/v1/chat/socket", this.baseUrl);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    url.searchParams.set("ticket", ticket);
+    return new WebSocket(url.toString());
+  }
+
 
   checkSmsSandboxConnection(branchId: string) {
     return this.request<SmsSandboxConnectionResult>("sms-sandbox", "/provider-check", {
