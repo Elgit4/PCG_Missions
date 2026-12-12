@@ -5,7 +5,8 @@ import { digestArrayBuffer, digestBytesEqual } from "./event-idempotency.ts";
 import { isValidStaffLoginEmail } from "./staff-account-validation.ts";
 import { getLiveSmsStatus, listLiveSmsHistory, recordSmsConsent, receiveLiveSmsCallback, sendLiveSms } from "./sms-live.ts";
 import { isValidPushKeyMaterial, isAllowedPushEndpoint, ensureWebPushVapidKeys, sendWebPushNotification } from "./web-push.ts";
-import { handleChatRequest, type ChatEnvironment } from "./chat.ts";
+import { handleChatKvRequest, type ChatKvEnvironment } from "./chat-kv-api.ts";
+import type { ChatDataKV } from "./chat-kv-store.ts";
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -34,6 +35,8 @@ interface Env extends Omit<StaffEnvironment, "DB"> {
   };
   BETTER_AUTH_SECRET: string;
   CHAT_ROOMS?: DurableObjectNamespace;
+  CHAT_COORDINATORS?: DurableObjectNamespace;
+  CHAT_DATA?: ChatDataKV;
   CHAT_TICKET_SECRET?: string;
 }
 
@@ -7431,7 +7434,7 @@ export default {
 
     if (url.pathname === "/api/v1/chat" || url.pathname.startsWith("/api/v1/chat/")) {
       try {
-        const chatResponse = await handleChatRequest(request, env as unknown as ChatEnvironment, requestId);
+        const chatResponse = await handleChatKvRequest(request, env as unknown as ChatKvEnvironment, requestId);
         if (chatResponse) return withSecurityHeaders(chatResponse, origin);
       } catch (error) {
         const detail = error instanceof Error ? error.message : "Unknown chat request failure";

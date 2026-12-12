@@ -1,0 +1,363 @@
+import { ChatKvStore, type ChatDataKV, type ChatConversationRecord, type ChatMembershipRecord, type ChatStoredMessage, type ChatReadReceipt, type ChatAuditRecord } from "./chat-kv-store.ts";
+
+interface CoordinatorEnvironment {
+  CHAT_DATA: ChatDataKV;
+  CHAT_TICKET_SECRET?: string;
+}
+interface Command {
+  action: string;
+  branch_id: string;
+  conversation?: ChatConversationRecord;
+  member?: ChatMembershipRecord;
+  message?: Omit<ChatStoredMessage, "sequence" | "id" | "created_at" | "edited_at" | "deleted_at">;
+  receipt?: ChatReadReceipt;
+  audit?: ChatAuditRecord;
+  conversation_id?: string;
+  profile_id?: string;
+  sender_profile_id?: string;
+  client_request_id?: string;
+  body?: string;
+  reply_to_message_id?: string | null;
+  limit?: number;
+  before?: string | null;
+  cursor_id?: string | null;
+  message_id?: string;
+  joined_at?: string;
+  history_policy?: "from_joined_at" | "all_history";
+  bucket?: string;
+  window_seconds?: number;
+}
+const encoder = new TextEncoder();
+const ID = /^[A-Za-z0-9_-]{8,128}$/;
+const json = (status: number, body: Record<string, unknown>) =>
+  new Response(JSON.stringify(body), { status, headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+  } });
+async function verify(secret: string, body: string, signature: string): Promise<boolean> {
+  try {
+    const key = await crypto.subtle.importKey("raw", encoder.encode(secret),
+      { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    const normalized = signature.replace(/-/g, "+").replace(/_/g, "/");
+    const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    const buffer = new ArrayBuffer(bytes.length);
+    new Uint8Array(buffer).set(bytes);
+    return crypto.subtle.verify("HMAC", key, buffer, encoder.encode("coordinator:v1:" + body));
+  } catch { return false; }
+}
+function validId(value: unknown): value is string {
+  return typeof value === "string" && ID.test(value);
+}
+function validCommand(value: unknown): value is Command {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const command = value as Record<string, unknown>;
+  return typeof command.action === "string" && validId(command.branch_id);
+}
+
+/**
+ * One branch-scoped coordinator serializes chat mutations before they reach KV.
+ * KV contains canonical chat records; Durable Object storage is used only for
+ * serialization/runtime coordination and WebSocket room state.
+ */
+export class ChatCoordinator {
+  private readonly state: DurableObjectState;
+  private readonly env: CoordinatorEnvironment;
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(state: DurableObjectState, env: CoordinatorEnvironment) {
+    this.state = state;
+    this.env = env;
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    if (request.method !== "POST" || new URL(request.url).pathname !== "/internal/command") {
+      return json(404, { error: "NOT_FOUND" });
+    }
+    if (!this.env.CHAT_TICKET_SECRET) return json(503, { error: "CHAT_COORDINATOR_UNAVAILABLE" });
+    const body = await request.text();
+    if (body.length > 12_000 || !await verify(
+      this.env.CHAT_TICKET_SECRET, body, request.headers.get("x-chat-coordinator-signature") ?? "",
+    )) return json(401, { error: "UNAUTHORIZED" });
+    let command: unknown;
+    try { command = JSON.parse(body); } catch { return json(400, { error: "INVALID_JSON" }); }
+    if (!validCommand(command)) return json(400, { error: "INVALID_COMMAND" });
+
+    // A single ordered queue prevents concurrent requests from allocating the
+    // same sequence or racing the same sender idempotency key in this branch.
+    const operation = this.queue.then(() => this.execute(command as Command));
+    this.queue = operation.then(() => undefined, () => undefined);
+    try { return json(200, { ok: true, data: await operation }); }
+    catch (error) {
+      if (error instanceof Error && error.message === "CHAT_RATE_LIMITED") return json(429, { error: "CHAT_RATE_LIMITED" });
+      return json(409, { error: "CHAT_PERSISTENCE_FAILED" });
+    }
+  }
+
+  private async incrementUnreadForMessage(
+    store: ChatKvStore, branchId: string, conversationId: string, message: ChatStoredMessage,
+  ): Promise<void> {
+    const members = await store.listMembers(branchId, conversationId);
+    const conversation = await store.getConversation(branchId, conversationId);
+    await this.state.storage.transaction(async (txn) => {
+      for (const member of members) {
+        if (member.left_at !== null || member.profile_id === message.sender_profile_id ||
+            (conversation?.history_policy === "from_joined_at" && message.created_at < member.joined_at)) continue;
+        const marker = "unread-applied:" + conversationId + ":" + message.id + ":" + member.profile_id;
+        if (await txn.get<boolean>(marker)) continue;
+        const key = "unread:" + conversationId + ":" + member.profile_id;
+        const current = await txn.get<number>(key) ?? 0;
+        await txn.put(key, current + 1);
+        await txn.put(marker, true);
+      }
+    });
+  }
+
+  private async consumeRate(branchId: string, profileId: string, bucket: string, limit: number, windowSeconds: number): Promise<void> {
+    if (!/^[a-z_]{3,32}$/.test(bucket) || !Number.isInteger(limit) || limit < 1 ||
+        !Number.isInteger(windowSeconds) || windowSeconds < 1 || windowSeconds > 86400) {
+      throw new Error("Invalid rate policy");
+    }
+    const key = "rate:" + branchId + ":" + profileId + ":" + bucket;
+    const timestamp = Date.now();
+    const current = await this.state.storage.get<{ started_at: number; count: number }>(key);
+    if (current && timestamp - current.started_at < windowSeconds * 1000 && current.count >= limit) {
+      throw new Error("CHAT_RATE_LIMITED");
+    }
+    const next = current && timestamp - current.started_at < windowSeconds * 1000
+      ? { started_at: current.started_at, count: current.count + 1 }
+      : { started_at: timestamp, count: 1 };
+    await this.state.storage.put(key, next);
+  }
+
+  private async execute(command: Command): Promise<unknown> {
+    const store = new ChatKvStore(this.env.CHAT_DATA);
+    const branchId = command.branch_id;
+    if (command.action === "consume_rate" && validId(command.profile_id) &&
+        typeof command.bucket === "string" && typeof command.limit === "number" &&
+        typeof command.window_seconds === "number") {
+      await this.consumeRate(branchId, command.profile_id, command.bucket, command.limit, command.window_seconds);
+      return { allowed: true };
+    }
+    if (command.action === "put_conversation" && command.conversation) {
+      if (command.conversation.branch_id !== branchId) throw new Error("Branch mismatch");
+      const existing = await store.getConversation(branchId, command.conversation.id);
+      if (existing) return existing;
+      await store.putConversation(command.conversation);
+      await this.state.storage.put("sequence:" + command.conversation.id, command.conversation.last_sequence);
+      return command.conversation;
+    }
+    if (command.action === "get_conversation" && validId(command.conversation_id)) {
+      return store.getConversation(branchId, command.conversation_id);
+    }
+    if (command.action === "list_conversations" && validId(command.profile_id)) {
+      return store.listConversationsForMember(branchId, command.profile_id);
+    }
+    if (command.action === "list_members" && validId(command.conversation_id)) {
+      return store.listMembers(branchId, command.conversation_id);
+    }
+    if (command.action === "put_member" && command.member) {
+      if (command.member.branch_id !== branchId) throw new Error("Branch mismatch");
+      const conversation = await store.getConversation(branchId, command.member.conversation_id);
+      if (!conversation || conversation.status !== "active") throw new Error("Conversation unavailable");
+      const previous = await store.getMember(branchId, command.member.conversation_id, command.member.profile_id);
+      await store.putMember(command.member);
+      const unreadKey = "unread:" + command.member.conversation_id + ":" + command.member.profile_id;
+      if (command.member.left_at !== null) {
+        await this.state.storage.delete(unreadKey);
+      } else if (!previous || previous.left_at !== null) {
+        await this.state.storage.put(unreadKey, 0);
+      }
+      return command.member;
+    }
+    if (command.action === "get_member" && validId(command.conversation_id) && validId(command.profile_id)) {
+      return store.getMember(branchId, command.conversation_id, command.profile_id);
+    }
+    if (command.action === "append_message" && command.message) {
+      const input = command.message;
+      if (input.branch_id !== branchId || !validId(input.conversation_id) ||
+          !validId(input.sender_profile_id) || !/^[A-Za-z0-9._:-]{16,128}$/.test(input.client_request_id) ||
+          typeof input.body !== "string" || input.body.trim().length < 1 || Array.from(input.body).length > 4000) {
+        throw new Error("Invalid message");
+      }
+      const conversation = await store.getConversation(branchId, input.conversation_id);
+      if (!conversation || conversation.status !== "active") throw new Error("Conversation unavailable");
+      const member = await store.getMember(branchId, input.conversation_id, input.sender_profile_id);
+      if (!member || member.left_at !== null) throw new Error("Membership required");
+      const existing = await store.getMessage(branchId, input.conversation_id, input.sender_profile_id, input.client_request_id);
+      if (existing) {
+        const currentSequence = await this.state.storage.get<number>("sequence:" + input.conversation_id) ?? conversation.last_sequence;
+        if (existing.sequence > currentSequence) await this.state.storage.put("sequence:" + input.conversation_id, existing.sequence);
+        const existingKey = await store.messageKey(branchId, input.conversation_id, input.sender_profile_id, input.client_request_id);
+        const existingIndexKey = "message-index:" + input.conversation_id;
+        const existingIndex = await this.state.storage.get<Array<{ key: string; id: string; sequence: number; created_at: string }>>(existingIndexKey) ?? [];
+        if (!existingIndex.some((item) => item.id === existing.id)) {
+          existingIndex.push({ key: existingKey, id: existing.id, sequence: existing.sequence, created_at: existing.created_at });
+          existingIndex.sort((a, b) => a.sequence - b.sequence);
+          await this.state.storage.put(existingIndexKey, existingIndex);
+        }
+        if (existing.sequence > conversation.last_sequence) await store.putConversation({
+          ...conversation, last_sequence: existing.sequence, last_message_at: existing.created_at, updated_at: existing.created_at,
+        });
+        await this.incrementUnreadForMessage(store, branchId, input.conversation_id, existing);
+        return { message: existing, replayed: true };
+      }
+      if (input.reply_to_message_id) {
+        const replyIndex = await this.state.storage.get<Array<{ id: string; created_at: string }>>(
+          "message-index:" + input.conversation_id,
+        ) ?? [];
+        const replyTarget = replyIndex.find((item) => item.id === input.reply_to_message_id);
+        if (!replyTarget || (conversation.history_policy === "from_joined_at" &&
+            replyTarget.created_at < member.joined_at)) throw new Error("Reply target unavailable");
+      }
+      await this.consumeRate(branchId, input.sender_profile_id, "message_send", 40, 60);
+      const now = new Date().toISOString();
+      const currentSequence = await this.state.storage.get<number>("sequence:" + input.conversation_id) ?? conversation.last_sequence;
+      const result = await store.putMessage({
+        ...input,
+        id: crypto.randomUUID(),
+        sequence: currentSequence + 1,
+        created_at: now,
+        edited_at: null,
+        deleted_at: null,
+      });
+      if (result.replayed) return { message: result.message, replayed: true };
+      const messageKey = await store.messageKey(branchId, input.conversation_id, input.sender_profile_id, input.client_request_id);
+      const indexKey = "message-index:" + input.conversation_id;
+      const index = await this.state.storage.get<Array<{ key: string; id: string; sequence: number; created_at: string }>>(indexKey) ?? [];
+      if (!index.some((item) => item.id === result.message.id)) {
+        index.push({ key: messageKey, id: result.message.id, sequence: result.message.sequence, created_at: result.message.created_at });
+        index.sort((a, b) => a.sequence - b.sequence);
+        await this.state.storage.put(indexKey, index);
+      }
+      await this.state.storage.put("sequence:" + input.conversation_id, result.message.sequence);
+      await store.putConversation({
+        ...conversation,
+        last_sequence: result.message.sequence,
+        last_message_at: now,
+        updated_at: now,
+      });
+      await this.incrementUnreadForMessage(store, branchId, input.conversation_id, result.message);
+      return { message: result.message, replayed: false };
+    }
+    if (command.action === "get_message" && validId(command.conversation_id) && validId(command.message_id)) {
+      const index = await this.state.storage.get<Array<{ key: string; id: string }>>("message-index:" + command.conversation_id) ?? [];
+      const found = index.find((item) => item.id === command.message_id);
+      return found ? store.getMessageByKey(found.key) : null;
+    }
+    if (command.action === "list_messages" && validId(command.conversation_id)) {
+      const conversation = await store.getConversation(branchId, command.conversation_id);
+      if (!conversation || conversation.status !== "active") throw new Error("Conversation unavailable");
+      const indexKey = "message-index:" + command.conversation_id;
+      let index = await this.state.storage.get<Array<{ key: string; id: string; sequence: number; created_at: string }>>(indexKey);
+      if (!index) {
+        const initial = await store.listAllMessages(branchId, command.conversation_id);
+        index = await Promise.all(initial.map(async (message) => ({
+          key: await store.messageKey(branchId, command.conversation_id!, message.sender_profile_id, message.client_request_id),
+          id: message.id, sequence: message.sequence, created_at: message.created_at,
+        })));
+        index.sort((a, b) => a.sequence - b.sequence);
+        await this.state.storage.put(indexKey, index);
+      }
+      const limit = command.limit ?? 60;
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Invalid page size");
+      const visibleIndex = conversation.history_policy === "from_joined_at" && command.joined_at
+        ? index.filter((item) => item.created_at >= command.joined_at!) : index;
+      let end = visibleIndex.length;
+      if (command.cursor_id) {
+        const cursorIndex = visibleIndex.findIndex((item) => item.id === command.cursor_id);
+        if (cursorIndex < 0) throw new Error("Invalid message cursor");
+        end = cursorIndex;
+      } else if (command.before) {
+        const cursorIndex = visibleIndex.findIndex((item) => item.created_at === command.before && item.id === command.cursor_id);
+        if (cursorIndex >= 0) end = cursorIndex;
+      }
+      const start = Math.max(0, end - limit);
+      const selected = visibleIndex.slice(start, end);
+      const data = (await Promise.all(selected.map((item) => store.getMessageByKey(item.key))))
+        .filter((item): item is ChatStoredMessage => item !== null);
+      return {
+        data,
+        has_more: start > 0,
+        next_cursor: start > 0 && selected[0]
+          ? { before: selected[0].created_at, cursor_id: selected[0].id } : null,
+      };
+    }
+    if (command.action === "unread_count" && validId(command.conversation_id) && validId(command.profile_id)) {
+      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      if (!member || member.left_at !== null) throw new Error("Membership required");
+      const index = await this.state.storage.get<Array<{ key: string; id: string; created_at: string }>>(
+        "message-index:" + command.conversation_id,
+      ) ?? [];
+      const conversation = await store.getConversation(branchId, command.conversation_id);
+      const visibleIndex = conversation?.history_policy === "from_joined_at" && member
+        ? index.filter((item) => item.created_at >= member.joined_at) : index;
+      const unreadKey = "unread:" + command.conversation_id + ":" + command.profile_id;
+      const cached = await this.state.storage.get<number>(unreadKey);
+      if (cached !== undefined) return { unread_count: cached };
+      let unread = 0;
+      for (const item of visibleIndex) {
+        const message = await store.getMessageByKey(item.key);
+        if (!message || message.sender_profile_id === command.profile_id) continue;
+        const receipt = await store.getReceipt(branchId, command.conversation_id, message.id, command.profile_id);
+        if (!receipt?.read_at) unread += 1;
+      }
+      await this.state.storage.put(unreadKey, unread);
+      return { unread_count: unread };
+    }
+    if (command.action === "get_receipt" && validId(command.conversation_id) &&
+        validId(command.message_id) && validId(command.profile_id)) {
+      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      if (!member || member.left_at !== null) throw new Error("Membership required");
+      return store.getReceipt(branchId, command.conversation_id, command.message_id, command.profile_id);
+    }
+    if (command.action === "mark_read_through" && validId(command.conversation_id) &&
+        validId(command.message_id) && validId(command.profile_id)) {
+      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      if (!member || member.left_at !== null) throw new Error("Membership required");
+      const index = await this.state.storage.get<Array<{ key: string; id: string; sequence: number; created_at: string }>>(
+        "message-index:" + command.conversation_id,
+      ) ?? [];
+      const visibleIndex = command.history_policy === "from_joined_at" && command.joined_at
+        ? index.filter((item) => item.created_at >= command.joined_at!) : index;
+      const targetIndex = visibleIndex.findIndex((item) => item.id === command.message_id);
+      if (targetIndex < 0) throw new Error("Message not found");
+      const readAt = new Date().toISOString();
+      let changed = 0;
+      for (const item of visibleIndex.slice(0, targetIndex + 1)) {
+        const message = await store.getMessageByKey(item.key);
+        if (!message || message.sender_profile_id === command.profile_id) continue;
+        const previousReceipt = await store.getReceipt(branchId, command.conversation_id, message.id, command.profile_id);
+        await store.putReceipt({
+          conversation_id: command.conversation_id, branch_id: branchId,
+          message_id: message.id, profile_id: command.profile_id,
+          delivered_at: previousReceipt?.delivered_at ?? readAt, read_at: readAt,
+        });
+        if (!previousReceipt?.read_at) changed += 1;
+      }
+      const unreadKey = "unread:" + command.conversation_id + ":" + command.profile_id;
+      await this.state.storage.transaction(async (txn) => {
+        const current = await txn.get<number>(unreadKey) ?? 0;
+        await txn.put(unreadKey, Math.max(0, current - changed));
+      });
+      return { read_through_message_id: command.message_id, read_at: readAt, updated_receipts: changed };
+    }
+    if (command.action === "put_audit" && command.audit) {
+      if (command.audit.branch_id !== branchId) throw new Error("Branch mismatch");
+      const conversation = await store.getConversation(branchId, command.audit.conversation_id);
+      if (!conversation) throw new Error("Conversation unavailable");
+      await store.putAudit(command.audit);
+      return command.audit;
+    }
+    if (command.action === "put_receipt" && command.receipt) {
+      const receipt = command.receipt;
+      if (receipt.branch_id !== branchId) throw new Error("Branch mismatch");
+      const member = await store.getMember(branchId, receipt.conversation_id, receipt.profile_id);
+      if (!member || member.left_at !== null) throw new Error("Membership required");
+      await store.putReceipt(receipt);
+      return receipt;
+    }
+    throw new Error("Unsupported command");
+  }
+}

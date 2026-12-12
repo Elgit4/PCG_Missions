@@ -63,8 +63,8 @@ jobs:
         run: node --check scripts/run_authenticated_acceptance.mjs
 
   authenticated-chat-browser-acceptance:
-    name: Authenticated Chat browser acceptance (local D1; two independent staff sessions)
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/fix/pcg-chat-websocket'))
+    name: Authenticated Chat browser acceptance (D1 authorization + KV chat; two independent staff sessions)
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/fix/pcg-chat-websocket') || github.ref == 'refs/heads/feat/pcg-chat-kv-live'))
     needs:
       - sqlite-foundation
       - worker-typecheck
@@ -123,13 +123,25 @@ jobs:
           binding = "EVENT_MEDIA"
           id = "00000000000000000000000000000000"
 
+          [[kv_namespaces]]
+          binding = "CHAT_DATA"
+          id = "11111111111111111111111111111111"
+
           [[durable_objects.bindings]]
           name = "CHAT_ROOMS"
           class_name = "ChatRoom"
 
+          [[durable_objects.bindings]]
+          name = "CHAT_COORDINATORS"
+          class_name = "ChatCoordinator"
+
           [[migrations]]
           tag = "chat-v1"
           new_sqlite_classes = ["ChatRoom"]
+
+          [[migrations]]
+          tag = "chat-coordinator-v1"
+          new_sqlite_classes = ["ChatCoordinator"]
           EOF
 
           cd cloudflare
