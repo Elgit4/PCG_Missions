@@ -1,7 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import worker from "../src/index.ts";
+import worker, { withSecurityHeaders } from "../src/index.ts";
+
+test("security headers preserve the original Cloudflare WebSocket upgrade response", () => {
+  const webSocket = { accept() {}, close() {} };
+  const upgradeResponse = {
+    status: 101,
+    statusText: "Switching Protocols",
+    headers: new Headers({ Upgrade: "websocket" }),
+    webSocket,
+  };
+  const result = withSecurityHeaders(upgradeResponse, "https://preview.example");
+  assert.equal(result, upgradeResponse);
+  assert.equal(result.status, 101);
+  assert.equal(result.webSocket, webSocket);
+});
 
 function fakeEnv(options = {}) {
   const calls = [];
