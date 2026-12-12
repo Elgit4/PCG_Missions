@@ -215,8 +215,20 @@ async function listConversations(request: Request, env: ChatEnvironment, request
        WHERE members.conversation_id = cc.id AND members.left_at IS NULL) AS member_count
     FROM chat_member cm
     JOIN chat_conversation cc ON cc.id = cm.conversation_id AND cc.branch_id = cm.branch_id
+    JOIN staff_profile sp ON sp.id = cm.staff_profile_id AND sp.account_status = 'active'
     WHERE cm.staff_profile_id = ? AND cm.branch_id = ? AND cm.left_at IS NULL
       AND cc.status = 'active'
+      AND EXISTS (
+        SELECT 1 FROM staff_role_assignment sra
+        JOIN role r ON r.id = sra.role_id AND r.is_active = 1
+        JOIN role_capability rc ON rc.role_id = r.id
+        JOIN capability cap ON cap.id = rc.capability_id
+          AND cap.code = 'chat.use' AND cap.is_active = 1
+        JOIN branch b ON b.id = sra.branch_id AND b.is_active = 1
+        WHERE sra.staff_profile_id = sp.id AND sra.branch_id = cc.branch_id
+          AND sra.revoked_at IS NULL AND sra.starts_at <= ?
+          AND (sra.ends_at IS NULL OR sra.ends_at > ?)
+      )
       AND (cc.team_id IS NULL OR EXISTS (
         SELECT 1 FROM staff_team_membership tm
         JOIN team t ON t.id = tm.team_id AND t.branch_id = tm.branch_id AND t.is_active = 1
@@ -226,7 +238,7 @@ async function listConversations(request: Request, env: ChatEnvironment, request
       ))
     ORDER BY COALESCE(cc.last_message_at, cc.created_at) DESC, cc.id DESC
     LIMIT 100
-  `).bind(auth.access.profileId, auth.access.branchId, isoNow(), isoNow()).all<Record<string, unknown>>();
+  `).bind(auth.access.profileId, auth.access.branchId, isoNow(), isoNow(), isoNow(), isoNow()).all<Record<string, unknown>>();
   return json(200, { ok: true, data: rows.results ?? [] }, requestId);
 }
 async function createDirect(request: Request, env: ChatEnvironment, requestId: string): Promise<Response> {
