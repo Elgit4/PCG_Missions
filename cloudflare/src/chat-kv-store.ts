@@ -168,8 +168,16 @@ export class ChatKvStore {
   }
   async listMessages(branchId: string, conversationId: string, limit = 60): Promise<ChatStoredMessage[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError("Invalid page size");
-    const listed = await this.kv.list({ prefix: this.messagePrefix(branchId, conversationId), limit: 1000 });
-    const records = await Promise.all(listed.keys.map(async ({ name }) =>
+    const names: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const listed = await this.kv.list({
+        prefix: this.messagePrefix(branchId, conversationId), limit: 1000, ...(cursor ? { cursor } : {}),
+      });
+      names.push(...listed.keys.map(({ name }) => name));
+      cursor = listed.list_complete ? undefined : listed.cursor;
+    } while (cursor);
+    const records = await Promise.all(names.map(async (name) =>
       parse<ChatStoredMessage>(await this.kv.get(name, "text"))));
     return records.filter((item): item is ChatStoredMessage => item !== null)
       .sort((a, b) => b.sequence - a.sequence || b.id.localeCompare(a.id))
