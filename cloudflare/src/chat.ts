@@ -304,6 +304,43 @@ function groupManagerWriteBindings(
 ): unknown[] {
   return [conversationId, branchId, profileId, now, now, now, now, now, now, now, now];
 }
+function groupCreateWritePredicate(): string {
+  return `
+    EXISTS (
+      SELECT 1 FROM staff_profile creator
+      WHERE creator.id = ? AND creator.account_status = 'active'
+        AND EXISTS (
+          SELECT 1 FROM staff_role_assignment create_sra
+          JOIN role create_role ON create_role.id = create_sra.role_id AND create_role.is_active = 1
+          JOIN role_capability create_rc ON create_rc.role_id = create_role.id
+          JOIN capability create_cap ON create_cap.id = create_rc.capability_id
+            AND create_cap.code = 'chat.group.create' AND create_cap.is_active = 1
+          JOIN branch create_branch ON create_branch.id = create_sra.branch_id AND create_branch.is_active = 1
+          WHERE create_sra.staff_profile_id = creator.id AND create_sra.branch_id = ?
+            AND create_sra.revoked_at IS NULL AND create_sra.starts_at <= ?
+            AND (create_sra.ends_at IS NULL OR create_sra.ends_at > ?)
+            AND (
+              create_rc.scope_mode = 'branch'
+              OR (create_rc.scope_mode = 'team' AND ? IS NOT NULL
+                AND EXISTS (
+                  SELECT 1 FROM staff_team_membership leader_tm
+                  JOIN team leader_team ON leader_team.id = leader_tm.team_id
+                    AND leader_team.branch_id = leader_tm.branch_id AND leader_team.is_active = 1
+                  WHERE leader_tm.staff_profile_id = creator.id AND leader_tm.team_id = ?
+                    AND leader_tm.branch_id = create_sra.branch_id
+                    AND leader_tm.membership_role = 'leader'
+                    AND leader_tm.revoked_at IS NULL
+                    AND leader_tm.starts_at <= ? AND (leader_tm.ends_at IS NULL OR leader_tm.ends_at > ?)
+                ))
+            )
+        )
+    )`;
+}
+function groupCreateWriteBindings(
+  profileId: string, branchId: string, teamId: string | undefined, now: string,
+): unknown[] {
+  return [profileId, branchId, now, now, teamId ?? null, teamId ?? null, now, now];
+}
 async function broadcastCommittedMessage(env: ChatEnvironment, message: ChatMessage): Promise<void> {
   if (!env.CHAT_ROOMS || !env.CHAT_TICKET_SECRET) return;
   const body = JSON.stringify({ type: "message", conversation_id: message.conversation_id, message });
@@ -498,11 +535,13 @@ async function createGroup(request: Request, env: ChatEnvironment, requestId: st
   const statements: Statement[] = [
     env.DB.prepare(`INSERT INTO chat_conversation
       (id, branch_id, team_id, conversation_type, title, description, history_policy, created_by, created_at, updated_at)
-      VALUES (?, ?, ?, 'group', ?, ?, ?, ?, ?, ?)`)
+      SELECT ?, ?, ?, 'group', ?, ?, ?, ?, ?, ?
+      WHERE ${groupCreateWritePredicate()}`)
       .bind(conversationId, access.branchId, teamId ?? null, body.title.trim(),
         typeof body.description === "string" ? body.description.trim() || null : null,
         body.history_policy === "all_history" ? "all_history" : "from_joined_at",
-        access.profileId, now, now),
+        access.profileId, now, now,
+        ...groupCreateWriteBindings(access.profileId, access.branchId, teamId, now)),
   ];
   for (const memberId of ids) statements.push(env.DB.prepare(`INSERT INTO chat_member
     (id, conversation_id, branch_id, staff_profile_id, member_role, joined_at, added_by, created_at)
@@ -515,7 +554,10 @@ async function createGroup(request: Request, env: ChatEnvironment, requestId: st
     .bind(uuid(), access.branchId, conversationId, access.profileId, ids.length, now));
   try {
     const results = await env.DB.batch(statements);
-    if (results.length !== statements.length || results.some((item) => !item.success)) throw new Error("CHAT_GROUP_BATCH_FAILED");
+    if (results.length !== statements.length || results.some((item) => !item.success) ||
+        results.some((item) => (item.meta?.changes ?? 0) !== 1)) {
+      throw new Error("CHAT_GROUP_BATCH_FAILED");
+    }
   } catch {
     return fail(409, "GROUP_CREATE_CONFLICT", requestId);
   }
