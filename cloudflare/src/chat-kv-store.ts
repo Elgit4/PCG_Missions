@@ -109,7 +109,10 @@ async function hashKey(value: string): Promise<string> {
 }
 
 export class ChatKvStore {
-  constructor(private readonly kv: ChatDataKV) {}
+  private readonly kv: ChatDataKV;
+  constructor(kv: ChatDataKV) {
+    this.kv = kv;
+  }
 
   conversationKey(branchId: string, conversationId: string): string {
     assertId(conversationId, "conversation ID");
