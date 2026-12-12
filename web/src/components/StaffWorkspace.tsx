@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Activity, AlertTriangle, CalendarClock, CalendarDays, CheckCircle2, ClipboardList, HandHeart, KeyRound, LogOut, MessageSquareText, MoreHorizontal, Network, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, ShieldCheck, Users, X, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, CalendarClock, CalendarDays, CheckCircle2, ClipboardList, HandHeart, KeyRound, LogOut, MessageCircle, MessageSquareText, MoreHorizontal, Network, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, ShieldCheck, Users, X, XCircle } from "lucide-react";
 import { StaffNotificationCenter } from "./StaffNotificationCenter";
 import { ElTechWordmark } from "./ElTechWordmark";
 import { canOpenStaffPage, getAvailableStaffPages, hasCapability, hasIdentityCapture, hasIdentityRead } from "../lib/capabilities";
@@ -32,8 +32,11 @@ const SmsSandboxWorkspace = lazy(async () => ({
 const SmsLiveWorkspace = lazy(async () => ({
   default: (await import("./SmsLiveWorkspace")).SmsLiveWorkspace,
 }));
+const ChatWorkspace = lazy(async () => ({
+  default: (await import("./ChatWorkspace")).ChatWorkspace,
+}));
 
-type Page = "Overview" | "Contacts" | "Follow-up" | "Events" | "Teams" | "Prayer" | "Staff" | "Access requests" | "SMS sandbox" | "SMS";
+type Page = "Overview" | "Contacts" | "Follow-up" | "Chat" | "Events" | "Teams" | "Prayer" | "Staff" | "Access requests" | "SMS sandbox" | "SMS";
 type TaskStatusFilter = "all" | "open" | "in_progress" | "completed" | "cancelled" | "overdue" | "today" | "upcoming" | "unscheduled";
 interface StaffWorkspaceProps { api: CmiApiClient; session: StaffSession; onSignOut: () => Promise<void>; installAction?: ReactNode }
 
@@ -118,6 +121,7 @@ function navigationIcon(item: Page, size = 18) {
     case "Events": return <CalendarDays size={size} strokeWidth={1.9} />;
     case "Teams": return <Network size={size} strokeWidth={1.9} />;
     case "Prayer": return <HandHeart size={size} strokeWidth={1.9} />;
+    case "Chat": return <MessageCircle size={size} strokeWidth={1.9} />;
     case "SMS sandbox": return <MessageSquareText size={size} strokeWidth={1.9} />;
     case "SMS": return <MessageSquareText size={size} strokeWidth={1.9} />;
     case "Staff": return <Users size={size} strokeWidth={1.9} />;
@@ -128,6 +132,7 @@ function navigationIcon(item: Page, size = 18) {
 function navigationLabel(item: Page): string {
   if (item === "Follow-up") return "Follow-up tasks";
   if (item === "Prayer") return "Prayer requests";
+  if (item === "Chat") return "PCG Chat";
   return item;
 }
 function isOverdue(task: FollowUpTask): boolean {
@@ -382,6 +387,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   }, [session, branchId, canCreateContacts, canManagePasswordResets, canReadStaffDirectory, canTestSmsSandbox, canUseSmsLive]);
   const navigationSections = [
     { label: "WORKSPACE", items: availablePages.filter((item) => ["Overview", "Contacts", "Follow-up"].includes(item)) },
+    { label: "COMMUNICATION", items: availablePages.filter((item) => ["Chat"].includes(item)) },
     { label: "MINISTRY", items: availablePages.filter((item) => ["Events", "Prayer", "SMS sandbox", "SMS"].includes(item)) },
     { label: "ADMINISTRATION", items: availablePages.filter((item) => ["Teams", "Staff", "Access requests"].includes(item)) },
   ].filter((section) => section.items.length > 0);
@@ -393,7 +399,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       ),
     }))
     .filter((section) => section.items.length > 0);
-  const preferredMobilePages: Page[] = ["Overview", "Contacts", "Follow-up", "Events"];
+  const preferredMobilePages: Page[] = ["Overview", "Contacts", "Follow-up", "Chat", "Events"];
   const mobilePrimaryPages = [
     ...preferredMobilePages.filter((item) => availablePages.includes(item)),
     ...availablePages.filter((item) => !preferredMobilePages.includes(item)),
@@ -1841,6 +1847,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
           {page === "Events" && availablePages.includes("Events") && <OperationsWorkspace key={branchId + ":events"} branchId={branchId} timeZone={branchTimeZone} api={api} session={session} onSessionExpired={expireSession} />}
           {page === "SMS sandbox" && availablePages.includes("SMS sandbox") && <SmsSandboxWorkspace key={branchId + ":sms-sandbox"} branchId={branchId} api={api} onSessionExpired={expireSession} />}
           {page === "SMS" && availablePages.includes("SMS") && <SmsLiveWorkspace key={branchId + ":sms-live"} branchId={branchId} api={api} onSessionExpired={expireSession} canSend={canSendSmsLive} canManageConsent={canManageSmsConsent} />}
+          {page === "Chat" && availablePages.includes("Chat") && <ChatWorkspace key={branchId + ":chat"} branchId={branchId} api={api} currentProfileId={session.staff.id} onSessionExpired={expireSession} />}
           {!canReadContacts && !canCreateContacts && page === "Contacts" && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>Contact access is not granted</h3><p>Your assigned role does not have permission to read contacts in your current scope.</p></div>}
           {!canReadTasks && page === "Follow-up" && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>Follow-up access is not granted</h3><p>Your assigned role does not have permission to read follow-up tasks in your current scope.</p></div>}
           {!availablePages.includes(page) && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>This section is unavailable</h3><p>Your session does not contain an active permission for this section.</p></div>}
