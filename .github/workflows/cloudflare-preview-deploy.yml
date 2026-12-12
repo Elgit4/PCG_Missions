@@ -84,6 +84,18 @@ jobs:
           fi
           echo "Dedicated Pages deployment credential is available; its value is not printed."
 
+      - name: Require dedicated preview chat ticket signing secret
+        env:
+          CHAT_TICKET_SECRET_PREVIEW: ${{ secrets.CHAT_TICKET_SECRET_PREVIEW }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${CHAT_TICKET_SECRET_PREVIEW:-}" || "${#CHAT_TICKET_SECRET_PREVIEW}" -lt 32 ]]; then
+            echo "::error title=Preview chat ticket secret unavailable::Add CHAT_TICKET_SECRET_PREVIEW as a GitHub Actions secret with at least 32 characters. Do not use a production secret."
+            exit 1
+          fi
+          echo "Dedicated preview chat ticket secret is available; its value is not printed."
+
       # Build once and retain the exact artifact so a Cloudflare-connector
       # deployment can reuse this tested bundle without rebuilding from source.
       - name: Build the Better Auth preview Worker bundle
@@ -112,7 +124,7 @@ jobs:
           npm run build
 
       # The post-release cloudflare-preview-runtime-smoke.yml verifies the same schema target through Worker and Pages.
-      - name: Apply forward-only schema 59 to the isolated EU preview D1
+      - name: Apply forward-only schema 60 to the isolated EU preview D1
         shell: bash
         run: |
           set -euo pipefail
@@ -136,13 +148,30 @@ jobs:
           fi
 
       - name: Preflight Worker script write permission without changing traffic
-        run: npx wrangler versions upload --env preview --message "PCG Missions Better Auth schema 59 deployment preflight"
+        run: npx wrangler versions upload --env preview --message "PCG Missions Better Auth schema 60 deployment preflight"
 
       # BETTER_AUTH_SECRET was provisioned directly on the isolated preview Worker.
       # Keep it out of GitHub logs and repository configuration.
 
       - name: Deploy Better Auth Worker to preview only
         run: npx wrangler deploy --env preview
+
+      - name: Provision the dedicated chat ticket secret on the preview Worker
+        env:
+          CHAT_TICKET_SECRET_PREVIEW: ${{ secrets.CHAT_TICKET_SECRET_PREVIEW }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # This step is preview-only. Keep the secret out of source, logs and command arguments.
+          printf '%s' "$CHAT_TICKET_SECRET_PREVIEW" | npx wrangler secret put CHAT_TICKET_SECRET --env preview
+          npx wrangler secret list --env preview | node -e '
+            let input = "";
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              const secrets = JSON.parse(input);
+              if (!Array.isArray(secrets) || !secrets.some(item => item.name === "CHAT_TICKET_SECRET")) process.exit(1);
+            });
+          '
 
       - name: Deploy the matching Pages build and Functions to the non-production preview branch
         working-directory: web
@@ -171,11 +200,11 @@ jobs:
           health="$(curl --retry 3 --retry-delay 2 --retry-all-errors --fail --silent --show-error -H "Origin: $frontend_origin" -D /tmp/health.headers "$url/health")"
           echo "$health"
           grep -iq "^access-control-allow-origin: $frontend_origin" /tmp/health.headers
-          node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==59 || p.auth_configuration!=="ready") process.exit(1)' "$health"
+          node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==60 || p.auth_configuration!=="ready") process.exit(1)' "$health"
           pages_url="https://migration-cloudflare-auth-co-ebot.pcg-missions.pages.dev"
           curl --retry 3 --retry-delay 2 --retry-all-errors --fail --silent --show-error "$pages_url/" -o /tmp/pcg-preview-pages.html
           pages_health="$(curl --retry 3 --retry-delay 2 --retry-all-errors --fail --silent --show-error "$pages_url/api/v1/health")"
-          node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==59) process.exit(1)' "$pages_health"
+          node -e 'const p=JSON.parse(process.argv[1]); if(p.ok!==true || p.environment!=="non-production" || p.schema_version!==60) process.exit(1)' "$pages_health"
           pages_me_status="$(curl --silent --show-error -o /tmp/pages-me.json -w "%{http_code}" "$pages_url/api/v1/me")"
           test "$pages_me_status" = "401"
           echo "Pages preview and same-origin Worker health/anonymous boundary passed."

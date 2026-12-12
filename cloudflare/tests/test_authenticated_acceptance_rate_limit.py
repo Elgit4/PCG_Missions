@@ -11,7 +11,8 @@ class AuthenticatedAcceptanceRateLimitTests(unittest.TestCase):
         harness = (ROOT / "cloudflare" / "scripts" / "run_authenticated_acceptance.mjs").read_text(encoding="utf-8")
 
         self.assertIn('"/sign-in/email": { window: 60, max: 10 }', auth_source)
-        self.assertIn("const remaining = 30_000 - (Date.now() - lastSignInAttemptAt);", harness)
+        self.assertIn("const remaining = 6_500 - (Date.now() - lastSignInAttemptAt);", harness)
+        self.assertIn("10 /sign-in/email attempts per rolling 60 seconds", harness)
         self.assertIn("async function waitForSignInRateLimitSlot()", harness)
         self.assertIn("if (response.status === 429 && attempt < 2)", harness)
         self.assertIn("Math.max(65_000, retryAfter * 1000)", harness)

@@ -20,7 +20,10 @@ export interface AuthEnvironment {
   BETTER_AUTH_TRUSTED_ORIGINS?: string;
   APP_ALLOWED_ORIGINS?: string;
   /** Test-only injection seam. Cloudflare bindings cannot contain functions; never configure this in a deployed Worker. */
-  __TEST_SESSION_RESOLVER?: (request: Request) => Promise<{ user: { id: string; email?: string | null } } | null>;
+  __TEST_SESSION_RESOLVER?: (request: Request) => Promise<{
+    user: { id: string; email?: string | null };
+    session?: { id?: string };
+  } | null>;
 }
 
 function trustedOrigins(env: AuthEnvironment, baseUrl: URL): string[] {

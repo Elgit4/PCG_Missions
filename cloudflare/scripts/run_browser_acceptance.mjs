@@ -576,6 +576,155 @@ try {
   await assertMobileViewportGeometry(page, "Overview after workspace navigation");
   await page.setViewportSize({ width: 414, height: 896 });
 
+  // Exercise the actual Pages -> Worker -> Durable Object WebSocket path.
+  // This runs against the disposable local D1/DO fixture created by the CI job.
+  const chatNavigationButton = mobileNav.getByRole("button", { name: "Chat", exact: true });
+  assert(await chatNavigationButton.count() === 1, "The authenticated staff account does not have the Chat navigation item.");
+  const chatWebSocketPromise = page.waitForEvent("websocket", { timeout: 30_000 });
+  await chatNavigationButton.click();
+  await page.locator(".cmi-chat-workspace").waitFor({ state: "visible", timeout: 20_000 });
+  const chatWebSocket = await chatWebSocketPromise;
+  const chatWebSocketPath = new URL(chatWebSocket.url()).pathname;
+  assert(chatWebSocketPath === "/api/v1/chat/socket",
+    "The browser Chat socket did not use the same-origin Pages gateway: " + chatWebSocketPath);
+  await page.locator(".cmi-chat-connection.is-connected").waitFor({ state: "visible", timeout: 20_000 });
+  await page.locator(".cmi-chat-composer textarea").waitFor({ state: "visible", timeout: 10_000 });
+
+  // Keep the initial navigation and socket handshake covered at mobile width.
+  // On mobile, selecting any thread intentionally hides the conversation list;
+  // the direct-conversation identity assertion below needs the desktop split view.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator(".cmi-chat-sidebar").waitFor({ state: "visible", timeout: 10_000 });
+
+  const browserStaffRows = await d1(
+    "SELECT id FROM staff_profile WHERE auth_user_id=? AND account_status='active' LIMIT 1",
+    [credentials.userId],
+  );
+  assert(browserStaffRows[0]?.id, "The authenticated browser staff profile was not found in isolated D1.");
+  assert(credentials.secondStaff?.email && credentials.secondStaff?.password && credentials.secondStaff?.userId,
+    "The second synthetic staff identity is missing from the temporary browser credentials.");
+  const workerProfileRows = await d1(
+    "SELECT id FROM staff_profile WHERE auth_user_id=? AND account_status='active' LIMIT 1",
+    [credentials.secondStaff.userId],
+  );
+  assert(workerProfileRows[0]?.id, "The second browser staff profile was not found in isolated D1.");
+  const browserConversationRows = await d1(
+    "SELECT cc.id FROM chat_conversation cc " +
+      "JOIN chat_member admin_member ON admin_member.conversation_id=cc.id AND admin_member.branch_id=cc.branch_id " +
+      "JOIN chat_member worker_member ON worker_member.conversation_id=cc.id AND worker_member.branch_id=cc.branch_id " +
+      "WHERE admin_member.staff_profile_id=? AND admin_member.left_at IS NULL " +
+      "AND worker_member.staff_profile_id=? AND worker_member.left_at IS NULL AND cc.status='active' " +
+      "ORDER BY COALESCE(cc.last_message_at,cc.updated_at) DESC LIMIT 1",
+    [browserStaffRows[0].id, workerProfileRows[0].id],
+  );
+  const browserConversationId = browserConversationRows[0]?.id;
+  assert(browserConversationId, "Authenticated Chat acceptance did not leave the expected admin/worker direct conversation.");
+  const adminDirectConversation = page.locator('.cmi-chat-conversation[data-conversation-id="' + browserConversationId + '"]');
+  await adminDirectConversation.waitFor({ state: "visible", timeout: 15_000 });
+  const activeAdminConversationId = await page.locator(".cmi-chat-conversation.is-active").getAttribute("data-conversation-id");
+  if (activeAdminConversationId !== browserConversationId) {
+    // The admin may land on a newer group thread. Wait for the replacement
+    // socket after selecting the direct thread, not merely the old group socket.
+    const directConversationSocketPromise = page.waitForEvent("websocket", { timeout: 30_000 });
+    await adminDirectConversation.click();
+    const directConversationSocket = await directConversationSocketPromise;
+    assert(new URL(directConversationSocket.url()).pathname === "/api/v1/chat/socket",
+      "The admin browser did not open a same-origin WebSocket for the direct conversation.");
+  } else {
+    await adminDirectConversation.click();
+  }
+  await page.locator(".cmi-chat-connection.is-connected").waitFor({ state: "visible", timeout: 20_000 });
+  assert(await page.locator(".cmi-chat-conversation.is-active").getAttribute("data-conversation-id") === browserConversationId,
+    "The admin browser did not select the expected admin/worker direct conversation.");
+  const browserChatMessage = "PCG Chat Pages WebSocket browser acceptance " + Date.now();
+  await page.getByLabel("Write a message", { exact: true }).fill(browserChatMessage);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByText(browserChatMessage, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+  const persistedBrowserChatMessage = await d1(
+    "SELECT COUNT(*) AS count FROM chat_message WHERE conversation_id=? AND sender_profile_id=? AND body=?",
+    [browserConversationId, browserStaffRows[0].id, browserChatMessage],
+  );
+  assert(Number(persistedBrowserChatMessage[0]?.count) === 1,
+    "A browser-sent Chat message was not committed exactly once to the isolated D1 conversation.");
+  // Verify true two-person delivery over two independently authenticated browser sessions.
+  // Both browsers must select the same direct conversation identified from isolated D1.
+  const workerContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: "block" });
+  const workerPage = await workerContext.newPage();
+  try {
+    const workerLoginResponsePromise = workerPage.waitForResponse(
+      (response) => response.url().includes("/api/auth/sign-in/email") &&
+        response.request().method() === "POST" && response.status() === 200,
+      { timeout: 30_000 },
+    );
+    const workerSessionResponsePromise = workerPage.waitForResponse(
+      (response) => response.url().includes("/api/v1/me") && response.status() === 200,
+      { timeout: 30_000 },
+    );
+    await workerPage.goto(baseUrl, { waitUntil: "domcontentloaded" });
+    await workerPage.getByLabel("Email address", { exact: true }).waitFor({ state: "visible", timeout: 20_000 });
+    await workerPage.getByLabel("Email address", { exact: true }).fill(credentials.secondStaff.email);
+    await workerPage.getByLabel("Password", { exact: true }).fill(credentials.secondStaff.password);
+    await workerPage.getByRole("button", { name: "Sign in", exact: true }).click();
+    await Promise.all([workerLoginResponsePromise, workerSessionResponsePromise]);
+
+    // The worker browser uses desktop width, so navigate through the desktop
+    // Communication section rather than the mobile-only bottom navigation.
+    const workerNav = workerPage.getByRole("navigation", { name: "communication navigation" });
+    const workerChatButton = workerNav.getByRole("button", { name: "PCG Chat", exact: true });
+    await workerChatButton.waitFor({ state: "visible", timeout: 15_000 });
+    const workerSocketPromise = workerPage.waitForEvent("websocket", { timeout: 30_000 });
+    await workerChatButton.click();
+    await workerPage.locator(".cmi-chat-workspace").waitFor({ state: "visible", timeout: 20_000 });
+    const workerSocket = await workerSocketPromise;
+    assert(new URL(workerSocket.url()).pathname === "/api/v1/chat/socket",
+      "The second staff browser did not connect through the same-origin Pages gateway.");
+    await workerPage.locator(".cmi-chat-connection.is-connected").waitFor({ state: "visible", timeout: 20_000 });
+
+    const workerConversation = workerPage.locator(".cmi-chat-conversation")
+      .filter({ hasText: "PCG QA admin" }).first();
+    await workerConversation.waitFor({ state: "visible", timeout: 15_000 });
+    await workerConversation.click();
+    assert(await workerPage.locator(".cmi-chat-conversation.is-active").getAttribute("data-conversation-id") === browserConversationId,
+      "The worker browser did not select the same admin/worker direct conversation as the admin browser.");
+    await workerPage.locator(".cmi-chat-thread").waitFor({ state: "visible", timeout: 10_000 });
+    await workerPage.locator(".cmi-chat-composer textarea").waitFor({ state: "visible", timeout: 10_000 });
+    await workerPage.locator(".cmi-chat-connection.is-connected").waitFor({ state: "visible", timeout: 20_000 });
+
+    const adminToWorker = "PCG Chat live delivery admin to worker " + Date.now();
+    await page.getByLabel("Write a message", { exact: true }).fill(adminToWorker);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await workerPage.getByText(adminToWorker, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+
+    const workerToAdmin = "PCG Chat live delivery worker to admin " + Date.now();
+    await workerPage.getByLabel("Write a message", { exact: true }).fill(workerToAdmin);
+    await workerPage.getByRole("button", { name: "Send", exact: true }).click();
+    await page.getByText(workerToAdmin, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+
+    for (const [senderProfileId, body] of [
+      [browserStaffRows[0].id, adminToWorker],
+      [workerProfileRows[0].id, workerToAdmin],
+    ]) {
+      const rows = await d1(
+        "SELECT COUNT(*) AS count FROM chat_message WHERE conversation_id=? AND sender_profile_id=? AND body=?",
+        [browserConversationId, senderProfileId, body],
+      );
+      assert(Number(rows[0]?.count) === 1,
+        "A live browser-to-browser Chat message was not persisted exactly once for sender " + senderProfileId + ".");
+    }
+    console.log("BROWSER_PCG_CHAT_TWO_STAFF_LIVE_DELIVERY_AND_D1_PERSISTENCE_PASSED");
+  } finally {
+    await workerContext.close();
+  }
+  console.log("BROWSER_PCG_CHAT_PAGES_WORKER_DURABLE_OBJECT_WEBSOCKET_PASSED");
+  // The two-person test uses a desktop split view. Restore the mobile viewport
+  // before using the mobile Home control captured above; at desktop width that
+  // navigation is intentionally hidden and cannot be clicked.
+  await page.setViewportSize({ width: 414, height: 896 });
+  await mobileNav.waitFor({ state: "visible", timeout: 10_000 });
+  await homeButton.waitFor({ state: "visible", timeout: 10_000 });
+  await homeButton.click();
+  await page.getByRole("heading", { name: "Overview", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+
   const initialCookies = await context.cookies(baseUrl);
   assert(
     initialCookies.some((cookie) => cookie.name.includes("session_token") && cookie.httpOnly && cookie.value),

@@ -53,6 +53,14 @@ database_name = "pcg-missions-migration-test"
 database_id = "74074d53-1edc-4ad7-83e6-bb3333a6ab4f"
 migrations_dir = "migrations"
 
+[[env.preview.durable_objects.bindings]]
+name = "CHAT_ROOMS"
+class_name = "ChatRoom"
+
+[[env.preview.migrations]]
+tag = "chat-v1"
+new_sqlite_classes = ["ChatRoom"]
+
 [env.production]
 name = "pcg-missions-api-production"
 workers_dev = true

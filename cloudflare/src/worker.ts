@@ -35,3 +35,5 @@ export default {
     );
   },
 };
+
+export { ChatRoom } from "./chat-room.ts";

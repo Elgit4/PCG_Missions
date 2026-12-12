@@ -169,19 +169,19 @@ async function insertUser(roleCode, label, assignerProfileId, bootstrapAdmin = f
 }
 
 let lastSignInAttemptAt = 0;
-// Thirty seconds between starts keeps the shared local IP well below Better Auth's five-per-minute ceiling.
+// Better Auth allows 10 /sign-in/email attempts per rolling 60 seconds.
+// A 6.5-second start interval leaves a small safety margin under that limit.
 async function waitForSignInRateLimitSlot() {
-  // Better Auth limits /sign-in/email per client IP. This isolated rehearsal
-  // uses many synthetic accounts from one local Worker IP, so pace every
-  // positive and negative attempt without weakening the production policy.
+  // This isolated rehearsal uses synthetic accounts from one local Worker IP.
+  // Pace every positive and negative attempt without weakening production policy.
   if (lastSignInAttemptAt > 0) {
-    const remaining = 30_000 - (Date.now() - lastSignInAttemptAt);
+    const remaining = 6_500 - (Date.now() - lastSignInAttemptAt);
     if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
   }
   lastSignInAttemptAt = Date.now();
 }
 
-async function signIn(identity, label, rememberMe = false) {
+async function signIn(identity, label, rememberMe = true) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await waitForSignInRateLimitSlot();
     console.log("AUTH_SIGNIN_ATTEMPT", label, new Date().toISOString(), attempt + 1);
@@ -287,13 +287,6 @@ await d1(
 );
 
 const admin = await insertUser("admin_pastor", "admin", null, true);
-if (process.env.PCG_BROWSER_CREDENTIALS_PATH) {
-  writeFileSync(
-    process.env.PCG_BROWSER_CREDENTIALS_PATH,
-    JSON.stringify({ email: admin.email, password: admin.password, userId: admin.userId }),
-    { mode: 0o600 },
-  );
-}
 // These bootstrap-slot resets exist only in this disposable D1 fixture. They
 // create a second synthetic reviewer and a second-branch administrator so the
 // two-person-control and cross-branch tests exercise real database triggers.
@@ -302,6 +295,14 @@ const secondAdmin = await insertUser("admin_pastor", "second-admin", null, true)
 await d1("UPDATE staff_admin_bootstrap_state SET remaining_slots=1 WHERE id=1");
 const otherBranchAdmin = await insertUser("admin_pastor", "other-branch-admin", null, true, otherBranchId);
 const worker = await insertUser("field_worker", "worker", admin.profileId);
+if (process.env.PCG_BROWSER_CREDENTIALS_PATH) {
+  writeFileSync(
+    process.env.PCG_BROWSER_CREDENTIALS_PATH,
+    JSON.stringify({ email: admin.email, password: admin.password, userId: admin.userId,
+      secondStaff: { email: worker.email, password: worker.password, userId: worker.userId } }),
+    { mode: 0o600 },
+  );
+}
 const elevationTarget = await insertUser("field_worker", "elevation-target", admin.profileId);
 const otherBranchWorker = await insertUser("field_worker", "other-branch-worker", otherBranchAdmin.profileId, false, otherBranchId);
 const reviewer = await insertUser("coordinator", "reviewer", admin.profileId);
@@ -343,13 +344,180 @@ const secondAdminCookie = await signIn(secondAdmin, "Second Admin/Pastor");
 const elevationTargetCookie = await signIn(elevationTarget, "Admin/Pastor elevation target");
 const otherBranchAdminCookie = await signIn(otherBranchAdmin, "Other-branch Admin/Pastor");
 const otherBranchWorkerCookie = await signIn(otherBranchWorker, "Other-branch Field Worker");
-const workerCookie = await signIn(worker, "Field Worker");
+let workerCookie = await signIn(worker, "Field Worker");
 const reviewerCookie = await signIn(reviewer, "Coordinator");
 const unassignedCookie = await signIn(unassigned, "Unassigned Field Worker");
 const teamLeaderCookie = await signIn(teamLeader, "Team Leader");
 const followupVolunteerCookie = await signIn(followupVolunteer, "Follow-up Volunteer");
 const prayerIntercessorCookie = await signIn(prayerIntercessor, "Prayer Intercessor");
 console.log("BETTER_AUTH_SESSIONS_CREATED");
+ 
+// PCG Chat authenticated multi-user acceptance. These identities and D1 rows
+// exist only in the disposable local acceptance database created by this job.
+const chatDirectCreate = await api(adminCookie, "/api/v1/chat/conversations/direct", "POST", {
+  target_profile_id: worker.profileId,
+});
+if (![200, 201].includes(chatDirectCreate.status) || !chatDirectCreate.payload?.data?.id) {
+  throw new Error("Admin/Pastor could not create a direct PCG Chat conversation: " +
+    chatDirectCreate.status + " " + JSON.stringify(chatDirectCreate.payload?.error?.code));
+}
+const chatDirectId = chatDirectCreate.payload.data.id;
+const chatDirectRetry = await api(adminCookie, "/api/v1/chat/conversations/direct", "POST", {
+  target_profile_id: worker.profileId,
+});
+if (chatDirectRetry.status !== 200 || chatDirectRetry.payload?.data?.id !== chatDirectId) {
+  throw new Error("Repeated direct-conversation creation did not return the canonical conversation.");
+}
+const chatWorkerList = await api(workerCookie, "/api/v1/chat/conversations");
+if (chatWorkerList.status !== 200 ||
+    !chatWorkerList.payload?.data?.some((item) => item.id === chatDirectId)) {
+  throw new Error("The direct conversation was not visible to its active second member.");
+}
+const chatIdempotencyKey = "pcg-chat-acceptance-" + runId + "-message-001";
+const chatSend = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages", "POST",
+  { body: "Synthetic PCG Chat acceptance message." }, chatIdempotencyKey);
+if (chatSend.status !== 201 || !chatSend.payload?.data?.id) {
+  throw new Error("The first direct chat message was not persisted: " +
+    chatSend.status + " " + JSON.stringify(chatSend.payload?.error?.code));
+}
+const chatMessageId = chatSend.payload.data.id;
+const chatRetry = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages", "POST",
+  { body: "Synthetic PCG Chat acceptance message." }, chatIdempotencyKey);
+if (chatRetry.status !== 200 || chatRetry.payload?.data?.id !== chatMessageId) {
+  throw new Error("Message idempotency retry created a duplicate or returned a different message.");
+}
+const chatStoredCount = await d1("SELECT COUNT(*) AS count FROM chat_message WHERE id=?", [chatMessageId]);
+if (Number(chatStoredCount[0]?.count) !== 1) {
+  throw new Error("Chat message idempotency did not preserve exactly one D1 message row.");
+}
+const chatHistory = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages");
+if (chatHistory.status !== 200 ||
+    !chatHistory.payload?.data?.some((item) => item.id === chatMessageId &&
+      item.body === "Synthetic PCG Chat acceptance message.")) {
+  throw new Error("The second member could not read the persisted direct chat message.");
+}
+const chatRead = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/read", "POST", {
+    message_id: chatMessageId,
+  });
+if (chatRead.status !== 200) {
+  throw new Error("The second member could not record a chat read receipt.");
+}
+const chatReceipt = await d1("SELECT COUNT(*) AS count " +
+  "FROM chat_message_receipt mr JOIN chat_member cm " +
+  "ON cm.id=mr.chat_member_id AND cm.conversation_id=mr.conversation_id AND cm.branch_id=mr.branch_id " +
+  "WHERE mr.message_id=? AND cm.staff_profile_id=? AND mr.read_at IS NOT NULL",
+  [chatMessageId, worker.profileId]);
+if (Number(chatReceipt[0]?.count) !== 1) {
+  throw new Error("The direct chat read receipt was not persisted for the receiving member.");
+}
+const chatNonMemberHistory = await api(unassignedCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages");
+if (chatNonMemberHistory.status !== 404) {
+  throw new Error("A same-branch non-member could read a private direct conversation.");
+}
+const chatCrossBranchHistory = await api(otherBranchWorkerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages", "GET", undefined, undefined, otherBranchId);
+if (chatCrossBranchHistory.status !== 404) {
+  throw new Error("A staff member in another branch could read a private direct conversation.");
+}
+
+const chatGroupCreate = await api(adminCookie, "/api/v1/chat/conversations/group", "POST", {
+  title: "Synthetic Chat Membership Acceptance",
+  member_profile_ids: [worker.profileId],
+  history_policy: "from_joined_at",
+});
+if (chatGroupCreate.status !== 201 || !chatGroupCreate.payload?.data?.id) {
+  throw new Error("Admin/Pastor could not create a staff group conversation: " +
+    chatGroupCreate.status + " " + JSON.stringify(chatGroupCreate.payload?.error?.code));
+}
+const chatGroupId = chatGroupCreate.payload.data.id;
+const chatGroupVisible = await api(workerCookie, "/api/v1/chat/conversations");
+if (!chatGroupVisible.payload?.data?.some((item) => item.id === chatGroupId)) {
+  throw new Error("The newly added group member could not see the group conversation.");
+}
+const chatMemberRemove = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/members/" + worker.profileId, "DELETE");
+if (chatMemberRemove.status !== 200) {
+  throw new Error("The group owner could not revoke the member's access: " +
+    chatMemberRemove.status + " " + JSON.stringify(chatMemberRemove.payload?.error?.code));
+}
+const chatRevokedHistory = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/messages");
+if (chatRevokedHistory.status !== 404) {
+  throw new Error("A removed group member retained message-history access.");
+}
+const chatRevokedList = await api(workerCookie, "/api/v1/chat/conversations");
+if (chatRevokedList.status !== 200 ||
+    chatRevokedList.payload?.data?.some((item) => item.id === chatGroupId)) {
+  throw new Error("A removed group member retained conversation-list visibility.");
+}
+
+// Removing the capability while retaining an active role/session is a 403
+// authorization denial. This is distinct from revoking the user's final role,
+// which intentionally deletes all Better Auth sessions (and must return 401).
+const workerChatGrant = await d1(
+  "SELECT rc.role_id, rc.capability_id, rc.scope_mode, rc.created_at " +
+    "FROM role_capability rc JOIN role r ON r.id=rc.role_id " +
+    "JOIN capability cap ON cap.id=rc.capability_id " +
+    "WHERE r.code='field_worker' AND cap.code='chat.use' AND rc.scope_mode='branch'",
+);
+if (workerChatGrant.length !== 1) {
+  throw new Error("The synthetic field-worker chat.use grant was not uniquely resolved.");
+}
+const workerChatGrantRow = workerChatGrant[0];
+await d1("DELETE FROM role_capability WHERE role_id=? AND capability_id=? AND scope_mode=?",
+  [workerChatGrantRow.role_id, workerChatGrantRow.capability_id, workerChatGrantRow.scope_mode]);
+const chatCapabilityRevokedList = await api(workerCookie, "/api/v1/chat/conversations");
+if (chatCapabilityRevokedList.status !== 403) {
+  throw new Error("Conversation metadata remained visible after chat.use capability revocation: " +
+    chatCapabilityRevokedList.status + " " + JSON.stringify(chatCapabilityRevokedList.payload?.error?.code));
+}
+const chatCapabilityRevokedHistory = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages");
+if (chatCapabilityRevokedHistory.status !== 403) {
+  throw new Error("Message history remained accessible after chat.use capability revocation: " +
+    chatCapabilityRevokedHistory.status + " " + JSON.stringify(chatCapabilityRevokedHistory.payload?.error?.code));
+}
+await d1("INSERT INTO role_capability (role_id, capability_id, scope_mode, created_at) VALUES (?, ?, ?, ?)",
+  [workerChatGrantRow.role_id, workerChatGrantRow.capability_id, workerChatGrantRow.scope_mode, workerChatGrantRow.created_at]);
+const restoredWorkerChatGrant = await d1(
+  "SELECT COUNT(*) AS count FROM role_capability WHERE role_id=? AND capability_id=? AND scope_mode=?",
+  [workerChatGrantRow.role_id, workerChatGrantRow.capability_id, workerChatGrantRow.scope_mode],
+);
+if (Number(restoredWorkerChatGrant[0]?.count) !== 1) {
+  throw new Error("The synthetic field-worker chat.use capability grant was not restored.");
+}
+
+// The final-role revocation trigger is intentionally stronger: it invalidates
+// every existing session immediately, so the former cookie must return 401.
+const chatRoleRevokedAt = new Date().toISOString();
+await d1("UPDATE staff_role_assignment SET revoked_at=? WHERE staff_profile_id=? AND branch_id=? AND revoked_at IS NULL",
+  [chatRoleRevokedAt, worker.profileId, branchId]);
+const revokedWorkerSessions = await d1("SELECT COUNT(*) AS count FROM session WHERE userId=?", [worker.userId]);
+if (Number(revokedWorkerSessions[0]?.count) !== 0) {
+  throw new Error("Revoking the final active role assignment did not delete the staff member's Better Auth sessions.");
+}
+const chatFinalRoleRevokedList = await api(workerCookie, "/api/v1/chat/conversations");
+if (chatFinalRoleRevokedList.status !== 401) {
+  throw new Error("A session remained usable after the member's final active role assignment was revoked: " +
+    chatFinalRoleRevokedList.status + " " + JSON.stringify(chatFinalRoleRevokedList.payload?.error?.code));
+}
+const chatFinalRoleRevokedHistory = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages");
+if (chatFinalRoleRevokedHistory.status !== 401) {
+  throw new Error("Message history remained accessible after final-role session revocation: " +
+    chatFinalRoleRevokedHistory.status + " " + JSON.stringify(chatFinalRoleRevokedHistory.payload?.error?.code));
+}
+await d1("UPDATE staff_role_assignment SET revoked_at=NULL WHERE staff_profile_id=? AND branch_id=? AND revoked_at=?",
+  [worker.profileId, branchId, chatRoleRevokedAt]);
+// Reassignment must not revive the old session; a fresh authenticated sign-in is required.
+workerCookie = await signIn(worker, "Field Worker after role reinstatement");
+console.log("PCG_CHAT_AUTHENTICATED_MULTI_USER_ACCEPTANCE_PASSED");
+
 
 const staffAccountEmail = "pcg-account-create-" + runId + "@example.test";
 const staffAccountReason = "Authenticated acceptance verifies valid staff account provisioning.";
