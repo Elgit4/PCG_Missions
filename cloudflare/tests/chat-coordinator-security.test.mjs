@@ -84,6 +84,9 @@ test("serializes concurrent messages, preserves idempotency and paginates ordere
   const { command } = makeCoordinator();
   await data(await command({ action: "put_conversation", conversation }));
   await data(await command({ action: "put_member", member }));
+  await data(await command({ action: "put_member", member: {
+    ...member, profile_id: "profile-0002", member_role: "member",
+  } }));
   const [firstResponse, secondResponse] = await Promise.all([
     command(append("request-key-00000001", "First")),
     command(append("request-key-00000002", "Second")),
@@ -109,6 +112,24 @@ test("serializes concurrent messages, preserves idempotency and paginates ordere
   assert.equal(older.data.length, 1);
   assert.equal(older.has_more, false);
   assert.notEqual(older.data[0].id, history.data[0].id);
+
+  const unread = await data(await command({
+    action: "unread_count", conversation_id: conversation.id, profile_id: "profile-0002",
+  }));
+  assert.equal(unread.unread_count, 2);
+  const latest = await data(await command({
+    action: "list_messages", conversation_id: conversation.id, limit: 2,
+  }));
+  const read = await data(await command({
+    action: "mark_read_through", conversation_id: conversation.id,
+    profile_id: "profile-0002", message_id: latest.data[1].id,
+    history_policy: "all_history",
+  }));
+  assert.equal(read.updated_receipts, 2);
+  const afterRead = await data(await command({
+    action: "unread_count", conversation_id: conversation.id, profile_id: "profile-0002",
+  }));
+  assert.equal(afterRead.unread_count, 0);
 });
 
 test("applies the per-staff message rate limit inside the serialized coordinator", async () => {
