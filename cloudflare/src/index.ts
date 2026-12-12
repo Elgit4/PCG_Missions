@@ -113,6 +113,19 @@ function withSecurityHeaders(response: Response, origin?: string): Response {
     headers.set("Access-Control-Allow-Credentials", "true");
     headers.append("Vary", "Origin");
   }
+  // A Durable Object WebSocket upgrade is represented by status 101 plus the
+  // platform-only webSocket property. Reconstructing it from response.body
+  // throws (and previously converted every Chat connection into a 503).
+  if (response.status === 101) {
+    const webSocket = (response as Response & { webSocket?: WebSocket | null }).webSocket;
+    if (!webSocket) throw new Error("CHAT_WEBSOCKET_UPGRADE_MISSING_SOCKET");
+    return new Response(null, {
+      status: 101,
+      statusText: response.statusText,
+      headers,
+      webSocket,
+    } as ResponseInit & { webSocket: WebSocket });
+  }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
