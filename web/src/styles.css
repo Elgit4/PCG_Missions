@@ -2546,7 +2546,7 @@ html[data-theme="dark"] .cmi-chat-error { border-color: #6f3030; color: #fecaca;
 .cmi-chat-create-title strong { color: var(--chat-ink); font-size: 12px; }
 .cmi-chat-create-title span { color: var(--chat-muted); font-size: 10px; }
 .cmi-chat-group-name { margin: 0 14px 10px; display: flex; flex-direction: column; gap: 5px; color: var(--chat-muted); font-size: 10px; }
-.cmi-chat-group-name input { height: 36px; padding: 0 10px; border: 1px solid var(--chat-line); border-radius: 8px; color: var(--chat-ink); background: var(--chat-surface-soft); font-size: 11px; }
+.cmi-chat-group-name input, .cmi-chat-group-name select { height: 36px; padding: 0 10px; border: 1px solid var(--chat-line); border-radius: 8px; color: var(--chat-ink); background: var(--chat-surface-soft); font-size: 11px; }
 .cmi-chat-people-list { min-height: 0; flex: 1; overflow-y: auto; padding: 0 8px; }
 .cmi-chat-person-option { width: 100%; min-height: 54px; display: flex; align-items: center; gap: 10px; padding: 7px 9px; border: 0; border-radius: 9px; color: var(--chat-ink); background: transparent; text-align: left; cursor: pointer; }
 .cmi-chat-person-option:hover, .cmi-chat-person-option.is-selected { background: var(--chat-accent-soft); }
