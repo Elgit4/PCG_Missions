@@ -1,0 +1,385 @@
+import { authorizeRequestCapability, type StaffEnvironment } from "./staff-context.ts";
+import { ChatKvStore, type ChatDataKV, type ChatConversationRecord, type ChatMembershipRecord, type ChatStoredMessage } from "./chat-kv-store.ts";
+
+interface D1Statement {
+  bind(...values: unknown[]): D1Statement;
+  first<T = Record<string, unknown>>(): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results?: T[] }>;
+}
+interface D1Database { prepare(sql: string): D1Statement }
+interface CoordinatorNamespace {
+  idFromName(name: string): DurableObjectId;
+  get(id: DurableObjectId): { fetch(request: Request): Promise<Response> };
+}
+export interface ChatKvEnvironment extends StaffEnvironment {
+  DB: D1Database;
+  CHAT_DATA: ChatDataKV;
+  CHAT_COORDINATORS: CoordinatorNamespace;
+  CHAT_ROOMS?: CoordinatorNamespace;
+  CHAT_TICKET_SECRET?: string;
+}
+interface Access {
+  profileId: string;
+  userId: string;
+  branchId: string;
+  sessionId?: string;
+}
+const uuid = () => crypto.randomUUID();
+const now = () => new Date().toISOString();
+const isId = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Za-z0-9_-]{8,128}$/.test(value);
+const json = (status: number, body: Record<string, unknown>, requestId: string) =>
+  new Response(JSON.stringify({ ...body, request_id: requestId }), { status, headers: {
+    "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
+    "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY",
+  } });
+const fail = (status: number, code: string, requestId: string) =>
+  json(status, { ok: false, error: { code } }, requestId);
+function isObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+async function body(request: Request, max = 8192): Promise<Record<string, unknown> | null> {
+  const text = await request.text();
+  if (new TextEncoder().encode(text).byteLength > max) return null;
+  try { const parsed: unknown = JSON.parse(text); return isObject(parsed) ? parsed : null; }
+  catch { return null; }
+}
+function base64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+async function hmac(secret: string, value: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return base64Url(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value))));
+}
+async function digestId(value: string): Promise<string> {
+  return "direct_" + base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))));
+}
+async function accessFor(request: Request, env: ChatKvEnvironment, requestId: string):
+Promise<{ access: Access } | { response: Response }> {
+  const result = await authorizeRequestCapability(request, env, "chat.use");
+  if (result.state !== "authorized") {
+    const status = result.state === "unauthenticated" ? 401 :
+      result.state === "auth_unavailable" ? 503 : result.state === "branch_required" ? 409 : 403;
+    return { response: fail(status, result.state.toUpperCase(), requestId) };
+  }
+  return { access: {
+    profileId: result.staff.profileId, userId: result.staff.userId,
+    branchId: result.activeBranch.branchId,
+    ...(result.staff.sessionId ? { sessionId: result.staff.sessionId } : {}),
+  } };
+}
+async function coordinator(env: ChatKvEnvironment, branchId: string, command: Record<string, unknown>): Promise<unknown> {
+  if (!env.CHAT_TICKET_SECRET || env.CHAT_TICKET_SECRET.length < 32) throw new Error("CHAT_COORDINATOR_NOT_CONFIGURED");
+  const bodyText = JSON.stringify({ ...command, branch_id: branchId });
+  const signature = await hmac(env.CHAT_TICKET_SECRET, "coordinator:v1:" + bodyText);
+  const id = env.CHAT_COORDINATORS.idFromName("chat-branch:" + branchId);
+  const response = await env.CHAT_COORDINATORS.get(id).fetch("https://chat-coordinator.internal/internal/command", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-chat-coordinator-signature": signature },
+    body: bodyText,
+  });
+  const payload = await response.json() as { ok?: boolean; data?: unknown; error?: string };
+  if (!response.ok || payload.ok !== true) throw new Error(payload.error ?? "CHAT_COORDINATOR_FAILED");
+  return payload.data;
+}
+async function activeMember(env: ChatKvEnvironment, access: Access, conversationId: string):
+Promise<ChatMembershipRecord | null> {
+  if (!isId(conversationId)) return null;
+  const member = await coordinator(env, access.branchId, {
+    action: "get_member", conversation_id: conversationId, profile_id: access.profileId,
+  }) as ChatMembershipRecord | null;
+  if (!member || member.left_at !== null || member.branch_id !== access.branchId ||
+      member.profile_id !== access.profileId || member.conversation_id !== conversationId) return null;
+  return member;
+}
+async function broadcast(env: ChatKvEnvironment, message: ChatStoredMessage): Promise<void> {
+  if (!env.CHAT_ROOMS || !env.CHAT_TICKET_SECRET) return;
+  const bodyText = JSON.stringify({ type: "message", conversation_id: message.conversation_id, message });
+  const signature = await hmac(env.CHAT_TICKET_SECRET, "broadcast:v1:" + bodyText);
+  const id = env.CHAT_ROOMS.idFromName(message.conversation_id);
+  await env.CHAT_ROOMS.get(id).fetch("https://chat-room.internal/internal/broadcast", {
+    method: "POST", headers: { "content-type": "application/json", "x-chat-internal-signature": signature },
+    body: bodyText,
+  });
+}
+async function people(request: Request, env: ChatKvEnvironment, requestId: string): Promise<Response> {
+  const auth = await accessFor(request, env, requestId);
+  if ("response" in auth) return auth.response;
+  const rows = await env.DB.prepare(`
+    SELECT sp.id, sp.full_name FROM staff_profile sp
+    WHERE sp.id <> ? AND sp.account_status = 'active'
+      AND EXISTS (SELECT 1 FROM staff_role_assignment sra
+        JOIN role r ON r.id=sra.role_id AND r.is_active=1
+        JOIN role_capability rc ON rc.role_id=r.id
+        JOIN capability cap ON cap.id=rc.capability_id AND cap.code='chat.use' AND cap.is_active=1
+        JOIN branch b ON b.id=sra.branch_id AND b.is_active=1
+        WHERE sra.staff_profile_id=sp.id AND sra.branch_id=? AND sra.revoked_at IS NULL
+          AND sra.starts_at<=? AND (sra.ends_at IS NULL OR sra.ends_at>?))
+    ORDER BY sp.full_name COLLATE NOCASE, sp.id LIMIT 100
+  `).bind(auth.access.profileId, auth.access.branchId, now(), now()).all<{ id: string; full_name: string }>();
+  return json(200, { ok: true, data: rows.results ?? [] }, requestId);
+}
+async function listConversations(request: Request, env: ChatKvEnvironment, requestId: string): Promise<Response> {
+  const auth = await accessFor(request, env, requestId);
+  if ("response" in auth) return auth.response;
+  const records = await coordinator(env, auth.access.branchId, {
+    action: "list_conversations", profile_id: auth.access.profileId,
+  }) as Array<{ conversation: ChatConversationRecord; member: ChatMembershipRecord }>;
+  const result = await Promise.all(records.map(async ({ conversation, member }) => {
+    const members = await coordinator(env, auth.access.branchId, {
+      action: "list_members", conversation_id: conversation.id,
+    }) as ChatMembershipRecord[];
+    const otherIds = members.filter((item) => item.left_at === null && item.profile_id !== auth.access.profileId)
+      .map((item) => item.profile_id);
+    const names = otherIds.length ? await env.DB.prepare(
+      `SELECT id, full_name FROM staff_profile WHERE id IN (${otherIds.map(() => "?").join(",")}) AND account_status='active'`,
+    ).bind(...otherIds).all<{ id: string; full_name: string }>() : { results: [] as { id: string; full_name: string }[] };
+    return {
+      ...conversation, member_role: member.member_role, joined_at: member.joined_at,
+      unread_count: 0, member_count: members.filter((item) => item.left_at === null).length,
+      participant_names: names.results?.map((item) => item.full_name).join(" · ") ?? null,
+    };
+  }));
+  return json(200, { ok: true, data: result }, requestId);
+}
+async function createDirect(request: Request, env: ChatKvEnvironment, requestId: string): Promise<Response> {
+  const auth = await accessFor(request, env, requestId);
+  if ("response" in auth) return auth.response;
+  const input = await body(request, 2048);
+  if (!input || Object.keys(input).some((key) => key !== "target_profile_id") ||
+      !isId(input.target_profile_id) || input.target_profile_id === auth.access.profileId) {
+    return fail(400, "INVALID_DIRECT_CONVERSATION", requestId);
+  }
+  const target = await env.DB.prepare(`
+    SELECT sp.id FROM staff_profile sp
+    WHERE sp.id=? AND sp.account_status='active'
+      AND EXISTS (SELECT 1 FROM staff_role_assignment sra JOIN role r ON r.id=sra.role_id AND r.is_active=1
+        JOIN role_capability rc ON rc.role_id=r.id JOIN capability cap ON cap.id=rc.capability_id
+        AND cap.code='chat.use' AND cap.is_active=1 JOIN branch b ON b.id=sra.branch_id AND b.is_active=1
+        WHERE sra.staff_profile_id=sp.id AND sra.branch_id=? AND sra.revoked_at IS NULL
+          AND sra.starts_at<=? AND (sra.ends_at IS NULL OR sra.ends_at>?))
+  `).bind(input.target_profile_id, auth.access.branchId, now(), now()).first<{ id: string }>();
+  if (!target) return fail(404, "STAFF_MEMBER_NOT_FOUND", requestId);
+  const members = [auth.access.profileId, target.id].sort();
+  const conversationId = await digestId(auth.access.branchId + ":" + members.join(":"));
+  const timestamp = now();
+  const conversation: ChatConversationRecord = {
+    id: conversationId, branch_id: auth.access.branchId, conversation_type: "direct",
+    title: null, description: null, team_id: null, history_policy: "all_history",
+    status: "active", created_by: auth.access.profileId, created_at: timestamp,
+    updated_at: timestamp, last_message_at: null, last_sequence: 0,
+  };
+  await coordinator(env, auth.access.branchId, { action: "put_conversation", conversation });
+  for (const profileId of members) {
+    const existing = await coordinator(env, auth.access.branchId, {
+      action: "get_member", conversation_id: conversationId, profile_id: profileId,
+    }) as ChatMembershipRecord | null;
+    if (!existing || existing.left_at !== null) {
+      const member: ChatMembershipRecord = {
+        conversation_id: conversationId, branch_id: auth.access.branchId, profile_id: profileId,
+        member_role: profileId === auth.access.profileId ? "owner" : "member",
+        joined_at: timestamp, left_at: null, added_by: auth.access.profileId,
+      };
+      await coordinator(env, auth.access.branchId, { action: "put_member", member });
+    }
+  }
+  return json(200, { ok: true, data: { id: conversationId, conversation_type: "direct" } }, requestId);
+}
+async function createGroup(request: Request, env: ChatKvEnvironment, requestId: string): Promise<Response> {
+  const input = await body(request, 8192);
+  if (!input || Object.keys(input).some((key) => !["title","description","team_id","member_profile_ids","history_policy"].includes(key)) ||
+      typeof input.title !== "string" || input.title.trim().length < 2 || input.title.trim().length > 100 ||
+      (input.description !== undefined && input.description !== null &&
+        (typeof input.description !== "string" || input.description.length > 500)) ||
+      (input.team_id !== undefined && input.team_id !== null && !isId(input.team_id)) ||
+      (input.history_policy !== undefined && !["from_joined_at","all_history"].includes(String(input.history_policy))) ||
+      (input.member_profile_ids !== undefined && (!Array.isArray(input.member_profile_ids) ||
+        input.member_profile_ids.length > 49 || input.member_profile_ids.some((id) => !isId(id)))) {
+    return fail(400, "INVALID_GROUP_CONVERSATION", requestId);
+  }
+  const teamId = typeof input.team_id === "string" ? input.team_id : undefined;
+  const capability = await authorizeRequestCapability(request, env, "chat.group.create",
+    { type: "chat_conversation", recordId: "new", ...(teamId ? { teamId } : {}) });
+  if (capability.state !== "authorized") return fail(capability.state === "unauthenticated" ? 401 : 403, "GROUP_CREATE_NOT_AUTHORIZED", requestId);
+  const access: Access = {
+    profileId: capability.staff.profileId, userId: capability.staff.userId,
+    branchId: capability.activeBranch.branchId,
+    ...(capability.staff.sessionId ? { sessionId: capability.staff.sessionId } : {}),
+  };
+  if (teamId) {
+    const team = await env.DB.prepare("SELECT id FROM team WHERE id=? AND branch_id=? AND is_active=1")
+      .bind(teamId, access.branchId).first<{ id: string }>();
+    if (!team) return fail(404, "TEAM_NOT_FOUND", requestId);
+  }
+  const ids = [...new Set([access.profileId, ...((input.member_profile_ids as string[] | undefined) ?? [])])];
+  const candidates = await env.DB.prepare(`
+    SELECT sp.id FROM staff_profile sp
+    WHERE sp.id IN (${ids.map(() => "?").join(",")}) AND sp.account_status='active'
+      AND EXISTS (SELECT 1 FROM staff_role_assignment sra JOIN role r ON r.id=sra.role_id AND r.is_active=1
+        JOIN role_capability rc ON rc.role_id=r.id JOIN capability cap ON cap.id=rc.capability_id
+        AND cap.code='chat.use' AND cap.is_active=1 JOIN branch b ON b.id=sra.branch_id AND b.is_active=1
+        WHERE sra.staff_profile_id=sp.id AND sra.branch_id=? AND sra.revoked_at IS NULL
+          AND sra.starts_at<=? AND (sra.ends_at IS NULL OR sra.ends_at>?))
+      ${teamId ? `AND EXISTS (SELECT 1 FROM staff_team_membership tm JOIN team t ON t.id=tm.team_id
+        AND t.branch_id=tm.branch_id AND t.is_active=1 WHERE tm.staff_profile_id=sp.id AND tm.team_id=?
+        AND tm.branch_id=? AND tm.revoked_at IS NULL AND tm.starts_at<=?
+        AND (tm.ends_at IS NULL OR tm.ends_at>?))` : ""}
+  `).bind(...ids, access.branchId, now(), now(), ...(teamId ? [teamId, access.branchId, now(), now()] : []))
+    .all<{ id: string }>();
+  if ((candidates.results ?? []).length !== ids.length) return fail(403, "GROUP_MEMBER_NOT_AUTHORIZED", requestId);
+  const timestamp = now();
+  const conversationId = uuid();
+  const conversation: ChatConversationRecord = {
+    id: conversationId, branch_id: access.branchId, conversation_type: "group",
+    title: input.title.trim(), description: typeof input.description === "string" ? input.description.trim() || null : null,
+    team_id: teamId ?? null, history_policy: input.history_policy === "all_history" ? "all_history" : "from_joined_at",
+    status: "active", created_by: access.profileId, created_at: timestamp, updated_at: timestamp,
+    last_message_at: null, last_sequence: 0,
+  };
+  await coordinator(env, access.branchId, { action: "put_conversation", conversation });
+  for (const profileId of ids) {
+    const member: ChatMembershipRecord = {
+      conversation_id: conversationId, branch_id: access.branchId, profile_id: profileId,
+      member_role: profileId === access.profileId ? "owner" : "member",
+      joined_at: timestamp, left_at: null, added_by: access.profileId,
+    };
+    await coordinator(env, access.branchId, { action: "put_member", member });
+  }
+  return json(201, { ok: true, data: { id: conversationId, conversation_type: "group", title: conversation.title, member_count: ids.length } }, requestId);
+}
+async function listMessages(request: Request, env: ChatKvEnvironment, conversationId: string, requestId: string): Promise<Response> {
+  const auth = await accessFor(request, env, requestId);
+  if ("response" in auth) return auth.response;
+  const member = await activeMember(env, auth.access, conversationId);
+  if (!member) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const url = new URL(request.url);
+  const limit = Number(url.searchParams.get("limit") ?? "50");
+  const before = url.searchParams.get("before");
+  const cursorId = url.searchParams.get("cursor_id");
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100 ||
+      [...url.searchParams.keys()].some((key) => !["before","cursor_id","limit"].includes(key)) ||
+      (before !== null && (!/^\d{4}-\d{2}-\d{2}T/.test(before) || !isId(cursorId)))) {
+    return fail(400, "INVALID_MESSAGE_CURSOR", requestId);
+  }
+  const all = await coordinator(env, auth.access.branchId, {
+    action: "list_messages", conversation_id: conversationId, limit: 100,
+  }) as ChatStoredMessage[];
+  const eligible = all.filter((message) =>
+    (member.joined_at <= message.created_at || (message.sender_profile_id === auth.access.profileId)) &&
+    (!before || message.created_at < before || (message.created_at === before && message.id < (cursorId ?? ""))));
+  const page = eligible.slice(-limit);
+  const hasMore = eligible.length > page.length;
+  const oldest = page[0];
+  return json(200, {
+    ok: true, data: page,
+    has_more: hasMore,
+    next_cursor: hasMore && oldest ? { before: oldest.created_at, cursor_id: oldest.id } : null,
+  }, requestId);
+}
+async function sendMessage(request: Request, env: ChatKvEnvironment, conversationId: string, requestId: string): Promise<Response> {
+  const auth = await accessFor(request, env, requestId);
+  if ("response" in auth) return auth.response;
+  if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const input = await body(request, 8192);
+  const idempotencyKey = request.headers.get("Idempotency-Key") ?? "";
+  if (!input || Object.keys(input).some((key) => key !== "body" && key !== "reply_to_message_id") ||
+      typeof input.body !== "string" || !input.body.trim() || input.body.length > 4000 ||
+      !/^[A-Za-z0-9_-]{16,128}$/.test(idempotencyKey) ||
+      (input.reply_to_message_id !== undefined && input.reply_to_message_id !== null && !isId(input.reply_to_message_id))) {
+    return fail(400, "INVALID_CHAT_MESSAGE", requestId);
+  }
+  const result = await coordinator(env, auth.access.branchId, {
+    action: "append_message",
+    message: {
+      conversation_id: conversationId, branch_id: auth.access.branchId,
+      sender_profile_id: auth.access.profileId, client_request_id: idempotencyKey,
+      body: input.body.trim(), reply_to_message_id: (input.reply_to_message_id as string | null | undefined) ?? null,
+    },
+  }) as { message: ChatStoredMessage; replayed: boolean };
+  if (!result.replayed) {
+    try { await broadcast(env, result.message); } catch { /* history sync recovers after reconnect */ }
+  }
+  return json(result.replayed ? 200 : 201, { ok: true, data: result.message, delivery: "persisted" }, requestId);
+}
+async function markRead(request: Request, env: ChatKvEnvironment, conversationId: string, requestId: string): Promise<Response> {
+  const auth = await accessFor(request, env, requestId);
+  if ("response" in auth) return auth.response;
+  if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const input = await body(request, 1024);
+  if (!input || Object.keys(input).some((key) => key !== "message_id") || !isId(input.message_id)) return fail(400, "INVALID_READ_CURSOR", requestId);
+  const message = await coordinator(env, auth.access.branchId, {
+    action: "list_messages", conversation_id: conversationId, limit: 100,
+  }) as ChatStoredMessage[];
+  const target = message.find((item) => item.id === input.message_id);
+  if (!target) return fail(404, "MESSAGE_NOT_FOUND", requestId);
+  const timestamp = now();
+  await coordinator(env, auth.access.branchId, {
+    action: "put_receipt",
+    receipt: { conversation_id: conversationId, branch_id: auth.access.branchId,
+      message_id: target.id, profile_id: auth.access.profileId, delivered_at: timestamp, read_at: timestamp },
+  });
+  return json(200, { ok: true, data: { read_through_message_id: target.id, read_at: timestamp } }, requestId);
+}
+async function issueSocketTicket(request: Request, env: ChatKvEnvironment, conversationId: string, requestId: string): Promise<Response> {
+  const auth = await accessFor(request, env, requestId);
+  if ("response" in auth) return auth.response;
+  if (!env.CHAT_TICKET_SECRET || env.CHAT_TICKET_SECRET.length < 32 || !env.CHAT_ROOMS) return fail(503, "CHAT_REALTIME_NOT_CONFIGURED", requestId);
+  if (!auth.access.sessionId) return fail(401, "CHAT_SESSION_BINDING_REQUIRED", requestId);
+  if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const encoded = base64Url(new TextEncoder().encode(JSON.stringify({
+    aud: "pcg-chat-room", conversation_id: conversationId, branch_id: auth.access.branchId,
+    profile_id: auth.access.profileId, session_id: auth.access.sessionId,
+    exp: Math.floor(Date.now() / 1000) + 60, nonce: uuid(),
+  })));
+  return json(200, { ok: true, data: {
+    ticket: encoded + "." + await hmac(env.CHAT_TICKET_SECRET, "ticket:v1:" + encoded), expires_in: 60,
+  } }, requestId);
+}
+async function socketProxy(request: Request, env: ChatKvEnvironment, requestId: string): Promise<Response> {
+  if (!env.CHAT_ROOMS || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return fail(426, "WEBSOCKET_UPGRADE_REQUIRED", requestId);
+  const ticket = new URL(request.url).searchParams.get("ticket") ?? "";
+  if (!ticket || ticket.length > 2048 || !env.CHAT_TICKET_SECRET) return fail(401, "CHAT_SOCKET_TICKET_INVALID", requestId);
+  const [encoded, signature, extra] = ticket.split(".");
+  if (!encoded || !signature || extra !== undefined ||
+      !await crypto.subtle.verify("HMAC",
+        await crypto.subtle.importKey("raw", new TextEncoder().encode(env.CHAT_TICKET_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]),
+        Uint8Array.from(atob(signature.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - signature.length % 4) % 4)), (char) => char.charCodeAt(0)),
+        new TextEncoder().encode("ticket:v1:" + encoded))) return fail(401, "CHAT_SOCKET_TICKET_INVALID", requestId);
+  let payload: Record<string, unknown>;
+  try { payload = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encoded.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - encoded.length % 4) % 4)), (char) => char.charCodeAt(0)))) as Record<string, unknown>; }
+  catch { return fail(401, "CHAT_SOCKET_TICKET_INVALID", requestId); }
+  if (payload.aud !== "pcg-chat-room" || !isId(payload.conversation_id) || !isId(payload.branch_id)) return fail(401, "CHAT_SOCKET_TICKET_INVALID", requestId);
+  const id = env.CHAT_ROOMS.idFromName(payload.conversation_id);
+  return env.CHAT_ROOMS.get(id).fetch(request);
+}
+
+export async function handleChatKvRequest(request: Request, env: ChatKvEnvironment, requestId: string): Promise<Response | null> {
+  const url = new URL(request.url);
+  if (url.pathname === "/api/v1/chat/socket" && request.method === "GET") return socketProxy(request, env, requestId);
+  if (!url.pathname.startsWith("/api/v1/chat/") && url.pathname !== "/api/v1/chat") return null;
+  if (url.pathname === "/api/v1/chat/people" && request.method === "GET") return people(request, env, requestId);
+  if (url.pathname === "/api/v1/chat/conversations" && request.method === "GET") return listConversations(request, env, requestId);
+  if (url.pathname === "/api/v1/chat/conversations/direct" && request.method === "POST") return createDirect(request, env, requestId);
+  if (url.pathname === "/api/v1/chat/conversations/group" && request.method === "POST") return createGroup(request, env, requestId);
+  const read = url.pathname.match(/^\/api\/v1\/chat\/conversations\/([^/]+)\/read$/);
+  if (read && request.method === "POST") {
+    try { return markRead(request, env, decodeURIComponent(read[1]), requestId); }
+    catch { return fail(400, "INVALID_CONVERSATION_ID", requestId); }
+  }
+  const ticket = url.pathname.match(/^\/api\/v1\/chat\/conversations\/([^/]+)\/socket-ticket$/);
+  if (ticket && request.method === "POST") {
+    try { return issueSocketTicket(request, env, decodeURIComponent(ticket[1]), requestId); }
+    catch { return fail(400, "INVALID_CONVERSATION_ID", requestId); }
+  }
+  const messages = url.pathname.match(/^\/api\/v1\/chat\/conversations\/([^/]+)\/messages$/);
+  if (messages) {
+    let conversationId: string;
+    try { conversationId = decodeURIComponent(messages[1]); } catch { return fail(400, "INVALID_CONVERSATION_ID", requestId); }
+    if (request.method === "GET") return listMessages(request, env, conversationId, requestId);
+    if (request.method === "POST") return sendMessage(request, env, conversationId, requestId);
+  }
+  return fail(404, "CHAT_ROUTE_NOT_FOUND", requestId);
+}
