@@ -149,8 +149,12 @@ export class ChatCoordinator {
         return { message: existing, replayed: true };
       }
       if (input.reply_to_message_id) {
-        const replyIndex = await this.state.storage.get<Array<{ id: string }>>("message-index:" + input.conversation_id) ?? [];
-        if (!replyIndex.some((item) => item.id === input.reply_to_message_id)) throw new Error("Reply target unavailable");
+        const replyIndex = await this.state.storage.get<Array<{ id: string; created_at: string }>>(
+          "message-index:" + input.conversation_id,
+        ) ?? [];
+        const replyTarget = replyIndex.find((item) => item.id === input.reply_to_message_id);
+        if (!replyTarget || (conversation.history_policy === "from_joined_at" &&
+            replyTarget.created_at < member.joined_at)) throw new Error("Reply target unavailable");
       }
       const now = new Date().toISOString();
       const currentSequence = await this.state.storage.get<number>("sequence:" + input.conversation_id) ?? conversation.last_sequence;
