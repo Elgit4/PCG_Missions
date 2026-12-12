@@ -194,6 +194,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       const requestedView = new URLSearchParams(window.location.search).get("view");
       if (requestedView === "access-requests") return "Access requests";
       if (requestedView === "contacts" && hasCapability(session, "contacts.read", branchId)) return "Contacts";
+      if (requestedView === "chat" && canOpenStaffPage(session, "Chat", branchId)) return "Chat";
     }
     return "Overview";
   });
