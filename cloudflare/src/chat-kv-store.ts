@@ -203,8 +203,14 @@ export class ChatKvStore {
   async listMembers(branchId: string, conversationId?: string): Promise<ChatMembershipRecord[]> {
     const memberPrefix = prefix(branchId) + "member:" +
       (conversationId ? segment(conversationId) + ":" : "");
-    const listed = await this.kv.list({ prefix: memberPrefix, limit: 1000 });
-    const records = await Promise.all(listed.keys.map(async ({ name }) =>
+    const names: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const listed = await this.kv.list({ prefix: memberPrefix, limit: 1000, ...(cursor ? { cursor } : {}) });
+      names.push(...listed.keys.map(({ name }) => name));
+      cursor = listed.list_complete ? undefined : listed.cursor;
+    } while (cursor);
+    const records = await Promise.all(names.map(async (name) =>
       parse<ChatMembershipRecord>(await this.kv.get(name, "text"))));
     return records.filter((item): item is ChatMembershipRecord =>
       item !== null && item.branch_id === branchId &&
