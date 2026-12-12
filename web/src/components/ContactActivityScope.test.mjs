@@ -104,6 +104,10 @@ describe("assigned-contact follow-up reports", () => {
     expect(notifications).toContain('item.category === "contact_report_submitted"');
     expect(notifications).toContain('item.target_type === "contact"');
     expect(notifications).toContain("onOpenContacts(item.target_id)");
+    expect(notifications).toContain('item.title === "New chat message"');
+    expect(notifications).toContain("onOpenChat()");
+    expect(workspace).toContain('onOpenChat={() => { if (availablePages.includes("Chat")) setPage("Chat"); }}');
+    expect(workspace).toContain('requestedView === "chat" && hasCapability(session, "chat.use", branchId)');
     expect(workspace).toContain("api.getContact(branchId, contactId)");
     expect(notifications).toContain("Notification.requestPermission()");
     expect(notifications).toContain("registration.pushManager.subscribe");
