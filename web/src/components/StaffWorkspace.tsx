@@ -1334,6 +1334,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
           <div className="cmi-topbar-actions">
             <div className="cmi-topbar-action-group cmi-topbar-action-group-activity" role="group" aria-label="Notifications and workspace refresh">
               <StaffNotificationCenter api={api} branchId={branchId} onSessionExpired={expireSession}
+                onOpenChat={() => { if (availablePages.includes("Chat")) setPage("Chat"); }}
                 onOpenContacts={(contactId) => {
                   if (!availablePages.includes("Contacts")) return;
                   setPage("Contacts");
