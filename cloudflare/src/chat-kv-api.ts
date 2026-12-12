@@ -1,18 +1,12 @@
 import { authorizeRequestCapability, type StaffEnvironment } from "./staff-context.ts";
 import { ChatKvStore, type ChatDataKV, type ChatConversationRecord, type ChatMembershipRecord, type ChatStoredMessage } from "./chat-kv-store.ts";
 
-interface D1Statement {
-  bind(...values: unknown[]): D1Statement;
-  first<T = Record<string, unknown>>(): Promise<T | null>;
-  all<T = Record<string, unknown>>(): Promise<{ results?: T[] }>;
-}
-interface D1Database { prepare(sql: string): D1Statement }
 interface CoordinatorNamespace {
   idFromName(name: string): DurableObjectId;
   get(id: DurableObjectId): { fetch(request: Request): Promise<Response> };
 }
-export interface ChatKvEnvironment extends StaffEnvironment {
-  DB: D1Database;
+export interface ChatKvEnvironment extends Omit<StaffEnvironment, "DB"> {
+  DB: StaffEnvironment["DB"];
   CHAT_DATA: ChatDataKV;
   CHAT_COORDINATORS: CoordinatorNamespace;
   CHAT_ROOMS?: CoordinatorNamespace;
@@ -76,11 +70,11 @@ async function coordinator(env: ChatKvEnvironment, branchId: string, command: Re
   const bodyText = JSON.stringify({ ...command, branch_id: branchId });
   const signature = await hmac(env.CHAT_TICKET_SECRET, "coordinator:v1:" + bodyText);
   const id = env.CHAT_COORDINATORS.idFromName("chat-branch:" + branchId);
-  const response = await env.CHAT_COORDINATORS.get(id).fetch("https://chat-coordinator.internal/internal/command", {
+  const response = await env.CHAT_COORDINATORS.get(id).fetch(new Request("https://chat-coordinator.internal/internal/command", {
     method: "POST",
     headers: { "content-type": "application/json", "x-chat-coordinator-signature": signature },
     body: bodyText,
-  });
+  }));
   const payload = await response.json() as { ok?: boolean; data?: unknown; error?: string };
   if (!response.ok || payload.ok !== true) throw new Error(payload.error ?? "CHAT_COORDINATOR_FAILED");
   return payload.data;
@@ -100,10 +94,10 @@ async function broadcast(env: ChatKvEnvironment, message: ChatStoredMessage): Pr
   const bodyText = JSON.stringify({ type: "message", conversation_id: message.conversation_id, message });
   const signature = await hmac(env.CHAT_TICKET_SECRET, "broadcast:v1:" + bodyText);
   const id = env.CHAT_ROOMS.idFromName(message.conversation_id);
-  await env.CHAT_ROOMS.get(id).fetch("https://chat-room.internal/internal/broadcast", {
+  await env.CHAT_ROOMS.get(id).fetch(new Request("https://chat-room.internal/internal/broadcast", {
     method: "POST", headers: { "content-type": "application/json", "x-chat-internal-signature": signature },
     body: bodyText,
-  });
+  }));
 }
 async function people(request: Request, env: ChatKvEnvironment, requestId: string): Promise<Response> {
   const auth = await accessFor(request, env, requestId);
