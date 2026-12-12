@@ -10,6 +10,11 @@
 export interface CmiApiConfig { apiUrl?: string; }
 /** @deprecated Retained only for constructor compatibility; Cloudflare auth uses HttpOnly cookies. */
 export type AccessTokenProvider = () => Promise<string | null>;
+export interface ChatMessageCursor {
+  before?: string;
+  after?: string;
+  cursor_id: string;
+}
 export interface ApiEnvelope<T> {
   data: T;
   request_id: string;
@@ -18,7 +23,7 @@ export interface ApiEnvelope<T> {
   /** True when the Worker returned the original committed result for an idempotent retry. */
   idempotent_replay?: boolean;
   has_more?: boolean;
-  next_cursor?: { before: string; cursor_id: string } | null;
+  next_cursor?: ChatMessageCursor | null;
 }
 export interface ApiErrorBody { error?: { code?: string; message?: string }; request_id?: string }
 
@@ -842,7 +847,7 @@ export class CmiApiClient {
     );
   }
   listChatMessages(branchId: string, conversationId: string, options: {
-    limit?: number; before?: string; cursor_id?: string;
+    limit?: number; before?: string; after?: string; cursor_id?: string;
   } = {}) {
     return this.request<ChatMessageRecord[]>("pcg-chat",
       "/conversations/" + encodeURIComponent(conversationId) + "/messages", {
