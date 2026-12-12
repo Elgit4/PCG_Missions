@@ -181,6 +181,14 @@ export class ChatKvStore {
     const key = prefix(record.branch_id) + "audit:" + segment(record.conversation_id) + ":" + segment(record.created_at) + ":" + segment(record.id);
     await this.kv.put(key, serialize(record));
   }
+  async getReceipt(branchId: string, conversationId: string, messageId: string, profileId: string): Promise<ChatReadReceipt | null> {
+    assertId(conversationId, "conversation ID");
+    assertId(messageId, "message ID");
+    assertId(profileId, "profile ID");
+    const key = prefix(branchId) + "receipt:" + segment(conversationId) +
+      ":" + segment(messageId) + ":" + segment(profileId);
+    return parse<ChatReadReceipt>(await this.kv.get(key, "text"));
+  }
   async putReceipt(record: ChatReadReceipt): Promise<void> {
     assertId(record.message_id, "message ID");
     assertId(record.profile_id, "profile ID");
