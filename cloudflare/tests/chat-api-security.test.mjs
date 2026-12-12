@@ -634,7 +634,7 @@ test("message history repeats active membership, capability and team scope in th
   assert.ok(historySql.includes("gate_cm.id = ?"));
   assert.ok(historySql.includes("gate_cm.left_at IS NULL AND gate_cc.status = 'active'"));
   assert.ok(historySql.includes("gate_sp.account_status = 'active'"));
-  assert.ok(historySql.includes("gate_cap.code = 'chat.use' AND gate_cap.is_active = 1"));
+  assert.ok(historySql.includes("cap.code = 'chat.use' AND cap.is_active = 1"));
   assert.ok(historySql.includes("gate_cc.team_id IS NULL OR EXISTS"));
   assert.ok(historySql.includes("tm.revoked_at IS NULL"));
 });
@@ -722,7 +722,7 @@ test("read-receipt updates repeat current membership and chat capability in the 
   assert.ok(receiptUpdateSql.includes("gate_cm.id = ?"));
   assert.ok(receiptUpdateSql.includes("gate_cm.left_at IS NULL AND gate_cc.status = 'active'"));
   assert.ok(receiptUpdateSql.includes("gate_sp.account_status = 'active'"));
-  assert.ok(receiptUpdateSql.includes("gate_cap.code = 'chat.use' AND gate_cap.is_active = 1"));
+  assert.ok(receiptUpdateSql.includes("cap.code = 'chat.use' AND cap.is_active = 1"));
   assert.ok(receiptUpdateSql.includes("gate_cc.team_id IS NULL OR EXISTS"));
   assert.ok(receiptUpdateSql.includes("tm.revoked_at IS NULL"));
   assert.ok(receiptUpdateValues.includes(member.member_id));
