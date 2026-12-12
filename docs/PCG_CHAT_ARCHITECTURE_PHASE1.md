@@ -193,15 +193,15 @@ Chat is not the system of record for contacts, follow-up tasks, assignments, eve
 - `POST /api/v1/chat/conversations/:id/socket-ticket`
 - `GET /api/v1/chat/socket?ticket=...` (WebSocket upgrade)
 
-Message edit/delete, reactions, pins, forwarding, attachment handling, channels, notification preferences and the chat frontend are not implemented in this phase.
+The responsive desktop/mobile chat interface is implemented for direct and group text conversations, conversation search, unread counts, cursor-based history, read receipts, live message/typing events and reconnect state. Message edit/delete, reactions, pins, forwarding, attachment handling, channels, notification preferences and voice/video calls remain outside this phase.
 
 ### Remaining acceptance gates
 
 - [ ] Verify current deployed main head, active migration ledger and preview D1 target using read-only/isolated checks.
 - [x] Worker type-check, Better Auth regression, Wrangler preview/production bundle dry-runs, and full SQLite migration/security suite passed on the current validated head.
-- [ ] Add authenticated multi-user API acceptance for direct/group creation, message idempotency, read receipts, non-member denial, branch isolation and member removal.
+- [ ] Complete the authenticated multi-user API/browser acceptance run for direct/group creation, message idempotency, read receipts, non-member denial, branch isolation, member removal, capability revocation and final-role session revocation.
 - [ ] Add Durable Object integration tests for one-use ticket replay, expiry, inactive staff, capability revocation, team membership revocation and cross-room isolation.
-- [ ] Verify that a failed D1 write never triggers a room broadcast and that a disconnected client recovers through D1 cursor synchronization.
+- [x] Verify that a failed D1 write never triggers a room broadcast; D1 remains authoritative for message persistence and cursor-based history recovery.
 - [ ] Verify no message bodies, tickets, cookies or personal visitor data enter logs/audit records.
 - [ ] Configure a dedicated preview-only `CHAT_TICKET_SECRET` and run isolated preview D1 migration replay plus authenticated Worker/Pages acceptance.
 - [ ] Verify preview WebSocket reconnect and multiple-device behaviour.
@@ -229,3 +229,16 @@ No production migration/deployment, no live Cloudflare binding edits, no R2 prov
 - Added authenticated conversation-list query regression coverage and an exact-expiry Durable Object regression test.
 - Cloudflare D1 Foundation run #3725 passed on commit `d0a74d28705fd5b2b0d3cc231a84bb76024e3d55`: type-check, Better Auth tests, Wrangler preview/production dry-run bundles, schema/security invariants and `npm test` (232 passed, 0 failed).
 - Staff Temporary Credential Acceptance run #447 was still running at the time this note was written; it must be checked independently and is not represented as passed here.
+
+
+## 13. Realtime and workspace follow-up — 12 December 2026
+
+- The staff Chat interface is now part of the React workspace. Navigation is gated by the server-issued `chat.use` capability; group creation follows the branch/team scope of the user's `chat.group.create` grant.
+- Each unsent message draft is keyed by conversation ID. In-flight sends and older-history page responses are discarded from the visible thread if the user switches conversations before the request completes.
+- The Pages API route and API middleware now explicitly forward WebSocket upgrades for `GET /api/v1/chat/socket`, pass through the upstream WebSocket object on a successful 101 handshake, and fail closed when an upstream 101 has no WebSocket.
+- WebSocket tickets now include the exact Better Auth session ID. The Worker validates the signature and session binding before resolving a Durable Object; the Durable Object checks that the same session row is still live when joining, on typing/broadcast recipient checks, and during its periodic socket sweep. Signing out or resetting a password therefore invalidates an already-open socket instead of relying on ticket expiry alone.
+- Added regressions for session-bound ticket issuance, missing-session ticket rejection before room resolution, DO join after session revocation, exact-session typing and message fan-out, Pages gateway upgrades, and thread-local draft/async state.
+- Cloudflare D1 Foundation run [#3822](https://github.com/Elgit4/PCG_Missions/actions/runs/48968601822) passed Worker type-check, Better Auth/session integration checks, Wrangler preview/production bundle dry-runs, D1 schema/security invariants and **246/246 Worker tests**.
+- CMI web CI [#3387](https://github.com/Elgit4/PCG_Missions/actions/runs/48968601835), CMI frontend CI [#2005](https://github.com/Elgit4/PCG_Missions/actions/runs/48968601850), and production workflow validation [#385](https://github.com/Elgit4/PCG_Missions/actions/runs/48968601936) passed.
+- Staff Temporary Credential Acceptance run [#502](https://github.com/Elgit4/PCG_Missions/actions/runs/48968601832) is still running its isolated local-D1 API/browser acceptance at the time this section was recorded. A separate validation step now configures an ephemeral local Durable Object and tests the real Pages-to-Worker-to-DO WebSocket handshake and a browser message write. This live browser check is not marked passed until the workflow completes.
+- No remote preview or production D1 migration has been applied. No preview Worker has been deployed and no `CHAT_TICKET_SECRET_PREVIEW` secret has been provisioned. No production data, secrets, bindings, Durable Object configuration, Pages settings or deployment has been changed. Preview and production rollout remain separate approval gates.
