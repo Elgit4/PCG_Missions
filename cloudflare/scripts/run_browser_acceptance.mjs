@@ -716,6 +716,12 @@ try {
     await workerContext.close();
   }
   console.log("BROWSER_PCG_CHAT_PAGES_WORKER_DURABLE_OBJECT_WEBSOCKET_PASSED");
+  // The two-person test uses a desktop split view. Restore the mobile viewport
+  // before using the mobile Home control captured above; at desktop width that
+  // navigation is intentionally hidden and cannot be clicked.
+  await page.setViewportSize({ width: 414, height: 896 });
+  await mobileNav.waitFor({ state: "visible", timeout: 10_000 });
+  await homeButton.waitFor({ state: "visible", timeout: 10_000 });
   await homeButton.click();
   await page.getByRole("heading", { name: "Overview", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
 
