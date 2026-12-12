@@ -1955,63 +1955,24 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
 
         self.assertFalse(any(code == "chat.moderate" for role in expected_roles for code, _ in self.grants(role)))
 
-    def test_chat_schema_has_membership_guards_idempotency_and_append_only_audit(self):
+    def test_chat_records_are_not_created_in_d1(self):
         tables = {
             row[0] for row in self.db.execute(
                 "SELECT name FROM sqlite_master WHERE type='table'"
             )
         }
-        self.assertTrue({
+        self.assertFalse({
             "chat_conversation", "chat_member", "chat_message",
             "chat_message_receipt", "chat_audit", "chat_rate_limit",
-        }.issubset(tables))
+        } & tables)
 
-        indexes = {
-            row[0] for row in self.db.execute(
-                "SELECT name FROM sqlite_master WHERE type='index'"
-            )
-        }
-        self.assertIn("chat_direct_pair_unique", indexes)
-        self.assertIn("chat_member_active_unique", indexes)
-        self.assertIn("chat_message_history_idx", indexes)
+        migration = (MIGRATIONS / "0060_pcg_chat_foundation.sql").read_text(encoding="utf-8")
+        self.assertIn("'chat.use'", migration)
+        self.assertIn("'chat.group.create'", migration)
+        self.assertIn("'chat.group.manage'", migration)
+        self.assertNotIn("CREATE TABLE chat_", migration)
+        self.assertNotIn("CREATE TABLE chat_conversation", migration)
 
-        triggers = {
-            row[0] for row in self.db.execute(
-                "SELECT name FROM sqlite_master WHERE type='trigger'"
-            )
-        }
-        self.assertTrue({
-            "chat_member_requires_active_staff",
-            "chat_message_sender_must_be_active_member",
-            "chat_receipt_requires_active_member",
-            "chat_audit_no_update",
-            "chat_audit_no_delete",
-        }.issubset(triggers))
-
-        message_sql = self.db.execute(
-            "SELECT sql FROM sqlite_master WHERE type='table' AND name='chat_message'"
-        ).fetchone()[0]
-        self.assertIn("client_request_id", message_sql)
-        self.assertIn("length(trim(body)) BETWEEN 1 AND 4000", message_sql)
-
-        sender_guard = self.db.execute(
-            "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='chat_message_sender_must_be_active_member'"
-        ).fetchone()[0]
-        self.assertIn("sp.account_status = 'active'", sender_guard)
-        self.assertIn("cm.left_at IS NULL", sender_guard)
-
-        conversation_sql = self.db.execute(
-            "SELECT sql FROM sqlite_master WHERE type='table' AND name='chat_conversation'"
-        ).fetchone()[0]
-        self.assertIn("team_id", conversation_sql)
-        self.assertIn("FOREIGN KEY (team_id, branch_id)", conversation_sql)
-
-        member_guard = self.db.execute(
-            "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='chat_member_requires_active_staff'"
-        ).fetchone()[0]
-        self.assertIn("CHAT_MEMBER_NOT_ACTIVE_IN_CONVERSATION_TEAM", member_guard)
-        self.assertIn("staff_team_membership", member_guard)
-        self.assertIn("c.code = 'chat.use'", member_guard)
 
 if __name__ == "__main__":
     unittest.main()
