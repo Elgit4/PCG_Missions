@@ -614,6 +614,78 @@ try {
   );
   assert(Number(persistedBrowserChatMessage[0]?.count) === 1,
     "A browser-sent Chat message was not committed exactly once to the isolated D1 conversation.");
+  // Verify true two-person delivery over two independently authenticated browser sessions.
+  // The API acceptance fixture creates the direct admin/field-worker conversation first.
+  assert(credentials.secondStaff?.email && credentials.secondStaff?.password && credentials.secondStaff?.userId,
+    "The second synthetic staff identity is missing from the temporary browser credentials.");
+  const workerProfileRows = await d1(
+    "SELECT id FROM staff_profile WHERE auth_user_id=? AND account_status='active' LIMIT 1",
+    [credentials.secondStaff.userId],
+  );
+  assert(workerProfileRows[0]?.id, "The second browser staff profile was not found in isolated D1.");
+  const workerContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: "block" });
+  const workerPage = await workerContext.newPage();
+  try {
+    const workerLoginResponsePromise = workerPage.waitForResponse(
+      (response) => response.url().includes("/api/auth/sign-in/email") &&
+        response.request().method() === "POST" && response.status() === 200,
+      { timeout: 30_000 },
+    );
+    const workerSessionResponsePromise = workerPage.waitForResponse(
+      (response) => response.url().includes("/api/v1/me") && response.status() === 200,
+      { timeout: 30_000 },
+    );
+    await workerPage.goto(baseUrl, { waitUntil: "domcontentloaded" });
+    await workerPage.getByLabel("Email address", { exact: true }).waitFor({ state: "visible", timeout: 20_000 });
+    await workerPage.getByLabel("Email address", { exact: true }).fill(credentials.secondStaff.email);
+    await workerPage.getByLabel("Password", { exact: true }).fill(credentials.secondStaff.password);
+    await workerPage.getByRole("button", { name: "Sign in", exact: true }).click();
+    await Promise.all([workerLoginResponsePromise, workerSessionResponsePromise]);
+
+    const workerNav = workerPage.getByRole("navigation", { name: "Primary navigation" });
+    const workerChatButton = workerNav.getByRole("button", { name: "Chat", exact: true });
+    await workerChatButton.waitFor({ state: "visible", timeout: 15_000 });
+    const workerSocketPromise = workerPage.waitForEvent("websocket", { timeout: 30_000 });
+    await workerChatButton.click();
+    await workerPage.locator(".cmi-chat-workspace").waitFor({ state: "visible", timeout: 20_000 });
+    const workerSocket = await workerSocketPromise;
+    assert(new URL(workerSocket.url()).pathname === "/api/v1/chat/socket",
+      "The second staff browser did not connect through the same-origin Pages gateway.");
+    await workerPage.locator(".cmi-chat-connection.is-connected").waitFor({ state: "visible", timeout: 20_000 });
+
+    const workerConversation = workerPage.locator(".cmi-chat-conversation")
+      .filter({ hasText: "PCG QA admin" }).first();
+    await workerConversation.waitFor({ state: "visible", timeout: 15_000 });
+    await workerConversation.click();
+    await workerPage.locator(".cmi-chat-thread").waitFor({ state: "visible", timeout: 10_000 });
+    await workerPage.locator(".cmi-chat-composer textarea").waitFor({ state: "visible", timeout: 10_000 });
+    await workerPage.locator(".cmi-chat-connection.is-connected").waitFor({ state: "visible", timeout: 20_000 });
+
+    const adminToWorker = "PCG Chat live delivery admin to worker " + Date.now();
+    await page.getByLabel("Write a message", { exact: true }).fill(adminToWorker);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await workerPage.getByText(adminToWorker, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+
+    const workerToAdmin = "PCG Chat live delivery worker to admin " + Date.now();
+    await workerPage.getByLabel("Write a message", { exact: true }).fill(workerToAdmin);
+    await workerPage.getByRole("button", { name: "Send", exact: true }).click();
+    await page.getByText(workerToAdmin, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+
+    for (const [senderProfileId, body] of [
+      [browserStaffRows[0].id, adminToWorker],
+      [workerProfileRows[0].id, workerToAdmin],
+    ]) {
+      const rows = await d1(
+        "SELECT COUNT(*) AS count FROM chat_message WHERE conversation_id=? AND sender_profile_id=? AND body=?",
+        [browserConversationId, senderProfileId, body],
+      );
+      assert(Number(rows[0]?.count) === 1,
+        "A live browser-to-browser Chat message was not persisted exactly once for sender " + senderProfileId + ".");
+    }
+    console.log("BROWSER_PCG_CHAT_TWO_STAFF_LIVE_DELIVERY_AND_D1_PERSISTENCE_PASSED");
+  } finally {
+    await workerContext.close();
+  }
   console.log("BROWSER_PCG_CHAT_PAGES_WORKER_DURABLE_OBJECT_WEBSOCKET_PASSED");
   await homeButton.click();
   await page.getByRole("heading", { name: "Overview", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
