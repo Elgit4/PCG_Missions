@@ -119,12 +119,11 @@ export function withSecurityHeaders(response: Response, origin?: string): Respon
   if (response.status === 101) {
     const webSocket = (response as Response & { webSocket?: WebSocket | null }).webSocket;
     if (!webSocket) throw new Error("CHAT_WEBSOCKET_UPGRADE_MISSING_SOCKET");
-    return new Response(null, {
-      status: 101,
-      statusText: response.statusText,
-      headers,
-      webSocket,
-    } as ResponseInit & { webSocket: WebSocket });
+    // Cloudflare's 101 response is a platform-owned upgrade response. The
+    // standard Response constructor rejects status 101, even when webSocket
+    // is supplied. Preserve the original response and its accepted socket.
+    // Upgrade responses do not need the ordinary document security headers.
+    return response;
   }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
