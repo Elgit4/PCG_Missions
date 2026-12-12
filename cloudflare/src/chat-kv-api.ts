@@ -135,6 +135,7 @@ async function listConversations(request: Request, env: ChatKvEnvironment, reque
       ...conversation, member_role: member.member_role, joined_at: member.joined_at,
       unread_count: 0, member_count: members.filter((item) => item.left_at === null).length,
       participant_names: names.results?.map((item) => item.full_name).join(" · ") ?? null,
+      participant_profile_ids: members.filter((item) => item.left_at === null).map((item) => item.profile_id),
     };
   }));
   return json(200, { ok: true, data: result }, requestId);
