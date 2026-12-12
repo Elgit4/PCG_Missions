@@ -1,4 +1,5 @@
 import { authorizeRequestCapability, type StaffEnvironment } from "./staff-context.ts";
+import { ensureWebPushVapidKeys, sendWebPushNotification } from "./web-push.ts";
 import { ChatKvStore, type ChatDataKV, type ChatConversationRecord, type ChatMembershipRecord, type ChatStoredMessage, type ChatAuditRecord } from "./chat-kv-store.ts";
 
 interface CoordinatorNamespace {
@@ -364,6 +365,88 @@ async function sendMessage(request: Request, env: ChatKvEnvironment, conversatio
   }
   if (!result.replayed) {
     try { await broadcast(env, result.message); } catch { /* history sync recovers after reconnect */ }
+    try {
+      const members = await coordinator(env, auth.access.branchId, {
+        action: "list_members", conversation_id: conversationId,
+      }) as ChatMembershipRecord[];
+      const chatConversation = await coordinator(env, auth.access.branchId, {
+        action: "get_conversation", conversation_id: conversationId,
+      }) as ChatConversationRecord | null;
+      const candidateMembers = members.filter((member) =>
+        member.left_at === null && member.profile_id !== result.message.sender_profile_id);
+      const authorizedMembers = chatConversation?.team_id
+        ? (await Promise.all(candidateMembers.map(async (member) => ({
+            member,
+            active: await activeTeamMember(env, {
+              profileId: member.profile_id, userId: "", branchId: auth.access.branchId,
+            }, chatConversation.team_id as string),
+          })))).filter((entry) => entry.active).map((entry) => entry.member)
+        : candidateMembers;
+      const profileIds = [...new Set(authorizedMembers.map((member) => member.profile_id))];
+      if (profileIds.length > 0) {
+        const timestamp = now();
+        const recipients = await env.DB.prepare(
+          "SELECT DISTINCT sp.id AS staff_profile_id, sp.auth_user_id FROM staff_profile sp " +
+          "WHERE sp.id IN (" + profileIds.map(() => "?").join(",") + ") AND sp.account_status='active' " +
+          "AND EXISTS (SELECT 1 FROM staff_role_assignment sra " +
+          "JOIN role r ON r.id=sra.role_id AND r.is_active=1 " +
+          "JOIN role_capability rc ON rc.role_id=r.id " +
+          "JOIN capability cap ON cap.id=rc.capability_id AND cap.code='chat.use' AND cap.is_active=1 " +
+          "JOIN branch b ON b.id=sra.branch_id AND b.is_active=1 " +
+          "WHERE sra.staff_profile_id=sp.id AND sra.branch_id=? AND sra.revoked_at IS NULL " +
+          "AND sra.starts_at<=? AND (sra.ends_at IS NULL OR sra.ends_at>?))",
+        ).bind(...profileIds, auth.access.branchId, timestamp, timestamp)
+          .all<{ staff_profile_id: string; auth_user_id: string }>();
+        const eligible = recipients.results ?? [];
+        const writes = eligible.map((recipient) => env.DB.prepare(
+          "INSERT OR IGNORE INTO staff_notification " +
+          "(id,branch_id,recipient_user_id,category,title,body,target_type,target_id,idempotency_key,created_at) " +
+          "VALUES (?, ?, ?, 'system', 'New chat message', " +
+          "'You have a new message in PCG Chat. Open Chat to view the conversation.', NULL, NULL, ?, ?)",
+        ).bind(uuid(), auth.access.branchId, recipient.auth_user_id,
+          "chat-message:" + result.message.id + ":" + recipient.auth_user_id, timestamp));
+        if (writes.length > 0) {
+          const saved = await env.DB.batch(writes);
+          if (saved.length !== writes.length || saved.some((item) => !item.success)) {
+            throw new Error("CHAT_NOTIFICATION_WRITE_FAILED");
+          }
+        }
+        const eligibleProfiles = [...new Set(eligible.map((recipient) => recipient.staff_profile_id))];
+        if (eligibleProfiles.length > 0) {
+          const subscriptions = await env.DB.prepare(
+            "SELECT id,endpoint,p256dh,auth_secret FROM staff_push_subscription " +
+            "WHERE staff_profile_id IN (" + eligibleProfiles.map(() => "?").join(",") + ")",
+          ).bind(...eligibleProfiles).all<{ id: string; endpoint: string; p256dh: string; auth_secret: string }>();
+          const devices = subscriptions.results ?? [];
+          if (devices.length > 0) {
+            if (!env.BETTER_AUTH_SECRET) throw new Error("WEB_PUSH_KEY_ENCRYPTION_UNAVAILABLE");
+            const vapid = await ensureWebPushVapidKeys(env.DB, env.BETTER_AUTH_SECRET);
+            const payload = {
+              title: "New chat message",
+              body: "You have a new message in PCG Missions.",
+              url: "/?view=chat",
+              tag: "pcg-chat-" + conversationId,
+            };
+            const deliveries = await Promise.allSettled(devices.map(async (device) => ({
+              id: device.id, status: await sendWebPushNotification(device, payload, vapid),
+            })));
+            for (const delivery of deliveries) {
+              if (delivery.status === "fulfilled" &&
+                  (delivery.value.status === 404 || delivery.value.status === 410)) {
+                await env.DB.prepare("DELETE FROM staff_push_subscription WHERE id=?")
+                  .bind(delivery.value.id).run().catch(() => undefined);
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // Message persistence must not be rolled back by a secondary alert failure.
+      console.warn("chat_message_notification_failed", {
+        request_id: requestId, branch_id: auth.access.branchId,
+        conversation_id: conversationId, message_id: result.message.id,
+      });
+    }
   }
   return json(result.replayed ? 200 : 201, { ok: true, data: result.message, delivery: "persisted" }, requestId);
 }

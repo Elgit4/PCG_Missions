@@ -735,14 +735,53 @@ try {
     await workerPage.locator(".cmi-chat-connection.is-connected").waitFor({ state: "visible", timeout: 20_000 });
 
     const adminToWorker = "PCG Chat live delivery admin to worker " + Date.now();
+    const adminSendPromise = page.waitForResponse((response) =>
+      response.url().includes("/api/v1/chat/conversations/" + encodeURIComponent(browserConversationId) + "/messages") &&
+      response.request().method() === "POST", { timeout: 15_000 });
     await page.getByLabel("Write a message", { exact: true }).fill(adminToWorker);
     await page.getByRole("button", { name: "Send", exact: true }).click();
+    const adminSendResponse = await adminSendPromise;
+    const adminSendPayload = await adminSendResponse.json();
+    assert([200, 201].includes(adminSendResponse.status()) && typeof adminSendPayload?.data?.id === "string",
+      "Admin-to-worker Chat message was not committed before notification verification.");
     await workerPage.getByText(adminToWorker, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+    const workerInboxNotification = await d1(
+      "SELECT id,title,body FROM staff_notification WHERE recipient_user_id=? AND idempotency_key=?",
+      [credentials.secondStaff.userId, "chat-message:" + adminSendPayload.data.id + ":" + credentials.secondStaff.userId],
+    );
+    assert(workerInboxNotification.length === 1 && workerInboxNotification[0].title === "New chat message" &&
+      workerInboxNotification[0].body.includes("PCG Chat"),
+      "An incoming Chat message did not create exactly one recipient inbox notification for the other staff member.");
+    const adminSelfNotification = await d1(
+      "SELECT id FROM staff_notification WHERE recipient_user_id=? AND idempotency_key=?",
+      [credentials.userId, "chat-message:" + adminSendPayload.data.id + ":" + credentials.userId],
+    );
+    assert(adminSelfNotification.length === 0, "Chat notified the sender about their own message.");
 
     const workerToAdmin = "PCG Chat live delivery worker to admin " + Date.now();
+    const workerSendPromise = workerPage.waitForResponse((response) =>
+      response.url().includes("/api/v1/chat/conversations/" + encodeURIComponent(browserConversationId) + "/messages") &&
+      response.request().method() === "POST", { timeout: 15_000 });
     await workerPage.getByLabel("Write a message", { exact: true }).fill(workerToAdmin);
     await workerPage.getByRole("button", { name: "Send", exact: true }).click();
+    const workerSendResponse = await workerSendPromise;
+    const workerSendPayload = await workerSendResponse.json();
+    assert([200, 201].includes(workerSendResponse.status()) && typeof workerSendPayload?.data?.id === "string",
+      "Worker-to-admin Chat message was not committed before notification verification.");
     await page.getByText(workerToAdmin, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+    const adminInboxNotification = await d1(
+      "SELECT id,title,body FROM staff_notification WHERE recipient_user_id=? AND idempotency_key=?",
+      [credentials.userId, "chat-message:" + workerSendPayload.data.id + ":" + credentials.userId],
+    );
+    assert(adminInboxNotification.length === 1 && adminInboxNotification[0].title === "New chat message" &&
+      adminInboxNotification[0].body.includes("PCG Chat"),
+      "An incoming Chat message did not create exactly one recipient inbox notification for the other staff member.");
+    const workerSelfNotification = await d1(
+      "SELECT id FROM staff_notification WHERE recipient_user_id=? AND idempotency_key=?",
+      [credentials.secondStaff.userId, "chat-message:" + workerSendPayload.data.id + ":" + credentials.secondStaff.userId],
+    );
+    assert(workerSelfNotification.length === 0, "Chat notified the sender about their own message.");
+    console.log("BROWSER_PCG_CHAT_RECIPIENT_NOTIFICATIONS_AND_SENDER_EXCLUSION_PASSED");
 
     const persistedTwoWayMessages = await workerPage.evaluate(async ({ conversationId, branchId, expectedBodies }) => {
       const response = await fetch("/api/v1/chat/conversations/" + encodeURIComponent(conversationId) + "/messages", {

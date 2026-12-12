@@ -9,6 +9,7 @@ interface Props {
   branchId: string;
   onNavigate: (target: Target) => void;
   onOpenContacts: (contactId?: string) => void;
+  onOpenChat: () => void;
   onSessionExpired: () => void;
 }
 function relativeTime(value: string) {
@@ -32,7 +33,7 @@ async function getAppServiceWorkerRegistration(): Promise<ServiceWorkerRegistrat
   if (import.meta.env.PROD) return navigator.serviceWorker.ready;
   return undefined;
 }
-export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenContacts, onSessionExpired }: Props) {
+export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenContacts, onOpenChat, onSessionExpired }: Props) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<StaffNotificationRecord[]>([]);
   const [unread, setUnread] = useState(0);
@@ -240,7 +241,9 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
       if (activeBranchId.current === branchId) setSavingId(null);
     }
     setOpen(false);
-    if (item.category === "contact_report_submitted" && item.target_type === "contact" && item.target_id) {
+    if (item.title === "New chat message") {
+      onOpenChat();
+    } else if (item.category === "contact_report_submitted" && item.target_type === "contact" && item.target_id) {
       onOpenContacts(item.target_id);
     } else if (item.target_type === "contact_followup_report") onOpenContacts();
     else if (item.target_type) onNavigate(item.target_type);

@@ -194,6 +194,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       const requestedView = new URLSearchParams(window.location.search).get("view");
       if (requestedView === "access-requests") return "Access requests";
       if (requestedView === "contacts" && hasCapability(session, "contacts.read", branchId)) return "Contacts";
+      if (requestedView === "chat" && hasCapability(session, "chat.use", branchId)) return "Chat";
     }
     return "Overview";
   });
@@ -1334,6 +1335,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
           <div className="cmi-topbar-actions">
             <div className="cmi-topbar-action-group cmi-topbar-action-group-activity" role="group" aria-label="Notifications and workspace refresh">
               <StaffNotificationCenter api={api} branchId={branchId} onSessionExpired={expireSession}
+                onOpenChat={() => { if (availablePages.includes("Chat")) setPage("Chat"); }}
                 onOpenContacts={(contactId) => {
                   if (!availablePages.includes("Contacts")) return;
                   setPage("Contacts");
