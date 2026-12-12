@@ -22,6 +22,8 @@ interface Command {
   before?: string | null;
   cursor_id?: string | null;
   message_id?: string;
+  joined_at?: string;
+  history_policy?: "from_joined_at" | "all_history";
 }
 const encoder = new TextEncoder();
 const ID = /^[A-Za-z0-9_-]{8,128}$/;
@@ -146,6 +148,10 @@ export class ChatCoordinator {
         });
         return { message: existing, replayed: true };
       }
+      if (input.reply_to_message_id) {
+        const replyIndex = await this.state.storage.get<Array<{ id: string }>>("message-index:" + input.conversation_id) ?? [];
+        if (!replyIndex.some((item) => item.id === input.reply_to_message_id)) throw new Error("Reply target unavailable");
+      }
       const now = new Date().toISOString();
       const currentSequence = await this.state.storage.get<number>("sequence:" + input.conversation_id) ?? conversation.last_sequence;
       const result = await store.putMessage({
@@ -195,17 +201,19 @@ export class ChatCoordinator {
       }
       const limit = command.limit ?? 60;
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Invalid page size");
-      let end = index.length;
+      const visibleIndex = conversation.history_policy === "from_joined_at" && command.joined_at
+        ? index.filter((item) => item.created_at >= command.joined_at!) : index;
+      let end = visibleIndex.length;
       if (command.cursor_id) {
-        const cursorIndex = index.findIndex((item) => item.id === command.cursor_id);
+        const cursorIndex = visibleIndex.findIndex((item) => item.id === command.cursor_id);
         if (cursorIndex < 0) throw new Error("Invalid message cursor");
         end = cursorIndex;
       } else if (command.before) {
-        const cursorIndex = index.findIndex((item) => item.created_at === command.before && item.id === command.cursor_id);
+        const cursorIndex = visibleIndex.findIndex((item) => item.created_at === command.before && item.id === command.cursor_id);
         if (cursorIndex >= 0) end = cursorIndex;
       }
       const start = Math.max(0, end - limit);
-      const selected = index.slice(start, end);
+      const selected = visibleIndex.slice(start, end);
       const data = (await Promise.all(selected.map((item) => store.getMessageByKey(item.key))))
         .filter((item): item is ChatStoredMessage => item !== null);
       return {
@@ -218,11 +226,15 @@ export class ChatCoordinator {
     if (command.action === "unread_count" && validId(command.conversation_id) && validId(command.profile_id)) {
       const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
-      const index = await this.state.storage.get<Array<{ key: string; id: string }>>(
+      const index = await this.state.storage.get<Array<{ key: string; id: string; created_at: string }>>(
         "message-index:" + command.conversation_id,
       ) ?? [];
+      const conversation = await store.getConversation(branchId, command.conversation_id);
+      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      const visibleIndex = conversation?.history_policy === "from_joined_at" && member
+        ? index.filter((item) => item.created_at >= member.joined_at) : index;
       let unread = 0;
-      for (const item of index.slice(-1000)) {
+      for (const item of visibleIndex.slice(-1000)) {
         const message = await store.getMessageByKey(item.key);
         if (!message || message.sender_profile_id === command.profile_id) continue;
         const receipt = await store.getReceipt(branchId, command.conversation_id, message.id, command.profile_id);
@@ -243,11 +255,13 @@ export class ChatCoordinator {
       const index = await this.state.storage.get<Array<{ key: string; id: string; sequence: number; created_at: string }>>(
         "message-index:" + command.conversation_id,
       ) ?? [];
-      const targetIndex = index.findIndex((item) => item.id === command.message_id);
+      const visibleIndex = command.history_policy === "from_joined_at" && command.joined_at
+        ? index.filter((item) => item.created_at >= command.joined_at!) : index;
+      const targetIndex = visibleIndex.findIndex((item) => item.id === command.message_id);
       if (targetIndex < 0) throw new Error("Message not found");
       const readAt = new Date().toISOString();
       let changed = 0;
-      for (const item of index.slice(0, targetIndex + 1)) {
+      for (const item of visibleIndex.slice(0, targetIndex + 1)) {
         const message = await store.getMessageByKey(item.key);
         if (!message || message.sender_profile_id === command.profile_id) continue;
         await store.putReceipt({
