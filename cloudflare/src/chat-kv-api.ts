@@ -79,14 +79,32 @@ async function coordinator(env: ChatKvEnvironment, branchId: string, command: Re
   if (!response.ok || payload.ok !== true) throw new Error(response.status === 429 ? "CHAT_RATE_LIMITED" : payload.error ?? "CHAT_COORDINATOR_FAILED");
   return payload.data;
 }
+async function activeTeamMember(env: ChatKvEnvironment, access: Access, teamId: string): Promise<boolean> {
+  const timestamp = now();
+  const row = await env.DB.prepare(`
+    SELECT 1 AS ok FROM staff_team_membership tm
+    JOIN team t ON t.id=tm.team_id AND t.branch_id=tm.branch_id AND t.is_active=1
+    WHERE tm.staff_profile_id=? AND tm.team_id=? AND tm.branch_id=?
+      AND tm.revoked_at IS NULL AND tm.starts_at<=?
+      AND (tm.ends_at IS NULL OR tm.ends_at>?) LIMIT 1
+  `).bind(access.profileId, teamId, access.branchId, timestamp, timestamp).first<{ ok: number }>();
+  return !!row;
+}
 async function activeMember(env: ChatKvEnvironment, access: Access, conversationId: string):
 Promise<ChatMembershipRecord | null> {
   if (!isId(conversationId)) return null;
-  const member = await coordinator(env, access.branchId, {
-    action: "get_member", conversation_id: conversationId, profile_id: access.profileId,
-  }) as ChatMembershipRecord | null;
+  const [member, conversation] = await Promise.all([
+    coordinator(env, access.branchId, {
+      action: "get_member", conversation_id: conversationId, profile_id: access.profileId,
+    }) as Promise<ChatMembershipRecord | null>,
+    coordinator(env, access.branchId, {
+      action: "get_conversation", conversation_id: conversationId,
+    }) as Promise<ChatConversationRecord | null>,
+  ]);
   if (!member || member.left_at !== null || member.branch_id !== access.branchId ||
-      member.profile_id !== access.profileId || member.conversation_id !== conversationId) return null;
+      member.profile_id !== access.profileId || member.conversation_id !== conversationId ||
+      !conversation || conversation.branch_id !== access.branchId || conversation.status !== "active") return null;
+  if (conversation.team_id && !await activeTeamMember(env, access, conversation.team_id)) return null;
   return member;
 }
 async function broadcast(env: ChatKvEnvironment, message: ChatStoredMessage): Promise<void> {
@@ -122,7 +140,11 @@ async function listConversations(request: Request, env: ChatKvEnvironment, reque
   const records = await coordinator(env, auth.access.branchId, {
     action: "list_conversations", profile_id: auth.access.profileId,
   }) as Array<{ conversation: ChatConversationRecord; member: ChatMembershipRecord }>;
-  const result = await Promise.all(records.map(async ({ conversation, member }) => {
+  const visibleRecords = await Promise.all(records.map(async (record) => {
+    if (record.conversation.status !== "active" || record.conversation.branch_id !== auth.access.branchId) return false;
+    return !record.conversation.team_id || activeTeamMember(env, auth.access, record.conversation.team_id);
+  }));
+  const result = await Promise.all(records.filter((_, index) => visibleRecords[index]).map(async ({ conversation, member }) => {
     const members = await coordinator(env, auth.access.branchId, {
       action: "list_members", conversation_id: conversation.id,
     }) as ChatMembershipRecord[];
