@@ -308,10 +308,10 @@ async function sendMessage(request: Request, env: ChatKvEnvironment, conversatio
   const auth = await accessFor(request, env, requestId);
   if ("response" in auth) return auth.response;
   if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
-  const input = await body(request, 8192);
+  const input = await body(request, 20_000);
   const idempotencyKey = request.headers.get("Idempotency-Key") ?? "";
   if (!input || Object.keys(input).some((key) => key !== "body" && key !== "reply_to_message_id") ||
-      typeof input.body !== "string" || !input.body.trim() || input.body.length > 4000 ||
+      typeof input.body !== "string" || !input.body.trim() || Array.from(input.body).length > 4000 ||
       !/^[A-Za-z0-9_-]{16,128}$/.test(idempotencyKey) ||
       (input.reply_to_message_id !== undefined && input.reply_to_message_id !== null && !isId(input.reply_to_message_id))) {
     return fail(400, "INVALID_CHAT_MESSAGE", requestId);
