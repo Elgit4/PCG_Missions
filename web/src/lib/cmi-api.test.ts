@@ -553,4 +553,30 @@ describe("Cloudflare Worker API client", () => {
     expect(init.credentials).toBe("include");
   });
 
+  it("passes an after cursor through the authenticated chat history client", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({
+      data: [{
+        id: "message-next", conversation_id: "conversation-1", branch_id: "branch-1",
+        sender_profile_id: "staff-2", body: "New message", reply_to_message_id: null,
+        created_at: "2026-12-11T10:05:00.000Z", edited_at: null, deleted_at: null,
+      }],
+      request_id: "chat-forward-sync", has_more: false, next_cursor: null,
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
+    const result = await api.listChatMessages("branch-1", "conversation-1", {
+      limit: 100, after: "2026-12-11T10:00:00.000Z", cursor_id: "message-last-seen",
+    });
+    expect(result.data[0].id).toBe("message-next");
+    expect(result.has_more).toBe(false);
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const parsed = new URL(url);
+    expect(parsed.pathname).toBe("/api/v1/chat/conversations/conversation-1/messages");
+    expect(parsed.searchParams.get("after")).toBe("2026-12-11T10:00:00.000Z");
+    expect(parsed.searchParams.get("cursor_id")).toBe("message-last-seen");
+    expect(parsed.searchParams.get("limit")).toBe("100");
+    expect(parsed.searchParams.has("before")).toBe(false);
+    expect(new Headers(init.headers).get("X-Branch-Id")).toBe("branch-1");
+    expect(init.credentials).toBe("include");
+  });
+
 });
