@@ -29,7 +29,7 @@ interface TeamAdministrationWorkspaceProps {
 function apiMessage(error: unknown): string {
   if (error instanceof CmiApiError) {
     if (error.code === "TEAM_LEADER_ROLE_REQUIRED") return "Assign this staff member the Team Leader role before adding them as a team leader.";
-    if (error.code === "ACTIVE_ASSIGNMENTS_EXIST") return "This team still has active assignments. Reassign or revoke those assignments before deactivating it.";
+    if (error.code === "TEAM_HAS_ACTIVE_MEMBERS") return "This team still has active members. Reassign or end their memberships before deactivating the team.";\n    if (error.code === "ACTIVE_ASSIGNMENTS_EXIST") return "This team still has active assignments. Reassign or revoke those assignments before deactivating it.";\n    if (error.code === "TEAM_MEMBER_ALREADY_ACTIVE") return "This staff member already belongs to this team.";
     if (error.code === "DUPLICATE_RECORD") return "A team or membership with these details already exists. Review the existing records and try again.";
   }
   return formatApplicationError(error, "We could not save the team change. Please try again.");
@@ -50,7 +50,7 @@ export function TeamAdministrationWorkspace({
 }: TeamAdministrationWorkspaceProps) {
   const canManageTeams = hasCapability(session, "team.manage", branchId);
   const canViewTeams = canManageTeams || hasCapability(session, "team.read", branchId);
-  const canReadStaff = hasCapability(session, "staff.directory.read", branchId);
+  const canReadStaff = hasCapability(session, "staff.directory.read", branchId);\n  // Team-scoped readers may see identities inside their own team without receiving\n  // the branch-wide staff directory. Membership mutations remain admin-only.\n  const canReadTeamMembers = canReadStaff || hasCapability(session, "team.read", branchId);
 
   const [teams, setTeams] = useState<TeamRecord[]>([]);
   const [staff, setStaff] = useState<StaffDirectoryEntry[]>([]);
@@ -83,7 +83,7 @@ export function TeamAdministrationWorkspace({
     try {
       const [teamResult, staffResult] = await Promise.all([
         canViewTeams ? api.listTeams(branchId) : Promise.resolve(null),
-        canReadStaff ? api.listStaffDirectory(branchId, { limit: 50, offset: 0 }) : Promise.resolve(null),
+        canReadStaff ? (async () => {\n          const all: StaffDirectoryEntry[] = [];\n          const pageSize = 50;\n          for (let offset = 0; offset < 5000; offset += pageSize) {\n            const page = await api.listStaffDirectory(branchId, { limit: pageSize, offset });\n            all.push(...page.data);\n            if (page.data.length < pageSize) break;\n          }\n          return { data: all };\n        })() : Promise.resolve(null),
       ]);
       if (requestId !== loadVersion.current) return;
       if (teamResult) {
@@ -288,9 +288,9 @@ export function TeamAdministrationWorkspace({
                   </div>
                   <div className="cmi-structure-metrics">
                     <div><strong>{selectedTeam.member_count ?? selectedTeam.members.length}</strong><span>Active members</span></div>
-                    <div><strong>{canReadStaff ? selectedTeam.members.filter((member) => member.membership_role === "leader").length : "—"}</strong><span>{canReadStaff ? "Team leaders" : "Member identities restricted"}</span></div>
+                    <div><strong>{canReadTeamMembers ? selectedTeam.members.filter((member) => member.membership_role === "leader").length : "—"}</strong><span>{canReadTeamMembers ? "Team leaders" : "Member identities restricted"}</span></div>
                   </div>
-                  <div className="cmi-structure-action-row">
+                  <div className="cmi-structure-metrics" aria-label="Team operational readiness">\n                    <div><strong>{selectedTeam.has_eligible_contact_leader ? "Ready" : "Needs setup"}</strong><span>Contact assignment</span></div>\n                    <div><strong>{selectedTeam.has_eligible_followup_leader ? "Ready" : "Needs setup"}</strong><span>Follow-up assignment</span></div>\n                  </div>\n                  <div className="cmi-structure-action-row">
                     {canManageTeams && (
                       <>
                         <button type="button" className="cmi-button cmi-button-secondary" onClick={() => beginTeamEdit(selectedTeam)} disabled={saving}><Users size={14} />Edit details</button>
@@ -316,10 +316,10 @@ export function TeamAdministrationWorkspace({
                     </form>
                   )}
 
-                  {!canReadStaff && <p className="cmi-scope-note">Staff membership details are hidden because this account does not have the separate staff-directory permission.</p>}
+                  {!canReadTeamMembers && <p className="cmi-scope-note">Staff membership details are hidden because this account does not have team-scoped or branch-wide directory access.</p>}
                   <div className="cmi-structure-members">
                     <div className="cmi-structure-section-heading"><div><strong>Team membership</strong><small>Membership history is retained when a person leaves.</small></div></div>
-                    {canReadStaff && selectedTeam.members.map((member) => {
+                    {canReadTeamMembers && selectedTeam.members.map((member) => {
                       const directoryEntry = staffById.get(member.staff_profile_id);
                       const canPromote = member.membership_role === "leader" || isLeader(directoryEntry);
                       return (
@@ -343,9 +343,9 @@ export function TeamAdministrationWorkspace({
                         </article>
                       );
                     })}
-                    {!canReadStaff && (selectedTeam.member_count ?? 0) > 0 && <div className="cmi-structure-empty"><ShieldCheck size={21} /><span>{selectedTeam.member_count} active team member{selectedTeam.member_count === 1 ? "" : "s"}. Individual staff identities are not available to this role.</span></div>}
-                    {!canReadStaff && (selectedTeam.member_count ?? 0) === 0 && <div className="cmi-structure-empty"><Users size={21} /><span>No active members have been assigned to this team.</span></div>}
-                    {canReadStaff && !selectedTeam.members.length && <div className="cmi-structure-empty"><Users size={21} /><span>No active members have been assigned to this team.</span></div>}
+                    {!canReadTeamMembers && (selectedTeam.member_count ?? 0) > 0 && <div className="cmi-structure-empty"><ShieldCheck size={21} /><span>{selectedTeam.member_count} active team member{selectedTeam.member_count === 1 ? "" : "s"}. Individual staff identities are not available to this role.</span></div>}
+                    {!canReadTeamMembers && (selectedTeam.member_count ?? 0) === 0 && <div className="cmi-structure-empty"><Users size={21} /><span>No active members have been assigned to this team.</span></div>}
+                    {canReadTeamMembers && !selectedTeam.members.length && <div className="cmi-structure-empty"><Users size={21} /><span>No active members have been assigned to this team.</span></div>}
                   </div>
                 </>
               )}
