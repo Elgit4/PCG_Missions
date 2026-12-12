@@ -667,8 +667,10 @@ try {
     await workerPage.getByRole("button", { name: "Sign in", exact: true }).click();
     await Promise.all([workerLoginResponsePromise, workerSessionResponsePromise]);
 
-    const workerNav = workerPage.getByRole("navigation", { name: "Primary navigation" });
-    const workerChatButton = workerNav.getByRole("button", { name: "Chat", exact: true });
+    // The worker browser uses desktop width, so navigate through the desktop
+    // Communication section rather than the mobile-only bottom navigation.
+    const workerNav = workerPage.getByRole("navigation", { name: "communication navigation" });
+    const workerChatButton = workerNav.getByRole("button", { name: "PCG Chat", exact: true });
     await workerChatButton.waitFor({ state: "visible", timeout: 15_000 });
     const workerSocketPromise = workerPage.waitForEvent("websocket", { timeout: 30_000 });
     await workerChatButton.click();
