@@ -515,9 +515,15 @@ async function listMessages(request: Request, env: ChatEnvironment, conversation
     FROM chat_message msg
     WHERE msg.conversation_id = ? AND msg.branch_id = ?
       ${joinClause} ${cursorClause}
+      AND ${activeMemberWritePredicate()}
     ORDER BY msg.created_at DESC, msg.id DESC LIMIT ?
-  `).bind(conversationId, auth.access.branchId, ...joinValues, ...cursorValues, limit)
-    .all<ChatMessage>();
+  `).bind(conversationId, auth.access.branchId, ...joinValues, ...cursorValues,
+    ...activeMemberWriteBindings(member.member_id, conversationId, auth.access.branchId, auth.access.profileId, isoNow()),
+    limit).all<ChatMessage>();
+  const currentMember = await activeMember(env, conversationId, auth.access);
+  if (!currentMember || currentMember.member_id !== member.member_id) {
+    return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  }
   const descending = rows.results ?? [];
   const oldest = descending[descending.length - 1];
   const hasMore = descending.length === limit;
@@ -629,9 +635,11 @@ async function markRead(request: Request, env: ChatEnvironment, conversationId: 
     WHERE chat_member_id = ? AND conversation_id = ? AND branch_id = ? AND read_at IS NULL
       AND EXISTS (SELECT 1 FROM chat_message msg
         WHERE msg.id = chat_message_receipt.message_id
-          AND (msg.created_at < ? OR (msg.created_at = ? AND msg.id <= ?)))`)
+          AND (msg.created_at < ? OR (msg.created_at = ? AND msg.id <= ?)))
+      AND ${activeMemberWritePredicate()}`)
     .bind(now, now, member.member_id, conversationId, auth.access.branchId,
-      target.created_at, target.created_at, body.message_id).run();
+      target.created_at, target.created_at, body.message_id,
+      ...activeMemberWriteBindings(member.member_id, conversationId, auth.access.branchId, auth.access.profileId, now)).run();
   return json(200, { ok: true, data: { read_through_message_id: body.message_id, read_at: now } }, requestId);
 }
 async function manageMembers(
