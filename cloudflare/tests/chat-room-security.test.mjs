@@ -26,7 +26,7 @@ const makeRoom = ({ first = async () => null, all = async () => ({ results: [] }
       list: async () => new Map(),
       delete: async () => undefined,
     },
-    getWebSockets: () => sockets,
+    getWebSockets: () => sockets.filter((socket) => !socket.closed?.length),
     acceptWebSocket: () => undefined,
   };
   const env = {
