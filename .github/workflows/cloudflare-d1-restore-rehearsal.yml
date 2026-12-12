@@ -162,7 +162,7 @@ jobs:
             echo "::error title=D1 schema verification failed::The restored database did not report the expected schema version and environment."
             exit 1
           }
-          expected_migrations="$(find cloudflare/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
+          expected_migrations="$(find migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
           ledger_status="$(npx wrangler d1 execute "$DB_NAME" --remote --config wrangler.restore-rehearsal.toml --command "SELECT CASE WHEN COUNT(*)=${expected_migrations} THEN 'MIGRATION_LEDGER_READY' ELSE 'MIGRATION_LEDGER_INVALID' END AS status FROM d1_migrations;" 2>&1)"
           printf '%s\\n' "$ledger_status"
           grep -q "MIGRATION_LEDGER_READY" <<<"$ledger_status" || {
