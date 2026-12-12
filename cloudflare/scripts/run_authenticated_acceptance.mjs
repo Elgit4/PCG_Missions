@@ -287,13 +287,6 @@ await d1(
 );
 
 const admin = await insertUser("admin_pastor", "admin", null, true);
-if (process.env.PCG_BROWSER_CREDENTIALS_PATH) {
-  writeFileSync(
-    process.env.PCG_BROWSER_CREDENTIALS_PATH,
-    JSON.stringify({ email: admin.email, password: admin.password, userId: admin.userId, secondStaff: { email: worker.email, password: worker.password, userId: worker.userId } }),
-    { mode: 0o600 },
-  );
-}
 // These bootstrap-slot resets exist only in this disposable D1 fixture. They
 // create a second synthetic reviewer and a second-branch administrator so the
 // two-person-control and cross-branch tests exercise real database triggers.
@@ -302,6 +295,14 @@ const secondAdmin = await insertUser("admin_pastor", "second-admin", null, true)
 await d1("UPDATE staff_admin_bootstrap_state SET remaining_slots=1 WHERE id=1");
 const otherBranchAdmin = await insertUser("admin_pastor", "other-branch-admin", null, true, otherBranchId);
 const worker = await insertUser("field_worker", "worker", admin.profileId);
+if (process.env.PCG_BROWSER_CREDENTIALS_PATH) {
+  writeFileSync(
+    process.env.PCG_BROWSER_CREDENTIALS_PATH,
+    JSON.stringify({ email: admin.email, password: admin.password, userId: admin.userId,
+      secondStaff: { email: worker.email, password: worker.password, userId: worker.userId } }),
+    { mode: 0o600 },
+  );
+}
 const elevationTarget = await insertUser("field_worker", "elevation-target", admin.profileId);
 const otherBranchWorker = await insertUser("field_worker", "other-branch-worker", otherBranchAdmin.profileId, false, otherBranchId);
 const reviewer = await insertUser("coordinator", "reviewer", admin.profileId);
