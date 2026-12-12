@@ -6,7 +6,11 @@ import { ChatCoordinator } from "../src/chat-coordinator.ts";
 const secret = "pcg-chat-test-secret-with-at-least-32-characters";
 class MemoryKV {
   values = new Map();
-  async get(key) { return this.values.get(key) ?? null; }
+  staleMessageReads = false;
+  async get(key) {
+    if (this.staleMessageReads && key.includes(":message:")) return null;
+    return this.values.get(key) ?? null;
+  }
   async put(key, value) { this.values.set(key, value); }
   async list({ prefix = "", limit = 1000 } = {}) {
     return { keys: [...this.values.keys()].filter((key) => key.startsWith(prefix))
@@ -81,7 +85,7 @@ test("requires an active KV member before accepting a message", async () => {
 });
 
 test("serializes concurrent messages, preserves idempotency and paginates ordered history", async () => {
-  const { command } = makeCoordinator();
+  const { command, kv } = makeCoordinator();
   await data(await command({ action: "put_conversation", conversation }));
   await data(await command({ action: "put_member", member }));
   await data(await command({ action: "put_member", member: {
@@ -95,10 +99,17 @@ test("serializes concurrent messages, preserves idempotency and paginates ordere
   const second = await data(secondResponse);
   assert.deepEqual([first.message.sequence, second.message.sequence].sort(), [1, 2]);
 
+  // Simulate KV's documented eventual-consistency window immediately after
+  // writes. Coordinator reads and idempotent retries must still see commits.
+  kv.staleMessageReads = true;
   const retry = await data(await command(append("request-key-00000001", "Different body on retry")));
   assert.equal(retry.replayed, true);
   assert.equal(retry.message.id, first.message.id);
   assert.equal(retry.message.body, "First");
+  const byId = await data(await command({
+    action: "get_message", conversation_id: conversation.id, message_id: first.message.id,
+  }));
+  assert.equal(byId.body, "First");
 
   const history = await data(await command({
     action: "list_messages", conversation_id: conversation.id, limit: 1,
