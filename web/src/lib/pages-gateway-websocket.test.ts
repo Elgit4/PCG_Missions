@@ -54,15 +54,14 @@ describe("Cloudflare Pages API gateway WebSocket forwarding", () => {
     expect(response.status).toBe(101);
     expect((response as unknown as { webSocket: WebSocket }).webSocket).toBe(webSocket);
     expect(upstreamFetch).toHaveBeenCalledTimes(1);
-    const [target, init] = upstreamFetch.mock.calls[0] as unknown as [URL, RequestInit];
-    expect(target.toString()).toBe("https://worker.example/api/v1/chat/socket?ticket=signed-ticket");
-    const forwarded = new Headers(init.headers);
-    expect(forwarded.get("Upgrade")).toBe("websocket");
-    expect(forwarded.get("Cookie")).toBe("better-auth.session_token=private-session");
-    expect(forwarded.get("Origin")).toBe("https://pcg.example");
-    expect(forwarded.get("Sec-WebSocket-Protocol")).toBe("pcg-chat-v1");
-    expect(init.redirect).toBe("manual");
-    expect(init.cache).toBe("no-store");
+    const [forwardedRequest] = upstreamFetch.mock.calls[0] as unknown as [Request];
+    expect(forwardedRequest).toBeInstanceOf(Request);
+    expect(forwardedRequest.url).toBe("https://worker.example/api/v1/chat/socket?ticket=signed-ticket");
+    expect(forwardedRequest.method).toBe("GET");
+    expect(forwardedRequest.headers.get("Upgrade")).toBe("websocket");
+    expect(forwardedRequest.headers.get("Cookie")).toBe("better-auth.session_token=private-session");
+    expect(forwardedRequest.headers.get("Origin")).toBe("https://pcg.example");
+    expect(forwardedRequest.headers.get("Sec-WebSocket-Protocol")).toBe("pcg-chat-v1");
   });
 
   it("does not proxy WebSocket upgrades on non-Chat paths", async () => {
@@ -111,8 +110,10 @@ describe("Cloudflare Pages API gateway WebSocket forwarding", () => {
     expect(response.status).toBe(101);
     expect((response as unknown as { webSocket: WebSocket }).webSocket).toBe(webSocket);
     expect(upstreamFetch).toHaveBeenCalledTimes(1);
-    const [, init] = upstreamFetch.mock.calls[0] as unknown as [URL, RequestInit];
-    expect(new Headers(init.headers).get("Upgrade")).toBe("websocket");
+    const [forwardedRequest] = upstreamFetch.mock.calls[0] as unknown as [Request];
+    expect(forwardedRequest).toBeInstanceOf(Request);
+    expect(forwardedRequest.url).toBe("https://worker.example/api/v1/chat/socket?ticket=middleware-ticket");
+    expect(forwardedRequest.headers.get("Upgrade")).toBe("websocket");
   });
 
 
