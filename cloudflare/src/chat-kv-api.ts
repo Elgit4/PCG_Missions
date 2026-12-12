@@ -306,7 +306,8 @@ async function sendMessage(request: Request, env: ChatKvEnvironment, conversatio
 async function markRead(request: Request, env: ChatKvEnvironment, conversationId: string, requestId: string): Promise<Response> {
   const auth = await accessFor(request, env, requestId);
   if ("response" in auth) return auth.response;
-  if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const member = await activeMember(env, auth.access, conversationId);
+  if (!member) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
   const input = await body(request, 1024);
   if (!input || Object.keys(input).some((key) => key !== "message_id") || !isId(input.message_id)) return fail(400, "INVALID_READ_CURSOR", requestId);
   const conversation = await coordinator(env, auth.access.branchId, {
