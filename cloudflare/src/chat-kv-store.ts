@@ -166,8 +166,7 @@ export class ChatKvStore {
     await this.kv.put(key, serialize(record), { metadata: { sequence: record.sequence, created_at: record.created_at } });
     return { message: record, replayed: false };
   }
-  async listMessages(branchId: string, conversationId: string, limit = 60): Promise<ChatStoredMessage[]> {
-    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new RangeError("Invalid page size");
+  async listAllMessages(branchId: string, conversationId: string): Promise<ChatStoredMessage[]> {
     const names: string[] = [];
     let cursor: string | undefined;
     do {
@@ -180,9 +179,12 @@ export class ChatKvStore {
     const records = await Promise.all(names.map(async (name) =>
       parse<ChatStoredMessage>(await this.kv.get(name, "text"))));
     return records.filter((item): item is ChatStoredMessage => item !== null)
-      .sort((a, b) => b.sequence - a.sequence || b.id.localeCompare(a.id))
-      .slice(0, limit)
-      .reverse();
+      .sort((a, b) => a.sequence - b.sequence || a.id.localeCompare(b.id));
+  }
+  async listMessages(branchId: string, conversationId: string, limit = 60): Promise<ChatStoredMessage[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError("Invalid page size");
+    const records = await this.listAllMessages(branchId, conversationId);
+    return records.slice(-limit);
   }
   async putAudit(record: ChatAuditRecord): Promise<void> {
     assertId(record.id, "audit ID");
