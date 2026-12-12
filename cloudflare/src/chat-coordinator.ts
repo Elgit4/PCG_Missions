@@ -1,0 +1,160 @@
+import { ChatKvStore, type ChatDataKV, type ChatConversationRecord, type ChatMembershipRecord, type ChatStoredMessage, type ChatReadReceipt } from "./chat-kv-store.ts";
+
+interface CoordinatorEnvironment {
+  CHAT_DATA: ChatDataKV;
+  CHAT_TICKET_SECRET?: string;
+}
+interface Command {
+  action: string;
+  branch_id: string;
+  conversation?: ChatConversationRecord;
+  member?: ChatMembershipRecord;
+  message?: Omit<ChatStoredMessage, "sequence" | "id" | "created_at" | "edited_at" | "deleted_at">;
+  receipt?: ChatReadReceipt;
+  conversation_id?: string;
+  profile_id?: string;
+  sender_profile_id?: string;
+  client_request_id?: string;
+  body?: string;
+  reply_to_message_id?: string | null;
+  limit?: number;
+}
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const ID = /^[A-Za-z0-9_-]{8,128}$/;
+const json = (status: number, body: Record<string, unknown>) =>
+  new Response(JSON.stringify(body), { status, headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+  } });
+function base64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+async function verify(secret: string, body: string, signature: string): Promise<boolean> {
+  try {
+    const key = await crypto.subtle.importKey("raw", encoder.encode(secret),
+      { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    const normalized = signature.replace(/-/g, "+").replace(/_/g, "/");
+    const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    const buffer = new ArrayBuffer(bytes.length);
+    new Uint8Array(buffer).set(bytes);
+    return crypto.subtle.verify("HMAC", key, buffer, encoder.encode("coordinator:v1:" + body));
+  } catch { return false; }
+}
+function validId(value: unknown): value is string {
+  return typeof value === "string" && ID.test(value);
+}
+function validCommand(value: unknown): value is Command {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const command = value as Record<string, unknown>;
+  return typeof command.action === "string" && validId(command.branch_id);
+}
+
+/**
+ * One branch-scoped coordinator serializes chat mutations before they reach KV.
+ * KV contains canonical chat records; Durable Object storage is used only for
+ * serialization/runtime coordination and WebSocket room state.
+ */
+export class ChatCoordinator {
+  private readonly state: DurableObjectState;
+  private readonly env: CoordinatorEnvironment;
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(state: DurableObjectState, env: CoordinatorEnvironment) {
+    this.state = state;
+    this.env = env;
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    if (request.method !== "POST" || new URL(request.url).pathname !== "/internal/command") {
+      return json(404, { error: "NOT_FOUND" });
+    }
+    if (!this.env.CHAT_TICKET_SECRET) return json(503, { error: "CHAT_COORDINATOR_UNAVAILABLE" });
+    const body = await request.text();
+    if (body.length > 12_000 || !await verify(
+      this.env.CHAT_TICKET_SECRET, body, request.headers.get("x-chat-coordinator-signature") ?? "",
+    )) return json(401, { error: "UNAUTHORIZED" });
+    let command: unknown;
+    try { command = JSON.parse(body); } catch { return json(400, { error: "INVALID_JSON" }); }
+    if (!validCommand(command)) return json(400, { error: "INVALID_COMMAND" });
+
+    // A single ordered queue prevents concurrent requests from allocating the
+    // same sequence or racing the same sender idempotency key in this branch.
+    const operation = this.queue.then(() => this.execute(command as Command));
+    this.queue = operation.then(() => undefined, () => undefined);
+    try { return json(200, { ok: true, data: await operation }); }
+    catch { return json(409, { error: "CHAT_PERSISTENCE_FAILED" }); }
+  }
+
+  private async execute(command: Command): Promise<unknown> {
+    const store = new ChatKvStore(this.env.CHAT_DATA);
+    const branchId = command.branch_id;
+    if (command.action === "put_conversation" && command.conversation) {
+      if (command.conversation.branch_id !== branchId) throw new Error("Branch mismatch");
+      await store.putConversation(command.conversation);
+      return command.conversation;
+    }
+    if (command.action === "get_conversation" && validId(command.conversation_id)) {
+      return store.getConversation(branchId, command.conversation_id);
+    }
+    if (command.action === "put_member" && command.member) {
+      if (command.member.branch_id !== branchId) throw new Error("Branch mismatch");
+      const conversation = await store.getConversation(branchId, command.member.conversation_id);
+      if (!conversation || conversation.status !== "active") throw new Error("Conversation unavailable");
+      await store.putMember(command.member);
+      return command.member;
+    }
+    if (command.action === "get_member" && validId(command.conversation_id) && validId(command.profile_id)) {
+      return store.getMember(branchId, command.conversation_id, command.profile_id);
+    }
+    if (command.action === "append_message" && command.message) {
+      const input = command.message;
+      if (input.branch_id !== branchId || !validId(input.conversation_id) ||
+          !validId(input.sender_profile_id) || !/^[A-Za-z0-9_-]{16,128}$/.test(input.client_request_id) ||
+          typeof input.body !== "string" || input.body.trim().length < 1 || input.body.length > 4000) {
+        throw new Error("Invalid message");
+      }
+      const conversation = await store.getConversation(branchId, input.conversation_id);
+      if (!conversation || conversation.status !== "active") throw new Error("Conversation unavailable");
+      const member = await store.getMember(branchId, input.conversation_id, input.sender_profile_id);
+      if (!member || member.left_at !== null) throw new Error("Membership required");
+      const existing = await store.getMessage(branchId, input.conversation_id, input.sender_profile_id, input.client_request_id);
+      if (existing) return { message: existing, replayed: true };
+      const now = new Date().toISOString();
+      const result = await store.putMessage({
+        ...input,
+        id: crypto.randomUUID(),
+        sequence: conversation.last_sequence + 1,
+        created_at: now,
+        edited_at: null,
+        deleted_at: null,
+      });
+      if (result.replayed) return { message: result.message, replayed: true };
+      await store.putConversation({
+        ...conversation,
+        last_sequence: result.message.sequence,
+        last_message_at: now,
+        updated_at: now,
+      });
+      return { message: result.message, replayed: false };
+    }
+    if (command.action === "list_messages" && validId(command.conversation_id)) {
+      const conversation = await store.getConversation(branchId, command.conversation_id);
+      if (!conversation || conversation.status !== "active") throw new Error("Conversation unavailable");
+      return store.listMessages(branchId, command.conversation_id, command.limit ?? 60);
+    }
+    if (command.action === "put_receipt" && command.receipt) {
+      const receipt = command.receipt;
+      if (receipt.branch_id !== branchId) throw new Error("Branch mismatch");
+      const member = await store.getMember(branchId, receipt.conversation_id, receipt.profile_id);
+      if (!member || member.left_at !== null) throw new Error("Membership required");
+      await store.putReceipt(receipt);
+      return receipt;
+    }
+    throw new Error("Unsupported command");
+  }
+}
