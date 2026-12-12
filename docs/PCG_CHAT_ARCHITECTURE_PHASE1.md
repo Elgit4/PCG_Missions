@@ -200,8 +200,10 @@ The responsive desktop/mobile chat interface is implemented for direct and group
 - [ ] Verify current deployed main head, active migration ledger and preview D1 target using read-only/isolated checks.
 - [x] Worker type-check, Better Auth regression, Wrangler preview/production bundle dry-runs, and full SQLite migration/security suite passed on the current validated head.
 - [ ] Complete the authenticated multi-user API/browser acceptance run for direct/group creation, message idempotency, read receipts, non-member denial, branch isolation, member removal, capability revocation and final-role session revocation.
-- [ ] Add Durable Object integration tests for one-use ticket replay, expiry, inactive staff, capability revocation, team membership revocation and cross-room isolation.
-- [x] Verify that a failed D1 write never triggers a room broadcast; D1 remains authoritative for message persistence and cursor-based history recovery.
+- [x] Add Durable Object regressions for signed/session-bound tickets, exact expiry, active membership, current Better Auth session, and revoked-session exclusion from typing and message fan-out.
+- [ ] Add direct one-use ticket replay and cross-room/multiple-device integration coverage.
+- [x] Verify that a failed D1 write never triggers a room broadcast.
+- [ ] Verify full reconnect/cursor recovery and multiple-device behavior against a live local or preview Durable Object.
 - [ ] Verify no message bodies, tickets, cookies or personal visitor data enter logs/audit records.
 - [ ] Configure a dedicated preview-only `CHAT_TICKET_SECRET` and run isolated preview D1 migration replay plus authenticated Worker/Pages acceptance.
 - [ ] Verify preview WebSocket reconnect and multiple-device behaviour.
@@ -209,13 +211,16 @@ The responsive desktop/mobile chat interface is implemented for direct and group
 
 ## 11. Current implementation status
 
-The feature branch contains the architecture decision record, additive migration 0060, capability grants, authenticated Worker chat routes, a Durable Object room coordinator, preview-only Wrangler binding, and room security tests. The Worker type-check, Better Auth regression checks, Wrangler preview/production dry-runs, and SQLite migration/security suite have passed on the latest validated head.
+The feature branch now contains the additive D1 schema and grants, Better Auth-protected Worker endpoints, a Durable Object room coordinator, a responsive staff Chat workspace, the Pages WebSocket gateway bridge, and session-bound realtime tickets. D1 remains the source of truth for message persistence and history.
 
-The repository's local authenticated staff/browser acceptance workflow passed in run #439, attempt 2, on code commit `c6e683ed3e476330f20c3052746353dec5879e78`. This is general staff acceptance only; it does not prove end-to-end chat behavior. That workflow validates the existing staff authentication/session and general browser shell; it is **not** end-to-end PCG Chat acceptance. A dedicated `chat-api-security.test.mjs` suite now covers anonymous denial for conversation listing, direct conversation creation, message history, message sending, and missing-ticket WebSocket proxy requests, including assertions that rejected requests do not access D1 or resolve a Durable Object room. All five anonymous-boundary tests passed in Cloudflare D1 Foundation run #3713 on commit `c6e683ed3e476330f20c3052746353dec5879e78`. The Worker test command completed 230/230 tests with zero failures; the five chat tests were test cases 16–20. Run #439 separately passed the existing authenticated staff API/browser acceptance workflow.
+The latest fully completed code validation is on commit `c31bb073bbbc6aeae5538db27ffe8ff8afa4656f`:
+- Cloudflare D1 Foundation run [#3822](https://github.com/Elgit4/PCG_Missions/actions/runs/48968601822) passed Worker type-check, Better Auth/session integration checks, Wrangler preview/production dry-run bundles, D1 schema/security invariants and **246/246 Worker tests**.
+- CMI web CI [#3387](https://github.com/Elgit4/PCG_Missions/actions/runs/48968601835), CMI frontend CI [#2005](https://github.com/Elgit4/PCG_Missions/actions/runs/48968601850), and production workflow validation [#385](https://github.com/Elgit4/PCG_Missions/actions/runs/48968601936) passed.
+- Staff Temporary Credential Acceptance run [#502](https://github.com/Elgit4/PCG_Missions/actions/runs/48968601832) is still running the authenticated local-D1 API and browser acceptance. Its full result is not yet known. The browser phase now includes a real Pages-to-Worker-to-Durable-Object WebSocket connection check and a browser message persistence assertion.
 
-The following are still open before Phase 1 can be called complete: authenticated multi-user chat API tests; D1 persistence/idempotency and receipt integration; non-member, cross-branch and revoked-member read/write denial; Durable Object one-use ticket replay/expiry and multi-room tests; failed-write/no-broadcast proof; reconnect cursor recovery; log/privacy checks; and isolated Cloudflare preview D1 + authenticated WebSocket verification.
+A prior authenticated run exposed an expected distinction in staff revocation behavior: removing the `chat.use` capability while the Better Auth session remains active must return 403; revoking the user's final active staff role triggers the existing database session-revocation rule and must return 401. The acceptance harness now tests these separately and signs in again after the role is restored.
 
-No migration has been applied to remote preview or production D1. No chat ticket secret has been provisioned to Cloudflare and no preview Worker has been deployed for chat. The preview release workflow requires a dedicated GitHub Actions secret named `CHAT_TICKET_SECRET_PREVIEW` and provisions it only to the preview Worker. No production data, secrets, bindings, Pages settings or deployments have been changed by the chat feature branch.
+No migration has been applied to remote preview or production D1. No preview Worker deployment or preview secret provisioning has occurred. The preview release workflow requires the dedicated GitHub Actions secret `CHAT_TICKET_SECRET_PREVIEW`; do not reuse a production secret. No production data, secrets, bindings, Durable Object configuration, Pages settings or deployments have been changed by this feature work.
 
 ## 12. Explicit non-goals for Phase 1
 
