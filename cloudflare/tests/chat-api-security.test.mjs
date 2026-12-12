@@ -494,3 +494,147 @@ test("direct conversation and both member intervals are persisted in one guarded
   assert.ok(audit.sql.includes("INSERT INTO chat_audit"));
   assert.equal(payload.data.conversation_type, "direct");
 });
+
+
+test("authenticated chat people listing limits its directory to active chat-enabled staff in the active branch", async () => {
+  const userId = "10000000-0000-4000-8000-000000000001";
+  const profileId = "20000000-0000-4000-8000-000000000001";
+  const branchId = "30000000-0000-4000-8000-000000000001";
+  let peopleSql = "";
+  const env = {
+    APP_ENV: "non-production",
+    BETTER_AUTH_SECRET: "integration-test-secret-that-is-long-enough-123456",
+    BETTER_AUTH_URL: "https://worker.example",
+    BETTER_AUTH_TRUSTED_ORIGINS: "https://preview.example",
+    APP_ALLOWED_ORIGINS: "https://preview.example",
+    __TEST_SESSION_RESOLVER: async (request) => request.headers.has("Cookie")
+      ? { user: { id: userId, email: "staff@example.com" } } : null,
+    DB: {
+      prepare(sql) {
+        return {
+          sql, bind() { return this; },
+          async first() {
+            if (sql.includes("WHERE auth_user_id = ?")) {
+              return { id: profileId, auth_user_id: userId, full_name: "Staff Member",
+                email: "staff@example.com", account_status: "active",
+                must_change_password: 0, password_setup_expires_at: null };
+            }
+            if (sql.includes("SELECT rc.scope_mode AS scope_mode")) {
+              return { scope_mode: "branch", sensitivity: "restricted" };
+            }
+            return null;
+          },
+          async all() {
+            if (sql.includes("SELECT DISTINCT b.id, b.name, b.timezone")) {
+              return { results: [{ id: branchId, name: "Main Branch", timezone: "Africa/Accra" }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.id AS role_id")) {
+              return { results: [{ role_id: "role-field-worker", code: "field_worker", name: "Field Worker", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT c.code, rc.scope_mode, sra.branch_id")) {
+              return { results: [{ code: "chat.use", scope_mode: "branch", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.code AS role_code")) {
+              return { results: [{ role_code: "field_worker", capability_code: "chat.use", scope_mode: "branch", sensitivity: "restricted" }] };
+            }
+            if (sql.includes("SELECT sp.id, sp.full_name")) {
+              peopleSql = sql;
+              return { results: [{ id: "20000000-0000-4000-8000-000000000002", full_name: "Eligible Worker" }] };
+            }
+            return { results: [] };
+          },
+        };
+      },
+    },
+  };
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/chat/people", {
+    headers: { Cookie: "better-auth.session_token=synthetic-session", "X-Branch-Id": branchId },
+  }), env);
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(payload.data[0].full_name, "Eligible Worker");
+  assert.ok(peopleSql.includes("sp.account_status = 'active'"));
+  assert.ok(peopleSql.includes("cap.code = 'chat.use' AND cap.is_active = 1"));
+  assert.ok(peopleSql.includes("sra.branch_id = ?"));
+  assert.ok(peopleSql.includes("sra.revoked_at IS NULL"));
+  assert.ok(peopleSql.includes("sra.starts_at <= ?"));
+  assert.ok(peopleSql.includes("(sra.ends_at IS NULL OR sra.ends_at > ?)"));
+  assert.ok(peopleSql.includes("JOIN branch b ON b.id = sra.branch_id AND b.is_active = 1"));
+});
+
+test("message history repeats active membership, capability and team scope in the protected D1 read", async () => {
+  const userId = "10000000-0000-4000-8000-000000000001";
+  const profileId = "20000000-0000-4000-8000-000000000001";
+  const branchId = "30000000-0000-4000-8000-000000000001";
+  const conversationId = "90000000-0000-4000-8000-000000000001";
+  let historySql = "";
+  const member = {
+    member_id: "member-actor-0001", member_role: "member",
+    joined_at: "2026-12-01T00:00:00.000Z", history_policy: "from_joined_at", team_id: null,
+  };
+  const env = {
+    APP_ENV: "non-production",
+    BETTER_AUTH_SECRET: "integration-test-secret-that-is-long-enough-123456",
+    BETTER_AUTH_URL: "https://worker.example",
+    BETTER_AUTH_TRUSTED_ORIGINS: "https://preview.example",
+    APP_ALLOWED_ORIGINS: "https://preview.example",
+    __TEST_SESSION_RESOLVER: async (request) => request.headers.has("Cookie")
+      ? { user: { id: userId, email: "staff@example.com" } } : null,
+    DB: {
+      prepare(sql) {
+        return {
+          sql, values: [],
+          bind(...values) { this.values = values; return this; },
+          async first() {
+            if (sql.includes("WHERE auth_user_id = ?")) {
+              return { id: profileId, auth_user_id: userId, full_name: "Staff Member",
+                email: "staff@example.com", account_status: "active",
+                must_change_password: 0, password_setup_expires_at: null };
+            }
+            if (sql.includes("SELECT rc.scope_mode AS scope_mode")) {
+              return { scope_mode: "branch", sensitivity: "restricted" };
+            }
+            if (sql.includes("SELECT cm.id AS member_id")) return member;
+            return null;
+          },
+          async all() {
+            if (sql.includes("SELECT DISTINCT b.id, b.name, b.timezone")) {
+              return { results: [{ id: branchId, name: "Main Branch", timezone: "Africa/Accra" }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.id AS role_id")) {
+              return { results: [{ role_id: "role-field-worker", code: "field_worker", name: "Field Worker", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT c.code, rc.scope_mode, sra.branch_id")) {
+              return { results: [{ code: "chat.use", scope_mode: "branch", branch_id: branchId }] };
+            }
+            if (sql.includes("SELECT DISTINCT r.code AS role_code")) {
+              return { results: [{ role_code: "field_worker", capability_code: "chat.use", scope_mode: "branch", sensitivity: "restricted" }] };
+            }
+            if (sql.includes("SELECT msg.id, msg.conversation_id")) {
+              historySql = sql;
+              return { results: [{
+                id: "message-1", conversation_id: conversationId, branch_id: branchId,
+                sender_profile_id: profileId, body: "History item", reply_to_message_id: null,
+                created_at: "2026-12-11T10:00:00.000Z", edited_at: null, deleted_at: null,
+              }] };
+            }
+            return { results: [] };
+          },
+        };
+      },
+    },
+  };
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/chat/conversations/" + conversationId + "/messages",
+    { headers: { Cookie: "better-auth.session_token=synthetic-session", "X-Branch-Id": branchId } },
+  ), env);
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(payload.data.length, 1);
+  assert.ok(historySql.includes("gate_cm.id = ?"));
+  assert.ok(historySql.includes("gate_cm.left_at IS NULL AND gate_cc.status = 'active'"));
+  assert.ok(historySql.includes("gate_sp.account_status = 'active'"));
+  assert.ok(historySql.includes("gate_cap.code = 'chat.use' AND gate_cap.is_active = 1"));
+  assert.ok(historySql.includes("gate_cc.team_id IS NULL OR EXISTS"));
+  assert.ok(historySql.includes("gate_tm.revoked_at IS NULL"));
+});
