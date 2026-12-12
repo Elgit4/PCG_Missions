@@ -266,7 +266,11 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
       const result = await api.listChatMessages(branchId, conversationId, {
         limit: 60, before: cursor.before, cursor_id: cursor.cursor_id,
       });
-      if (selectedId !== conversationId) return;
+      if (selectedId !== conversationId) {
+        prependScrollRef.current = null;
+        return;
+      }
+      if (!result.data.length) prependScrollRef.current = null;
       setMessages((current) => {
         const existing = new Set(current.map((message) => message.id));
         return [...result.data.filter((message) => !existing.has(message.id)), ...current];
