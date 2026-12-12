@@ -104,15 +104,15 @@ test("rejects an unsigned internal broadcast before reading conversation members
 });
 
 
-test("typing events are not delivered to sockets whose membership has been revoked", async () => {
-  const makeSocket = (profileId) => ({
+test("typing events exclude members with revoked memberships and sockets from revoked sessions", async () => {
+  const makeSocket = (profileId, sessionId = "session-" + profileId + "-123456") => ({
     sent: [],
     closed: [],
     deserializeAttachment: () => ({
       conversationId: "conversation-123",
       branchId: "branch-123",
       profileId,
-      sessionId: "session-" + profileId + "-123456",
+      sessionId,
     }),
     send(value) { this.sent.push(value); },
     close(code, reason) { this.closed.push({ code, reason }); },
@@ -120,13 +120,22 @@ test("typing events are not delivered to sockets whose membership has been revok
   const sender = makeSocket("profile-sender");
   const activePeer = makeSocket("profile-active");
   const removedPeer = makeSocket("profile-removed");
+  const peerWithRevokedSession = makeSocket("profile-session-revoked");
   const { room } = makeRoom({
-    first: async () => ({ ok: 1 }),
+    first: async (sql, values) => {
+      if (sql.includes("JOIN session auth_session")) {
+        return values[0] === "session-profile-sender-123456" ? { ok: 1 } : null;
+      }
+      return { ok: 1 };
+    },
     all: async () => ({ results: [
       { staff_profile_id: "profile-sender", branch_id: "branch-123", session_id: "session-profile-sender-123456" },
       { staff_profile_id: "profile-active", branch_id: "branch-123", session_id: "session-profile-active-123456" },
+      // The profile still has another valid login, but this socket's older
+      // session was revoked by sign-out/password reset and must not receive events.
+      { staff_profile_id: "profile-session-revoked", branch_id: "branch-123", session_id: "session-new-after-reset-123456" },
     ] }),
-    sockets: [sender, activePeer, removedPeer],
+    sockets: [sender, activePeer, removedPeer, peerWithRevokedSession],
   });
 
   await room.webSocketMessage(sender, JSON.stringify({ type: "typing", active: true }));
@@ -135,6 +144,8 @@ test("typing events are not delivered to sockets whose membership has been revok
   assert.equal(JSON.parse(activePeer.sent[0]).type, "typing");
   assert.equal(removedPeer.sent.length, 0);
   assert.deepEqual(removedPeer.closed, [{ code: 1008, reason: "Membership revoked" }]);
+  assert.equal(peerWithRevokedSession.sent.length, 0);
+  assert.deepEqual(peerWithRevokedSession.closed, [{ code: 1008, reason: "Membership revoked" }]);
 });
 
 
