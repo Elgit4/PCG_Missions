@@ -141,7 +141,8 @@ function demoChatData(branchId: string, currentProfileId: string) {
     setError(chatError(cause));
   }, [onSessionExpired]);
 
-  const refreshConversations = useCallback(async (preferId?: string) => {\n    if (demoMode) return;
+  const refreshConversations = useCallback(async (preferId?: string) => {
+    if (demoMode) return;
     const [conversationResult, peopleResult] = await Promise.all([
       api.listChatConversations(branchId), api.listChatPeople(branchId),
     ]);
