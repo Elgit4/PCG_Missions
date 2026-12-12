@@ -48,6 +48,7 @@ export interface ChatConversationRecord {
   joined_at: string;
   unread_count: number;
   member_count: number;
+  participant_names: string | null;
 }
 export interface ChatPersonRecord {
   id: string;
