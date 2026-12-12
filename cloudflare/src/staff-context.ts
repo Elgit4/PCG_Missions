@@ -19,6 +19,8 @@ export interface StaffEnvironment extends AuthEnvironment {
 export interface AuthenticatedStaff {
   userId: string;
   profileId: string;
+  /** Exact Better Auth session that authenticated this request; never returned to the browser. */
+  sessionId?: string;
   fullName: string;
   email: string;
   branches: Array<{ id: string; name: string; timezone: string }>;
@@ -95,9 +97,14 @@ export async function resolveStaffContext(
     ORDER BY b.name COLLATE NOCASE
   `).bind(profile.id, now, now).all<{ id: string; name: string; timezone: string }>();
 
+  const sessionId = typeof session.session?.id === "string" &&
+    session.session.id.length > 0 && session.session.id.length <= 128
+    ? session.session.id
+    : undefined;
   const staff: AuthenticatedStaff = {
     userId: user.id,
     profileId: profile.id,
+    ...(sessionId ? { sessionId } : {}),
     fullName: profile.full_name,
     email: profile.email ?? user.email,
     branches: mustChangePassword ? [] : branchRows.results ?? [],
