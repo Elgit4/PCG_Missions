@@ -104,3 +104,16 @@ test("serializes concurrent messages, preserves idempotency and paginates ordere
   assert.equal(older.has_more, false);
   assert.notEqual(older.data[0].id, history.data[0].id);
 });
+
+test("applies the per-staff message rate limit inside the serialized coordinator", async () => {
+  const { command } = makeCoordinator();
+  await data(await command({ action: "put_conversation", conversation }));
+  await data(await command({ action: "put_member", member }));
+  for (let index = 1; index <= 40; index += 1) {
+    const requestId = "rate-request-" + String(index).padStart(4, "0");
+    await data(await command(append(requestId, "Message " + index)));
+  }
+  const limited = await command(append("rate-request-0041", "Too many"));
+  assert.equal(limited.status, 429);
+  assert.equal((await limited.json()).error, "CHAT_RATE_LIMITED");
+});
