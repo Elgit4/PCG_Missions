@@ -885,6 +885,9 @@ describe("staff workspace refresh reliability", () => {
     expect(workspace).toContain("Promise.allSettled(requests)");
     expect(workspace).toContain("The sections that loaded have been updated");
     expect(workspace).toContain("const failedReads = settled.filter");
+    expect(workspace).toContain("The role change was saved, but one or more related lists could not update.");
+    expect(workspace).toContain("The decision was saved, but one or more approval lists could not update.");
+    expect(workspace).not.toContain("Use Refresh workspace before taking another action.");
   });
 
   it("keeps an action failure visible after refreshing server state", () => {
