@@ -6140,9 +6140,17 @@ async function handleTeamMembershipMutation(
   }
 
   try {
-    const parent = await env.DB.prepare("SELECT id FROM team WHERE id = ? AND branch_id = ? LIMIT 1")
-      .bind(parentId, branchId).first<{ id: string }>();
+    const parent = await env.DB.prepare(`
+      SELECT t.id, t.is_active, b.is_active AS branch_is_active
+      FROM team t
+      JOIN branch b ON b.id = t.branch_id
+      WHERE t.id = ? AND t.branch_id = ?
+      LIMIT 1
+    `).bind(parentId, branchId).first<{ id: string; is_active: number; branch_is_active: number }>();
     if (!parent) return json(404, { ok: false, error: { code: "TEAM_NOT_FOUND" } }, requestId, origin);
+    if (Number(parent.is_active) !== 1 || Number(parent.branch_is_active) !== 1) {
+      return json(409, { ok: false, error: { code: "TEAM_NOT_ACTIVE" } }, requestId, origin);
+    }
 
     if (teamMemberCreate) {
       const staff = await env.DB.prepare(`
@@ -6154,6 +6162,7 @@ async function handleTeamMembershipMutation(
           AND EXISTS (
             SELECT 1
             FROM staff_role_assignment assignment
+            JOIN role active_role ON active_role.id = assignment.role_id AND active_role.is_active = 1
             WHERE assignment.staff_profile_id = sp.id
               AND assignment.branch_id = ?
               AND assignment.revoked_at IS NULL
@@ -6165,6 +6174,23 @@ async function handleTeamMembershipMutation(
       if (!staff) return json(422, { ok: false, error: { code: "STAFF_NOT_ACTIVE_IN_BRANCH" } }, requestId, origin);
       if (Number(staff.must_change_password) !== 0) {
         return json(409, { ok: false, error: { code: "STAFF_FIRST_LOGIN_REQUIRED_FOR_TEAM_PLACEMENT" } }, requestId, origin);
+      }
+      if (membershipRole === "leader") {
+        const eligibleLeader = await env.DB.prepare(`
+          SELECT 1 AS eligible
+          FROM staff_role_assignment assignment
+          JOIN role active_role ON active_role.id = assignment.role_id AND active_role.is_active = 1
+          WHERE assignment.staff_profile_id = ?
+            AND assignment.branch_id = ?
+            AND active_role.code = 'team_leader'
+            AND assignment.revoked_at IS NULL
+            AND assignment.starts_at <= ?
+            AND (assignment.ends_at IS NULL OR assignment.ends_at > ?)
+          LIMIT 1
+        `).bind(staffProfileId, branchId, now, now).first<{ eligible: number }>();
+        if (!eligibleLeader) {
+          return json(409, { ok: false, error: { code: "TEAM_LEADER_ROLE_REQUIRED" } }, requestId, origin);
+        }
       }
     }
 
@@ -6187,6 +6213,7 @@ async function handleTeamMembershipMutation(
             AND sp.deactivated_at IS NULL AND sp.must_change_password = 0
             AND EXISTS (
               SELECT 1 FROM staff_role_assignment assignment
+              JOIN role active_role ON active_role.id = assignment.role_id AND active_role.is_active = 1
               WHERE assignment.staff_profile_id = sp.id AND assignment.branch_id = ?
                 AND assignment.revoked_at IS NULL AND assignment.starts_at <= ?
                 AND (assignment.ends_at IS NULL OR assignment.ends_at > ?)
@@ -6256,7 +6283,17 @@ async function handleTeamMembershipMutation(
     return json(404, { ok: false, error: { code: "ROUTE_NOT_FOUND" } }, requestId, origin);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    const conflict = message.includes("UNIQUE") || message.includes("constraint");
+    const expectedRejections: Array<{ marker: string; code: string; status: number }> = [
+      { marker: "TEAM_LEADER_ROLE_REQUIRED", code: "TEAM_LEADER_ROLE_REQUIRED", status: 409 },
+      { marker: "STAFF_NOT_ACTIVE_IN_BRANCH", code: "STAFF_NOT_ACTIVE_IN_BRANCH", status: 422 },
+      { marker: "ACTIVE_TEAM_NOT_FOUND", code: "TEAM_NOT_ACTIVE", status: 409 },
+      { marker: "STAFF_TEAM_MEMBERSHIP_OVERLAP", code: "TEAM_MEMBER_ALREADY_ACTIVE", status: 409 },
+    ];
+    const rejection = expectedRejections.find((item) => message.includes(item.marker));
+    if (rejection) {
+      return json(rejection.status, { ok: false, error: { code: rejection.code } }, requestId, origin);
+    }
+    const conflict = /UNIQUE|constraint/i.test(message);
     return json(conflict ? 409 : 500, {
       ok: false,
       error: { code: conflict ? "TEAM_MEMBERSHIP_CONFLICT" : "TEAM_MEMBERSHIP_OPERATION_FAILED" },
