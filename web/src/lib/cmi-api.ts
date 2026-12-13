@@ -686,6 +686,36 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
     if (suffix === "/conversations/group" && verb === "POST") return "/api/v1/chat/conversations/group";
     const history = suffix.match(/^\/conversations\/([^/]+)\/messages$/);
     if (history && (verb === "GET" || verb === "POST")) return "/api/v1/chat/conversations/" + history[1] + "/messages";
+    // Keep the rich-message adapter in parity with handleChatKvRequest.
+    // These allowlisted paths ensure the browser never falls through to a
+    // different service when using reactions, pins, saves, edits or forwards.
+    const pins = suffix.match(/^\/conversations\/([^/]+)\/pins$/);
+    if (pins && (verb === "GET" || verb === "POST")) {
+      return "/api/v1/chat/conversations/" + pins[1] + "/pins";
+    }
+    const pinDelete = suffix.match(/^\/conversations\/([^/]+)\/pins\/([^/]+)$/);
+    if (pinDelete && verb === "DELETE") {
+      return "/api/v1/chat/conversations/" + pinDelete[1] + "/pins/" + pinDelete[2];
+    }
+    const saved = suffix.match(/^\/conversations\/([^/]+)\/saved$/);
+    if (saved && verb === "GET") return "/api/v1/chat/conversations/" + saved[1] + "/saved";
+    const forward = suffix.match(/^\/conversations\/([^/]+)\/forward$/);
+    if (forward && verb === "POST") return "/api/v1/chat/conversations/" + forward[1] + "/forward";
+    const messageAction = suffix.match(/^\/conversations\/([^/]+)\/messages\/([^/]+)(?:\/(reaction|save))?$/);
+    if (messageAction) {
+      const conversationId = messageAction[1];
+      const messageId = messageAction[2];
+      const action = messageAction[3];
+      if (!action && (verb === "PATCH" || verb === "DELETE")) {
+        return "/api/v1/chat/conversations/" + conversationId + "/messages/" + messageId;
+      }
+      if (action === "reaction" && verb === "POST") {
+        return "/api/v1/chat/conversations/" + conversationId + "/messages/" + messageId + "/reaction";
+      }
+      if (action === "save" && (verb === "POST" || verb === "DELETE")) {
+        return "/api/v1/chat/conversations/" + conversationId + "/messages/" + messageId + "/save";
+      }
+    }
     const read = suffix.match(/^\/conversations\/([^/]+)\/read$/);
     if (read && verb === "POST") return "/api/v1/chat/conversations/" + read[1] + "/read";
     const ticket = suffix.match(/^\/conversations\/([^/]+)\/socket-ticket$/);
