@@ -1,4 +1,4 @@
-import { ChatKvStore, type ChatDataKV, type ChatConversationRecord, type ChatMembershipRecord, type ChatStoredMessage, type ChatReadReceipt, type ChatAuditRecord, type ChatReactionRecord, type ChatPinnedMessageRecord, type ChatSavedMessageRecord } from "./chat-kv-store.ts";
+import { ChatKvStore, type ChatDataKV, type ChatConversationRecord, type ChatMembershipRecord, type ChatStoredMessage, type ChatReadReceipt, type ChatAuditRecord, type ChatReactionRecord, type ChatPinnedMessageRecord, type ChatSavedMessageRecord, canMemberReadChatMessage } from "./chat-kv-store.ts";
 
 interface CoordinatorEnvironment {
   CHAT_DATA: ChatDataKV;
@@ -178,9 +178,7 @@ export class ChatCoordinator {
     member: ChatMembershipRecord,
     message: Pick<ChatStoredMessage, "sequence" | "created_at">,
   ): boolean {
-    return Number.isInteger(member.joined_sequence) && (member.joined_sequence ?? 0) > 0
-      ? message.sequence >= (member.joined_sequence ?? 0)
-      : message.created_at >= member.joined_at;
+    return canMemberReadChatMessage(member, message);
   }
 
   private async visibleMessageIndex(
