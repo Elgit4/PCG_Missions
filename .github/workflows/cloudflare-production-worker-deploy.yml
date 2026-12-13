@@ -311,16 +311,32 @@ jobs:
             exit 1
           }
           if [[ "$GITHUB_REF" == "refs/heads/migration/cloudflare-auth-consolidation" ]]; then
-            test "$GITHUB_EVENT_NAME" = "workflow_dispatch"
+            if [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]]; then
+              echo "::error title=Production release trigger rejected::The migration branch must be manually dispatched."
+              exit 1
+            fi
           elif [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
-            test "$GITHUB_EVENT_NAME" = "push"
-            marker_file="$GITHUB_WORKSPACE/.github/production/DEPLOY-PRODUCTION-2026-12-03"
-            test -f "$marker_file"
-            test "$(cat "$marker_file")" = "DEPLOY-PRODUCTION"
-            changed_files="$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" | sed '/^$/d')"
-            test "$changed_files" = ".github/production/DEPLOY-PRODUCTION-2026-12-03"
+            if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+              marker_file="$GITHUB_WORKSPACE/.github/production/DEPLOY-PRODUCTION-2026-12-03"
+              test -f "$marker_file" || {
+                echo "::error title=Production authorization marker missing::The guarded main-branch push requires the production marker file."
+                exit 1
+              }
+              test "$(cat "$marker_file")" = "DEPLOY-PRODUCTION" || {
+                echo "::error title=Production authorization marker invalid::The production marker must contain the exact authorization text."
+                exit 1
+              }
+              changed_files="$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" | sed '/^$/d')"
+              test "$changed_files" = ".github/production/DEPLOY-PRODUCTION-2026-12-03" || {
+                echo "::error title=Production marker commit rejected::The authorization push must change only the production marker file."
+                exit 1
+              }
+            elif [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]]; then
+              echo "::error title=Production release trigger rejected::On main, use manual workflow dispatch or the guarded one-file marker push."
+              exit 1
+            fi
           else
-            echo "::error title=Production release branch rejected::Only the reviewed migration branch or a one-file production authorization commit on main is allowed."
+            echo "::error title=Production release branch rejected::Only the reviewed migration branch or main is allowed."
             exit 1
           fi
           npx --yes wrangler@4.166.0 whoami
