@@ -458,6 +458,13 @@ if (chatReplySend.status !== 201 ||
     chatReplySend.payload?.data?.reply_to_message_id !== chatMessageId) {
   throw new Error("A reply did not retain its original message reference.");
 }
+const chatReplyReaction = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages/" +
+    chatReplySend.payload.data.id + "/reaction", "POST", { emoji: "✅" });
+if (chatReplyReaction.status !== 200 || chatReplyReaction.payload?.data?.length !== 1 ||
+    chatReplyReaction.payload.data[0]?.message_id !== chatReplySend.payload.data.id) {
+  throw new Error("A reaction update returned reactions belonging to a different message.");
+}
 const chatReplyVisible = await api(adminCookie,
   "/api/v1/chat/conversations/" + chatDirectId + "/messages");
 if (!chatReplyVisible.payload?.data?.some((item) => item.id === chatReplySend.payload.data.id &&
