@@ -3023,6 +3023,151 @@ test("Field Worker cannot discover contacts by hidden email or phone without ide
   }
 });
 
+test("anonymous public event flyer reads require a live published event and never expose its private KV key", async () => {
+  const { env } = fakeEnv();
+  const eventId = "40000000-0000-4000-8000-000000000001";
+  const objectKey = `events/${BRANCH_ID}/${eventId}/60000000-0000-4000-8000-000000000001.png`;
+  const bytes = new Uint8Array(24);
+  bytes.set([137, 80, 78, 71, 13, 10, 26, 10]);
+  const state = {
+    id: eventId,
+    branch_id: BRANCH_ID,
+    ends_at: "2099-12-31T23:59:59.000Z",
+    status: "published",
+    visibility: "public",
+    flyer_key: objectKey,
+    flyer_content_type: "image/png",
+    flyer_size: bytes.byteLength,
+  };
+  const querySql = [];
+  env.DB.prepare = (sql) => ({
+    bind(...values) {
+      return {
+        async first() {
+          querySql.push({ sql, values });
+          if (sql.includes("SELECT id, branch_id, ends_at, flyer_key")) {
+            return state.status === "published" && state.visibility === "public" &&
+              state.ends_at >= values[1] ? { ...state } : null;
+          }
+          if (sql.includes("SELECT flyer_key, flyer_content_type, flyer_size FROM event")) {
+            return state.status === "published" && state.visibility === "public" &&
+              state.ends_at >= values[2]
+              ? { flyer_key: state.flyer_key, flyer_content_type: state.flyer_content_type, flyer_size: state.flyer_size }
+              : null;
+          }
+          return null;
+        },
+      };
+    },
+  });
+  let requestedKey = null;
+  env.EVENT_MEDIA = {
+    async getWithMetadata(key) {
+      requestedKey = key;
+      return { value: bytes.buffer, metadata: { contentType: "image/png" } };
+    },
+  };
+
+  const response = await worker.fetch(new Request(
+    `https://worker.example/api/v1/public-events/${eventId}/flyer`,
+  ), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Content-Type"), "image/png");
+  assert.match(response.headers.get("Cache-Control"), /no-store/);
+  assert.equal(requestedKey, objectKey);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), bytes);
+  assert.equal(querySql.length, 2, "publication state must be rechecked after reading private KV");
+  assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+
+  const head = await worker.fetch(new Request(
+    `https://worker.example/api/v1/public-events/${eventId}/flyer`, { method: "HEAD" },
+  ), env);
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), "");
+});
+
+test("public event flyer is immediately unavailable after the event is private, unpublished, ended or has no flyer", async () => {
+  const { env } = fakeEnv();
+  const eventId = "40000000-0000-4000-8000-000000000002";
+  const objectKey = `events/${BRANCH_ID}/${eventId}/60000000-0000-4000-8000-000000000002.png`;
+  const state = {
+    id: eventId, branch_id: BRANCH_ID, ends_at: "2099-12-31T23:59:59.000Z",
+    status: "published", visibility: "public", flyer_key: objectKey,
+    flyer_content_type: "image/png", flyer_size: 24,
+  };
+  env.DB.prepare = (sql) => ({
+    bind(...values) {
+      return { async first() {
+        if (sql.includes("SELECT id, branch_id, ends_at, flyer_key")) {
+          return state.status === "published" && state.visibility === "public" &&
+            state.ends_at >= values[1] && state.flyer_key ? { ...state } : null;
+        }
+        if (sql.includes("SELECT flyer_key, flyer_content_type, flyer_size FROM event")) {
+          return state.status === "published" && state.visibility === "public" &&
+            state.ends_at >= values[2]
+            ? { flyer_key: state.flyer_key, flyer_content_type: state.flyer_content_type, flyer_size: state.flyer_size }
+            : null;
+        }
+        return null;
+      } };
+    },
+  });
+  let reads = 0;
+  env.EVENT_MEDIA = { async getWithMetadata() { reads += 1; return { value: new Uint8Array(24).buffer, metadata: { contentType: "image/png" } }; } };
+
+  const url = `https://worker.example/api/v1/public-events/${eventId}/flyer`;
+  for (const patch of [
+    { visibility: "private" },
+    { visibility: "public", status: "draft" },
+    { visibility: "public", status: "published", ends_at: "2000-01-01T00:00:00.000Z" },
+    { visibility: "public", status: "published", ends_at: "2099-12-31T23:59:59.000Z", flyer_key: null },
+  ]) {
+    Object.assign(state, patch);
+    const response = await worker.fetch(new Request(url), env);
+    assert.equal(response.status, 404);
+  }
+  assert.equal(reads, 0, "private, draft, expired or flyer-less events must not reach KV");
+});
+
+test("public event flyer response is denied when its object is replaced during the KV read", async () => {
+  const { env } = fakeEnv();
+  const eventId = "40000000-0000-4000-8000-000000000003";
+  const oldKey = `events/${BRANCH_ID}/${eventId}/60000000-0000-4000-8000-000000000003.png`;
+  const newKey = `events/${BRANCH_ID}/${eventId}/60000000-0000-4000-8000-000000000004.png`;
+  let currentKey = oldKey;
+  const state = {
+    id: eventId, branch_id: BRANCH_ID, ends_at: "2099-12-31T23:59:59.000Z",
+    status: "published", visibility: "public", flyer_content_type: "image/png", flyer_size: 24,
+  };
+  let queries = 0;
+  env.DB.prepare = (sql) => ({
+    bind(...values) {
+      return { async first() {
+        queries += 1;
+        if (sql.includes("SELECT id, branch_id, ends_at, flyer_key")) {
+          return { ...state, flyer_key: currentKey };
+        }
+        if (sql.includes("SELECT flyer_key, flyer_content_type, flyer_size FROM event")) {
+          return { flyer_key: currentKey, flyer_content_type: state.flyer_content_type, flyer_size: state.flyer_size };
+        }
+        return null;
+      } };
+    },
+  });
+  env.EVENT_MEDIA = {
+    async getWithMetadata() {
+      currentKey = newKey;
+      return { value: new Uint8Array(24).buffer, metadata: { contentType: "image/png" } };
+    },
+  };
+
+  const response = await worker.fetch(new Request(
+    `https://worker.example/api/v1/public-events/${eventId}/flyer`,
+  ), env);
+  assert.equal(response.status, 404);
+  assert.equal(queries, 2);
+});
+
 test("event flyer removal confirms persisted metadata when D1 reports zero changed rows", async () => {
   const fixture = authorizedDirectoryEnv("admin_pastor", [["events.manage", "branch"]]);
   const eventId = "40000000-0000-4000-8000-000000000001";
