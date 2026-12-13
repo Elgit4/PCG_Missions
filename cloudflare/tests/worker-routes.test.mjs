@@ -615,6 +615,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
               full_name: "Unassigned Worker",
               account_status: "active",
               last_active_at: null,
+              must_change_password: 0,
               roles_json: "[]",
             }] };
           }
@@ -2651,10 +2652,12 @@ test("staff directory includes branch-linked profiles with no role assignment an
     id: UNASSIGNED_STAFF_ID,
     full_name: "Unassigned Worker",
     account_status: "active",
+    must_change_password: false,
     roles: [],
   }]);
   const query = fixture.calls.find((call) => call.kind === "all" && call.sql.includes("FROM staff_profile sp") && call.sql.includes("roles_json"));
   assert.ok(query);
+  assert.match(query.sql, /sp\.must_change_password/);
   assert.match(query.sql, /json_object\('assignment_id', sra2\.id/);
   const branchHistoryPredicate = query.sql.slice(query.sql.indexOf("WHERE ("));
   assert.match(branchHistoryPredicate, /sra\.branch_id = \?/);
