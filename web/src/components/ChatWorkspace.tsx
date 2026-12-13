@@ -55,6 +55,15 @@ export function insertEmojiAtSelection(
   return { value: nextValue, cursor: start + emoji.length };
 }
 
+export function resolveChatSelection(
+  preferredId: string | undefined,
+  currentId: string | null,
+  availableConversations: readonly Pick<ChatConversationRecord, "id">[],
+): string | null {
+  if (preferredId && availableConversations.some((item) => item.id === preferredId)) return preferredId;
+  return currentId && availableConversations.some((item) => item.id === currentId) ? currentId : null;
+}
+
 function chatError(error: unknown): string {
   if (error instanceof CmiApiError) {
     if (error.status === 403) return "Your current role or ministry scope does not permit this chat action.";
@@ -110,6 +119,8 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     setDrafts((current) => ({ ...current, [selectedId]: value }));
   }, [selectedId]);
   const [conversationSearch, setConversationSearch] = useState("");
+  const [directorySearch, setDirectorySearch] = useState("");
+  const [openingPersonId, setOpeningPersonId] = useState<string | null>(null);
   const conversationSearchRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const [conversationFilter, setConversationFilter] = useState<ConversationFilter>("all");
@@ -194,19 +205,13 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     ]);
     setConversations(conversationResult.data);
     setPeople(peopleResult.data);
-    setSelectedId((current) => preferId && conversationResult.data.some((item) => item.id === preferId)
-      ? preferId
-      : current && conversationResult.data.some((item) => item.id === current)
-        ? current : conversationResult.data[0]?.id ?? null);
+    setSelectedId((current) => resolveChatSelection(preferId, current, conversationResult.data));
   }, [api, branchId]);
 
   const refreshConversationList = useCallback(async (preferId?: string) => {
     const result = await api.listChatConversations(branchId);
     setConversations(result.data);
-    setSelectedId((current) => preferId && result.data.some((item) => item.id === preferId)
-      ? preferId
-      : current && result.data.some((item) => item.id === current)
-        ? current : result.data[0]?.id ?? null);
+    setSelectedId((current) => resolveChatSelection(preferId, current, result.data));
   }, [api, branchId]);
 
   useEffect(() => {
@@ -218,8 +223,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
         if (!active) return;
         setConversations(conversationResult.data);
         setPeople(peopleResult.data);
-        setSelectedId((current) => current && conversationResult.data.some((item) => item.id === current)
-          ? current : conversationResult.data[0]?.id ?? null);
+        setSelectedId((current) => resolveChatSelection(undefined, current, conversationResult.data));
       })
       .catch((cause) => { if (active) handleFailure(cause); })
       .finally(() => { if (active) setWorkspaceLoading(false); });
@@ -417,6 +421,11 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     () => conversations.filter((item) => item.unread_count > 0).length,
     [conversations],
   );
+  const filteredDirectoryPeople = useMemo(() => {
+    const query = directorySearch.trim().toLocaleLowerCase();
+    return people.filter((person) => person.full_name.toLocaleLowerCase().includes(query));
+  }, [people, directorySearch]);
+
   const filteredPeople = useMemo(() => {
     const query = peopleSearch.trim().toLocaleLowerCase();
     const allowedTeamMembers = groupCreateScope === "team" && selectedTeamId
@@ -435,6 +444,21 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     setSelectedPeople((current) => current.includes(profileId)
       ? current.filter((id) => id !== profileId) : [...current, profileId]);
   };
+  const openDirectConversation = async (profileId: string) => {
+    if (openingPersonId || !profileId) return;
+    setOpeningPersonId(profileId);
+    setError("");
+    try {
+      const result = await api.createDirectChat(branchId, profileId);
+      await refreshConversations(result.data.id);
+      setDirectorySearch("");
+    } catch (cause) {
+      handleFailure(cause);
+    } finally {
+      setOpeningPersonId(null);
+    }
+  };
+
   const createConversation = async () => {
     if (!selectedPeople.length) return;
     if (selectedPeople.length > 1 && !canCreateGroup) {
@@ -1108,11 +1132,68 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
               </div>
             </div>
           </form>
-        </> : <div className="cmi-chat-welcome">
-          <span className="cmi-chat-welcome-icon"><MessageCircle size={27} /></span>
-          <h2>Keep ministry connected.</h2>
-          <p>Choose a conversation or start a private message with another staff member.</p>
-          <button type="button" onClick={() => setNewChatOpen(true)}><Plus size={16} /> New conversation</button>
+        </> : <div className="cmi-chat-directory">
+          <div className="cmi-chat-directory-heading">
+            <div>
+              <span className="cmi-chat-directory-eyebrow">PCG MISSIONS · STAFF DIRECTORY</span>
+              <h2>Who would you like to reach?</h2>
+              <p>Choose a staff member to start or continue a private conversation.</p>
+            </div>
+            <span className="cmi-chat-directory-count"><Users size={15} /> {people.length} available</span>
+          </div>
+          <label className="cmi-chat-directory-search">
+            <Search size={17} />
+            <input value={directorySearch}
+              onChange={(event) => setDirectorySearch(event.target.value)}
+              placeholder="Search staff by name"
+              aria-label="Search staff directory" />
+            {directorySearch && <button type="button" onClick={() => setDirectorySearch("")} aria-label="Clear staff search"><X size={15} /></button>}
+          </label>
+          <div className="cmi-chat-directory-caption">
+            <strong>{directorySearch ? "SEARCH RESULTS" : "AVAILABLE STAFF"}</strong>
+            <span>{filteredDirectoryPeople.length} {filteredDirectoryPeople.length === 1 ? "person" : "people"}</span>
+          </div>
+          {workspaceLoading ? (
+            <div className="cmi-chat-directory-grid" aria-label="Loading staff directory">
+              {[1,2,3,4,5,6].map((item) => <div className="cmi-chat-directory-skeleton" key={item}><i /><span><b /><em /></span></div>)}
+            </div>
+          ) : filteredDirectoryPeople.length ? (
+            <div className="cmi-chat-directory-grid">
+              {filteredDirectoryPeople.map((person) => (
+                <button type="button" key={person.id}
+                  className="cmi-chat-directory-person"
+                  onClick={() => void openDirectConversation(person.id)}
+                  disabled={openingPersonId !== null}
+                  aria-label={"Open conversation with " + person.full_name}>
+                  <span className="cmi-chat-avatar">{initials(person.full_name)}</span>
+                  <span className="cmi-chat-directory-person-copy">
+                    <strong>{person.full_name}</strong>
+                    <small>Staff member · Available on Chat</small>
+                  </span>
+                  <span className="cmi-chat-directory-message">
+                    {openingPersonId === person.id ? "Opening…" : <MessageCircle size={17} />}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="cmi-chat-directory-empty">
+              <Users size={24} />
+              <strong>{directorySearch ? "No staff match that search" : "No other staff are available yet"}</strong>
+              <p>{directorySearch ? "Try a different name." : "Active staff with Chat access in this branch will appear here."}</p>
+            </div>
+          )}
+          {canCreateGroup && (
+            <button type="button" className="cmi-chat-directory-group"
+              onClick={() => {
+                setNewChatOpen(true);
+                setSelectedPeople([]);
+                setError("");
+                if (groupCreateScope === "team") setSelectedTeamId(availableLeaderTeams[0]?.id ?? "");
+              }}>
+              <Plus size={16} /> Create a group conversation
+            </button>
+          )}
         </div>}
         {error && <div className="cmi-chat-error" role="alert"><span>{error}</span><button type="button" onClick={() => setError("")} aria-label="Dismiss error"><X size={15} /></button></div>}
       </main>
