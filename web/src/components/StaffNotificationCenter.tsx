@@ -83,8 +83,9 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
         onSessionExpired();
         return;
       }
-      setItems([]);
-      setUnread(0);
+      // Preserve the last known-good inbox snapshot and unread badge during
+      // transient polling failures. A quiet 15-second refresh must not make
+      // pending ministry work disappear from the staff workspace.
       if (!quiet) setError("Notifications are temporarily unavailable. Try refreshing.");
     } finally {
       if (version === requestVersion.current && !quiet) setLoading(false);

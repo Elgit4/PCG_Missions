@@ -118,3 +118,23 @@ describe("assigned-contact follow-up reports", () => {
     expect(workspace).toContain("contactDeepLinkStarted.current");
   });
 });
+
+
+describe("notification polling resilience", () => {
+  it("retains the last successful inbox snapshot and unread badge after a transient refresh failure", () => {
+    const start = notifications.indexOf("const load = useCallback(async (quiet = false)");
+    const end = notifications.indexOf("  }, [api, branchId, onSessionExpired]);", start);
+    const loader = notifications.slice(start, end);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    expect(loader).toContain("if (!quiet) setError(");
+    expect(loader).not.toContain("setItems([])");
+    expect(loader).not.toContain("setUnread(0)");
+  });
+
+  it("keeps notification polling branch-scoped and foreground-only", () => {
+    expect(notifications).toContain("api.listStaffNotifications(branchId, 30)");
+    expect(notifications).toContain("if (document.visibilityState === \"visible\") void load(true)");
+    expect(notifications).toContain("activeBranchId.current !== actionBranchId");
+  });
+});

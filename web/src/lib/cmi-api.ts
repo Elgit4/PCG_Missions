@@ -823,6 +823,7 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
 
   if (functionName === "staff-operations") {
     if (suffix === "/contacts" && (verb === "GET" || verb === "POST")) return "/api/v1/contacts";
+    if (suffix === "/contacts/assignment-summary" && verb === "GET") return "/api/v1/contacts/assignment-summary";
     if (/^\/contacts\/[^/]+$/.test(suffix) && (verb === "GET" || verb === "PATCH")) return "/api/v1" + suffix;
     if (/^\/contacts\/[^/]+\/assignment-history$/.test(suffix) && verb === "GET") return "/api/v1" + suffix;
     if (/^\/contacts\/[^/]+\/assignments\/[^/]+$/.test(suffix) && verb === "DELETE") return "/api/v1" + suffix;
