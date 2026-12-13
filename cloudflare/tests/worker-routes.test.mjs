@@ -440,6 +440,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
               created_at: row.created_at, actor_name: "Coordinator" } : null;
           }
           if (this.sql.includes("SELECT id,branch_id,title,starts_at,ends_at,status") && this.sql.includes("FROM event")) return eventRow;
+          if (this.sql.includes("SELECT id,branch_id,title,description,starts_at,ends_at,timezone,location,status,visibility") && this.sql.includes("FROM event")) return eventRow;
           if (this.sql.includes("SELECT id,account_status FROM staff_profile")) return { id: STAFF_PROFILE_ID, account_status: "active" };
           if (this.sql.includes("SELECT sra.id FROM staff_role_assignment")) return { id: "active-role-assignment" };
           if (this.sql.includes("SELECT target_team.id") &&
