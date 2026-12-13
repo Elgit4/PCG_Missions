@@ -614,10 +614,11 @@ async function toggleReaction(request: Request, env: ChatKvEnvironment, conversa
   if (!input || Object.keys(input).some((key) => key !== "emoji") || typeof input.emoji !== "string") {
     return fail(400, "INVALID_CHAT_REACTION", requestId);
   }
-  const reactions = await coordinator(env, auth.access.branchId, {
+  const conversationReactions = await coordinator(env, auth.access.branchId, {
     action: "toggle_reaction", conversation_id: conversationId, message_id: messageId,
     profile_id: auth.access.profileId, emoji: input.emoji,
   }) as ChatReactionRecord[];
+  const reactions = conversationReactions.filter((item) => item.message_id === messageId);
   try { await broadcastChatEvent(env, auth.access.branchId, conversationId, "reactions", { message_id: messageId, reactions }); }
   catch { /* history refresh recovers after reconnect */ }
   return json(200, { ok: true, data: reactions }, requestId);
