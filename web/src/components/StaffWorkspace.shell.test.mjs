@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { insertEmojiAtSelection } from './ChatWorkspace';
+import { insertEmojiAtSelection, resolveChatSelection } from './ChatWorkspace';
 
 const workspace = readFileSync(new URL('./StaffWorkspace.tsx', import.meta.url), 'utf8');
 const operationsWorkspace = readFileSync(new URL('./OperationsWorkspace.tsx', import.meta.url), 'utf8');
@@ -847,5 +847,34 @@ describe('PCG Chat interaction experience', () => {
     expect(chatWorkspace).toContain('ownMessage && <button');
     expect(chatWorkspace).toContain('api.editChatMessage');
     expect(chatWorkspace).toContain('api.deleteChatMessage');
+  });
+});
+
+
+describe("PCG Chat staff-first landing experience", () => {
+  it("opens on the staff directory without automatically selecting a prior conversation", () => {
+    const conversations = [{ id: "chat-old" }, { id: "chat-new" }];
+    expect(resolveChatSelection(undefined, null, conversations)).toBeNull();
+    expect(resolveChatSelection(undefined, "chat-old", conversations)).toBe("chat-old");
+    expect(resolveChatSelection(undefined, "chat-revoked", conversations)).toBeNull();
+    expect(resolveChatSelection("chat-new", null, conversations)).toBe("chat-new");
+  });
+
+  it("makes Staff the default navigation tab and keeps existing conversations in a separate tab", () => {
+    expect(chatWorkspace).toContain('useState<SidebarMode>("staff")');
+    expect(chatWorkspace).toContain('aria-label="Chat navigation"');
+    expect(chatWorkspace).toContain('aria-selected={sidebarMode === "staff"}');
+    expect(chatWorkspace).toContain('aria-selected={sidebarMode === "chats"}');
+    expect(chatWorkspace).toContain('className="cmi-chat-staff-list"');
+    expect(chatWorkspace).toContain('className="cmi-chat-conversation-list"');
+    expect(chatWorkspace).toContain('openDirectConversation(person.id)');
+    expect(refinementStyles).toContain(".cmi-chat-sidebar-tabs");
+    expect(refinementStyles).toContain(".cmi-chat-staff-person");
+  });
+
+  it("returns to the Staff directory after closing a selected conversation", () => {
+    expect(chatWorkspace).toContain('onClick={() => setSelectedId(null)}');
+    expect(chatWorkspace).toContain('setSidebarMode("staff")');
+    expect(chatWorkspace).toContain('setSelectedId((current) => resolveChatSelection(undefined, current, conversationResult.data))');
   });
 });
