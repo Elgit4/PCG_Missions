@@ -632,6 +632,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
               full_name: "Unassigned Worker",
               account_status: "active",
               last_active_at: null,
+              must_change_password: 0,
               roles_json: "[]",
             }] };
           }
@@ -2716,10 +2717,12 @@ test("staff directory includes branch-linked profiles with no role assignment an
     id: UNASSIGNED_STAFF_ID,
     full_name: "Unassigned Worker",
     account_status: "active",
+    must_change_password: false,
     roles: [],
   }]);
   const query = fixture.calls.find((call) => call.kind === "all" && call.sql.includes("FROM staff_profile sp") && call.sql.includes("roles_json"));
   assert.ok(query);
+  assert.match(query.sql, /sp\.must_change_password/);
   assert.match(query.sql, /json_object\('assignment_id', sra2\.id/);
   const branchHistoryPredicate = query.sql.slice(query.sql.indexOf("WHERE ("));
   assert.match(branchHistoryPredicate, /sra\.branch_id = \?/);
@@ -3629,7 +3632,7 @@ test("Arkesel delivery callback verifies HMAC, scopes accepted IDs and deduplica
     }
     return basePrepare(sql);
   };
-  const first = await worker.fetch(await signedArkeselCallbackRequest(), fixture.env);
+  // Keep a replay on the same signed timestamp even if the calls cross a second boundary.\n  const signedTimestamp = String(Math.floor(Date.now() / 1000));\n  const first = await worker.fetch(await signedArkeselCallbackRequest({ timestamp: signedTimestamp }), fixture.env);
   const firstPayload = await first.json();
   assert.equal(first.status, 200);
   assert.equal(firstPayload.data.duplicate, false);
@@ -3640,7 +3643,7 @@ test("Arkesel delivery callback verifies HMAC, scopes accepted IDs and deduplica
   assert.equal(insertedRows[0].values[5], "DELIVERED");
   assert.equal(insertedRows[0].values.some(value =>
     typeof value === "string" && (value.includes("+233241234567") || value.includes("message body"))), false);
-  const replay = await worker.fetch(await signedArkeselCallbackRequest({ callbackId: "replay-new-id" }), fixture.env);
+  const replay = await worker.fetch(await signedArkeselCallbackRequest({ callbackId: "replay-new-id", timestamp: signedTimestamp }), fixture.env);
   const replayPayload = await replay.json();
   assert.equal(replay.status, 200);
   assert.equal(replayPayload.data.duplicate, true);
