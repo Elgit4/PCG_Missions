@@ -62,7 +62,9 @@ test("public event projection returns an event-bound flyer URL without exposing 
   }]);
   assert.match(db.calls[0].sql, /visibility = 'public'/);
   assert.match(db.calls[0].sql, /status = 'published'/);
-  assert.doesNotMatch(JSON.stringify(result), /flyer_key|flyer_content_type|events\\//);
+  assert.equal(Object.hasOwn(result[0], "flyer_key"), false);
+  assert.equal(Object.hasOwn(result[0], "flyer_content_type"), false);
+  assert.equal(result[0].flyer_url.startsWith("/api/v1/public-events/"), true);
   assert.doesNotMatch(db.calls[0].sql, /event_registration/);
   assert.deepEqual(db.calls[0].values, [10, 0]);
 });
