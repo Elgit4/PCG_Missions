@@ -6234,21 +6234,126 @@ async function handleTeamMembershipMutation(
 
     if (teamMemberRoleUpdate) {
       const current = await env.DB.prepare(`
-        SELECT id FROM staff_team_membership
+        SELECT id, staff_profile_id, membership_role
+        FROM staff_team_membership
         WHERE id = ? AND team_id = ? AND branch_id = ? AND revoked_at IS NULL
+          AND (ends_at IS NULL OR ends_at > ?)
         LIMIT 1
-      `).bind(childId, parentId, branchId).first<{ id: string }>();
+      `).bind(childId, parentId, branchId, now).first<{
+        id: string; staff_profile_id: string; membership_role: string;
+      }>();
       if (!current) return json(404, { ok: false, error: { code: "TEAM_MEMBERSHIP_NOT_FOUND" } }, requestId, origin);
+      if (current.membership_role === membershipRole) {
+        const unchanged = await env.DB.prepare(`
+          SELECT id, team_id, staff_profile_id, membership_role, starts_at, ends_at, created_at
+          FROM staff_team_membership WHERE id = ? LIMIT 1
+        `).bind(childId).first<Record<string, unknown>>();
+        return json(200, { ok: true, data: unchanged }, requestId, origin);
+      }
+
+      const eligibleStaff = await env.DB.prepare(`
+        SELECT
+          sp.account_status,
+          sp.deactivated_at,
+          sp.must_change_password,
+          EXISTS (
+            SELECT 1
+            FROM staff_role_assignment assignment
+            JOIN role active_role ON active_role.id = assignment.role_id AND active_role.is_active = 1
+            WHERE assignment.staff_profile_id = sp.id
+              AND assignment.branch_id = ?
+              AND assignment.revoked_at IS NULL
+              AND assignment.starts_at <= ?
+              AND (assignment.ends_at IS NULL OR assignment.ends_at > ?)
+          ) AS active_branch_role,
+          EXISTS (
+            SELECT 1
+            FROM staff_role_assignment assignment
+            JOIN role active_role ON active_role.id = assignment.role_id AND active_role.is_active = 1
+            WHERE assignment.staff_profile_id = sp.id
+              AND assignment.branch_id = ?
+              AND active_role.code = 'team_leader'
+              AND assignment.revoked_at IS NULL
+              AND assignment.starts_at <= ?
+              AND (assignment.ends_at IS NULL OR assignment.ends_at > ?)
+          ) AS active_team_leader_role
+        FROM staff_profile sp
+        WHERE sp.id = ?
+        LIMIT 1
+      `).bind(branchId, now, now, branchId, now, now, current.staff_profile_id).first<{
+        account_status: string; deactivated_at: string | null; must_change_password: number;
+        active_branch_role: number; active_team_leader_role: number;
+      }>();
+      if (!eligibleStaff || eligibleStaff.account_status !== "active" ||
+          eligibleStaff.deactivated_at !== null || Number(eligibleStaff.active_branch_role) !== 1) {
+        return json(409, { ok: false, error: { code: "STAFF_NOT_ACTIVE_IN_BRANCH" } }, requestId, origin);
+      }
+      if (Number(eligibleStaff.must_change_password) !== 0) {
+        return json(409, { ok: false, error: { code: "STAFF_FIRST_LOGIN_REQUIRED_FOR_TEAM_PLACEMENT" } }, requestId, origin);
+      }
+      if (membershipRole === "leader" && Number(eligibleStaff.active_team_leader_role) !== 1) {
+        return json(409, { ok: false, error: { code: "TEAM_LEADER_ROLE_REQUIRED" } }, requestId, origin);
+      }
+
+      // Repeat the role/branch eligibility check inside the conditional UPDATE so
+      // a concurrent role revocation cannot promote this membership after the
+      // preflight query. The audit insert is conditional on the UPDATE changing
+      // exactly one row, avoiding a false audit event on a rejected transition.
+      const leaderEligibility = membershipRole === "leader" ? `
+        AND EXISTS (
+          SELECT 1
+          FROM staff_role_assignment assignment
+          JOIN role active_role ON active_role.id = assignment.role_id AND active_role.is_active = 1
+          WHERE assignment.staff_profile_id = staff_team_membership.staff_profile_id
+            AND assignment.branch_id = ?
+            AND active_role.code = 'team_leader'
+            AND assignment.revoked_at IS NULL
+            AND assignment.starts_at <= ?
+            AND (assignment.ends_at IS NULL OR assignment.ends_at > ?)
+        )
+      ` : "";
+      const updateBindings: unknown[] = [
+        membershipRole, childId, parentId, branchId, now, current.membership_role,
+        current.staff_profile_id, branchId, now, now,
+      ];
+      if (membershipRole === "leader") updateBindings.push(branchId, now, now);
       const auditId = crypto.randomUUID();
       const results = await env.DB.batch([
-        env.DB.prepare("UPDATE staff_team_membership SET membership_role = ? WHERE id = ? AND team_id = ? AND branch_id = ? AND revoked_at IS NULL")
-          .bind(membershipRole, childId, parentId, branchId),
+        env.DB.prepare(`
+          UPDATE staff_team_membership
+          SET membership_role = ?
+          WHERE id = ? AND team_id = ? AND branch_id = ? AND revoked_at IS NULL
+            AND (ends_at IS NULL OR ends_at > ?)
+            AND membership_role = ?
+            AND EXISTS (
+              SELECT 1 FROM staff_profile sp
+              WHERE sp.id = staff_team_membership.staff_profile_id
+                AND sp.id = ? AND sp.account_status = 'active'
+                AND sp.deactivated_at IS NULL AND sp.must_change_password = 0
+                AND EXISTS (
+                  SELECT 1
+                  FROM staff_role_assignment assignment
+                  JOIN role active_role ON active_role.id = assignment.role_id AND active_role.is_active = 1
+                  WHERE assignment.staff_profile_id = sp.id
+                    AND assignment.branch_id = ?
+                    AND assignment.revoked_at IS NULL
+                    AND assignment.starts_at <= ?
+                    AND (assignment.ends_at IS NULL OR assignment.ends_at > ?)
+                )
+            )
+            ${leaderEligibility}
+        `).bind(...updateBindings),
         env.DB.prepare(`
           INSERT INTO team_management_audit (id, branch_id, actor_profile_id, target_type, target_id, action, metadata, created_at)
-          VALUES (?, ?, ?, 'team_membership', ?, 'team.member.role_changed', ?, ?)
-        `).bind(auditId, branchId, actorProfileId, childId, JSON.stringify({ team_id: parentId, membership_role: membershipRole }), now),
+          SELECT ?, ?, ?, 'team_membership', ?, 'team.member.role_changed', ?, ?
+          WHERE changes() = 1
+        `).bind(auditId, branchId, actorProfileId, childId,
+          JSON.stringify({ team_id: parentId, staff_profile_id: current.staff_profile_id, from_role: current.membership_role, membership_role: membershipRole }), now),
       ]);
       if (results.some((result) => !result.success)) throw new Error("TEAM_MEMBER_UPDATE_FAILED");
+      if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1) {
+        return json(409, { ok: false, error: { code: membershipRole === "leader" ? "TEAM_LEADER_ROLE_REQUIRED" : "TEAM_MEMBER_UPDATE_CONFLICT" } }, requestId, origin);
+      }
       const updated = await env.DB.prepare(`
         SELECT id, team_id, staff_profile_id, membership_role, starts_at, ends_at, created_at
         FROM staff_team_membership WHERE id = ? LIMIT 1
