@@ -192,6 +192,11 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     setDeleteConfirmationId(null);
     setForwardingMessageId(null);
     setInspector(null);
+    return () => {
+      if (messageLongPressTimerRef.current !== null) window.clearTimeout(messageLongPressTimerRef.current);
+      messageLongPressTimerRef.current = null;
+      messageLongPressStartRef.current = null;
+    };
   }, [selectedId]);
 
   const selectedConversation = useMemo(
