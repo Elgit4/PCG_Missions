@@ -553,6 +553,29 @@ describe("Cloudflare Worker API client", () => {
     expect(init.credentials).toBe("include");
   });
 
+  it("routes Admin contact assignment progress summary through Cloudflare", async () => {
+    const fetcher = vi.fn(async () => response([{
+      assignee_type: "unassigned",
+      assignee_profile_id: null,
+      assignee_name: "Unassigned",
+      contact_count: 3,
+      open_task_count: 2,
+      overdue_task_count: 1,
+      completed_task_count: 0,
+    }]));
+    const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
+    const result = await api.listContactAssignmentSummary("branch-1");
+
+    expect(result.data[0].contact_count).toBe(3);
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const parsed = new URL(url);
+    expect(parsed.pathname).toBe("/api/v1/contacts/assignment-summary");
+    expect(parsed.searchParams.get("branch_id")).toBe("branch-1");
+    expect(new Headers(init.headers).get("X-Branch-Id")).toBe("branch-1");
+    expect(init.credentials).toBe("include");
+    expect(new Headers(init.headers).has("Authorization")).toBe(false);
+  });
+
 });
 
 
