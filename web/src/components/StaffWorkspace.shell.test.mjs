@@ -826,3 +826,26 @@ describe('PCG Chat Kente wallpaper and emoji composer', () => {
     }
   });
 });
+
+
+describe('PCG Chat interaction experience', () => {
+  it('connects message-management features to the Chat workspace', () => {
+    for (const feature of [
+      'toggleChatReaction', 'listChatPins', 'pinChatMessage', 'unpinChatMessage',
+      'listSavedChatMessages', 'saveChatMessage', 'unsaveChatMessage',
+      'editChatMessage', 'deleteChatMessage', 'forwardChatMessage',
+    ]) expect(apiClient).toContain(feature);
+    for (const control of [
+      'cmi-chat-message-actions', 'cmi-chat-reaction-chip', 'cmi-chat-inspector',
+      'cmi-chat-reply-composer', 'cmi-chat-message-menu', 'Pinned messages',
+      'Saved messages', 'Forward message',
+    ]) expect(chatWorkspace).toContain(control);
+  });
+
+  it('keeps reply metadata on normal sends and restricts edit/delete controls to the author', () => {
+    expect(chatWorkspace).toContain('replyTarget?.id ?? null');
+    expect(chatWorkspace).toContain('ownMessage && <button');
+    expect(chatWorkspace).toContain('api.editChatMessage');
+    expect(chatWorkspace).toContain('api.deleteChatMessage');
+  });
+});
