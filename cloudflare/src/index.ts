@@ -7118,6 +7118,93 @@ async function handleEventFlyer(request:Request,env:Env,eventId:string,branchId:
   return json(200,{ok:true,data:{object_path:key,mime_type:type,size_bytes:file.size,signed_url:signedUrl,signed_url_expires_in:EVENT_MEDIA_URL_TTL_SECONDS}},requestId,origin);
 }
 
+async function servePublicEventFlyer(
+  request: Request,
+  env: Env,
+  eventId: string,
+  requestId: string,
+  origin?: string,
+): Promise<Response> {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return json(405, { ok: false, error: { code: "METHOD_NOT_ALLOWED" } }, requestId, origin);
+  }
+  if (!isUuidValue(eventId) || new URL(request.url).search) {
+    return json(404, { ok: false, error: { code: "PUBLIC_EVENT_FLYER_NOT_FOUND" } }, requestId, origin);
+  }
+
+  const now = new Date().toISOString();
+  try {
+    const event = await env.DB.prepare(
+      "SELECT id, branch_id, ends_at, flyer_key, flyer_content_type, flyer_size " +
+      "FROM event WHERE id = ? AND visibility = 'public' AND status = 'published' AND ends_at >= ? LIMIT 1",
+    ).bind(eventId, now).first<{
+      id: string;
+      branch_id: string;
+      ends_at: string;
+      flyer_key: string | null;
+      flyer_content_type: string | null;
+      flyer_size: number | null;
+    }>();
+    if (!event?.flyer_key || !isUuidValue(event.branch_id) ||
+        (event.flyer_content_type !== "image/png" &&
+          event.flyer_content_type !== "image/jpeg" &&
+          event.flyer_content_type !== "image/webp") ||
+        !Number.isInteger(event.flyer_size) || (event.flyer_size ?? 0) < 16 ||
+        (event.flyer_size ?? 0) > 5 * 1024 * 1024) {
+      return json(404, { ok: false, error: { code: "PUBLIC_EVENT_FLYER_NOT_FOUND" } }, requestId, origin);
+    }
+
+    const prefix = "events/" + event.branch_id + "/" + event.id + "/";
+    const filename = event.flyer_key.startsWith(prefix) ? event.flyer_key.slice(prefix.length) : "";
+    const filenameParts = filename.split(".");
+    const expectedExtension = event.flyer_content_type === "image/png"
+      ? "png" : event.flyer_content_type === "image/jpeg" ? "jpg" : "webp";
+    if (filenameParts.length !== 2 || !isUuidValue(filenameParts[0]) ||
+        filenameParts[1].toLowerCase() !== expectedExtension) {
+      return json(404, { ok: false, error: { code: "PUBLIC_EVENT_FLYER_NOT_FOUND" } }, requestId, origin);
+    }
+
+    const stored = await env.EVENT_MEDIA.getWithMetadata<ArrayBuffer, { contentType?: string }>(
+      event.flyer_key, { type: "arrayBuffer" },
+    );
+    if (!stored.value || stored.metadata?.contentType !== event.flyer_content_type ||
+        stored.value.byteLength !== event.flyer_size) {
+      return json(404, { ok: false, error: { code: "PUBLIC_EVENT_FLYER_NOT_FOUND" } }, requestId, origin);
+    }
+
+    // Revalidate publication and the exact object key after KV read. A flyer
+    // withdrawn or replaced while this request is in flight is never returned.
+    const current = await env.DB.prepare(
+      "SELECT flyer_key, flyer_content_type, flyer_size FROM event " +
+      "WHERE id = ? AND branch_id = ? AND visibility = 'public' " +
+      "AND status = 'published' AND ends_at >= ? LIMIT 1",
+    ).bind(eventId, event.branch_id, new Date().toISOString()).first<{
+      flyer_key: string | null;
+      flyer_content_type: string | null;
+      flyer_size: number | null;
+    }>();
+    if (!current || current.flyer_key !== event.flyer_key ||
+        current.flyer_content_type !== event.flyer_content_type ||
+        current.flyer_size !== event.flyer_size) {
+      return json(404, { ok: false, error: { code: "PUBLIC_EVENT_FLYER_NOT_FOUND" } }, requestId, origin);
+    }
+
+    const headers = new Headers({
+      "Content-Type": event.flyer_content_type,
+      "Content-Length": String(stored.value.byteLength),
+      "Cache-Control": "private, no-store, max-age=0",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Referrer-Policy": "no-referrer",
+      "Content-Disposition": "inline",
+      "X-Request-Id": requestId,
+    });
+    return new Response(request.method === "HEAD" ? null : stored.value, { status: 200, headers });
+  } catch {
+    return json(503, { ok: false, error: { code: "PUBLIC_EVENT_FLYER_UNAVAILABLE" } }, requestId, origin);
+  }
+}
+
 const EVENT_RESPONSE_COLUMNS="id,branch_id,title,description,starts_at,ends_at,timezone,location,status,visibility,flyer_content_type AS flyer_mime_type,flyer_size AS flyer_size_bytes,flyer_updated_at,created_at,updated_at";
 const EVENT_CLOSEOUT_RESPONSE_COLUMNS="id,event_id,branch_id,submitted_by,submitted_at,reviewed_by,reviewed_at,status,attendee_count,summary_notes";
 
@@ -8113,6 +8200,14 @@ export default {
     const eventMediaPrefix="/api/v1/event-media/";
     if(url.pathname.startsWith(eventMediaPrefix)){
       return serveSignedEventMedia(request,env,requestId,origin);
+    }
+
+    const publicEventFlyerMatch = url.pathname.match(/^\/api\/v1\/public-events\/([^/]+)\/flyer$/);
+    if (publicEventFlyerMatch) {
+      let publicEventId: string;
+      try { publicEventId = decodeURIComponent(publicEventFlyerMatch[1]); }
+      catch { return json(404, { ok: false, error: { code: "PUBLIC_EVENT_FLYER_NOT_FOUND" } }, requestId, origin); }
+      return servePublicEventFlyer(request, env, publicEventId, requestId, origin);
     }
 
     if (url.pathname === "/api/v1/public-content") {
