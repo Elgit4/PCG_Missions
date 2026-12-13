@@ -148,12 +148,14 @@ jobs:
           npx wrangler d1 migrations apply "$DB_NAME" --local --persist-to "$PCG_D1_PERSIST_TO" --config wrangler.restore-rehearsal.toml --force
           EXPECTED_SCHEMA="$(find migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\\n' | sed -E 's/^([0-9]+)_.*/\\1/' | sort -n | tail -1 | sed 's/^0*//')"
           VERIFY="$(npx wrangler d1 execute "$DB_NAME" --local --json --persist-to "$PCG_D1_PERSIST_TO" --config wrangler.restore-rehearsal.toml --command "SELECT (SELECT schema_version FROM app_meta WHERE id=1) AS schema_version, (SELECT environment FROM app_meta WHERE id=1) AS environment, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;")"
-          SCHEMA="$(echo "$VERIFY" | jq -r '.[0].results[0].schema_version // empty')"
-          ENVIRONMENT="$(echo "$VERIFY" | jq -r '.[0].results[0].environment // empty')"
-          MIGRATIONS="$(echo "$VERIFY" | jq -r '.[0].results[0].migration_count // empty')"
+          ROW="$(echo "$VERIFY" | jq -c 'if type == "array" then .[0].results[0] // {} else .results[0] // {} end')"
+          SCHEMA="$(echo "$ROW" | jq -r '.schema_version // empty')"
+          ENVIRONMENT="$(echo "$ROW" | jq -r '.environment // empty')"
+          MIGRATIONS="$(echo "$ROW" | jq -r '.migration_count // empty')"
+          EXPECTED_MIGRATIONS="$(find migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
+          printf "Local Chat D1 verification: schema=%s (expected %s), environment=%s, migrations=%s (expected %s)\\n" "$SCHEMA" "$EXPECTED_SCHEMA" "$ENVIRONMENT" "$MIGRATIONS" "$EXPECTED_MIGRATIONS"
           test "$SCHEMA" = "$EXPECTED_SCHEMA"
           test "$ENVIRONMENT" = "non-production"
-          EXPECTED_MIGRATIONS="$(find migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
           test "$MIGRATIONS" = "$EXPECTED_MIGRATIONS"
           echo "LOCAL_CHAT_D1_SCHEMA_READY: schema $SCHEMA with $MIGRATIONS migrations."
       - name: Run authenticated API and two-staff browser acceptance
