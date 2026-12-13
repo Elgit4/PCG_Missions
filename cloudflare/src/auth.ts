@@ -4,6 +4,62 @@ import { drizzle } from "drizzle-orm/d1";
 import { compare as bcryptCompare, hash as bcryptHash } from "bcryptjs";
 import { authSchema } from "./auth-schema.ts";
 
+/**
+ * New PCG staff credentials use bcrypt cost 10 with a server-side HMAC prehash.
+ * The prehash keeps bcrypt input below its 72-byte limit and adds a pepper that
+ * is stored only in the Worker's Better Auth secret. Cost 10 is the minimum
+ * OWASP work factor for bcrypt and avoids the cost-12 CPU overrun observed on
+ * the production Worker. Existing unprefixed bcrypt hashes remain verifiable.
+ */
+export const STAFF_PASSWORD_BCRYPT_COST = 10;
+const STAFF_PASSWORD_HASH_PREFIX = "pcg-bcrypt-hmac-sha256$10$";
+const STAFF_PASSWORD_HMAC_DOMAIN = "pcg-missions:staff-password:v1:";
+
+function requirePasswordPepper(secret?: string): string {
+  if (!secret || secret.length < 32) throw new Error("BETTER_AUTH_SECRET_MISSING_OR_TOO_SHORT");
+  return secret;
+}
+
+function base64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+async function prehashStaffPassword(password: string, secret: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(requirePasswordPepper(secret)),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(STAFF_PASSWORD_HMAC_DOMAIN + password),
+  );
+  return "pcg-hmac-sha256:" + base64Url(new Uint8Array(mac));
+}
+
+export async function hashStaffPassword(password: string, secret: string): Promise<string> {
+  const prepared = await prehashStaffPassword(password, secret);
+  return STAFF_PASSWORD_HASH_PREFIX + await bcryptHash(prepared, STAFF_PASSWORD_BCRYPT_COST);
+}
+
+export async function verifyStaffPassword(password: string, storedHash: string, secret: string): Promise<boolean> {
+  if (storedHash.startsWith("pcg-bcrypt-hmac-sha256$")) {
+    if (!storedHash.startsWith(STAFF_PASSWORD_HASH_PREFIX)) return false;
+    const bcryptHashValue = storedHash.slice(STAFF_PASSWORD_HASH_PREFIX.length);
+    if (!/^\$2[aby]\$10\$[./A-Za-z0-9]{53}$/.test(bcryptHashValue)) return false;
+    const prepared = await prehashStaffPassword(password, secret);
+    return bcryptCompare(prepared, bcryptHashValue);
+  }
+  // Existing imported and previously issued bcrypt credentials keep working.
+  return verifyLegacyBcryptPassword(password, storedHash);
+}
+
+
 export interface AuthStatement {
   bind(...values: unknown[]): AuthStatement;
   first<T = Record<string, unknown>>(): Promise<T | null>;
@@ -116,8 +172,8 @@ export function createAuth(env: AuthEnvironment) {
       minPasswordLength: 12,
       maxPasswordLength: 128,
       password: {
-        hash: async (password) => bcryptHash(password, 12),
-        verify: async ({ password, hash }) => verifyLegacyBcryptPassword(password, hash),
+        hash: async (password) => hashStaffPassword(password, requirePasswordPepper(env.BETTER_AUTH_SECRET)),
+        verify: async ({ password, hash }) => verifyStaffPassword(password, hash, requirePasswordPepper(env.BETTER_AUTH_SECRET)),
       },
       // PCG Missions uses its audited Admin/Pastor-approved reset-request flow.
       sendResetPassword: async () => { throw new Error("ADMIN_APPROVED_PASSWORD_RESET_REQUIRED"); },
@@ -148,7 +204,7 @@ export async function createBetterAuthUserWithStatements(
   const userId = crypto.randomUUID();
   const now = Date.now();
   const email = input.email.trim().toLowerCase();
-  const passwordHash = await bcryptHash(input.password, 12);
+  const passwordHash = await hashStaffPassword(input.password, requirePasswordPepper(env.BETTER_AUTH_SECRET));
   const statements = [
     env.DB.prepare('INSERT INTO "user" (id,name,email,emailVerified,image,createdAt,updatedAt) VALUES (?,?,?,1,NULL,?,?)')
       .bind(userId, input.fullName.trim(), email, now, now),
@@ -184,7 +240,7 @@ export async function updateBetterAuthUserPassword(
   password: string,
   revokeSessions = true,
 ): Promise<void> {
-  const passwordHash = await bcryptHash(password, 12);
+  const passwordHash = await hashStaffPassword(password, requirePasswordPepper(env.BETTER_AUTH_SECRET));
   const statements = [
     env.DB.prepare("UPDATE account SET password=?,updatedAt=? WHERE userId=? AND providerId='credential'")
       .bind(passwordHash, Date.now(), userId),
