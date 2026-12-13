@@ -817,7 +817,7 @@ html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-detail-meta sp
   background-color: var(--chat-canvas);
   background-image:
     linear-gradient(var(--chat-wallpaper-overlay), var(--chat-wallpaper-overlay)),
-    url("/patterns/pcg-ghana-kente.svg?v=1");
+    url("/patterns/pcg-ghana-kente.svg?v=2");
   background-repeat: no-repeat, repeat;
   background-position: center, center;
   background-size: 100% 100%, 240px 240px;
@@ -829,7 +829,7 @@ html[data-theme="dark"] .cmi-chat-workspace .cmi-chat-message-scroll {
   background-color: var(--chat-canvas);
   background-image:
     linear-gradient(var(--chat-wallpaper-overlay), var(--chat-wallpaper-overlay)),
-    url("/patterns/pcg-ghana-kente-dark.svg?v=1");
+    url("/patterns/pcg-ghana-kente-dark.svg?v=2");
 }
 @media (prefers-reduced-transparency: reduce) {
   .cmi-chat-workspace { --chat-wallpaper-overlay: rgb(247 249 252 / 80%); }
