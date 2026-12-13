@@ -48,9 +48,19 @@ describe("formatApplicationError", () => {
   });
 
   it("explains unavailable role and secure provisioning failures", () => {
-    expect(formatApplicationError(new CmiApiError(400, "ROLE_NOT_AVAILABLE", "raw", null))).toContain("Refresh the Staff page");
+    expect(formatApplicationError(new CmiApiError(400, "ROLE_NOT_AVAILABLE", "raw", null))).toContain("standard roles currently shown");
     expect(formatApplicationError(new CmiApiError(503, "STAFF_AUTH_ADMIN_UNAVAILABLE", "raw", null))).toContain("Secure sign-in setup did not complete");
     expect(formatApplicationError(new CmiApiError(503, "STAFF_ACCOUNT_PROVISIONING_FAILED", "raw", null))).toContain("do not create a duplicate account");
+  });
+
+  it("avoids blind refresh instructions for conflicts and uncertain staff provisioning", () => {
+    const conflict = formatApplicationError(new CmiApiError(409, "CONFLICT", "raw conflict", "conflict-ref"));
+    expect(conflict).toContain("Review the latest record");
+    expect(conflict).not.toMatch(/refresh/i);
+
+    const provisioning = formatApplicationError(new CmiApiError(503, "STAFF_ACCOUNT_PROVISIONING_FAILED", "raw provisioning", "provision-ref"));
+    expect(provisioning).toContain("Check the Staff list for an existing account");
+    expect(provisioning).not.toMatch(/refresh/i);
   });
 
   it("uses a generic credential message to avoid account enumeration", () => {
@@ -70,9 +80,14 @@ describe("formatApplicationError", () => {
     expect(message).not.toContain("raw expiry detail");
   });
 
-  it("includes request references for server failures", () => {
-    const error = new CmiApiError(500, "INTERNAL_ERROR", "stack trace", "trace-456");
-    expect(formatApplicationError(error)).toContain("Reference: trace-456");
-    expect(formatApplicationError(error)).not.toContain("stack trace");
+  it("does not tell staff to refresh and retry when a server failure leaves the save result uncertain", () => {
+    for (const status of [500, 503]) {
+      const message = formatApplicationError(new CmiApiError(status, "INTERNAL_ERROR", "stack trace", "trace-456"));
+      expect(message).toContain("couldn't confirm whether the change was saved");
+      expect(message).toMatch(/check whether the change appears/i);
+      expect(message).toContain("Reference: trace-456");
+      expect(message).not.toMatch(/refresh before retrying/i);
+      expect(message).not.toContain("stack trace");
+    }
   });
 });

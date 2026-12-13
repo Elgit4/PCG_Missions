@@ -464,6 +464,22 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
               this.sql.includes("target_read_capability.code = 'followup.read'")) {
             return followupTeamTargetEligible ? { id: this.values[0] } : null;
           }
+          if (this.sql.includes("SELECT t.id, t.is_active, b.is_active AS branch_is_active") &&
+              this.sql.includes("FROM team t") && this.sql.includes("JOIN branch b")) {
+            return this.values[0] === OWN_TEAM_ID && this.values[1] === BRANCH_ID
+              ? { id: OWN_TEAM_ID, is_active: 1, branch_is_active: 1 }
+              : null;
+          }
+          if (this.sql.includes("SELECT sp.id, sp.must_change_password") && this.sql.includes("FROM staff_profile sp")) {
+            const target = profiles.find((profile) => profile.id === this.values[0]);
+            return target ? { id: target.id, must_change_password: 0 } : null;
+          }
+          if (this.sql.includes("SELECT 1 AS eligible") && this.sql.includes("active_role.code = 'team_leader'")) {
+            return null;
+          }
+          if (this.sql.includes("SELECT id FROM staff_team_membership") && this.sql.includes("team_id = ?")) {
+            return null;
+          }
           if (this.sql.includes("FROM team WHERE id")) return [OWN_TEAM_ID, OTHER_TEAM_ID].includes(this.values[0]) ? { id: this.values[0] } : null;
           if (this.sql.includes("SELECT id,event_id,branch_id,starts_at,ends_at,revoked_at FROM event_staff_assignment")) return eventStaffAssignment;
           if (this.sql.includes("SELECT id,event_id,branch_id,starts_at,ends_at,revoked_at FROM event_team_assignment")) return eventTeamAssignment;
@@ -837,6 +853,51 @@ function authenticatedDirectoryRequest(path) {
     },
   });
 }
+
+test("team membership mutations gate audit rows on successful writes and verify persisted state", () => {
+  const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  const start = source.indexOf("async function handleTeamMembershipMutation");
+  const end = source.indexOf("\nasync function ", start + 1);
+  assert.ok(start >= 0 && end > start, "team membership handler must remain discoverable");
+  const handler = source.slice(start, end);
+
+  assert.match(handler, /AND t\.is_active = 1 AND b\.is_active = 1/);
+  assert.match(handler, /'team\.member\.added'[\s\S]*?WHERE EXISTS \([\s\S]*?FROM staff_team_membership[\s\S]*?WHERE id = \?/);
+  assert.match(handler, /'team\.member\.role_changed'[\s\S]*?WHERE changes\(\) = 1/);
+  assert.match(handler, /'team\.member\.revoked'[\s\S]*?WHERE changes\(\) = 1/);
+  assert.match(handler, /updated\?\.membership_role === membershipRole && audit/);
+  assert.match(handler, /updated\?\.revoked_at && audit/);
+  assert.match(handler, /STAFF_TEAM_MEMBERSHIP_OVERLAP/);
+  assert.doesNotMatch(handler, /TEAM_MEMBER_UPDATE_AUDIT_INCONSISTENT/);
+  assert.doesNotMatch(handler, /TEAM_MEMBER_REVOKE_AUDIT_INCONSISTENT/);
+  assert.doesNotMatch(handler, /results\[0\]\?\.meta\?\.changes/);
+  assert.doesNotMatch(handler, /results\[1\]\?\.meta\?\.changes/);
+});
+
+test("team membership rejects a non-leader as a team leader before any D1 write", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("admin_pastor");
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/teams/" + OWN_TEAM_ID + "/members?branch_id=" + BRANCH_ID,
+    {
+      method: "POST",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ staff_profile_id: COVERED_STAFF_ID, membership_role: "leader" }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+  assert.equal(response.status, 409);
+  assert.equal(payload.error.code, "TEAM_LEADER_ROLE_REQUIRED");
+  assert.equal(fixture.batches.length, 0);
+});
 
 test("Team Leader directory reads return only own-team data and omit staff identities", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {

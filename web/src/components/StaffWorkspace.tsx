@@ -655,18 +655,28 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     paginationVersion.current += 1;
     setLoadingMore(false);
     setRefreshing(true); setActionError("");
+    const requests = [
+      canReadContacts ? api.listContacts(branchId, { limit: 50, offset: 0, search: debouncedQuery || undefined }) : Promise.resolve(null),
+      canReadContacts ? api.listContacts(branchId, { limit: 5, offset: 0 }) : Promise.resolve(null),
+      canReadTasks ? api.listFollowUpTasks(branchId, { limit: 50, offset: 0, status: "all" }) : Promise.resolve(null),
+      canManagePasswordResets ? api.listStaffPasswordResetRequests(branchId) : Promise.resolve(null),
+      canReadStaffDirectory ? api.listStaffDirectory(branchId, { limit: 50, offset: 0 }) : Promise.resolve(null),
+      canApproveStaffRoles ? api.listAdminElevationRequests(branchId) : Promise.resolve(null),
+      canApproveStaffRoles ? api.listAdminRevocationRequests(branchId) : Promise.resolve(null),
+      canReadTeams ? api.listTeams(branchId) : Promise.resolve(null),
+      canViewAssignmentProgress && canReadContacts && canReadTasks && canReadStaffDirectory ? api.listContactAssignmentSummary(branchId) : Promise.resolve(null),
+    ] as const;
     try {
-      const [contactResult, recentContactResult, taskResult, resetResult, staffResult, elevationResult, revocationResult, teamResult, assignmentResult] = await Promise.all([
-        canReadContacts ? api.listContacts(branchId, { limit: 50, offset: 0, search: debouncedQuery || undefined }) : Promise.resolve(null),
-        canReadContacts ? api.listContacts(branchId, { limit: 5, offset: 0 }) : Promise.resolve(null),
-        canReadTasks ? api.listFollowUpTasks(branchId, { limit: 50, offset: 0, status: "all" }) : Promise.resolve(null),
-        canManagePasswordResets ? api.listStaffPasswordResetRequests(branchId) : Promise.resolve(null),
-        canReadStaffDirectory ? api.listStaffDirectory(branchId, { limit: 50, offset: 0 }) : Promise.resolve(null),
-        canApproveStaffRoles ? api.listAdminElevationRequests(branchId) : Promise.resolve(null),
-        canApproveStaffRoles ? api.listAdminRevocationRequests(branchId) : Promise.resolve(null),
-        canReadTeams ? api.listTeams(branchId) : Promise.resolve(null),
-        canViewAssignmentProgress && canReadContacts && canReadTasks && canReadStaffDirectory ? api.listContactAssignmentSummary(branchId) : Promise.resolve(null),
-      ]);
+      const settled = await Promise.allSettled(requests);
+      const contactResult = settled[0].status === "fulfilled" ? settled[0].value : null;
+      const recentContactResult = settled[1].status === "fulfilled" ? settled[1].value : null;
+      const taskResult = settled[2].status === "fulfilled" ? settled[2].value : null;
+      const resetResult = settled[3].status === "fulfilled" ? settled[3].value : null;
+      const staffResult = settled[4].status === "fulfilled" ? settled[4].value : null;
+      const elevationResult = settled[5].status === "fulfilled" ? settled[5].value : null;
+      const revocationResult = settled[6].status === "fulfilled" ? settled[6].value : null;
+      const teamResult = settled[7].status === "fulfilled" ? settled[7].value : null;
+      const assignmentResult = settled[8].status === "fulfilled" ? settled[8].value : null;
       if (contactResult) {
         setContacts(contactResult.data);
         setContactsTotal(contactResult.total ?? contactResult.data.length);
@@ -686,8 +696,16 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       if (assignmentResult) setAssignmentProgress(assignmentResult.data);
       if (elevationResult) setElevationRequests(elevationResult.data);
       if (revocationResult) setRevocationRequests(revocationResult.data);
-    } catch (error) { handleActionError(error); }
-    finally { setRefreshing(false); }
+
+      const failedReads = settled.filter((item): item is PromiseRejectedResult => item.status === "rejected");
+      const sessionFailure = failedReads.find((item) =>
+        item.reason instanceof CmiApiError && item.reason.status === 401);
+      if (sessionFailure) {
+        handleActionError(sessionFailure.reason);
+      } else if (failedReads.length > 0) {
+        setActionError("Some workspace sections could not be refreshed. The sections that loaded have been updated; verify the affected section before repeating a change.");
+      }
+    } finally { setRefreshing(false); }
   };
 
   const createStaffAccount = async (event: FormEvent<HTMLFormElement>) => {
@@ -737,14 +755,14 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         setStaffMembers(directory.data);
       } catch {
         setActionNotice((current) =>
-          current + " The account was created, but the staff list could not refresh. Refresh the list manually; do not create the account again.",
+          current + " The account was created, but the staff list could not update. Do not create the account again; verify its status before retrying.",
         );
       }
     } catch (error) {
       handleActionError(error);
       if (error instanceof CmiApiError && error.code === "STAFF_EMAIL_ALREADY_IN_USE") {
         setActionNotice(
-          "No second account was created. Refresh the Staff list and recover the existing account through the Admin/Pastor-approved password reset process.",
+          "No second account was created. Check the Staff list and recover the existing account through the Admin/Pastor-approved password reset process.",
         );
         try {
           const directory = await api.listStaffDirectory(branchId, { limit: 50, offset: 0 });
@@ -754,7 +772,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         }
       } else if (!(error instanceof CmiApiError) || error.status === 0 || error.status >= 500) {
         setActionNotice(
-          "The create request may have reached the server even though its response was not received. Refresh the Staff list before retrying. If the account appears, use Forgot password and the Admin/Pastor Access requests approval flow to issue a fresh temporary password.",
+          "The create request may have reached the server even though its response was not received. Check the Staff list before retrying. If the account appears, use Forgot password and the Admin/Pastor Access requests approval flow to issue a fresh temporary password; do not create another account until its status is verified.",
         );
       } else {
         setActionNotice("");
@@ -826,28 +844,31 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       }
       setRoleAction(null);
       setRoleActionReason("");
-      // The mutation has committed at this point. Refreshes are secondary reads:
-      // a failed list reload must never make the saved role change look rejected.
-      try {
-        const directory = await api.listStaffDirectory(branchId, { limit: 50, offset: 0 });
-        setStaffMembers(directory.data);
-        if (canApproveStaffRoles) {
-          const [elevations, revocations] = await Promise.all([
-            api.listAdminElevationRequests(branchId), api.listAdminRevocationRequests(branchId),
-          ]);
-          setElevationRequests(elevations.data);
-          setRevocationRequests(revocations.data);
-        }
-      } catch {
+      // The mutation has committed at this point. Readbacks are independent:
+      // one unavailable list must not block the other successful updates.
+      const reads = [
+        api.listStaffDirectory(branchId, { limit: 50, offset: 0 }),
+        canApproveStaffRoles ? api.listAdminElevationRequests(branchId) : Promise.resolve(null),
+        canApproveStaffRoles ? api.listAdminRevocationRequests(branchId) : Promise.resolve(null),
+      ] as const;
+      const settled = await Promise.allSettled(reads);
+      const directory = settled[0].status === "fulfilled" ? settled[0].value : null;
+      const elevations = settled[1].status === "fulfilled" ? settled[1].value : null;
+      const revocations = settled[2].status === "fulfilled" ? settled[2].value : null;
+      if (directory) setStaffMembers(directory.data);
+      if (elevations) setElevationRequests(elevations.data);
+      if (revocations) setRevocationRequests(revocations.data);
+      const failedReads = settled.filter((item): item is PromiseRejectedResult => item.status === "rejected");
+      if (failedReads.length > 0) {
         setActionNotice((current) =>
           (current ? current + " " : "") +
-          "The change was saved, but the staff or approval list could not refresh. Use Refresh workspace before taking another action.",
+          "The role change was saved, but one or more related lists could not update. Do not submit the role change again until its status is verified.",
         );
       }
     } catch (error) {
       handleActionError(error);
       if (error instanceof CmiApiError && (error.status === 0 || error.status >= 500)) {
-        setActionNotice("The role change may have reached the server even though its response was not received. Refresh the Staff list and approval queue before retrying.");
+        setActionNotice("The role change may have reached the server even though its response was not received. Check the Staff list and approval queue before retrying; do not submit another role change until the current status is verified.");
       }
     }
     finally {
@@ -883,24 +904,28 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       setRoleReviewReasons((current) => { const next = { ...current }; delete next[request.id]; return next; });
       // Keep approval outcome separate from list refresh so the reviewer is not
       // prompted to repeat an already-committed two-person decision.
-      try {
-        const [directory, elevations, revocations] = await Promise.all([
-          api.listStaffDirectory(branchId, { limit: 50, offset: 0 }),
-          api.listAdminElevationRequests(branchId),
-          api.listAdminRevocationRequests(branchId),
-        ]);
-        setStaffMembers(directory.data);
-        setElevationRequests(elevations.data);
-        setRevocationRequests(revocations.data);
-      } catch {
+      const reads = [
+        api.listStaffDirectory(branchId, { limit: 50, offset: 0 }),
+        api.listAdminElevationRequests(branchId),
+        api.listAdminRevocationRequests(branchId),
+      ] as const;
+      const settled = await Promise.allSettled(reads);
+      const directory = settled[0].status === "fulfilled" ? settled[0].value : null;
+      const elevations = settled[1].status === "fulfilled" ? settled[1].value : null;
+      const revocations = settled[2].status === "fulfilled" ? settled[2].value : null;
+      if (directory) setStaffMembers(directory.data);
+      if (elevations) setElevationRequests(elevations.data);
+      if (revocations) setRevocationRequests(revocations.data);
+      const failedReads = settled.filter((item): item is PromiseRejectedResult => item.status === "rejected");
+      if (failedReads.length > 0) {
         setActionNotice((current) =>
-          current + " The decision was saved, but the approval lists could not refresh. Use Refresh workspace before reviewing another request.",
+          current + " The decision was saved, but one or more approval lists could not update. Do not review the same request again until its status is verified.",
         );
       }
     } catch (error) {
       handleActionError(error);
       if (error instanceof CmiApiError && (error.status === 0 || error.status >= 500)) {
-        setActionNotice("The review decision may have reached the server. Refresh the approval queue before trying again.");
+        setActionNotice("The review decision may have reached the server. Check the approval queue before retrying; do not submit another decision until the current status is verified.");
       }
     }
     finally {
@@ -1145,8 +1170,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       setReassigningTaskId(null);
       setActionNotice("Follow-up responsibility transferred and recorded.");
     } catch (error) {
-      handleActionError(error);
       if (error instanceof CmiApiError && (error.status === 409 || error.status === 0)) await refresh();
+      handleActionError(error);
     } finally {
       setSavingReassignmentId(null);
     }
@@ -1172,10 +1197,10 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               : "Follow-up task started.",
       );
     } catch (error) {
-      handleActionError(error);
       if (error instanceof CmiApiError && (error.status === 409 || error.status === 0)) {
         await refresh();
       }
+      handleActionError(error);
     } finally {
       taskMutationInFlight.current = false;
       setUpdatingTaskId(null);

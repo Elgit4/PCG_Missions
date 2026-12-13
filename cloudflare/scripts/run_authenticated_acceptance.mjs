@@ -3184,6 +3184,117 @@ if (createdTeam.status !== 201 || !createdTeam.payload?.data?.id) {
     createdTeam.status + " code=" + (createdTeam.payload?.error?.code ?? "unexpected_response"));
 }
 const managedTeamId = createdTeam.payload.data.id;
+const nonLeaderMembership = await api(
+  adminCookie,
+  "/api/v1/teams/" + managedTeamId + "/members?branch_id=" + branchId,
+  "POST",
+  { staff_profile_id: worker.profileId, membership_role: "leader" },
+);
+if (nonLeaderMembership.status !== 409 ||
+    nonLeaderMembership.payload?.error?.code !== "TEAM_LEADER_ROLE_REQUIRED") {
+  throw new Error("A non-Team-Leader account must receive a clear 409 response instead of a server error when selected as a team leader.");
+}
+const nonLeaderMembershipCount = await d1(
+  "SELECT COUNT(*) AS count FROM staff_team_membership WHERE team_id=? AND staff_profile_id=? AND revoked_at IS NULL",
+  [managedTeamId, worker.profileId],
+);
+if (Number(nonLeaderMembershipCount[0]?.count) !== 0) {
+  throw new Error("A non-Team-Leader account was incorrectly added with leader membership.");
+}
+
+const nonLeaderMemberAdd = await api(
+  adminCookie,
+  "/api/v1/teams/" + managedTeamId + "/members?branch_id=" + branchId,
+  "POST",
+  { staff_profile_id: worker.profileId, membership_role: "member" },
+);
+if (nonLeaderMemberAdd.status !== 201 || !nonLeaderMemberAdd.payload?.data?.id) {
+  throw new Error("A valid non-leader team member could not be added before testing leader promotion.");
+}
+const nonLeaderMembershipId = nonLeaderMemberAdd.payload.data.id;
+const nonLeaderCreateAudit = await d1(
+  "SELECT action FROM team_management_audit WHERE target_id=? AND action='team.member.added'",
+  [nonLeaderMembershipId],
+);
+if (nonLeaderCreateAudit.length !== 1) {
+  throw new Error("A persisted team membership must have exactly one team.member.added audit record.");
+}
+const duplicateNonLeaderAdd = await api(
+  adminCookie,
+  "/api/v1/teams/" + managedTeamId + "/members?branch_id=" + branchId,
+  "POST",
+  { staff_profile_id: worker.profileId, membership_role: "member" },
+);
+if (duplicateNonLeaderAdd.status !== 409 ||
+    duplicateNonLeaderAdd.payload?.error?.code !== "TEAM_MEMBER_ALREADY_ACTIVE") {
+  throw new Error("A repeated active team membership was not rejected with a clear conflict.");
+}
+const duplicateCreateAudit = await d1(
+  "SELECT action FROM team_management_audit WHERE target_id=? AND action='team.member.added'",
+  [nonLeaderMembershipId],
+);
+if (duplicateCreateAudit.length !== 1) {
+  throw new Error("A duplicate membership request created a second membership audit record.");
+}
+const nonLeaderPromotion = await api(
+  adminCookie,
+  "/api/v1/teams/" + managedTeamId + "/members/" + nonLeaderMembershipId + "?branch_id=" + branchId,
+  "PATCH",
+  { membership_role: "leader" },
+);
+if (nonLeaderPromotion.status !== 409 ||
+    nonLeaderPromotion.payload?.error?.code !== "TEAM_LEADER_ROLE_REQUIRED") {
+  throw new Error("A non-Team-Leader account must not be promoted through the membership role-update endpoint: " +
+    nonLeaderPromotion.status + " " + JSON.stringify(nonLeaderPromotion.payload));
+}
+const nonLeaderPromotionState = await d1(
+  "SELECT membership_role FROM staff_team_membership WHERE id=?",
+  [nonLeaderMembershipId],
+);
+if (nonLeaderPromotionState[0]?.membership_role !== "member") {
+  throw new Error("Rejected Team Leader promotion changed the existing membership role.");
+}
+const nonLeaderPromotionAudit = await d1(
+  "SELECT action FROM team_management_audit WHERE target_id=? ORDER BY created_at",
+  [nonLeaderMembershipId],
+);
+if (nonLeaderPromotionAudit.some((item) => item.action === "team.member.role_changed")) {
+  throw new Error("Rejected Team Leader promotion incorrectly emitted a role-changed audit event.");
+}
+const nonLeaderMembershipRevokes = await Promise.all([
+  api(
+    adminCookie,
+    "/api/v1/teams/" + managedTeamId + "/members/" + nonLeaderMembershipId + "/revoke?branch_id=" + branchId,
+    "POST",
+  ),
+  api(
+    adminCookie,
+    "/api/v1/teams/" + managedTeamId + "/members/" + nonLeaderMembershipId + "/revoke?branch_id=" + branchId,
+    "POST",
+  ),
+]);
+const successfulRevokes = nonLeaderMembershipRevokes.filter((result) => result.status === 200);
+const duplicateRevokes = nonLeaderMembershipRevokes.filter((result) =>
+  result.status === 404 ||
+  (result.status === 409 && result.payload?.error?.code === "TEAM_MEMBER_REVOKE_CONFLICT"),
+);
+if (successfulRevokes.length !== 1 || duplicateRevokes.length !== 1 ||
+    nonLeaderMembershipRevokes.some((result) => ![200, 404, 409].includes(result.status))) {
+  throw new Error("Concurrent team membership revocations must yield one successful transition and one safe conflict: " +
+    JSON.stringify(nonLeaderMembershipRevokes.map((result) => ({ status: result.status, code: result.payload?.error?.code }))));
+}
+const nonLeaderMembershipFinalState = await d1(
+  "SELECT revoked_at FROM staff_team_membership WHERE id=?",
+  [nonLeaderMembershipId],
+);
+const nonLeaderMembershipFinalAudit = await d1(
+  "SELECT action FROM team_management_audit WHERE target_id=? ORDER BY created_at",
+  [nonLeaderMembershipId],
+);
+if (!nonLeaderMembershipFinalState[0]?.revoked_at ||
+    nonLeaderMembershipFinalAudit.map((item) => item.action).join(",") !== "team.member.added,team.member.revoked") {
+  throw new Error("The non-leader membership revocation did not preserve one creation and one revocation audit record.");
+}
 const listedTeams = await api(adminCookie, "/api/v1/teams?branch_id=" + branchId);
 if (listedTeams.status !== 200 ||
     !(listedTeams.payload?.data?.teams ?? []).some((team) => team.id === managedTeamId)) {

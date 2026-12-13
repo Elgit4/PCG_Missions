@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { insertEmojiAtSelection, resolveChatSelection } from './ChatWorkspace';
+import { insertEmojiAtSelection, resolveChatSelection, sortChatMessagesChronologically } from './ChatWorkspace';
 
 const workspace = readFileSync(new URL('./StaffWorkspace.tsx', import.meta.url), 'utf8');
 const operationsWorkspace = readFileSync(new URL('./OperationsWorkspace.tsx', import.meta.url), 'utf8');
@@ -131,7 +131,7 @@ it('uses a one-time private credential handoff and never emails staff invitation
   expect(createHandler).toContain('No second account was created.');
   expect(createHandler).toContain('Admin/Pastor-approved password reset process');
   expect(createHandler).toContain('use Forgot password and the Admin/Pastor Access requests approval flow');
-  expect(createHandler).toContain('do not create the account again');
+  expect(createHandler).toContain('Do not create the account again');
   expect(workspace).toContain('PCG Missions will not send an invitation email');
   expect(workspace).toContain('<Dialog.Root');
   expect(workspace).toContain('<Dialog.Overlay className="cmi-credential-backdrop"');
@@ -876,5 +876,43 @@ describe("PCG Chat staff-first landing experience", () => {
     expect(chatWorkspace).toContain('onClick={() => setSelectedId(null)}');
     expect(chatWorkspace).toContain('setSidebarMode("staff")');
     expect(chatWorkspace).toContain('setSelectedId((current) => resolveChatSelection(undefined, current, conversationResult.data))');
+  });
+});
+
+
+describe("staff workspace refresh reliability", () => {
+  it("updates successful sections even when an unrelated read fails", () => {
+    expect(workspace).toContain("Promise.allSettled(requests)");
+    expect(workspace).toContain("The sections that loaded have been updated");
+    expect(workspace).toContain("const failedReads = settled.filter");
+    expect(workspace).toContain("The role change was saved, but one or more related lists could not update.");
+    expect(workspace).toContain("The decision was saved, but one or more approval lists could not update.");
+    expect(workspace).not.toContain("Use Refresh workspace before taking another action.");
+  });
+
+  it("keeps an action failure visible after refreshing server state", () => {
+    expect(workspace).toMatch(/await refresh\(\);\s*handleActionError\(error\);/);
+  });
+});
+
+describe("PCG Chat chronology and contextual message actions", () => {
+  it("keeps initial, sent and live messages in authoritative sequence order", () => {
+    const ordered = sortChatMessagesChronologically([
+      { id: "third", sequence: 3, created_at: "2026-12-13T10:00:02.000Z" },
+      { id: "first", sequence: 1, created_at: "2026-12-13T10:00:00.000Z" },
+      { id: "second", sequence: 2, created_at: "2026-12-13T10:00:01.000Z" },
+    ]);
+    expect(ordered.map((message) => message.id)).toEqual(["first", "second", "third"]);
+    expect(chatWorkspace).toContain("sortChatMessagesChronologically(result.data)");
+    expect(chatWorkspace).toContain("sortChatMessagesChronologically([...current, incoming])");
+  });
+
+  it("shows received-message actions only after a long press", () => {
+    expect(chatWorkspace).toContain("beginMessageLongPress");
+    expect(chatWorkspace).toContain("onPointerDown");
+    expect(chatWorkspace).toContain("activeMessageActionId === message.id");
+    expect(refinementStyles).toContain(".cmi-chat-message-row.has-message-actions .cmi-chat-message-actions");
+    expect(refinementStyles).not.toContain(".cmi-chat-message-row:hover .cmi-chat-message-actions");
+    expect(refinementStyles).not.toContain(".cmi-chat-message-actions { opacity: 1; transform: none; position: static;");
   });
 });
