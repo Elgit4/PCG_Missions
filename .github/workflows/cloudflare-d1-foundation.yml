@@ -300,6 +300,7 @@ jobs:
           BETTER_AUTH_URL = "http://localhost:8787"
           BETTER_AUTH_TRUSTED_ORIGINS = "http://localhost:8787,http://localhost:8788,http://127.0.0.1:8788"
           BETTER_AUTH_SECRET = "local-acceptance-only-secret-not-for-production"
+          CHAT_TICKET_SECRET = "local-acceptance-only-chat-ticket-secret-never-use-outside-ci"
 
           [[d1_databases]]
           binding = "DB"
@@ -310,6 +311,26 @@ jobs:
           [[kv_namespaces]]
           binding = "EVENT_MEDIA"
           id = "00000000000000000000000000000000"
+
+          [[kv_namespaces]]
+          binding = "CHAT_DATA"
+          id = "11111111111111111111111111111111"
+
+          [[durable_objects.bindings]]
+          name = "CHAT_ROOMS"
+          class_name = "ChatRoom"
+
+          [[durable_objects.bindings]]
+          name = "CHAT_COORDINATORS"
+          class_name = "ChatCoordinator"
+
+          [[migrations]]
+          tag = "chat-v1"
+          new_sqlite_classes = ["ChatRoom"]
+
+          [[migrations]]
+          tag = "chat-coordinator-v1"
+          new_sqlite_classes = ["ChatCoordinator"]
           EOF
 
           cd cloudflare
