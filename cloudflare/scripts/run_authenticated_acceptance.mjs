@@ -3117,13 +3117,27 @@ const nonLeaderPromotionAudit = await d1(
 if (nonLeaderPromotionAudit.some((item) => item.action === "team.member.role_changed")) {
   throw new Error("Rejected Team Leader promotion incorrectly emitted a role-changed audit event.");
 }
-const nonLeaderMembershipRevoke = await api(
-  adminCookie,
-  "/api/v1/teams/" + managedTeamId + "/members/" + nonLeaderMembershipId + "/revoke?branch_id=" + branchId,
-  "POST",
+const nonLeaderMembershipRevokes = await Promise.all([
+  api(
+    adminCookie,
+    "/api/v1/teams/" + managedTeamId + "/members/" + nonLeaderMembershipId + "/revoke?branch_id=" + branchId,
+    "POST",
+  ),
+  api(
+    adminCookie,
+    "/api/v1/teams/" + managedTeamId + "/members/" + nonLeaderMembershipId + "/revoke?branch_id=" + branchId,
+    "POST",
+  ),
+]);
+const successfulRevokes = nonLeaderMembershipRevokes.filter((result) => result.status === 200);
+const duplicateRevokes = nonLeaderMembershipRevokes.filter((result) =>
+  result.status === 404 ||
+  (result.status === 409 && result.payload?.error?.code === "TEAM_MEMBER_REVOKE_CONFLICT"),
 );
-if (nonLeaderMembershipRevoke.status !== 200) {
-  throw new Error("Synthetic non-leader membership fixture could not be cleaned up.");
+if (successfulRevokes.length !== 1 || duplicateRevokes.length !== 1 ||
+    nonLeaderMembershipRevokes.some((result) => ![200, 404, 409].includes(result.status))) {
+  throw new Error("Concurrent team membership revocations must yield one successful transition and one safe conflict: " +
+    JSON.stringify(nonLeaderMembershipRevokes.map((result) => ({ status: result.status, code: result.payload?.error?.code }))));
 }
 const nonLeaderMembershipFinalState = await d1(
   "SELECT revoked_at FROM staff_team_membership WHERE id=?",
