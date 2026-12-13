@@ -1,0 +1,787 @@
+/*
+ * PCG Missions — professional design system
+ * Last-loaded presentation layer. Module layouts, application state, API calls,
+ * permissions and workflow behaviour remain owned by their existing components.
+ */
+
+/* Canonical light-mode design tokens. */
+:root,
+html:not([data-theme="dark"]) {
+  color-scheme: light;
+
+  --cmi-page: #F7F8FA;
+  --cmi-surface: #FFFFFF;
+  --cmi-panel: #FFFFFF;
+  --cmi-panel-soft: #F8FAFC;
+  --cmi-ink: #101828;
+  --cmi-copy: #344054;
+  --cmi-copy-soft: #475467;
+  --cmi-muted: #667085;
+  --cmi-stroke: #E4E7EC;
+  --cmi-stroke-soft: #EAECF0;
+
+  --cmi-brand: #3B82F6;
+  --cmi-brand-soft: #EFF6FF;
+  --cmi-primary: #3B82F6;
+  --cmi-primary-soft: #EFF6FF;
+  --cmi-primary-hover: #2563EB;
+  --cmi-accent: #3B82F6;
+  --cmi-accent-soft: #EFF6FF;
+  --cmi-focus-color: #2563EB;
+  --cmi-focus-ring: rgba(59, 130, 246, 0.28);
+
+  --cmi-positive: #15803D;
+  --cmi-success: #15803D;
+  --cmi-warning: #A15C07;
+  --cmi-negative: #B42318;
+  --cmi-danger: #EF4444;
+  --cmi-danger-soft: #FEF2F2;
+
+  --cmi-border: var(--cmi-stroke);
+  --cmi-text: var(--cmi-ink);
+  --cmi-text-muted: var(--cmi-muted);
+  --cmi-bg: var(--cmi-page);
+  --cmi-bg-raised: var(--cmi-panel);
+  --cmi-surface-raised: var(--cmi-panel);
+  --cmi-surface-soft: var(--cmi-panel-soft);
+  --cmi-surface-muted: #F2F4F7;
+  --cmi-border-soft: var(--cmi-stroke-soft);
+  --cmi-control-border: #D0D5DD;
+  --cmi-loader-accent: var(--cmi-primary);
+  --cmi-login-navy: #101828;
+  --cmi-login-deep: #101828;
+
+  --cmi-font-ui: "Inter Variable", Inter, "Segoe UI", system-ui, sans-serif;
+  --cmi-font-display: "Inter Variable", Inter, "Segoe UI", system-ui, sans-serif;
+  --cmi-radius-control: 10px;
+  --cmi-radius-panel: 14px;
+  --cmi-shadow-soft: 0 1px 2px rgb(16 24 40 / 4%);
+  --cmi-shadow-panel: 0 8px 24px rgb(16 24 40 / 6%);
+
+  --ink: var(--cmi-ink);
+  --muted: var(--cmi-muted);
+  --quiet: var(--cmi-muted);
+  --line: var(--cmi-stroke);
+  --line-strong: #D0D5DD;
+  --paper: var(--cmi-panel);
+  --canvas: var(--cmi-page);
+  --forest: var(--cmi-ink);
+  --forest-2: var(--cmi-primary);
+  --forest-3: var(--cmi-primary);
+  --mint: #ECFDF3;
+  --ochre: var(--cmi-primary);
+  --ochre-tint: var(--cmi-primary-soft);
+  --clay: var(--cmi-positive);
+  --clay-tint: #ECFDF3;
+  --blue: var(--cmi-primary);
+  --blue-tint: var(--cmi-primary-soft);
+  --danger: var(--cmi-danger);
+  --danger-tint: var(--cmi-danger-soft);
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  --cmi-page: #000000;
+  --cmi-surface: #121212;
+  --cmi-panel: #121212;
+  --cmi-panel-soft: #181818;
+  --cmi-ink: #F8FAFC;
+  --cmi-copy: #E2E8F0;
+  --cmi-copy-soft: #CBD5E1;
+  --cmi-muted: #CBD5E1;
+  --cmi-stroke: rgba(255, 255, 255, 0.14);
+  --cmi-stroke-soft: rgba(255, 255, 255, 0.10);
+
+  --cmi-brand: #3B82F6;
+  --cmi-brand-soft: rgba(59, 130, 246, 0.14);
+  --cmi-primary: #3B82F6;
+  --cmi-primary-soft: rgba(59, 130, 246, 0.14);
+  --cmi-primary-hover: #60A5FA;
+  --cmi-accent: #3B82F6;
+  --cmi-accent-soft: rgba(59, 130, 246, 0.14);
+  --cmi-focus-color: #60A5FA;
+  --cmi-focus-ring: rgba(59, 130, 246, 0.36);
+
+  --cmi-positive: #4ADE80;
+  --cmi-success: #4ADE80;
+  --cmi-warning: #FBBF24;
+  --cmi-negative: #F87171;
+  --cmi-danger: #EF4444;
+  --cmi-danger-soft: rgba(239, 68, 68, 0.14);
+
+  --cmi-border: var(--cmi-stroke);
+  --cmi-text: var(--cmi-ink);
+  --cmi-text-muted: var(--cmi-muted);
+  --cmi-bg: var(--cmi-page);
+  --cmi-bg-raised: var(--cmi-panel);
+  --cmi-surface-raised: var(--cmi-panel);
+  --cmi-surface-soft: var(--cmi-panel-soft);
+  --cmi-surface-muted: #1A1A1A;
+  --cmi-border-soft: var(--cmi-stroke-soft);
+  --cmi-control-border: var(--cmi-stroke);
+  --cmi-loader-accent: var(--cmi-primary);
+  --cmi-login-navy: #121212;
+  --cmi-login-deep: #121212;
+
+  --ink: var(--cmi-ink);
+  --muted: var(--cmi-muted);
+  --quiet: var(--cmi-muted);
+  --line: var(--cmi-stroke);
+  --line-strong: var(--cmi-stroke);
+  --paper: var(--cmi-panel);
+  --canvas: var(--cmi-page);
+  --forest: var(--cmi-primary);
+  --forest-2: var(--cmi-primary);
+  --forest-3: var(--cmi-primary);
+  --mint: rgba(74, 222, 128, 0.14);
+  --ochre: var(--cmi-primary);
+  --ochre-tint: var(--cmi-primary-soft);
+  --clay: var(--cmi-positive);
+  --clay-tint: rgba(74, 222, 128, 0.14);
+  --blue: var(--cmi-primary);
+  --blue-tint: var(--cmi-primary-soft);
+  --danger: var(--cmi-danger);
+  --danger-tint: var(--cmi-danger-soft);
+}
+
+/* Shared rendering and page canvas. */
+html,
+body {
+  min-width: 320px;
+  background: var(--cmi-page);
+  color: var(--cmi-ink);
+  font-family: var(--cmi-font-ui);
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+.cmi-workspace,
+.cmi-telegram-shell,
+.cmi-main,
+.cmi-content {
+  color: var(--cmi-ink);
+  background: var(--cmi-page);
+}
+
+/* Desktop shell: a quiet, flat workspace instead of floating glass panels. */
+.cmi-telegram-shell {
+  grid-template-columns: 264px minmax(0, 1fr) !important;
+  gap: 0 !important;
+  min-height: 100svh;
+  padding: 0 !important;
+  background: var(--cmi-page) !important;
+}
+
+.cmi-telegram-shell.is-sidebar-collapsed {
+  grid-template-columns: 80px minmax(0, 1fr) !important;
+}
+
+.cmi-telegram-shell .cmi-telegram-sidebar {
+  top: 0 !important;
+  height: 100svh !important;
+  min-height: 100svh !important;
+  padding: 18px 12px 14px !important;
+  border: 0 !important;
+  border-right: 1px solid var(--cmi-stroke) !important;
+  border-radius: 0 !important;
+  background: var(--cmi-panel) !important;
+  color: var(--cmi-ink) !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.cmi-telegram-shell .cmi-brand {
+  min-height: 50px;
+  padding: 2px 6px 15px;
+  border-bottom: 1px solid var(--cmi-stroke-soft) !important;
+}
+
+.cmi-telegram-shell .cmi-brand strong,
+.cmi-telegram-shell .cmi-user-card strong {
+  color: var(--cmi-ink) !important;
+}
+
+.cmi-telegram-shell .cmi-brand small,
+.cmi-telegram-shell .cmi-user-card small,
+.cmi-telegram-shell .cmi-sidebar-attribution {
+  color: var(--cmi-copy-soft) !important;
+}
+
+.cmi-telegram-shell .cmi-brand img,
+.cmi-telegram-shell .cmi-user-avatar {
+  border-color: var(--cmi-stroke) !important;
+  background: var(--cmi-panel-soft) !important;
+}
+
+.cmi-telegram-shell .cmi-sidebar-tools button,
+.cmi-telegram-shell .cmi-sidebar-search,
+.cmi-telegram-shell .cmi-access-note {
+  border-color: var(--cmi-stroke) !important;
+  border-radius: 10px;
+  background: var(--cmi-panel-soft) !important;
+  color: var(--cmi-copy) !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.cmi-telegram-shell .cmi-sidebar-search input {
+  color: var(--cmi-ink) !important;
+}
+
+.cmi-telegram-shell .cmi-sidebar-search input::placeholder {
+  color: var(--cmi-muted) !important;
+}
+
+.cmi-telegram-shell .cmi-sidebar-label {
+  color: var(--cmi-muted) !important;
+}
+
+.cmi-telegram-shell .cmi-nav {
+  gap: 3px;
+}
+
+.cmi-telegram-shell .cmi-nav button {
+  min-height: 42px;
+  border: 1px solid transparent !important;
+  border-radius: 9px !important;
+  background: transparent !important;
+  color: var(--cmi-copy) !important;
+  box-shadow: none !important;
+  font-weight: 600;
+}
+
+.cmi-telegram-shell .cmi-nav button > svg {
+  color: var(--cmi-muted) !important;
+}
+
+.cmi-telegram-shell .cmi-nav button:hover {
+  border-color: var(--cmi-stroke-soft) !important;
+  background: var(--cmi-panel-soft) !important;
+  color: var(--cmi-ink) !important;
+}
+
+.cmi-telegram-shell .cmi-nav button.active,
+.cmi-telegram-shell .cmi-nav button[aria-current="page"] {
+  border-color: rgba(59, 130, 246, 0.22) !important;
+  background: var(--cmi-brand-soft) !important;
+  color: #1D4ED8 !important;
+  box-shadow: inset 2px 0 var(--cmi-primary) !important;
+}
+
+.cmi-telegram-shell .cmi-nav button.active > svg,
+.cmi-telegram-shell .cmi-nav button[aria-current="page"] > svg {
+  color: var(--cmi-primary) !important;
+}
+
+html[data-theme="dark"] .cmi-telegram-shell .cmi-nav button.active,
+html[data-theme="dark"] .cmi-telegram-shell .cmi-nav button[aria-current="page"] {
+  border-color: rgba(59, 130, 246, 0.30) !important;
+  background: rgba(59, 130, 246, 0.14) !important;
+  color: #93C5FD !important;
+  box-shadow: inset 2px 0 #3B82F6 !important;
+}
+
+html[data-theme="dark"] .cmi-telegram-shell .cmi-nav button.active > svg,
+html[data-theme="dark"] .cmi-telegram-shell .cmi-nav button[aria-current="page"] > svg {
+  color: #60A5FA !important;
+}
+
+.cmi-telegram-shell .cmi-nav button em {
+  border-color: var(--cmi-stroke) !important;
+  background: var(--cmi-panel-soft) !important;
+  color: var(--cmi-copy) !important;
+}
+
+.cmi-telegram-shell .cmi-user-card {
+  border-top-color: var(--cmi-stroke) !important;
+}
+
+.cmi-telegram-shell .cmi-topbar {
+  min-height: 72px;
+  padding: 12px clamp(20px, 3vw, 38px);
+  border: 0 !important;
+  border-bottom: 1px solid var(--cmi-stroke) !important;
+  border-radius: 0 !important;
+  background: var(--cmi-panel) !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.cmi-telegram-shell .cmi-topbar-heading h1 {
+  color: var(--cmi-ink) !important;
+  font-size: clamp(21px, 1.8vw, 26px);
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+
+.cmi-telegram-shell .cmi-breadcrumb,
+.cmi-telegram-shell .cmi-eyebrow {
+  color: var(--cmi-muted) !important;
+}
+
+.cmi-telegram-shell .cmi-topbar-action-group {
+  border-color: var(--cmi-stroke) !important;
+  border-radius: 12px !important;
+  background: var(--cmi-panel-soft) !important;
+  box-shadow: none !important;
+}
+
+.cmi-telegram-shell .cmi-icon-action,
+.cmi-telegram-shell .cmi-theme-toggle,
+.cmi-telegram-shell .cmi-sidebar-layout-toggle {
+  border-color: var(--cmi-stroke) !important;
+  border-radius: 9px !important;
+  background: var(--cmi-panel) !important;
+  color: var(--cmi-copy) !important;
+  box-shadow: none !important;
+}
+
+.cmi-telegram-shell .cmi-icon-action:hover,
+.cmi-telegram-shell .cmi-theme-toggle:hover,
+.cmi-telegram-shell .cmi-sidebar-layout-toggle:hover {
+  border-color: var(--cmi-primary) !important;
+  background: var(--cmi-brand-soft) !important;
+  color: var(--cmi-primary) !important;
+}
+
+.cmi-telegram-shell .cmi-content {
+  width: 100%;
+  max-width: 1680px;
+  padding: clamp(24px, 3vw, 40px) clamp(20px, 3vw, 42px) 48px;
+  background: var(--cmi-page);
+}
+
+/* Shared page surfaces: fine borders and restrained elevation. */
+.cmi-telegram-shell .cmi-content :is(
+  .cmi-panel,
+  .cmi-overview-card,
+  .cmi-stat-card,
+  .cmi-dashboard-hero,
+  .cmi-dashboard-metric,
+  .cmi-dashboard-queue,
+  .cmi-dashboard-quick-actions,
+  .cmi-dashboard-access,
+  .cmi-structure-detail,
+  .cmi-structure-index-card,
+  .cmi-prayer-card,
+  .ministry-report-card,
+  .cmi-reset-card,
+  .cmi-operations-prerequisite,
+  .cmi-task-prerequisite,
+  .cmi-overview-disclosure
+) {
+  border-color: var(--cmi-stroke) !important;
+  border-radius: var(--cmi-radius-panel) !important;
+  background: var(--cmi-panel) !important;
+  box-shadow: var(--cmi-shadow-soft) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.cmi-telegram-shell .cmi-content :is(.cmi-panel-heading h3, .cmi-structure-heading h3) {
+  color: var(--cmi-ink);
+  font-weight: 680;
+  letter-spacing: -0.025em;
+}
+
+.cmi-telegram-shell .cmi-content :is(
+  .cmi-panel-heading p:not(.cmi-eyebrow),
+  .cmi-dashboard-task-copy p,
+  .cmi-dashboard-task-due,
+  .cmi-task-copy p,
+  .cmi-task-copy small,
+  .cmi-detail-muted
+) {
+  color: var(--cmi-copy);
+}
+
+.cmi-telegram-shell .cmi-content :is(.cmi-eyebrow, .cmi-panel-description, .cmi-footer) {
+  color: var(--cmi-muted);
+}
+
+.cmi-telegram-shell .cmi-content :is(.cmi-form-grid, .cmi-operations-form, .cmi-detail-form, .cmi-detail-form-grid) {
+  border-color: var(--cmi-stroke);
+  border-radius: 12px;
+  background: var(--cmi-panel-soft);
+}
+
+.cmi-telegram-shell .cmi-content :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea),
+.cmi-telegram-shell .cmi-branch-picker select,
+.cmi-telegram-shell .cmi-followup-toolbar select {
+  border-color: var(--cmi-control-border);
+  border-radius: var(--cmi-radius-control);
+  background: var(--cmi-panel);
+  color: var(--cmi-ink);
+}
+
+.cmi-telegram-shell .cmi-content :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea)::placeholder {
+  color: var(--cmi-muted);
+  opacity: 1;
+}
+
+.cmi-telegram-shell .cmi-content :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea):focus-visible,
+.cmi-telegram-shell .cmi-branch-picker select:focus-visible,
+.cmi-telegram-shell .cmi-followup-toolbar select:focus-visible {
+  border-color: var(--cmi-primary);
+  outline: 3px solid var(--cmi-focus-ring);
+  outline-offset: 1px;
+}
+
+.cmi-telegram-shell .cmi-button-primary,
+.cmi-telegram-shell .staff-login-submit {
+  border-color: #2563EB !important;
+  border-radius: 9px !important;
+  background: #2563EB !important;
+  color: #FFFFFF !important;
+  box-shadow: none !important;
+}
+
+.cmi-telegram-shell .cmi-button-primary:hover:not(:disabled),
+.cmi-telegram-shell .staff-login-submit:hover:not(:disabled) {
+  border-color: #1D4ED8 !important;
+  background: #1D4ED8 !important;
+}
+
+.cmi-telegram-shell .cmi-button-secondary {
+  border-color: var(--cmi-stroke) !important;
+  border-radius: 9px !important;
+  background: var(--cmi-panel) !important;
+  color: var(--cmi-ink) !important;
+  box-shadow: none !important;
+}
+
+.cmi-telegram-shell .cmi-button-secondary:hover:not(:disabled) {
+  border-color: var(--cmi-primary) !important;
+  background: var(--cmi-brand-soft) !important;
+}
+
+.cmi-telegram-shell .cmi-button-danger {
+  border-color: var(--cmi-danger) !important;
+  border-radius: 9px !important;
+  background: var(--cmi-danger) !important;
+  color: #FFFFFF !important;
+}
+
+.cmi-telegram-shell :is(button, [role="button"], a):focus-visible {
+  outline: 3px solid var(--cmi-focus-ring) !important;
+  outline-offset: 2px;
+}
+
+/* Notification inbox and live alerts remain compact, readable and bounded. */
+.cmi-telegram-shell .cmi-notification-panel {
+  max-width: min(420px, calc(100vw - 24px));
+  border: 1px solid var(--cmi-stroke) !important;
+  border-radius: 14px !important;
+  background: var(--cmi-panel) !important;
+  color: var(--cmi-ink) !important;
+  box-shadow: var(--cmi-shadow-panel) !important;
+}
+
+.cmi-telegram-shell .cmi-notification-heading {
+  border-bottom-color: var(--cmi-stroke);
+}
+
+.cmi-telegram-shell .cmi-notification-heading strong,
+.cmi-telegram-shell .cmi-notification-copy strong {
+  color: var(--cmi-ink);
+}
+
+.cmi-telegram-shell .cmi-notification-heading small,
+.cmi-telegram-shell .cmi-notification-copy > span,
+.cmi-telegram-shell .cmi-notification-copy small {
+  color: var(--cmi-copy);
+}
+
+.cmi-telegram-shell .cmi-notification-item {
+  border-bottom-color: var(--cmi-stroke-soft);
+  color: var(--cmi-ink);
+}
+
+.cmi-telegram-shell .cmi-notification-item:hover,
+.cmi-telegram-shell .cmi-notification-item.unread {
+  background: var(--cmi-panel-soft);
+}
+
+.cmi-telegram-shell .cmi-live-notification {
+  max-width: min(390px, calc(100vw - 24px));
+  border: 1px solid var(--cmi-stroke) !important;
+  border-radius: 12px !important;
+  background: var(--cmi-panel) !important;
+  color: var(--cmi-ink) !important;
+  box-shadow: var(--cmi-shadow-panel) !important;
+}
+
+.cmi-telegram-shell .cmi-live-notification-copy strong {
+  color: var(--cmi-ink);
+}
+
+.cmi-telegram-shell .cmi-live-notification-copy span,
+.cmi-telegram-shell .cmi-live-notification-copy small {
+  color: var(--cmi-copy);
+}
+
+.cmi-telegram-shell .cmi-live-notification-close {
+  border-color: var(--cmi-stroke);
+  background: var(--cmi-panel-soft);
+  color: var(--cmi-copy);
+}
+
+/* Login shares the workspace typography and blue/neutral identity. */
+.pcg-auth {
+  --auth-bg: #F7F8FA;
+  --auth-surface: #FFFFFF;
+  --auth-text: #101828;
+  --auth-muted: #475467;
+  --auth-border: #E4E7EC;
+  --auth-control: #D0D5DD;
+  --auth-primary: #172E4B;
+  --auth-primary-hover: #1D4ED8;
+  --auth-on-primary: #FFFFFF;
+  --auth-link: #1D4ED8;
+  --auth-error-bg: #FEF2F2;
+  --auth-error-text: #B42318;
+  --auth-notice-bg: #EFF6FF;
+  --auth-notice-text: #1D4ED8;
+  --auth-focus: #3B82F6;
+  background: var(--auth-bg);
+  color: var(--auth-text);
+  font-family: var(--cmi-font-ui);
+}
+
+html[data-theme="dark"] .pcg-auth {
+  --auth-bg: #000000;
+  --auth-surface: #121212;
+  --auth-text: #F8FAFC;
+  --auth-muted: #CBD5E1;
+  --auth-border: rgba(255, 255, 255, 0.14);
+  --auth-control: rgba(255, 255, 255, 0.22);
+  --auth-primary: #3B82F6;
+  --auth-primary-hover: #60A5FA;
+  --auth-on-primary: #000000;
+  --auth-link: #93C5FD;
+  --auth-error-bg: rgba(239, 68, 68, 0.14);
+  --auth-error-text: #FCA5A5;
+  --auth-notice-bg: rgba(59, 130, 246, 0.14);
+  --auth-notice-text: #BFDBFE;
+  --auth-focus: #60A5FA;
+}
+
+.pcg-auth::before {
+  opacity: 0.10 !important;
+}
+
+html[data-theme="dark"] .pcg-auth::before {
+  opacity: 0.16 !important;
+}
+
+.pcg-auth-card {
+  position: relative;
+  overflow: hidden;
+  border-color: var(--auth-border) !important;
+  border-radius: 16px !important;
+  background: var(--auth-surface) !important;
+  box-shadow: 0 12px 32px rgb(16 24 40 / 7%) !important;
+}
+
+.pcg-auth-card::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 5px;
+  content: "";
+  background-image: url("/patterns/pcg-ghana-kente.svg?v=1");
+  background-position: center 46%;
+  background-size: 84px 84px;
+  pointer-events: none;
+}
+
+html[data-theme="dark"] .pcg-auth-card::before {
+  background-image: url("/patterns/pcg-ghana-kente-dark.svg?v=1");
+  opacity: 0.72;
+}
+
+.pcg-auth-crest {
+  border-color: var(--auth-border) !important;
+  background: var(--auth-surface) !important;
+}
+
+.pcg-auth-header h1 {
+  color: var(--auth-text) !important;
+  font-family: var(--cmi-font-display);
+  font-weight: 680;
+}
+
+.pcg-auth-description,
+.pcg-auth-help {
+  color: var(--auth-muted) !important;
+}
+
+.pcg-auth input.pcg-auth-input {
+  border-color: var(--auth-control);
+  border-radius: 9px;
+  background: var(--auth-surface);
+  color: var(--auth-text);
+}
+
+.pcg-auth button.pcg-auth-submit {
+  border: 1px solid var(--auth-primary);
+  border-radius: 9px;
+  background: var(--auth-primary);
+  color: var(--auth-on-primary);
+}
+
+.pcg-auth button.pcg-auth-submit:hover:not(:disabled) {
+  background: var(--auth-primary-hover);
+}
+
+.pcg-auth button.pcg-auth-link {
+  color: var(--auth-link);
+}
+
+.pcg-auth .pcg-auth-message {
+  border-color: var(--auth-border);
+  border-radius: 10px;
+}
+
+html[data-theme="dark"] .pcg-auth .pcg-auth-message {
+  border-color: var(--auth-border);
+}
+
+/* Phone and tablet adjustments: preserve existing navigation behaviour. */
+@media (max-width: 820px) {
+  .cmi-telegram-shell {
+    display: block;
+    min-height: 100svh;
+    padding: 0 !important;
+    background: var(--cmi-page) !important;
+  }
+
+  .cmi-telegram-shell .cmi-topbar {
+    min-height: 0;
+    padding: 11px 14px 12px;
+    border-bottom: 1px solid var(--cmi-stroke) !important;
+    background: var(--cmi-panel) !important;
+    box-shadow: none !important;
+  }
+
+  .cmi-telegram-shell .cmi-content {
+    width: 100%;
+    max-width: none;
+    padding: 17px 14px calc(112px + env(safe-area-inset-bottom));
+  }
+
+  .cmi-telegram-shell .cmi-content :is(.cmi-panel, .cmi-overview-card, .cmi-stat-card, .ministry-report-card) {
+    border-radius: 12px !important;
+    box-shadow: var(--cmi-shadow-soft) !important;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-nav {
+    border: 1px solid var(--cmi-stroke) !important;
+    border-radius: 16px !important;
+    background: var(--cmi-panel) !important;
+    box-shadow: 0 8px 24px rgb(16 24 40 / 12%) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-nav-items > button {
+    min-height: 48px;
+    color: var(--cmi-muted);
+  }
+
+  .cmi-telegram-shell .cmi-mobile-nav-items > button.active,
+  .cmi-telegram-shell .cmi-mobile-nav-items > button[aria-current="page"] {
+    color: var(--cmi-primary) !important;
+    background: var(--cmi-brand-soft) !important;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-more {
+    border: 1px solid var(--cmi-stroke) !important;
+    border-radius: 14px !important;
+    background: var(--cmi-panel) !important;
+    box-shadow: var(--cmi-shadow-panel) !important;
+  }
+
+  .cmi-telegram-shell .cmi-mobile-more > button {
+    border-color: transparent;
+    border-radius: 9px;
+    background: var(--cmi-panel-soft);
+    color: var(--cmi-copy);
+  }
+
+  .cmi-telegram-shell .cmi-mobile-more > button.active {
+    border-color: rgba(59, 130, 246, 0.24);
+    background: var(--cmi-brand-soft);
+    color: var(--cmi-primary);
+  }
+
+  .cmi-telegram-shell .cmi-notification-panel {
+    position: fixed;
+    top: calc(env(safe-area-inset-top, 0px) + 66px);
+    right: 12px;
+    left: auto;
+    width: min(420px, calc(100vw - 24px));
+    max-height: min(68svh, 560px);
+  }
+
+  .cmi-telegram-shell .cmi-live-notification {
+    width: min(390px, calc(100vw - 24px));
+    max-height: min(30svh, 190px);
+    overflow: auto;
+  }
+}
+
+@media (max-width: 420px) {
+  .cmi-telegram-shell .cmi-content {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .cmi-telegram-shell .cmi-topbar {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .cmi-telegram-shell .cmi-notification-panel {
+    right: 7px !important;
+    left: 7px !important;
+    width: auto !important;
+  }
+
+  .pcg-auth-card {
+    padding-right: 18px;
+    padding-left: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cmi-telegram-shell *,
+  .cmi-telegram-shell *::before,
+  .cmi-telegram-shell *::after,
+  .pcg-auth *,
+  .pcg-auth *::before,
+  .pcg-auth *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .cmi-telegram-shell .cmi-nav button.active,
+  .cmi-telegram-shell .cmi-mobile-nav-items > button.active {
+    outline: 1px solid Highlight;
+  }
+}

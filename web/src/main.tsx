@@ -25,6 +25,7 @@ import "./mobile-topbar-polish.css";
 import "./mobile-first-final.css";
 import App from "./App";
 import { ThemeProvider } from "./lib/theme";
+import "./professional-design-system.css";
 
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("The root application element was not found.");
