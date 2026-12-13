@@ -247,7 +247,7 @@ export class ChatKvStore {
     } while (cursor);
     const records = await Promise.all(keys.map(async (key) =>
       parse<T>(await this.kv.get(key, "text"))));
-    return records.filter((record): record is T => record !== null);
+    return records.filter((record) => record !== null) as unknown as T[];
   }
 
   private async putRecord(key: string, record: unknown): Promise<void> {
