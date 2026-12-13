@@ -26,6 +26,7 @@ interface Command {
   pinned?: boolean;
   saved?: boolean;
   joined_at?: string;
+  joined_sequence?: number;
   history_policy?: "from_joined_at" | "all_history";
   bucket?: string;
   window_seconds?: number;
@@ -74,6 +75,55 @@ export class ChatCoordinator {
     this.env = env;
   }
 
+  private async messageIndex(
+    store: ChatKvStore, branchId: string, conversationId: string,
+  ): Promise<Array<{ key: string; id: string; sequence: number; created_at: string }>> {
+    const indexKey = "message-index:" + conversationId;
+    let index = await this.state.storage.get<Array<{
+      key: string; id: string; sequence: number; created_at: string;
+    }>>(indexKey);
+    if (!index) {
+      const initial = await store.listAllMessages(branchId, conversationId);
+      index = await Promise.all(initial.map(async (message) => ({
+        key: await store.messageKey(branchId, conversationId, message.sender_profile_id, message.client_request_id),
+        id: message.id,
+        sequence: message.sequence,
+        created_at: message.created_at,
+      })));
+      index.sort((a, b) => a.sequence - b.sequence || a.id.localeCompare(b.id));
+      await this.state.storage.put(indexKey, index);
+    }
+    return index;
+  }
+
+  private canMemberReadMessage(
+    member: ChatMembershipRecord,
+    message: Pick<ChatStoredMessage, "sequence" | "created_at">,
+  ): boolean {
+    return Number.isInteger(member.joined_sequence) && (member.joined_sequence ?? 0) > 0
+      ? message.sequence >= (member.joined_sequence ?? 0)
+      : message.created_at >= member.joined_at;
+  }
+
+  private async visibleMessageIndex(
+    store: ChatKvStore, branchId: string, conversationId: string, member: ChatMembershipRecord,
+  ): Promise<Array<{ key: string; id: string; sequence: number; created_at: string }>> {
+    const index = await this.messageIndex(store, branchId, conversationId);
+    return index.filter((item) => this.canMemberReadMessage(member, item));
+  }
+
+  private async visibleMessage(
+    store: ChatKvStore, branchId: string, conversationId: string,
+    member: ChatMembershipRecord, messageId: string,
+  ): Promise<ChatStoredMessage | null> {
+    const index = await this.messageIndex(store, branchId, conversationId);
+    const entry = index.find((item) => item.id === messageId);
+    if (!entry || !this.canMemberReadMessage(member, entry)) return null;
+    return await this.state.storage.get<ChatStoredMessage>(
+      "message-record:" + conversationId + ":" + messageId,
+    ) ?? await store.getMessageByKey(entry.key);
+  }
+
   async fetch(request: Request): Promise<Response> {
     if (request.method !== "POST" || new URL(request.url).pathname !== "/internal/command") {
       return json(404, { error: "NOT_FOUND" });
@@ -106,7 +156,7 @@ export class ChatCoordinator {
     await this.state.storage.transaction(async (txn) => {
       for (const member of members) {
         if (member.left_at !== null || member.profile_id === message.sender_profile_id ||
-            (conversation?.history_policy === "from_joined_at" && message.created_at < member.joined_at)) continue;
+            !this.canMemberReadMessage(member, message)) continue;
         const marker = "unread-applied:" + conversationId + ":" + message.id + ":" + member.profile_id;
         if (await txn.get<boolean>(marker)) continue;
         const key = "unread:" + conversationId + ":" + member.profile_id;
@@ -249,12 +299,10 @@ export class ChatCoordinator {
         return { message: existing, replayed: true };
       }
       if (input.reply_to_message_id) {
-        const replyIndex = await this.state.storage.get<Array<{ id: string; created_at: string }>>(
-          "message-index:" + input.conversation_id,
-        ) ?? [];
-        const replyTarget = replyIndex.find((item) => item.id === input.reply_to_message_id);
-        if (!replyTarget || (conversation.history_policy === "from_joined_at" &&
-            replyTarget.created_at < member.joined_at)) throw new Error("Reply target unavailable");
+        const replyTarget = await this.visibleMessage(
+          store, branchId, input.conversation_id, member, input.reply_to_message_id,
+        );
+        if (!replyTarget || replyTarget.deleted_at) throw new Error("Reply target unavailable");
       }
       await this.consumeRate(branchId, input.sender_profile_id, "message_send", 40, 60);
       const now = new Date().toISOString();
@@ -291,21 +339,13 @@ export class ChatCoordinator {
     if (command.action === "list_messages" && validId(command.conversation_id)) {
       const conversation = await store.getConversation(branchId, command.conversation_id);
       if (!conversation || conversation.status !== "active") throw new Error("Conversation unavailable");
-      const indexKey = "message-index:" + command.conversation_id;
-      let index = await this.state.storage.get<Array<{ key: string; id: string; sequence: number; created_at: string }>>(indexKey);
-      if (!index) {
-        const initial = await store.listAllMessages(branchId, command.conversation_id);
-        index = await Promise.all(initial.map(async (message) => ({
-          key: await store.messageKey(branchId, command.conversation_id!, message.sender_profile_id, message.client_request_id),
-          id: message.id, sequence: message.sequence, created_at: message.created_at,
-        })));
-        index.sort((a, b) => a.sequence - b.sequence);
-        await this.state.storage.put(indexKey, index);
-      }
+      const index = await this.messageIndex(store, branchId, command.conversation_id);
+      const member = validId(command.profile_id)
+        ? await store.getMember(branchId, command.conversation_id, command.profile_id) : null;
+      if (!member || member.left_at !== null) throw new Error("Membership required");
+      const visibleIndex = index.filter((item) => this.canMemberReadMessage(member, item));
       const limit = command.limit ?? 60;
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Invalid page size");
-      const visibleIndex = conversation.history_policy === "from_joined_at" && command.joined_at
-        ? index.filter((item) => item.created_at >= command.joined_at!) : index;
       let end = visibleIndex.length;
       if (command.cursor_id) {
         const cursorIndex = visibleIndex.findIndex((item) => item.id === command.cursor_id);
@@ -331,12 +371,7 @@ export class ChatCoordinator {
     if (command.action === "unread_count" && validId(command.conversation_id) && validId(command.profile_id)) {
       const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
-      const index = await this.state.storage.get<Array<{ key: string; id: string; created_at: string }>>(
-        "message-index:" + command.conversation_id,
-      ) ?? [];
-      const conversation = await store.getConversation(branchId, command.conversation_id);
-      const visibleIndex = conversation?.history_policy === "from_joined_at" && member
-        ? index.filter((item) => item.created_at >= member.joined_at) : index;
+      const visibleIndex = await this.visibleMessageIndex(store, branchId, command.conversation_id, member);
       const unreadKey = "unread:" + command.conversation_id + ":" + command.profile_id;
       const cached = await this.state.storage.get<number>(unreadKey);
       if (cached !== undefined) return { unread_count: cached };
@@ -362,11 +397,7 @@ export class ChatCoordinator {
         validId(command.message_id) && validId(command.profile_id)) {
       const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
-      const index = await this.state.storage.get<Array<{ key: string; id: string; sequence: number; created_at: string }>>(
-        "message-index:" + command.conversation_id,
-      ) ?? [];
-      const visibleIndex = command.history_policy === "from_joined_at" && command.joined_at
-        ? index.filter((item) => item.created_at >= command.joined_at!) : index;
+      const visibleIndex = await this.visibleMessageIndex(store, branchId, command.conversation_id, member);
       const targetIndex = visibleIndex.findIndex((item) => item.id === command.message_id);
       if (targetIndex < 0) throw new Error("Message not found");
       const readAt = new Date().toISOString();
@@ -402,14 +433,10 @@ export class ChatCoordinator {
       if (!allowed.has(command.emoji)) throw new Error("Unsupported reaction");
       const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
-      const index = await this.state.storage.get<Array<{ key: string; id: string }>>(
-        "message-index:" + command.conversation_id) ?? [];
-      const found = index.find((item) => item.id === command.message_id);
-      if (!found) throw new Error("Message unavailable");
-      const message = await this.state.storage.get<ChatStoredMessage>(
-        "message-record:" + command.conversation_id + ":" + command.message_id)
-        ?? await store.getMessageByKey(found.key);
-      if (!message || message.deleted_at) throw new Error("Message unavailable");
+      const message = await this.visibleMessage(
+        store, branchId, command.conversation_id, member, command.message_id,
+      );
+      if (!message || message.deleted_at) throw new Error("CHAT_MESSAGE_HISTORY_FORBIDDEN");
       await this.consumeRate(branchId, command.profile_id, "reaction_change", 90, 60);
       const current = await this.reactionSnapshot(store, branchId, command.conversation_id);
       const previous = current.find((item) =>
@@ -438,7 +465,12 @@ export class ChatCoordinator {
     if (command.action === "list_pins" && validId(command.conversation_id) && validId(command.profile_id)) {
       const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
-      return this.pinSnapshot(store, branchId, command.conversation_id);
+      const [pins, visible] = await Promise.all([
+        this.pinSnapshot(store, branchId, command.conversation_id),
+        this.visibleMessageIndex(store, branchId, command.conversation_id, member),
+      ]);
+      const visibleIds = new Set(visible.map((item) => item.id));
+      return pins.filter((item) => visibleIds.has(item.message_id));
     }
     if (command.action === "toggle_pin" && validId(command.conversation_id) &&
         validId(command.message_id) && validId(command.profile_id) && typeof command.pinned === "boolean") {
@@ -450,14 +482,10 @@ export class ChatCoordinator {
       if (conversation.conversation_type === "group" && member.member_role !== "owner" && member.member_role !== "admin") {
         throw new Error("Pin management requires group administration");
       }
-      const index = await this.state.storage.get<Array<{ key: string; id: string }>>(
-        "message-index:" + command.conversation_id) ?? [];
-      const found = index.find((item) => item.id === command.message_id);
-      if (!found) throw new Error("Message unavailable");
-      const message = await this.state.storage.get<ChatStoredMessage>(
-        "message-record:" + command.conversation_id + ":" + command.message_id)
-        ?? await store.getMessageByKey(found.key);
-      if (!message || message.deleted_at) throw new Error("Message unavailable");
+      const message = await this.visibleMessage(
+        store, branchId, command.conversation_id, member, command.message_id,
+      );
+      if (!message || message.deleted_at) throw new Error("CHAT_MESSAGE_HISTORY_FORBIDDEN");
       await this.consumeRate(branchId, command.profile_id, "pin_change", 30, 60);
       const currentPins = await this.pinSnapshot(store, branchId, command.conversation_id);
       const existingPin = currentPins.find((item) => item.message_id === command.message_id);
@@ -481,20 +509,21 @@ export class ChatCoordinator {
     if (command.action === "list_saved" && validId(command.conversation_id) && validId(command.profile_id)) {
       const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
-      return this.savedSnapshot(store, branchId, command.conversation_id, command.profile_id);
+      const [saved, visible] = await Promise.all([
+        this.savedSnapshot(store, branchId, command.conversation_id, command.profile_id),
+        this.visibleMessageIndex(store, branchId, command.conversation_id, member),
+      ]);
+      const visibleIds = new Set(visible.map((item) => item.id));
+      return saved.filter((item) => visibleIds.has(item.message_id));
     }
     if (command.action === "toggle_saved" && validId(command.conversation_id) &&
         validId(command.message_id) && validId(command.profile_id) && typeof command.saved === "boolean") {
       const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
-      const index = await this.state.storage.get<Array<{ key: string; id: string }>>(
-        "message-index:" + command.conversation_id) ?? [];
-      const found = index.find((item) => item.id === command.message_id);
-      if (!found) throw new Error("Message unavailable");
-      const message = await this.state.storage.get<ChatStoredMessage>(
-        "message-record:" + command.conversation_id + ":" + command.message_id)
-        ?? await store.getMessageByKey(found.key);
-      if (!message || message.deleted_at) throw new Error("Message unavailable");
+      const message = await this.visibleMessage(
+        store, branchId, command.conversation_id, member, command.message_id,
+      );
+      if (!message || message.deleted_at) throw new Error("CHAT_MESSAGE_HISTORY_FORBIDDEN");
       await this.consumeRate(branchId, command.profile_id, "message_save", 60, 60);
       const currentSaved = await this.savedSnapshot(store, branchId, command.conversation_id, command.profile_id);
       let nextSaved: ChatSavedMessageRecord[];
@@ -518,16 +547,14 @@ export class ChatCoordinator {
         validId(command.conversation_id) && validId(command.message_id) && validId(command.profile_id)) {
       const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
-      const index = await this.state.storage.get<Array<{ key: string; id: string }>>(
-        "message-index:" + command.conversation_id) ?? [];
-      const found = index.find((item) => item.id === command.message_id);
+      const original = await this.visibleMessage(
+        store, branchId, command.conversation_id, member, command.message_id,
+      );
+      if (!original || original.deleted_at) throw new Error("CHAT_MESSAGE_HISTORY_FORBIDDEN");
+      if (original.sender_profile_id !== command.profile_id) throw new Error("CHAT_MESSAGE_FORBIDDEN");
+      const found = (await this.messageIndex(store, branchId, command.conversation_id))
+        .find((item) => item.id === command.message_id);
       if (!found) throw new Error("Message unavailable");
-      const original = await this.state.storage.get<ChatStoredMessage>(
-        "message-record:" + command.conversation_id + ":" + command.message_id)
-        ?? await store.getMessageByKey(found.key);
-      if (!original || original.sender_profile_id !== command.profile_id || original.deleted_at) {
-        throw new Error("Message cannot be changed");
-      }
       const editedAt = new Date().toISOString();
       let updated: ChatStoredMessage;
       if (command.action === "edit_message") {
