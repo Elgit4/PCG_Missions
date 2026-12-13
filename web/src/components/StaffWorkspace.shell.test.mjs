@@ -762,3 +762,28 @@ describe("PCG Chat message chronology and grouping", () => {
     expect(chatWorkspace).toContain("unread chats");
   });
 });
+
+
+describe("PCG Chat focus mode and page-title hierarchy", () => {
+  it("shows the top-level page title only on Overview and gives Chat a dedicated shell state", () => {
+    expect(workspace).toContain('(page === "Chat" ? " is-chat-page" : "")');
+    expect(workspace).toContain('(page === "Overview" ? " is-overview-page" : "")');
+    expect(workspace).toContain('{page === "Overview" && (');
+    expect(workspace).toContain('<h1>Overview</h1>');
+    expect(workspace).not.toContain('<h1>{page === "Chat" ? "Messages"');
+  });
+
+  it("removes the global top bar while Chat is open and promotes the thread header", () => {
+    expect(refinementStyles).toContain(".cmi-telegram-shell.is-chat-page .cmi-topbar");
+    expect(refinementStyles).toContain(".cmi-telegram-shell.is-chat-page .cmi-chat-thread-header");
+    expect(refinementStyles).toContain("grid-template-rows: minmax(0, 1fr) !important");
+  });
+
+  it("opens selected mobile conversations edge-to-edge without the global bottom navigation", () => {
+    expect(refinementStyles).toContain(":has(.cmi-chat-workspace.has-selected-thread) .cmi-content");
+    expect(refinementStyles).toContain(":has(.cmi-chat-workspace.has-selected-thread) .cmi-mobile-nav");
+    expect(refinementStyles).toContain("padding: 0 !important");
+    expect(refinementStyles).toContain("max(14px, env(safe-area-inset-bottom))");
+    expect(chatWorkspace).toContain('aria-label="Back to conversations"');
+  });
+});
