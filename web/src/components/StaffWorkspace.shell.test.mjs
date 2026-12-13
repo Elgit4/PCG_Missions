@@ -795,10 +795,10 @@ describe("PCG Chat focus mode and page-title hierarchy", () => {
 
 describe('PCG Chat Kente wallpaper and emoji composer', () => {
   it("reuses the login page's light and dark Kente SVG artwork under a colour-preserving wash", () => {
-    expect(staffLoginStyles).toContain('url("/patterns/pcg-ghana-kente.svg?v=1")');
-    expect(staffLoginStyles).toContain('url("/patterns/pcg-ghana-kente-dark.svg?v=1")');
-    expect(refinementStyles).toContain('url("/patterns/pcg-ghana-kente.svg?v=1")');
-    expect(refinementStyles).toContain('url("/patterns/pcg-ghana-kente-dark.svg?v=1")');
+    expect(staffLoginStyles).toContain('url("/patterns/pcg-ghana-kente.svg?v=2")');
+    expect(staffLoginStyles).toContain('url("/patterns/pcg-ghana-kente-dark.svg?v=2")');
+    expect(refinementStyles).toContain('url("/patterns/pcg-ghana-kente.svg?v=2")');
+    expect(refinementStyles).toContain('url("/patterns/pcg-ghana-kente-dark.svg?v=2")');
     expect(refinementStyles).toContain('background-color: var(--chat-canvas)');
     expect(refinementStyles).toContain('--chat-wallpaper-overlay');
     expect(refinementStyles).toContain('background-size: 100% 100%, 240px 240px');

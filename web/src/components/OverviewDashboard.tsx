@@ -32,6 +32,16 @@ function contactName(contact: ContactRecord): string {
     [contact.first_name, contact.last_name].filter(Boolean).join(" ") || "Contact";
 }
 
+function taskContactName(task: FollowUpTask): string | null {
+  const preferredName = task.preferred_name?.trim();
+  if (preferredName) return preferredName;
+  const fullName = [task.first_name, task.last_name]
+    .map((part) => part?.trim())
+    .filter((part): part is string => Boolean(part))
+    .join(" ");
+  return fullName || null;
+}
+
 function formatDate(value: string | null, timeZone: string): string {
   if (!value) return "No due date";
   const date = new Date(value);
@@ -149,12 +159,12 @@ export function OverviewDashboard({
             </article>
             <article className={"cmi-dashboard-metric" + (overdueTasks.length ? " is-alert" : "")}>
               <span className="cmi-dashboard-metric-icon"><Clock3 size={18} /></span>
-              <div><small>OVERDUE</small><strong>{overdueTasks.length}</strong><span>Open tasks past their due time</span></div>
+              <div><small>OVERDUE</small><strong>{overdueTasks.length}</strong><span>{tasksHasMore ? "Within the first 50 loaded tasks" : "In loaded task records"}</span></div>
               <button type="button" aria-label="Review follow-up tasks" onClick={onOpenFollowUp}><ArrowUpRight size={16} /></button>
             </article>
             <article className="cmi-dashboard-metric">
               <span className="cmi-dashboard-metric-icon"><CheckCircle2 size={18} /></span>
-              <div><small>COMPLETED</small><strong>{completedTasks.length}</strong><span>In loaded task records</span></div>
+              <div><small>COMPLETED</small><strong>{completedTasks.length}</strong><span>{tasksHasMore ? "In the first 50 loaded tasks" : "In loaded task records"}</span></div>
               <button type="button" aria-label="View follow-up history" onClick={onOpenFollowUp}><ArrowUpRight size={16} /></button>
             </article>
           </>
@@ -240,11 +250,11 @@ export function OverviewDashboard({
                   <article className="cmi-dashboard-task" key={task.id}>
                     <span className={"cmi-dashboard-task-indicator" + (overdue ? " is-overdue" : "")} />
                     <div className="cmi-dashboard-task-copy">
-                      <strong>{contact ? contactName(contact) : canReadContacts ? "Linked contact" : "Contact details are restricted"}</strong>
+                      <strong>{!canReadContacts ? "Contact details are restricted" : contact ? contactName(contact) : taskContactName(task) ?? "Linked contact"}</strong>
                       <span>{task.status === "in_progress" ? "In progress" : "Open"} · {taskPriorityLabel(task.priority)} priority</span>
                     </div>
                     <div className="cmi-dashboard-task-due">
-                      <span className={overdue ? "is-overdue" : ""}>{overdue ? "Overdue" : "Due"}</span>
+                      <span className={overdue ? "is-overdue" : !task.due_at ? "is-unscheduled" : ""}>{overdue ? "Overdue" : task.due_at ? "Due" : "Unscheduled"}</span>
                       <strong>{formatDate(task.due_at, branchTimeZone)}</strong>
                     </div>
                   </article>
