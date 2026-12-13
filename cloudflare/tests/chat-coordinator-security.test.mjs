@@ -229,12 +229,41 @@ test("new members only read post-join messages, pins and unread counts", async (
   assert.equal(unread.unread_count, 1);
 });
 
-test("a rejoined member cannot replay an idempotency key from before their new history boundary", async () => {
+test("a rejoined member cannot replay or inspect any pre-rejoin message surface", async () => {
   const { command } = makeCoordinator();
   await data(await command({ action: "put_conversation", conversation }));
   await data(await command({ action: "put_member", member }));
+  const secondMember = { ...member, profile_id: "profile-0002", member_role: "member" };
+  await data(await command({ action: "put_member", member: secondMember }));
 
   const prior = (await data(await command(append("rejoin-history-key-0001", "Private before leaving")))).message;
+  const fromOtherMember = (await data(await command({
+    action: "append_message",
+    message: {
+      conversation_id: conversation.id, branch_id: conversation.branch_id,
+      sender_profile_id: secondMember.profile_id, client_request_id: "rejoin-other-message-0001",
+      body: "A message and receipt from before rejoining", reply_to_message_id: null,
+    },
+  }))).message;
+
+  const read = await data(await command({
+    action: "mark_read_through", conversation_id: conversation.id,
+    profile_id: member.profile_id, message_id: fromOtherMember.id,
+  }));
+  assert.equal(read.updated_receipts, 1);
+  await data(await command({
+    action: "toggle_reaction", conversation_id: conversation.id,
+    profile_id: member.profile_id, message_id: fromOtherMember.id, emoji: "🙏",
+  }));
+  await data(await command({
+    action: "toggle_pin", conversation_id: conversation.id,
+    profile_id: member.profile_id, message_id: fromOtherMember.id, pinned: true,
+  }));
+  await data(await command({
+    action: "toggle_saved", conversation_id: conversation.id,
+    profile_id: member.profile_id, message_id: fromOtherMember.id, saved: true,
+  }));
+
   const departed = await data(await command({
     action: "put_member",
     member: { ...member, left_at: "2026-12-13T10:00:00.000Z" },
@@ -245,7 +274,7 @@ test("a rejoined member cannot replay an idempotency key from before their new h
     action: "put_member",
     member: { ...member, joined_at: "2026-12-13T10:01:00.000Z", left_at: null },
   }));
-  assert.equal(rejoined.joined_sequence, prior.sequence + 1);
+  assert.equal(rejoined.joined_sequence, fromOtherMember.sequence + 1);
 
   const replay = await command(append("rejoin-history-key-0001", "Attempted historical replay"));
   assert.equal(replay.status, 409);
@@ -256,10 +285,33 @@ test("a rejoined member cannot replay an idempotency key from before their new h
   }));
   assert.deepEqual(hidden.data, []);
 
-  const postRejoin = (await data(await command(append("rejoin-history-key-0002", "Visible after rejoining")))).message;
+  for (const action of ["list_reactions", "list_pins", "list_saved"]) {
+    const result = await data(await command({
+      action, conversation_id: conversation.id, profile_id: member.profile_id,
+    }));
+    assert.deepEqual(result, [], action + " exposed a pre-rejoin record");
+  }
+  const hiddenReceipt = await command({
+    action: "get_receipt", conversation_id: conversation.id,
+    profile_id: member.profile_id, message_id: fromOtherMember.id,
+  });
+  assert.equal(hiddenReceipt.status, 409);
+
+  const postRejoin = (await data(await command({
+    action: "append_message",
+    message: {
+      conversation_id: conversation.id, branch_id: conversation.branch_id,
+      sender_profile_id: secondMember.profile_id, client_request_id: "rejoin-after-message-0001",
+      body: "Visible after rejoining", reply_to_message_id: null,
+    },
+  }))).message;
   const visible = await data(await command({
     action: "list_messages", conversation_id: conversation.id,
     profile_id: member.profile_id, limit: 20,
   }));
   assert.deepEqual(visible.data.map((item) => item.id), [postRejoin.id]);
+  const postRejoinUnread = await data(await command({
+    action: "unread_count", conversation_id: conversation.id, profile_id: member.profile_id,
+  }));
+  assert.equal(postRejoinUnread.unread_count, 1);
 });
