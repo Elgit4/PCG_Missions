@@ -7,24 +7,20 @@ const popupStyles = readFileSync(new URL("./src/staff-welcome-audio.css", import
 const dialogStyles = popupStyles.match(/\.pcg-welcome-dialog\{[^}]*\}/)?.[0] ?? "";
 
 describe("staff welcome audio experience", () => {
-  it("centers the dialog with fixed insets without transform-dependent positioning", () => {
-    expect(popupStyles).toContain("position:fixed;z-index:1001;inset:12px;margin:auto");
-    expect(popupStyles).toContain("height:max-content;max-height:calc(100dvh - 24px);overflow-y:auto");
+  it("renders the welcome dialog in a viewport-level portal layer on every screen size", () => {
+    expect(componentSource).toContain('<div className="pcg-welcome-layer">');
+    expect(componentSource).toContain("<Dialog.Portal container={document.body}>");
+    expect(popupStyles).toContain(".pcg-welcome-layer{position:fixed;inset:0;z-index:2147483000");
+    expect(popupStyles).toContain("display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);place-items:center");
+    expect(popupStyles).toContain(".pcg-welcome-overlay{position:absolute;inset:0;z-index:0");
+    expect(popupStyles).toContain(".pcg-welcome-dialog{position:relative;z-index:1;inset:auto;margin:0");
+    expect(popupStyles).toContain("max-height:100%;min-height:0;overflow-y:auto");
     expect(popupStyles).toContain("@keyframes pcg-welcome-rise{from{opacity:0}to{opacity:1}}");
     expect(dialogStyles).not.toContain("left:50%;top:50%");
     expect(dialogStyles).not.toContain("translate:-50%");
     expect(dialogStyles).not.toContain("transform:translate(-50%");
-    expect(popupStyles).toContain("@media(max-width:520px){.pcg-welcome-dialog{inset:8px;width:calc(100vw - 16px)");
-  });
-
-  it("keeps the welcome popup visible above workspace layers and within every viewport", () => {
-    expect(popupStyles).toContain("z-index:2147483646!important");
-    expect(popupStyles).toContain("z-index:2147483647!important");
-    expect(popupStyles).toContain("position:fixed!important");
-    expect(popupStyles).toContain("height:auto!important");
-    expect(popupStyles).toContain("max-height:calc(100dvh - 16px)!important");
     expect(popupStyles).toContain("env(safe-area-inset-bottom)");
-    expect(popupStyles).toContain("visibility:visible!important");
+    expect(popupStyles).toContain("@media(max-width:520px){.pcg-welcome-dialog{width:100%");
   });
 
   it("keeps the standalone player focused on essential playback controls", () => {
