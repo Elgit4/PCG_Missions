@@ -34,7 +34,7 @@ describe("targeted workspace enhancements", () => {
   it("improves chat reading and mobile composition while preserving existing chat actions", () => {
     expect(chat).toContain("cmi-chat-thread-tools");
     expect(chat).toContain("cmi-chat-composer");
-    expect(chat).toContain("cmi-chat-message-bubble");
+    expect(chat).toContain("cmi-chat-bubble");
     expect(styles).toContain("font-size: 14px;");
     expect(styles).toContain("grid-template-areas:");
     expect(styles).toContain("min-height: 44px;");
