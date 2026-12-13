@@ -152,6 +152,33 @@ export class ChatCoordinator {
     }
   }
 
+  private async reactionSnapshot(store: ChatKvStore, branchId: string, conversationId: string): Promise<ChatReactionRecord[]> {
+    const key = "reaction-index:" + conversationId;
+    const cached = await this.state.storage.get<ChatReactionRecord[]>(key);
+    if (cached !== undefined) return cached;
+    const records = await store.listReactions(branchId, conversationId);
+    await this.state.storage.put(key, records);
+    return records;
+  }
+
+  private async pinSnapshot(store: ChatKvStore, branchId: string, conversationId: string): Promise<ChatPinnedMessageRecord[]> {
+    const key = "pin-index:" + conversationId;
+    const cached = await this.state.storage.get<ChatPinnedMessageRecord[]>(key);
+    if (cached !== undefined) return cached;
+    const records = await store.listPins(branchId, conversationId);
+    await this.state.storage.put(key, records);
+    return records;
+  }
+
+  private async savedSnapshot(store: ChatKvStore, branchId: string, conversationId: string, profileId: string): Promise<ChatSavedMessageRecord[]> {
+    const key = "saved-index:" + conversationId + ":" + profileId;
+    const cached = await this.state.storage.get<ChatSavedMessageRecord[]>(key);
+    if (cached !== undefined) return cached;
+    const records = await store.listSaved(branchId, conversationId, profileId);
+    await this.state.storage.put(key, records);
+    return records;
+  }
+
   private async execute(command: Command): Promise<unknown> {
     const store = new ChatKvStore(this.env.CHAT_DATA);
     const branchId = command.branch_id;
@@ -367,7 +394,7 @@ export class ChatCoordinator {
     if (command.action === "list_reactions" && validId(command.conversation_id) && validId(command.profile_id)) {
       const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
-      return store.listReactions(branchId, command.conversation_id);
+      return this.reactionSnapshot(store, branchId, command.conversation_id);
     }
     if (command.action === "toggle_reaction" && validId(command.conversation_id) &&
         validId(command.message_id) && validId(command.profile_id) && typeof command.emoji === "string") {
@@ -384,22 +411,34 @@ export class ChatCoordinator {
         ?? await store.getMessageByKey(found.key);
       if (!message || message.deleted_at) throw new Error("Message unavailable");
       await this.consumeRate(branchId, command.profile_id, "reaction_change", 90, 60);
-      const current = await store.getReaction(branchId, command.conversation_id, command.message_id, command.profile_id);
-      if (current?.emoji === command.emoji) {
+      const current = await this.reactionSnapshot(store, branchId, command.conversation_id);
+      const previous = current.find((item) =>
+        item.message_id === command.message_id && item.profile_id === command.profile_id);
+      let next: ChatReactionRecord[];
+      if (previous?.emoji === command.emoji) {
         await store.deleteReaction(branchId, command.conversation_id, command.message_id, command.profile_id);
+        next = current.filter((item) =>
+          !(item.message_id === command.message_id && item.profile_id === command.profile_id));
       } else {
-        await store.putReaction({
+        const record: ChatReactionRecord = {
           branch_id: branchId, conversation_id: command.conversation_id,
           message_id: command.message_id, profile_id: command.profile_id,
           emoji: command.emoji, created_at: new Date().toISOString(),
-        });
+        };
+        await store.putReaction(record);
+        next = [
+          ...current.filter((item) =>
+            !(item.message_id === command.message_id && item.profile_id === command.profile_id)),
+          record,
+        ];
       }
-      return store.listReactions(branchId, command.conversation_id);
+      await this.state.storage.put("reaction-index:" + command.conversation_id, next);
+      return next.filter((item) => item.message_id === command.message_id);
     }
     if (command.action === "list_pins" && validId(command.conversation_id) && validId(command.profile_id)) {
       const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
-      return store.listPins(branchId, command.conversation_id);
+      return this.pinSnapshot(store, branchId, command.conversation_id);
     }
     if (command.action === "toggle_pin" && validId(command.conversation_id) &&
         validId(command.message_id) && validId(command.profile_id) && typeof command.pinned === "boolean") {
@@ -419,22 +458,30 @@ export class ChatCoordinator {
         "message-record:" + command.conversation_id + ":" + command.message_id)
         ?? await store.getMessageByKey(found.key);
       if (!message || message.deleted_at) throw new Error("Message unavailable");
+      await this.consumeRate(branchId, command.profile_id, "pin_change", 30, 60);
+      const currentPins = await this.pinSnapshot(store, branchId, command.conversation_id);
+      const existingPin = currentPins.find((item) => item.message_id === command.message_id);
+      let nextPins: ChatPinnedMessageRecord[];
       if (command.pinned) {
-        await store.putPin({
+        if (!existingPin && currentPins.length >= 50) throw new Error("Conversation pin limit reached");
+        const record: ChatPinnedMessageRecord = {
           branch_id: branchId, conversation_id: command.conversation_id,
           message_id: command.message_id, pinned_by: command.profile_id,
-          pinned_at: new Date().toISOString(),
-        });
+          pinned_at: existingPin?.pinned_at ?? new Date().toISOString(),
+        };
+        await store.putPin(record);
+        nextPins = [...currentPins.filter((item) => item.message_id !== command.message_id), record];
       } else {
         await store.deletePin(branchId, command.conversation_id, command.message_id);
+        nextPins = currentPins.filter((item) => item.message_id !== command.message_id);
       }
-      await this.consumeRate(branchId, command.profile_id, "pin_change", 30, 60);
-      return store.listPins(branchId, command.conversation_id);
+      await this.state.storage.put("pin-index:" + command.conversation_id, nextPins);
+      return nextPins;
     }
     if (command.action === "list_saved" && validId(command.conversation_id) && validId(command.profile_id)) {
       const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
-      return store.listSaved(branchId, command.conversation_id, command.profile_id);
+      return this.savedSnapshot(store, branchId, command.conversation_id, command.profile_id);
     }
     if (command.action === "toggle_saved" && validId(command.conversation_id) &&
         validId(command.message_id) && validId(command.profile_id) && typeof command.saved === "boolean") {
@@ -448,16 +495,24 @@ export class ChatCoordinator {
         "message-record:" + command.conversation_id + ":" + command.message_id)
         ?? await store.getMessageByKey(found.key);
       if (!message || message.deleted_at) throw new Error("Message unavailable");
+      await this.consumeRate(branchId, command.profile_id, "message_save", 60, 60);
+      const currentSaved = await this.savedSnapshot(store, branchId, command.conversation_id, command.profile_id);
+      let nextSaved: ChatSavedMessageRecord[];
       if (command.saved) {
-        await store.putSaved({
+        const existing = currentSaved.find((item) => item.message_id === command.message_id);
+        const record: ChatSavedMessageRecord = existing ?? {
           branch_id: branchId, conversation_id: command.conversation_id,
           message_id: command.message_id, profile_id: command.profile_id,
           saved_at: new Date().toISOString(),
-        });
+        };
+        await store.putSaved(record);
+        nextSaved = [...currentSaved.filter((item) => item.message_id !== command.message_id), record];
       } else {
         await store.deleteSaved(branchId, command.conversation_id, command.message_id, command.profile_id);
+        nextSaved = currentSaved.filter((item) => item.message_id !== command.message_id);
       }
-      return store.listSaved(branchId, command.conversation_id, command.profile_id);
+      await this.state.storage.put("saved-index:" + command.conversation_id + ":" + command.profile_id, nextSaved);
+      return nextSaved;
     }
     if ((command.action === "edit_message" || command.action === "delete_message") &&
         validId(command.conversation_id) && validId(command.message_id) && validId(command.profile_id)) {
@@ -482,11 +537,18 @@ export class ChatCoordinator {
         await this.consumeRate(branchId, command.profile_id, "message_edit", 30, 60);
         updated = { ...original, body: command.body.trim(), edited_at: editedAt };
       } else {
+        await this.consumeRate(branchId, command.profile_id, "message_delete", 20, 60);
         updated = { ...original, body: "", deleted_at: editedAt, edited_at: null };
         await store.deletePin(branchId, command.conversation_id, command.message_id);
-        const reactions = await store.listReactions(branchId, command.conversation_id);
-        await Promise.all(reactions.filter((reaction) => reaction.message_id === command.message_id)
-          .map((reaction) => store.deleteReaction(branchId, command.conversation_id!, command.message_id!, reaction.profile_id)));
+        const pins = await this.pinSnapshot(store, branchId, command.conversation_id);
+        await this.state.storage.put("pin-index:" + command.conversation_id,
+          pins.filter((pin) => pin.message_id !== command.message_id));
+        const reactions = await this.reactionSnapshot(store, branchId, command.conversation_id);
+        const removedReactions = reactions.filter((reaction) => reaction.message_id === command.message_id);
+        await Promise.all(removedReactions.map((reaction) =>
+          store.deleteReaction(branchId, command.conversation_id!, command.message_id!, reaction.profile_id)));
+        await this.state.storage.put("reaction-index:" + command.conversation_id,
+          reactions.filter((reaction) => reaction.message_id !== command.message_id));
       }
       await store.putMessageRecordByKey(found.key, updated);
       await this.state.storage.put("message-record:" + command.conversation_id + ":" + command.message_id, updated);
