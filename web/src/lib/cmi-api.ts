@@ -321,12 +321,52 @@ export interface TeamRecord {
   is_active: boolean;
   has_eligible_contact_leader?: boolean;
   has_eligible_followup_leader?: boolean;
+  followup_workload?: {
+    total: number;
+    active: number;
+    overdue: number;
+    completed: number;
+    in_progress: number;
+    created_last_7_days: number;
+    created_last_30_days: number;
+    completed_last_7_days: number;
+    completed_last_30_days: number;
+  };
   created_at: string;
   updated_at: string;
   members: TeamMemberRecord[];
   member_count?: number;
 }
 export interface TeamWorkspaceData { teams: TeamRecord[] }
+export interface TeamPlacementOption { id: string; name: string; description: string | null }
+export interface TeamPlacementRequestState {
+  id: string;
+  status: "required" | "requested" | "reviewing" | "approved" | "rejected";
+  requested_team_id: string | null;
+  requested_team_name: string | null;
+  request_reason: string | null;
+  assigned_team_id: string | null;
+  requested_at: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+}
+export interface TeamPlacementState {
+  status: "not_required" | "required" | "requested" | "reviewing" | "approved" | "rejected";
+  branch_id: string;
+  request: TeamPlacementRequestState | null;
+  teams: TeamPlacementOption[];
+}
+export interface TeamPlacementReviewRecord {
+  id: string;
+  staff_profile_id: string;
+  staff_name: string;
+  requested_team_id: string | null;
+  requested_team_name: string | null;
+  proposed_team_name: string | null;
+  request_reason: string;
+  requested_at: string;
+}
+export interface TeamPlacementReviewData { requests: TeamPlacementReviewRecord[] }
 export interface TeamCreateInput {
   branch_id: string;
   name: string;
@@ -689,6 +729,11 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
   }
 
   if (functionName === "team-operations") {
+    const handover = suffix.match(/^\/teams\/([^/]+)\/handover$/);
+    if (handover && verb === "POST") return "/api/v1" + suffix;
+    if (suffix === "/team-placement" && (verb === "GET" || verb === "POST")) return "/api/v1/team-placement";
+    if (suffix === "/team-placement-requests" && verb === "GET") return "/api/v1/team-placement-requests";
+    if (/^\/team-placement-requests\/[^/]+\/(approve|reject)$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     if (suffix === "/teams" && (verb === "GET" || verb === "POST")) return "/api/v1/teams";
     if (/^\/teams\/[^/]+$/.test(suffix) && verb === "PATCH") return "/api/v1" + suffix;
     if (/^\/teams\/[^/]+\/members$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
@@ -1434,6 +1479,39 @@ export class CmiApiClient {
     return this.request<{ removed: boolean }>("event-flyers", "/events/" + encodeURIComponent(eventId) + "/remove", {
       method: "POST", query: { branch_id: branchId },
     });
+  }
+
+  handoverTeam(branchId: string, teamId: string, input: { target_team_id: string; reason: string; confirm_end_memberships: true }) {
+    return this.request<{
+      id: string;
+      deactivated: boolean;
+      target_team_id: string;
+      transferred: { contacts: number; followup_tasks: number; event_responsibilities: number };
+      ended_memberships: number;
+      completed_at: string;
+    }>("team-operations", "/teams/" + encodeURIComponent(teamId) + "/handover", {
+      method: "POST", query: { branch_id: branchId }, branchId, body: input,
+    });
+  }
+  getTeamPlacementState(branchId: string) {
+    return this.request<TeamPlacementState>("team-operations", "/team-placement", { branchId });
+  }
+  submitTeamPlacementRequest(branchId: string, input: { team_id?: string; requested_team_name?: string; reason: string }) {
+    return this.request<{ id: string; status: "requested" }>("team-operations", "/team-placement", {
+      method: "POST", branchId, body: input,
+    });
+  }
+  listTeamPlacementRequests(branchId: string) {
+    return this.request<TeamPlacementReviewData>("team-operations", "/team-placement-requests", {
+      query: { branch_id: branchId }, branchId,
+    });
+  }
+  reviewTeamPlacementRequest(branchId: string, requestId: string, decision: "approve" | "reject", review_note?: string) {
+    return this.request<{ id: string; status: "approved" | "rejected"; assigned_team_id?: string; membership_id?: string }>(
+      "team-operations", "/team-placement-requests/" + encodeURIComponent(requestId) + "/" + decision, {
+        method: "POST", query: { branch_id: branchId }, branchId, body: { review_note: review_note ?? "" },
+      },
+    );
   }
 
   listTeams(branchId: string) {

@@ -6,7 +6,7 @@ const source = readFileSync(new URL("./TeamAdministrationWorkspace.tsx", import.
 describe("team membership mutation concurrency", () => {
   it("uses a synchronous lock at the shared mutation boundary", () => {
     expect(source).toContain("const mutationInFlight = useRef(false)");
-    expect(source).toContain("if (mutationInFlight.current) return;");
+    expect(source).toContain("if (mutationInFlight.current) return false;");
     expect(source).toContain("mutationInFlight.current = true;");
     expect(source).toContain("mutationInFlight.current = false;");
   });

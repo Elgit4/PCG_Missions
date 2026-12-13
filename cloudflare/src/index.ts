@@ -1110,6 +1110,10 @@ async function createStaffAccount(request: Request, env: Env, requestId: string,
           (id, staff_profile_id, role_id, branch_id, assigned_by, starts_at, reason, created_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
           .bind(assignmentId, profileId, role.id, branchId, access.staff.profileId, createdAt, reason, createdAt),
+        env.DB.prepare(`INSERT INTO staff_team_placement_onboarding
+          (id, staff_profile_id, branch_id, status, created_at, updated_at)
+          VALUES (?, ?, ?, 'required', ?, ?)`)
+          .bind(crypto.randomUUID(), profileId, branchId, createdAt, createdAt),
         env.DB.prepare(`INSERT INTO staff_access_audit
           (id, branch_id, actor_profile_id, target_profile_id, action, reason, metadata, created_at)
           VALUES (?, ?, ?, ?, 'account_created', ?, ?, ?)`)
@@ -1478,6 +1482,15 @@ async function deleteStaffAccount(
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
+    if (message.includes("TEAM_HAS_ACTIVE_CONTACT_ASSIGNMENTS")) {
+      return json(409, { ok: false, error: { code: "TEAM_HAS_ACTIVE_CONTACT_ASSIGNMENTS" } }, requestId, origin);
+    }
+    if (message.includes("TEAM_HAS_ACTIVE_FOLLOWUP_TASKS")) {
+      return json(409, { ok: false, error: { code: "TEAM_HAS_ACTIVE_FOLLOWUP_TASKS" } }, requestId, origin);
+    }
+    if (message.includes("TEAM_HAS_ACTIVE_EVENT_ASSIGNMENTS")) {
+      return json(409, { ok: false, error: { code: "TEAM_HAS_ACTIVE_EVENT_ASSIGNMENTS" } }, requestId, origin);
+    }
     if (message.includes("CANNOT_DEACTIVATE_LAST_ACTIVE_ADMIN_PASTOR")) {
       return json(409, { ok: false, error: { code: "LAST_ACTIVE_ADMIN_PASTOR_CANNOT_BE_DELETED" } }, requestId, origin);
     }
@@ -5981,6 +5994,41 @@ async function listTeamOperationsCollection(
         profiles = result.results ?? [];
       }
       const profileById = new Map(profiles.map((profile) => [String(profile.id), profile]));
+      // Aggregate only explicit team-owned follow-up work. This deliberately
+      // excludes individually assigned tasks, and returns counts rather than
+      // contact identities or task notes. The branch predicate is repeated here
+      // so a team summary cannot absorb work from another branch.
+      const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+      const workloadResult = await env.DB.prepare(`
+        SELECT team_id,
+               COUNT(*) AS total_count,
+               SUM(CASE WHEN status IN ('open', 'in_progress') THEN 1 ELSE 0 END) AS active_count,
+               SUM(CASE WHEN status IN ('open', 'in_progress') AND due_at IS NOT NULL AND due_at < ? THEN 1 ELSE 0 END) AS overdue_count,
+               SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed_count,
+               SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END) AS in_progress_count,
+               SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS created_last_7_days,
+               SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS created_last_30_days,
+               SUM(CASE WHEN status = 'completed' AND completed_at >= ? THEN 1 ELSE 0 END) AS completed_last_7_days,
+               SUM(CASE WHEN status = 'completed' AND completed_at >= ? THEN 1 ELSE 0 END) AS completed_last_30_days
+        FROM followup_task
+        WHERE branch_id = ? AND team_id IS NOT NULL
+        GROUP BY team_id
+      `).bind(now, sevenDaysAgo, thirtyDaysAgo, sevenDaysAgo, thirtyDaysAgo, branchId).all<Record<string, unknown>>();
+      const workloadByTeam = new Map((workloadResult.results ?? []).map((row) => [
+        String(row.team_id),
+        {
+          total: Number(row.total_count ?? 0),
+          active: Number(row.active_count ?? 0),
+          overdue: Number(row.overdue_count ?? 0),
+          completed: Number(row.completed_count ?? 0),
+          in_progress: Number(row.in_progress_count ?? 0),
+          created_last_7_days: Number(row.created_last_7_days ?? 0),
+          created_last_30_days: Number(row.created_last_30_days ?? 0),
+          completed_last_7_days: Number(row.completed_last_7_days ?? 0),
+          completed_last_30_days: Number(row.completed_last_30_days ?? 0),
+        },
+      ]));
       const teams = (teamsResult.results ?? []).map((team) => {
         const teamMembers = memberships.filter((membership) => membership.team_id === team.id);
         return {
@@ -5989,6 +6037,11 @@ async function listTeamOperationsCollection(
           has_eligible_contact_leader: Boolean(team.has_eligible_contact_leader),
           has_eligible_followup_leader: Boolean(team.has_eligible_followup_leader),
           member_count: teamMembers.length,
+          followup_workload: workloadByTeam.get(String(team.id)) ?? {
+            total: 0, active: 0, overdue: 0, completed: 0, in_progress: 0,
+            created_last_7_days: 0, created_last_30_days: 0,
+            completed_last_7_days: 0, completed_last_30_days: 0,
+          },
           members: includeStaffNames ? teamMembers.map((membership) => ({
             ...membership,
             staff: profileById.get(String(membership.staff_profile_id)) ?? null,
@@ -6093,7 +6146,7 @@ async function handleTeamMembershipMutation(
 
     if (teamMemberCreate) {
       const staff = await env.DB.prepare(`
-        SELECT sp.id
+        SELECT sp.id, sp.must_change_password
         FROM staff_profile sp
         WHERE sp.id = ?
           AND sp.account_status = 'active'
@@ -6108,8 +6161,11 @@ async function handleTeamMembershipMutation(
               AND (assignment.ends_at IS NULL OR assignment.ends_at > ?)
           )
         LIMIT 1
-      `).bind(staffProfileId, branchId, now, now).first<{ id: string }>();
+      `).bind(staffProfileId, branchId, now, now).first<{ id: string; must_change_password: number }>();
       if (!staff) return json(422, { ok: false, error: { code: "STAFF_NOT_ACTIVE_IN_BRANCH" } }, requestId, origin);
+      if (Number(staff.must_change_password) !== 0) {
+        return json(409, { ok: false, error: { code: "STAFF_FIRST_LOGIN_REQUIRED_FOR_TEAM_PLACEMENT" } }, requestId, origin);
+      }
     }
 
     if (teamMemberCreate) {
@@ -6125,14 +6181,27 @@ async function handleTeamMembershipMutation(
       const results = await env.DB.batch([
         env.DB.prepare(`
           INSERT INTO staff_team_membership (id, staff_profile_id, team_id, branch_id, membership_role, starts_at, ends_at, revoked_at, created_by, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)
-        `).bind(id, staffProfileId, parentId, branchId, membershipRole, now, actorProfileId, now),
+          SELECT ?, sp.id, ?, ?, ?, ?, NULL, NULL, ?, ?
+          FROM staff_profile sp
+          WHERE sp.id = ? AND sp.account_status = 'active'
+            AND sp.deactivated_at IS NULL AND sp.must_change_password = 0
+            AND EXISTS (
+              SELECT 1 FROM staff_role_assignment assignment
+              WHERE assignment.staff_profile_id = sp.id AND assignment.branch_id = ?
+                AND assignment.revoked_at IS NULL AND assignment.starts_at <= ?
+                AND (assignment.ends_at IS NULL OR assignment.ends_at > ?)
+            )
+        `).bind(id, parentId, branchId, membershipRole, now, actorProfileId, now,
+          staffProfileId, branchId, now, now),
         env.DB.prepare(`
           INSERT INTO team_management_audit (id, branch_id, actor_profile_id, target_type, target_id, action, metadata, created_at)
           VALUES (?, ?, ?, 'team_membership', ?, 'team.member.added', ?, ?)
         `).bind(auditId, branchId, actorProfileId, id, JSON.stringify({ team_id: parentId, staff_profile_id: staffProfileId, membership_role: membershipRole }), now),
       ]);
       if (results.some((result) => !result.success)) throw new Error("TEAM_MEMBER_CREATE_FAILED");
+      if ((results[0]?.meta?.changes ?? 0) !== 1) {
+        return json(409, { ok: false, error: { code: "STAFF_FIRST_LOGIN_REQUIRED_FOR_TEAM_PLACEMENT" } }, requestId, origin);
+      }
       return json(201, { ok: true, data: { id, team_id: parentId, staff_profile_id: staffProfileId, membership_role: membershipRole, starts_at: now, ends_at: null, created_at: now } }, requestId, origin);
     }
 
@@ -6193,6 +6262,574 @@ async function handleTeamMembershipMutation(
       error: { code: conflict ? "TEAM_MEMBERSHIP_CONFLICT" : "TEAM_MEMBERSHIP_OPERATION_FAILED" },
     }, requestId, origin);
   }
+}
+
+
+async function handleStaffTeamPlacement(request: Request, env: Env, requestId: string, origin?: string): Promise<Response> {
+  const context = await resolveStaffContext(request, env);
+  if (context.state !== "authenticated") return mapCapabilityFailure(context.state, requestId, origin);
+  if (context.staff.mustChangePassword) return json(403, { ok: false, error: { code: "FIRST_LOGIN_PASSWORD_CHANGE_REQUIRED" } }, requestId, origin);
+  if (!context.activeBranch) return mapCapabilityFailure("branch_required", requestId, origin);
+  const branchId = context.activeBranch.branchId;
+
+  if (request.method === "GET") {
+    const state = await env.DB.prepare(`
+      SELECT id, status, requested_team_id, requested_team_name, request_reason,
+             assigned_team_id, requested_at, reviewed_at, review_note
+      FROM staff_team_placement_onboarding WHERE staff_profile_id = ? AND branch_id = ? LIMIT 1
+    `).bind(context.staff.profileId, branchId).first<Record<string, unknown>>();
+    const teams = state && (state.status === "required" || state.status === "rejected")
+      ? (await env.DB.prepare(`
+          SELECT id, name, description FROM team
+          WHERE branch_id = ? AND is_active = 1 ORDER BY name COLLATE NOCASE ASC
+        `).bind(branchId).all<{ id: string; name: string; description: string | null }>()).results ?? []
+      : [];
+    return json(200, { ok: true, data: { status: state?.status ?? "not_required", branch_id: branchId, request: state ?? null, teams } }, requestId, origin);
+  }
+  if (request.method !== "POST") return json(405, { ok: false, error: { code: "METHOD_NOT_ALLOWED" } }, requestId, origin);
+
+  const parsed = await readJsonBody(request);
+  if (!parsed.ok) return json(parsed.status, { ok: false, error: { code: parsed.status === 413 ? "PAYLOAD_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
+  if (!isPlainObject(parsed.value) || Object.keys(parsed.value).some((key) => !["team_id", "requested_team_name", "reason"].includes(key))) {
+    return json(422, { ok: false, error: { code: "VALIDATION_ERROR" } }, requestId, origin);
+  }
+  const body = parsed.value;
+  const teamId = body.team_id === undefined || body.team_id === null || body.team_id === "" ? null : body.team_id;
+  const rawName = body.requested_team_name === undefined || body.requested_team_name === null || body.requested_team_name === "" ? null : body.requested_team_name;
+  const requestedTeamName = rawName === null ? null : parseTeamName(rawName);
+  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+  if ((teamId === null) === (rawName === null) || (teamId !== null && !isUuidValue(teamId)) ||
+      (rawName !== null && requestedTeamName === null) || reason.length < 10 || reason.length > 500) {
+    return json(422, { ok: false, error: { code: "INVALID_TEAM_PLACEMENT_REQUEST" } }, requestId, origin);
+  }
+  if (teamId) {
+    const team = await env.DB.prepare("SELECT id FROM team WHERE id = ? AND branch_id = ? AND is_active = 1 LIMIT 1")
+      .bind(teamId, branchId).first<{ id: string }>();
+    if (!team) return json(404, { ok: false, error: { code: "ACTIVE_TEAM_NOT_FOUND" } }, requestId, origin);
+  }
+  const current = await env.DB.prepare(`
+    SELECT id, status FROM staff_team_placement_onboarding
+    WHERE staff_profile_id = ? AND branch_id = ? LIMIT 1
+  `).bind(context.staff.profileId, branchId).first<{ id: string; status: string }>();
+  if (!current) return json(409, { ok: false, error: { code: "TEAM_PLACEMENT_NOT_REQUIRED" } }, requestId, origin);
+  if (!["required", "rejected"].includes(current.status)) return json(409, { ok: false, error: { code: "TEAM_PLACEMENT_ALREADY_SUBMITTED" } }, requestId, origin);
+
+  const now = new Date().toISOString();
+  const auditId = crypto.randomUUID();
+  try {
+    const results = await env.DB.batch([
+      env.DB.prepare(`
+        UPDATE staff_team_placement_onboarding
+        SET status = 'requested', requested_team_id = ?, requested_team_name = ?, request_reason = ?,
+            assigned_team_id = NULL, requested_at = ?, reviewed_by = NULL, reviewed_at = NULL,
+            review_note = NULL, updated_at = ?
+        WHERE id = ? AND staff_profile_id = ? AND branch_id = ? AND status IN ('required','rejected')
+      `).bind(teamId, requestedTeamName, reason, now, now, current.id, context.staff.profileId, branchId),
+      env.DB.prepare(`
+        INSERT INTO staff_team_placement_audit
+          (id, request_id, branch_id, actor_profile_id, action, metadata, created_at)
+        SELECT ?, ?, ?, ?, 'requested', ?, ?
+        WHERE EXISTS (SELECT 1 FROM staff_team_placement_onboarding WHERE id = ? AND status = 'requested' AND requested_at = ?)
+      `).bind(auditId, current.id, branchId, context.staff.profileId,
+        JSON.stringify({ team_id: teamId, requested_team_name: requestedTeamName }), now, current.id, now),
+    ]);
+    if (results.some((result) => !result.success) || (results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1) {
+      return json(409, { ok: false, error: { code: "TEAM_PLACEMENT_REQUEST_CONFLICT" } }, requestId, origin);
+    }
+  } catch {
+    return json(409, { ok: false, error: { code: "TEAM_PLACEMENT_REQUEST_CONFLICT" } }, requestId, origin);
+  }
+  return json(201, { ok: true, data: { id: current.id, status: "requested", requested_team_id: teamId, requested_team_name: requestedTeamName, requested_at: now } }, requestId, origin);
+}
+
+async function listTeamPlacementRequests(request: Request, env: Env, requestId: string, origin?: string): Promise<Response> {
+  const url = new URL(request.url);
+  const branchIds = url.searchParams.getAll("branch_id");
+  const branchId = branchIds[0] ?? "";
+  if (branchIds.length !== 1 || !isUuidValue(branchId)) return json(400, { ok: false, error: { code: "INVALID_QUERY" } }, requestId, origin);
+  const access = await authorizeRequestCapability(request, env, "team.manage");
+  if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  if (access.activeBranch.branchId !== branchId) return json(403, { ok: false, error: { code: "BRANCH_SCOPE_MISMATCH" } }, requestId, origin);
+  const rows = await env.DB.prepare(`
+    SELECT p.id, p.staff_profile_id, staff.full_name AS staff_name, p.requested_team_id,
+           requested_team.name AS requested_team_name, p.requested_team_name AS proposed_team_name,
+           p.request_reason, p.requested_at
+    FROM staff_team_placement_onboarding p
+    JOIN staff_profile staff ON staff.id = p.staff_profile_id
+    LEFT JOIN team requested_team ON requested_team.id = p.requested_team_id AND requested_team.branch_id = p.branch_id
+    WHERE p.branch_id = ? AND p.status = 'requested'
+      AND staff.account_status = 'active' AND staff.deactivated_at IS NULL
+    ORDER BY p.requested_at ASC, p.id ASC LIMIT 100
+  `).bind(branchId).all<Record<string, unknown>>();
+  return json(200, { ok: true, data: { requests: rows.results ?? [] } }, requestId, origin);
+}
+
+async function reviewTeamPlacementRequest(
+  request: Request, env: Env, placementId: string, decision: "approve" | "reject", requestId: string, origin?: string,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const branchIds = url.searchParams.getAll("branch_id");
+  const branchId = branchIds[0] ?? "";
+  if (branchIds.length !== 1 || !isUuidValue(branchId) || !isUuidValue(placementId)) return json(400, { ok: false, error: { code: "INVALID_QUERY" } }, requestId, origin);
+  const access = await authorizeRequestCapability(request, env, "team.manage");
+  if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  if (access.activeBranch.branchId !== branchId) return json(403, { ok: false, error: { code: "BRANCH_SCOPE_MISMATCH" } }, requestId, origin);
+  const parsed = await readJsonBody(request);
+  if (!parsed.ok) return json(parsed.status, { ok: false, error: { code: parsed.status === 413 ? "PAYLOAD_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
+  if (!isPlainObject(parsed.value) || Object.keys(parsed.value).some((key) => key !== "review_note")) return json(422, { ok: false, error: { code: "VALIDATION_ERROR" } }, requestId, origin);
+  const reviewNote = typeof parsed.value.review_note === "string" ? parsed.value.review_note.trim() : "";
+  if (reviewNote.length > 500 || (decision === "reject" && reviewNote.length < 10)) {
+    return json(422, { ok: false, error: { code: "INVALID_REVIEW_NOTE", message: "A decline must include 10 to 500 characters of guidance for the staff member." } }, requestId, origin);
+  }
+
+  const placement = await env.DB.prepare(`
+    SELECT p.id, p.staff_profile_id, p.requested_team_id, p.requested_team_name,
+           staff.account_status, staff.must_change_password, staff.deactivated_at
+    FROM staff_team_placement_onboarding p JOIN staff_profile staff ON staff.id = p.staff_profile_id
+    WHERE p.id = ? AND p.branch_id = ? AND p.status = 'requested' LIMIT 1
+  `).bind(placementId, branchId).first<Record<string, unknown>>();
+  if (!placement) return json(404, { ok: false, error: { code: "TEAM_PLACEMENT_REQUEST_NOT_FOUND" } }, requestId, origin);
+  if (placement.staff_profile_id === access.staff.profileId) return json(403, { ok: false, error: { code: "TEAM_PLACEMENT_SELF_REVIEW_NOT_ALLOWED" } }, requestId, origin);
+  if (placement.account_status !== "active" || placement.deactivated_at !== null || Number(placement.must_change_password) !== 0) {
+    return json(409, { ok: false, error: { code: "STAFF_NOT_READY_FOR_TEAM_PLACEMENT" } }, requestId, origin);
+  }
+
+  const now = new Date().toISOString();
+  const auditId = crypto.randomUUID();
+  if (decision === "reject") {
+    const results = await env.DB.batch([
+      env.DB.prepare(`
+        UPDATE staff_team_placement_onboarding
+        SET status = 'rejected', reviewed_by = ?, reviewed_at = ?, review_note = ?, updated_at = ?
+        WHERE id = ? AND branch_id = ? AND status = 'requested'
+      `).bind(access.staff.profileId, now, reviewNote || null, now, placementId, branchId),
+      env.DB.prepare(`
+        INSERT INTO staff_team_placement_audit (id, request_id, branch_id, actor_profile_id, action, metadata, created_at)
+        SELECT ?, ?, ?, ?, 'rejected', ?, ?
+        WHERE EXISTS (SELECT 1 FROM staff_team_placement_onboarding WHERE id = ? AND branch_id = ? AND status = 'rejected' AND reviewed_by = ? AND reviewed_at = ?)
+      `).bind(auditId, placementId, branchId, access.staff.profileId,
+        JSON.stringify({ review_note: reviewNote || null }), now, placementId, branchId, access.staff.profileId, now),
+    ]);
+    if (results.some((result) => !result.success) || (results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1) {
+      return json(409, { ok: false, error: { code: "TEAM_PLACEMENT_REVIEW_CONFLICT" } }, requestId, origin);
+    }
+    return json(200, { ok: true, data: { id: placementId, status: "rejected" } }, requestId, origin);
+  }
+
+  let teamId = typeof placement.requested_team_id === "string" ? placement.requested_team_id : "";
+  const createTeam = !teamId;
+  const proposedName = createTeam ? parseTeamName(placement.requested_team_name) : null;
+  if (createTeam && !proposedName) return json(409, { ok: false, error: { code: "INVALID_REQUESTED_TEAM_NAME" } }, requestId, origin);
+  if (createTeam) {
+    const duplicate = await env.DB.prepare("SELECT id FROM team WHERE branch_id = ? AND lower(name) = lower(?) LIMIT 1")
+      .bind(branchId, proposedName).first<{ id: string }>();
+    if (duplicate) return json(409, { ok: false, error: { code: "TEAM_NAME_ALREADY_EXISTS" } }, requestId, origin);
+    teamId = crypto.randomUUID();
+  } else {
+    const team = await env.DB.prepare("SELECT id FROM team WHERE id = ? AND branch_id = ? AND is_active = 1 LIMIT 1")
+      .bind(teamId, branchId).first<{ id: string }>();
+    if (!team) return json(409, { ok: false, error: { code: "REQUESTED_TEAM_NO_LONGER_ACTIVE" } }, requestId, origin);
+  }
+
+  const membershipId = crypto.randomUUID();
+  const statements = [
+    env.DB.prepare(`
+      UPDATE staff_team_placement_onboarding
+      SET status = 'reviewing', reviewed_by = ?, reviewed_at = ?, review_note = ?, updated_at = ?
+      WHERE id = ? AND branch_id = ? AND status = 'requested'
+        AND EXISTS (
+          SELECT 1 FROM staff_profile staff
+          WHERE staff.id = staff_team_placement_onboarding.staff_profile_id
+            AND staff.account_status = 'active' AND staff.deactivated_at IS NULL
+            AND staff.must_change_password = 0
+        )
+    `).bind(access.staff.profileId, now, reviewNote || null, now, placementId, branchId),
+  ];
+  if (createTeam) {
+    statements.push(env.DB.prepare(`
+      INSERT INTO team (id, branch_id, name, description, is_active, created_at, updated_at)
+      SELECT ?, ?, ?, NULL, 1, ?, ?
+      WHERE EXISTS (SELECT 1 FROM staff_team_placement_onboarding WHERE id = ? AND branch_id = ? AND status = 'reviewing' AND reviewed_by = ?)
+        AND NOT EXISTS (SELECT 1 FROM team existing WHERE existing.branch_id = ? AND lower(existing.name) = lower(?))
+    `).bind(teamId, branchId, proposedName, now, now, placementId, branchId, access.staff.profileId, branchId, proposedName));
+    statements.push(env.DB.prepare(`
+      INSERT INTO team_management_audit (id, branch_id, actor_profile_id, target_type, target_id, action, metadata, created_at)
+      SELECT ?, ?, ?, 'team', ?, 'team.created', ?, ?
+      WHERE EXISTS (SELECT 1 FROM team WHERE id = ? AND branch_id = ?)
+    `).bind(crypto.randomUUID(), branchId, access.staff.profileId, teamId,
+      JSON.stringify({ name: proposedName, source: "approved_staff_team_placement_request" }), now, teamId, branchId));
+  }
+  statements.push(env.DB.prepare(`
+    INSERT INTO staff_team_membership
+      (id, staff_profile_id, team_id, branch_id, membership_role, starts_at, ends_at, revoked_at, created_by, created_at)
+    SELECT ?, p.staff_profile_id, ?, p.branch_id, 'member', ?, NULL, NULL, ?, ?
+    FROM staff_team_placement_onboarding p JOIN staff_profile staff ON staff.id = p.staff_profile_id
+    WHERE p.id = ? AND p.branch_id = ? AND p.status = 'reviewing' AND p.reviewed_by = ?
+      AND staff.account_status = 'active' AND staff.must_change_password = 0 AND staff.deactivated_at IS NULL
+  `).bind(membershipId, teamId, now, access.staff.profileId, now, placementId, branchId, access.staff.profileId));
+  statements.push(env.DB.prepare(`
+    INSERT INTO team_management_audit (id, branch_id, actor_profile_id, target_type, target_id, action, metadata, created_at)
+    SELECT ?, ?, ?, 'team_membership', ?, 'team.member.added', ?, ?
+    WHERE EXISTS (SELECT 1 FROM staff_team_membership WHERE id = ? AND branch_id = ?)
+  `).bind(crypto.randomUUID(), branchId, access.staff.profileId, membershipId,
+    JSON.stringify({ team_id: teamId, staff_profile_id: placement.staff_profile_id, membership_role: "member", source: "approved_team_placement_request" }),
+    now, membershipId, branchId));
+  statements.push(env.DB.prepare(`
+    UPDATE staff_team_placement_onboarding
+    SET status = 'approved', assigned_team_id = ?, updated_at = ?
+    WHERE id = ? AND branch_id = ? AND status = 'reviewing' AND reviewed_by = ?
+      AND EXISTS (SELECT 1 FROM staff_team_membership WHERE id = ? AND team_id = ?)
+  `).bind(teamId, now, placementId, branchId, access.staff.profileId, membershipId, teamId));
+  statements.push(env.DB.prepare(`
+    INSERT INTO staff_team_placement_audit (id, request_id, branch_id, actor_profile_id, action, metadata, created_at)
+    SELECT ?, ?, ?, ?, 'approved', ?, ?
+    WHERE EXISTS (SELECT 1 FROM staff_team_placement_onboarding WHERE id = ? AND branch_id = ? AND status = 'approved' AND assigned_team_id = ?)
+  `).bind(auditId, placementId, branchId, access.staff.profileId,
+    JSON.stringify({ team_id: teamId, membership_id: membershipId, created_team: createTeam }), now, placementId, branchId, teamId));
+
+  try {
+    const results = await env.DB.batch(statements);
+    const membershipStatementIndex = createTeam ? 3 : 1;
+    const finalStateIndex = statements.length - 2;
+    const auditIndex = statements.length - 1;
+    if (results.some((result) => !result.success) ||
+        (results[0]?.meta?.changes ?? 0) !== 1 ||
+        (results[membershipStatementIndex]?.meta?.changes ?? 0) !== 1 ||
+        (results[finalStateIndex]?.meta?.changes ?? 0) !== 1 ||
+        (results[auditIndex]?.meta?.changes ?? 0) !== 1) {
+      return json(409, { ok: false, error: { code: "TEAM_PLACEMENT_REVIEW_CONFLICT" } }, requestId, origin);
+    }
+  } catch {
+    return json(409, { ok: false, error: { code: "TEAM_PLACEMENT_APPROVAL_FAILED" } }, requestId, origin);
+  }
+  return json(200, { ok: true, data: { id: placementId, status: "approved", assigned_team_id: teamId, membership_id: membershipId } }, requestId, origin);
+}
+
+
+async function handleTeamHandover(
+  request: Request, env: Env, sourceTeamId: string, requestId: string, origin?: string,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const branchIds = url.searchParams.getAll("branch_id");
+  const branchId = branchIds[0] ?? "";
+  if (branchIds.length !== 1 || !isUuidValue(branchId) || !isUuidValue(sourceTeamId)) {
+    return json(400, { ok: false, error: { code: "INVALID_QUERY" } }, requestId, origin);
+  }
+  const access = await authorizeRequestCapability(request, env, "team.manage");
+  if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  if (access.activeBranch.branchId !== branchId || access.decision.scopeMode !== "branch") {
+    return json(403, { ok: false, error: { code: "BRANCH_SCOPE_MISMATCH" } }, requestId, origin);
+  }
+
+  const parsed = await readJsonBody(request);
+  if (!parsed.ok) return json(parsed.status, { ok: false, error: { code: parsed.status === 413 ? "PAYLOAD_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
+  if (!isPlainObject(parsed.value) ||
+      Object.keys(parsed.value).some((key) => !["target_team_id", "reason", "confirm_end_memberships"].includes(key))) {
+    return json(422, { ok: false, error: { code: "VALIDATION_ERROR" } }, requestId, origin);
+  }
+  const body = parsed.value;
+  const targetTeamId = typeof body.target_team_id === "string" ? body.target_team_id.trim() : "";
+  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+  if (!isUuidValue(targetTeamId) || targetTeamId === sourceTeamId ||
+      reason.length < 10 || reason.length > 500 || body.confirm_end_memberships !== true) {
+    return json(422, { ok: false, error: { code: "INVALID_TEAM_HANDOVER_CONFIRMATION" } }, requestId, origin);
+  }
+
+  const now = new Date().toISOString();
+  const transitionAt = new Date(Date.now() + 1000).toISOString();
+  const source = await env.DB.prepare("SELECT id, name FROM team WHERE id = ? AND branch_id = ? AND is_active = 1 LIMIT 1")
+    .bind(sourceTeamId, branchId).first<{ id: string; name: string }>();
+  if (!source) return json(404, { ok: false, error: { code: "ACTIVE_SOURCE_TEAM_NOT_FOUND" } }, requestId, origin);
+  const target = await env.DB.prepare("SELECT id, name FROM team WHERE id = ? AND branch_id = ? AND is_active = 1 LIMIT 1")
+    .bind(targetTeamId, branchId).first<{ id: string; name: string }>();
+  if (!target) return json(404, { ok: false, error: { code: "ACTIVE_TARGET_TEAM_NOT_FOUND" } }, requestId, origin);
+
+  const contactCounts = await env.DB.prepare(`
+    SELECT
+      SUM(CASE WHEN assignment.starts_at <= ? AND (assignment.ends_at IS NULL OR assignment.ends_at > ?) THEN 1 ELSE 0 END) AS active_count,
+      SUM(CASE WHEN assignment.starts_at > ? AND (assignment.ends_at IS NULL OR assignment.ends_at > assignment.starts_at) THEN 1 ELSE 0 END) AS future_count,
+      SUM(CASE WHEN assignment.starts_at <= ? AND assignment.ends_at IS NOT NULL AND assignment.ends_at > ? THEN 1 ELSE 0 END) AS scheduled_end_count
+    FROM contact_assignment assignment
+    JOIN contact ON contact.id = assignment.contact_id AND contact.branch_id = assignment.branch_id
+    WHERE assignment.team_id = ? AND assignment.branch_id = ? AND contact.contact_status = 'active'
+  `).bind(now, transitionAt, now, now, now, sourceTeamId, branchId)
+    .first<{ active_count: number; future_count: number; scheduled_end_count: number }>();
+  const activeContacts = Number(contactCounts?.active_count ?? 0);
+  if (Number(contactCounts?.future_count ?? 0) > 0) {
+    return json(409, { ok: false, error: { code: "TEAM_HAS_FUTURE_CONTACT_ASSIGNMENTS", message: "Resolve scheduled contact assignments before handing over this team." } }, requestId, origin);
+  }
+  if (Number(contactCounts?.scheduled_end_count ?? 0) > 0) {
+    return json(409, { ok: false, error: { code: "TEAM_CONTACT_ASSIGNMENTS_ALREADY_SCHEDULED_TO_END", message: "Wait for existing contact assignments to end before handing over this team." } }, requestId, origin);
+  }
+
+  // Only explicitly team-owned tasks move with the team. Individually
+  // assigned tasks remain accountable to their named staff member even when
+  // the related contact assignment changes teams.
+  const taskCounts = await env.DB.prepare(`
+    SELECT COUNT(*) AS count FROM followup_task task
+    WHERE task.branch_id = ? AND task.team_id = ?
+      AND task.status IN ('open','in_progress')
+  `).bind(branchId, sourceTeamId).first<{ count: number }>();
+  const activeTasks = Number(taskCounts?.count ?? 0);
+
+  const eventCounts = await env.DB.prepare(`
+    SELECT
+      SUM(CASE WHEN assignment.starts_at <= ? AND (assignment.ends_at IS NULL OR assignment.ends_at > ?) THEN 1 ELSE 0 END) AS active_count,
+      SUM(CASE WHEN assignment.starts_at > ? AND (assignment.ends_at IS NULL OR assignment.ends_at > assignment.starts_at) THEN 1 ELSE 0 END) AS future_count,
+      SUM(CASE WHEN assignment.starts_at <= ? AND assignment.ends_at > ? AND assignment.ends_at <= ? THEN 1 ELSE 0 END) AS ending_during_transition
+    FROM event_team_assignment assignment
+    JOIN event ON event.id = assignment.event_id AND event.branch_id = assignment.branch_id
+    WHERE assignment.team_id = ? AND assignment.branch_id = ?
+      AND assignment.revoked_at IS NULL AND event.status <> 'cancelled' AND event.ends_at > ?
+  `).bind(now, transitionAt, now, now, now, transitionAt, sourceTeamId, branchId, now)
+    .first<{ active_count: number; future_count: number; ending_during_transition: number }>();
+  const activeEvents = Number(eventCounts?.active_count ?? 0);
+  if (Number(eventCounts?.future_count ?? 0) > 0) {
+    return json(409, { ok: false, error: { code: "TEAM_HAS_FUTURE_EVENT_ASSIGNMENTS", message: "Resolve scheduled event responsibilities before handing over this team." } }, requestId, origin);
+  }
+  if (Number(eventCounts?.ending_during_transition ?? 0) > 0) {
+    return json(409, { ok: false, error: { code: "TEAM_EVENT_ASSIGNMENTS_ENDING", message: "Some event responsibilities are due to end now. Retry the handover after they expire." } }, requestId, origin);
+  }
+
+  if (activeContacts > 0) {
+    const contactAccess = await authorizeRequestCapability(request, env, "contacts.assign");
+    if (contactAccess.state !== "authorized" || contactAccess.activeBranch.branchId !== branchId ||
+        contactAccess.decision.scopeMode !== "branch") {
+      return json(403, { ok: false, error: { code: "BRANCH_CONTACT_ASSIGNMENT_PERMISSION_REQUIRED" } }, requestId, origin);
+    }
+    const eligible = await env.DB.prepare(`
+      SELECT target_team.id FROM team target_team
+      WHERE target_team.id = ? AND target_team.branch_id = ? AND target_team.is_active = 1
+        AND ${contactTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
+      LIMIT 1
+    `).bind(targetTeamId, branchId, now, now, now, now).first<{ id: string }>();
+    if (!eligible) return json(409, { ok: false, error: { code: "TARGET_TEAM_NOT_READY_FOR_CONTACTS" } }, requestId, origin);
+
+    const conflicting = await env.DB.prepare(`
+      SELECT 1 FROM contact_assignment source_assignment
+      JOIN contact_assignment target_assignment
+        ON target_assignment.contact_id = source_assignment.contact_id
+       AND target_assignment.branch_id = source_assignment.branch_id
+       AND target_assignment.team_id = ?
+       AND (target_assignment.ends_at IS NULL OR target_assignment.ends_at > ?)
+      WHERE source_assignment.team_id = ? AND source_assignment.branch_id = ?
+        AND source_assignment.starts_at <= ? AND (source_assignment.ends_at IS NULL OR source_assignment.ends_at > ?)
+      LIMIT 1
+    `).bind(targetTeamId, now, sourceTeamId, branchId, now, now).first<{ 1: number }>();
+    if (conflicting) return json(409, { ok: false, error: { code: "TARGET_TEAM_ALREADY_ASSIGNED_TO_CONTACT" } }, requestId, origin);
+  }
+
+  if (activeTasks > 0) {
+    const followupAccess = await authorizeRequestCapability(request, env, "followup.assign");
+    if (followupAccess.state !== "authorized" || followupAccess.activeBranch.branchId !== branchId ||
+        followupAccess.decision.scopeMode !== "branch") {
+      return json(403, { ok: false, error: { code: "BRANCH_FOLLOWUP_ASSIGNMENT_PERMISSION_REQUIRED" } }, requestId, origin);
+    }
+    const eligible = await env.DB.prepare(`
+      SELECT target_team.id FROM team target_team
+      WHERE target_team.id = ? AND target_team.branch_id = ? AND target_team.is_active = 1
+        AND ${followupTeamTargetEligibilitySql("target_team", "target_team.branch_id")}
+      LIMIT 1
+    `).bind(targetTeamId, branchId, now, now, now, now).first<{ id: string }>();
+    if (!eligible) return json(409, { ok: false, error: { code: "TARGET_TEAM_NOT_READY_FOR_FOLLOWUP" } }, requestId, origin);
+  }
+
+  if (activeEvents > 0) {
+    const eventAccess = await authorizeRequestCapability(request, env, "events.manage");
+    if (eventAccess.state !== "authorized" || eventAccess.activeBranch.branchId !== branchId ||
+        eventAccess.decision.scopeMode !== "branch") {
+      return json(403, { ok: false, error: { code: "BRANCH_EVENT_ASSIGNMENT_PERMISSION_REQUIRED" } }, requestId, origin);
+    }
+    const targetHasActiveMembers = await env.DB.prepare(`
+      SELECT 1
+      FROM staff_team_membership membership
+      JOIN staff_profile staff ON staff.id = membership.staff_profile_id
+      WHERE membership.team_id = ? AND membership.branch_id = ?
+        AND membership.membership_role IN ('member','leader')
+        AND membership.starts_at <= ? AND (membership.ends_at IS NULL OR membership.ends_at > ?)
+        AND membership.revoked_at IS NULL
+        AND staff.account_status = 'active' AND staff.deactivated_at IS NULL
+      LIMIT 1
+    `).bind(targetTeamId, branchId, now, now).first<{ 1: number }>();
+    if (!targetHasActiveMembers) {
+      return json(409, { ok: false, error: { code: "TARGET_TEAM_HAS_NO_ACTIVE_MEMBERS_FOR_EVENTS" } }, requestId, origin);
+    }
+  }
+
+  const memberCounts = await env.DB.prepare(`
+    SELECT COUNT(*) AS count FROM staff_team_membership
+    WHERE team_id = ? AND branch_id = ? AND revoked_at IS NULL
+      AND (ends_at IS NULL OR ends_at > ?)
+  `).bind(sourceTeamId, branchId, now).first<{ count: number }>();
+  const activeMembers = Number(memberCounts?.count ?? 0);
+
+  const actorProfileId = access.staff.profileId;
+  const actorUserId = access.staff.userId;
+  const statements: D1PreparedStatement[] = [];
+  if (activeContacts > 0) {
+    statements.push(env.DB.prepare(`
+      UPDATE contact_assignment
+      SET ends_at = ?, ended_by = ?, reason = ?
+      WHERE team_id = ? AND branch_id = ? AND starts_at <= ?
+        AND ends_at IS NULL
+        AND EXISTS (
+          SELECT 1 FROM contact c WHERE c.id = contact_assignment.contact_id
+            AND c.branch_id = contact_assignment.branch_id AND c.contact_status = 'active'
+        )
+    `).bind(transitionAt, actorUserId, reason, sourceTeamId, branchId, now));
+    statements.push(env.DB.prepare(`
+      INSERT INTO contact_assignment
+        (id, contact_id, branch_id, assignee_user_id, team_id, assigned_by, starts_at, reason, created_at)
+      SELECT lower(hex(randomblob(16))), old_assignment.contact_id, old_assignment.branch_id,
+             NULL, ?, ?, ?, ?, ?
+      FROM contact_assignment old_assignment
+      JOIN contact c ON c.id = old_assignment.contact_id AND c.branch_id = old_assignment.branch_id
+      WHERE old_assignment.team_id = ? AND old_assignment.branch_id = ?
+        AND old_assignment.ends_at = ? AND old_assignment.ended_by = ?
+        AND old_assignment.reason = ? AND c.contact_status = 'active'
+    `).bind(targetTeamId, actorUserId, transitionAt, reason, now, sourceTeamId, branchId, transitionAt, actorUserId, reason));
+  }
+
+  if (activeTasks > 0) {
+    statements.push(env.DB.prepare(`
+      INSERT INTO followup_task_event
+        (id, task_id, actor_user_id, event_type, from_status, to_status, details, created_at)
+      SELECT lower(hex(randomblob(16))), task.id, ?, 'reassigned', task.status, task.status,
+             json_object(
+               'previous_assignee_user_id', task.assignee_user_id,
+               'previous_team_id', task.team_id,
+               'team_id', ?,
+               'handover_from_team_id', ?,
+               'reason', ?,
+               'source', 'team_handover'
+             ), ?
+      FROM followup_task task
+      WHERE task.branch_id = ? AND task.team_id = ?
+        AND task.status IN ('open','in_progress')
+    `).bind(actorUserId, targetTeamId, sourceTeamId, reason, transitionAt,
+      branchId, sourceTeamId));
+    statements.push(env.DB.prepare(`
+      UPDATE followup_task
+      SET assignee_user_id = NULL, team_id = ?, updated_at = ?
+      WHERE branch_id = ? AND team_id = ?
+        AND status IN ('open','in_progress')
+    `).bind(targetTeamId, transitionAt, branchId, sourceTeamId));
+  }
+
+  if (activeEvents > 0) {
+    statements.push(env.DB.prepare(`
+      UPDATE event_team_assignment
+      SET revoked_at = CASE WHEN starts_at > ? THEN starts_at ELSE ? END
+      WHERE team_id = ? AND branch_id = ? AND revoked_at IS NULL
+        AND starts_at <= ? AND (ends_at IS NULL OR ends_at > ?)
+        AND event_id IN (
+          SELECT id FROM event WHERE branch_id = ? AND status <> 'cancelled' AND ends_at > ?
+        )
+    `).bind(transitionAt, transitionAt, sourceTeamId, branchId, now, transitionAt, branchId, now));
+    statements.push(env.DB.prepare(`
+      INSERT INTO event_team_assignment
+        (id, event_id, branch_id, team_id, assignment_role, assigned_by, starts_at, ends_at, revoked_at, created_at)
+      SELECT lower(hex(randomblob(16))), old_assignment.event_id, old_assignment.branch_id,
+             ?, old_assignment.assignment_role, ?, 
+             CASE WHEN old_assignment.starts_at > ? THEN old_assignment.starts_at ELSE ? END,
+             old_assignment.ends_at, NULL, ?
+      FROM event_team_assignment old_assignment
+      JOIN event ON event.id = old_assignment.event_id AND event.branch_id = old_assignment.branch_id
+      WHERE old_assignment.team_id = ? AND old_assignment.branch_id = ?
+        AND old_assignment.revoked_at = CASE WHEN old_assignment.starts_at > ? THEN old_assignment.starts_at ELSE ? END
+        AND event.status <> 'cancelled' AND event.ends_at > ?
+        AND (old_assignment.ends_at IS NULL OR old_assignment.ends_at >
+          CASE WHEN old_assignment.starts_at > ? THEN old_assignment.starts_at ELSE ? END)
+        AND NOT EXISTS (
+          SELECT 1 FROM event_team_assignment existing
+          WHERE existing.event_id = old_assignment.event_id AND existing.branch_id = old_assignment.branch_id
+            AND existing.team_id = ? AND existing.assignment_role = old_assignment.assignment_role
+            AND existing.revoked_at IS NULL
+            AND existing.starts_at < COALESCE(old_assignment.ends_at, '9999-12-31T23:59:59.999Z')
+            AND COALESCE(existing.ends_at, '9999-12-31T23:59:59.999Z') >
+              CASE WHEN old_assignment.starts_at > ? THEN old_assignment.starts_at ELSE ? END
+        )
+    `).bind(targetTeamId, actorUserId, transitionAt, transitionAt, now, sourceTeamId, branchId,
+      transitionAt, transitionAt, now, transitionAt, transitionAt, targetTeamId, transitionAt, transitionAt));
+  }
+
+  if (activeMembers > 0) {
+    statements.push(env.DB.prepare(`
+      UPDATE staff_team_membership
+      SET revoked_at = CASE WHEN starts_at > ? THEN starts_at ELSE ? END
+      WHERE team_id = ? AND branch_id = ? AND revoked_at IS NULL
+        AND (ends_at IS NULL OR ends_at > ?)
+    `).bind(transitionAt, transitionAt, sourceTeamId, branchId, now));
+    statements.push(env.DB.prepare(`
+      INSERT INTO team_management_audit
+        (id, branch_id, actor_profile_id, target_type, target_id, action, metadata, created_at)
+      SELECT lower(hex(randomblob(16))), ?, ?, 'team_membership', membership.id,
+             'team.member.revoked', json_object('team_id', ?, 'source', 'team_handover'), ?
+      FROM staff_team_membership membership
+      WHERE membership.team_id = ? AND membership.branch_id = ?
+        AND membership.revoked_at = CASE WHEN membership.starts_at > ? THEN membership.starts_at ELSE ? END
+        AND (membership.ends_at IS NULL OR membership.ends_at > ?)
+    `).bind(branchId, actorProfileId, sourceTeamId, transitionAt, sourceTeamId, branchId, transitionAt, transitionAt, now));
+  }
+
+  const teamAuditId = crypto.randomUUID();
+  statements.push(env.DB.prepare(`
+    INSERT INTO team_management_audit
+      (id, branch_id, actor_profile_id, target_type, target_id, action, metadata, created_at)
+    SELECT ?, ?, ?, 'team', ?, 'team.handover_deactivated',
+           json_object('source', 'team_handover', 'target_team_id', ?, 'target_team_name', ?,
+                       'reason', ?, 'contacts_transferred', ?,
+                       'followup_tasks_transferred', ?, 'event_responsibilities_transferred', ?,
+                       'memberships_ended', ?), ?
+    WHERE EXISTS (SELECT 1 FROM team WHERE id = ? AND branch_id = ? AND is_active = 1)
+  `).bind(teamAuditId, branchId, actorProfileId, sourceTeamId, targetTeamId, target.name,
+    reason, activeContacts, activeTasks, activeEvents, activeMembers, transitionAt, sourceTeamId, branchId));
+  statements.push(env.DB.prepare(`
+    UPDATE team SET is_active = 0, updated_at = ?
+    WHERE id = ? AND branch_id = ? AND is_active = 1
+  `).bind(transitionAt, sourceTeamId, branchId));
+
+  try {
+    const results = await env.DB.batch(statements);
+    const failedStatementIndex = results.findIndex((result) => !result.success);
+    if (failedStatementIndex >= 0) {
+      const failedResult = results[failedStatementIndex] as { error?: string };
+      throw new Error(`TEAM_HANDOVER_BATCH_FAILED:${failedStatementIndex}:${failedResult.error ?? "unknown"}`);
+    }
+    const inactive = await env.DB.prepare("SELECT id FROM team WHERE id = ? AND branch_id = ? AND is_active = 0 LIMIT 1")
+      .bind(sourceTeamId, branchId).first<{ id: string }>();
+    const audit = await env.DB.prepare("SELECT id FROM team_management_audit WHERE id = ? AND branch_id = ? LIMIT 1")
+      .bind(teamAuditId, branchId).first<{ id: string }>();
+    if (!inactive || !audit) return json(409, { ok: false, error: { code: "TEAM_HANDOVER_NOT_COMPLETED" } }, requestId, origin);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("TEAM_HAS_ACTIVE_MEMBERS")) return json(409, { ok: false, error: { code: "TEAM_HAS_ACTIVE_MEMBERS" } }, requestId, origin);
+    if (message.includes("TEAM_HAS_ACTIVE_CONTACT_ASSIGNMENTS")) return json(409, { ok: false, error: { code: "TEAM_HAS_ACTIVE_CONTACT_ASSIGNMENTS" } }, requestId, origin);
+    if (message.includes("TEAM_HAS_ACTIVE_FOLLOWUP_TASKS")) return json(409, { ok: false, error: { code: "TEAM_HAS_ACTIVE_FOLLOWUP_TASKS" } }, requestId, origin);
+    if (message.includes("TEAM_HAS_ACTIVE_EVENT_ASSIGNMENTS")) return json(409, { ok: false, error: { code: "TEAM_HAS_ACTIVE_EVENT_ASSIGNMENTS" } }, requestId, origin);
+    if (message.includes("TEAM_HANDOVER_TARGET_NOT_ACTIVE")) return json(409, { ok: false, error: { code: "TEAM_HANDOVER_TARGET_NOT_ACTIVE", message: "The destination team was deactivated during handover. No changes were committed; choose another active team." } }, requestId, origin);
+    if (message.includes("CONTACT_ASSIGNMENT_END_METADATA_REQUIRED") || message.includes("CONTACT_ASSIGNMENT_END_NOT_AUTHORIZED")) {
+      return json(403, { ok: false, error: { code: "CONTACT_ASSIGNMENT_HANDOVER_NOT_AUTHORIZED" } }, requestId, origin);
+    }
+    const localAcceptanceRequest = ["127.0.0.1", "localhost"].includes(new URL(request.url).hostname);
+    console.error(JSON.stringify({
+      event: "TEAM_HANDOVER_FAILED",
+      request_id: requestId,
+      error_type: error instanceof Error ? error.name : "unknown",
+      error_message: localAcceptanceRequest ? message.slice(0, 240) : undefined,
+    }));
+    return json(409, { ok: false, error: { code: "TEAM_HANDOVER_CONFLICT" } }, requestId, origin);
+  }
+
+  return json(200, {
+    ok: true,
+    data: {
+      id: sourceTeamId, deactivated: true, target_team_id: targetTeamId,
+      transferred: { contacts: activeContacts, followup_tasks: activeTasks, event_responsibilities: activeEvents },
+      ended_memberships: activeMembers,
+      completed_at: transitionAt,
+    },
+  }, requestId, origin);
 }
 
 async function handleTeamOperationsMutation(
@@ -6314,6 +6951,15 @@ async function handleTeamOperationsMutation(
     return json(200, { ok: true, data: { ...updated, is_active: Boolean(updated.is_active) } }, requestId, origin);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
+    if (message.includes("TEAM_HAS_ACTIVE_CONTACT_ASSIGNMENTS")) {
+      return json(409, { ok: false, error: { code: "TEAM_HAS_ACTIVE_CONTACT_ASSIGNMENTS" } }, requestId, origin);
+    }
+    if (message.includes("TEAM_HAS_ACTIVE_FOLLOWUP_TASKS")) {
+      return json(409, { ok: false, error: { code: "TEAM_HAS_ACTIVE_FOLLOWUP_TASKS" } }, requestId, origin);
+    }
+    if (message.includes("TEAM_HAS_ACTIVE_EVENT_ASSIGNMENTS")) {
+      return json(409, { ok: false, error: { code: "TEAM_HAS_ACTIVE_EVENT_ASSIGNMENTS" } }, requestId, origin);
+    }
     const conflict = message.includes("UNIQUE") || message.includes("constraint");
     return json(conflict ? 409 : 500, {
       ok: false,
@@ -8685,6 +9331,28 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
         return json(400, { ok: false, error: { code: "INVALID_ASSIGNMENT_ID" } }, requestId, origin);
       }
       return revokeStaffRole(request, env, assignmentId, requestId, origin);
+    }
+
+    if (url.pathname === "/api/v1/team-placement" && (request.method === "GET" || request.method === "POST")) {
+      return handleStaffTeamPlacement(request, env, requestId, origin);
+    }
+    if (url.pathname === "/api/v1/team-placement-requests" && request.method === "GET") {
+      return listTeamPlacementRequests(request, env, requestId, origin);
+    }
+    const placementReviewMatch = url.pathname.match(/^\/api\/v1\/team-placement-requests\/([^/]+)\/(approve|reject)$/);
+    if (placementReviewMatch && request.method === "POST") {
+      let placementId: string;
+      try { placementId = decodeURIComponent(placementReviewMatch[1]); }
+      catch { return json(400, { ok: false, error: { code: "INVALID_RESOURCE_ID" } }, requestId, origin); }
+      return reviewTeamPlacementRequest(request, env, placementId, placementReviewMatch[2] as "approve" | "reject", requestId, origin);
+    }
+
+    const teamHandoverMatch = url.pathname.match(/^\/api\/v1\/teams\/([^/]+)\/handover$/);
+    if (teamHandoverMatch && request.method === "POST") {
+      let sourceTeamId: string;
+      try { sourceTeamId = decodeURIComponent(teamHandoverMatch[1]); }
+      catch { return json(400, { ok: false, error: { code: "INVALID_RESOURCE_ID" } }, requestId, origin); }
+      return handleTeamHandover(request, env, sourceTeamId, requestId, origin);
     }
 
     if (url.pathname === "/api/v1/teams" && request.method === "GET") {
