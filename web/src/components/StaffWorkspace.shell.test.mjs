@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { insertEmojiAtSelection } from './ChatWorkspace';
 
 const workspace = readFileSync(new URL('./StaffWorkspace.tsx', import.meta.url), 'utf8');
 const operationsWorkspace = readFileSync(new URL('./OperationsWorkspace.tsx', import.meta.url), 'utf8');
@@ -17,6 +18,7 @@ const refinementStyles = readFileSync(new URL('../staff-workspace-refinement.css
 const appEntry = readFileSync(new URL('../main.tsx', import.meta.url), 'utf8');
 const smsLiveWorkspace = readFileSync(new URL('./SmsLiveWorkspace.tsx', import.meta.url), 'utf8');
 const chatWorkspace = readFileSync(new URL('./ChatWorkspace.tsx', import.meta.url), 'utf8');
+const staffLoginStyles = readFileSync(new URL('./StaffLogin.css', import.meta.url), 'utf8');
 
 describe('staff workspace shell layout contract', () => {
   it('keeps the attribution in the desktop sidebar and out of the page footer', () => {
@@ -785,5 +787,42 @@ describe("PCG Chat focus mode and page-title hierarchy", () => {
     expect(refinementStyles).toContain("padding: 0 !important");
     expect(refinementStyles).toContain("max(14px, env(safe-area-inset-bottom))");
     expect(chatWorkspace).toContain('aria-label="Back to conversations"');
+  });
+});
+
+
+describe('PCG Chat Kente wallpaper and emoji composer', () => {
+  it("reuses the login page's light and dark Kente SVG artwork under a colour-preserving wash", () => {
+    expect(staffLoginStyles).toContain('url("/patterns/pcg-ghana-kente.svg?v=1")');
+    expect(staffLoginStyles).toContain('url("/patterns/pcg-ghana-kente-dark.svg?v=1")');
+    expect(refinementStyles).toContain('url("/patterns/pcg-ghana-kente.svg?v=1")');
+    expect(refinementStyles).toContain('url("/patterns/pcg-ghana-kente-dark.svg?v=1")');
+    expect(refinementStyles).toContain('background-color: var(--chat-canvas)');
+    expect(refinementStyles).toContain('--chat-wallpaper-overlay');
+    expect(refinementStyles).toContain('background-size: 100% 100%, 240px 240px');
+    expect(refinementStyles).toContain('@media (forced-colors: active)');
+  });
+
+  it('inserts emoji at the caret and replaces selected draft text without exceeding the message limit', () => {
+    expect(insertEmojiAtSelection('Hello world', '👋', 6, 6)).toEqual({
+      value: 'Hello👋 world',
+      cursor: 8,
+    });
+    expect(insertEmojiAtSelection('Hello world', '🙏', 6, 11)).toEqual({
+      value: 'Hello🙏',
+      cursor: 8,
+    });
+    expect(insertEmojiAtSelection('1234', '🎉', 4, 4, 4)).toBeNull();
+  });
+
+  it('provides a keyboard-accessible emoji picker with ministry-appropriate choices', () => {
+    expect(chatWorkspace).toContain('CHAT_EMOJI_OPTIONS');
+    expect(chatWorkspace).toContain('aria-label="Insert emoji"');
+    expect(chatWorkspace).toContain('aria-label="Choose an emoji"');
+    expect(chatWorkspace).toContain('aria-expanded={emojiPickerOpen}');
+    expect(chatWorkspace).toContain('insertEmojiAtSelection(draft, emoji, start, end, 4000)');
+    for (const emoji of ['🙏', '❤️', '🙌', '🤝', '🎉', '📖', '🕊️', '⛪']) {
+      expect(chatWorkspace).toContain(emoji);
+    }
   });
 });
