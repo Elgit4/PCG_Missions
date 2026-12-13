@@ -127,6 +127,8 @@ export interface StaffDirectoryEntry {
   id: string;
   full_name: string;
   account_status: "active" | "inactive";
+  /** True until the staff member completes the required first-login password change. */
+  must_change_password?: boolean;
   roles: StaffDirectoryRole[];
 }
 export type StandardStaffRoleCode = "coordinator" | "team_leader" | "field_worker" | "follow_up_volunteer" | "prayer_intercessor";
