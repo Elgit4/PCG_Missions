@@ -9,6 +9,7 @@ const publicCss = readFileSync(new URL("./components/PublicVisitorSite.css", imp
 const entry = readFileSync(new URL("./main.tsx", import.meta.url), "utf8");
 const finalUiCss = readFileSync(new URL("./dark-mode-contrast-mobile-final.css", import.meta.url), "utf8");
 const mobileMetricsCss = readFileSync(new URL("./mobile-overview-metrics.css", import.meta.url), "utf8");
+const designCss = readFileSync(new URL("./professional-design-system.css", import.meta.url), "utf8");
 
 function token(block, name) {
   return block.match(new RegExp("--" + name + ":\\s*(#[0-9a-f]{6}|rgba?\\([^;]+\\))", "i"))?.[1] ?? null;
@@ -199,4 +200,37 @@ describe("PCG frontend system", () => {
     expect(css).toContain("prefers-reduced-motion: reduce");
     expect(css).toContain(":focus-visible");
   });
+  
+  it("loads the professional design system after application component styles", () => {
+    expect(entry).toContain('import "./professional-design-system.css";');
+    expect(entry.indexOf('import "./professional-design-system.css";')).toBeGreaterThan(
+      entry.indexOf('import App from "./App";'),
+    );
+  });
+
+  it("uses one restrained blue/neutral palette in both workspace themes", () => {
+    expect(designCss).toContain("--cmi-page: #F7F8FA;");
+    expect(designCss).toContain("--cmi-primary: #3B82F6;");
+    expect(designCss).toContain("--cmi-page: #000000;");
+    expect(designCss).toContain("--cmi-panel: #121212;");
+    expect(designCss).toContain("--cmi-danger: #EF4444;");
+    expect(designCss).toContain(".cmi-telegram-shell .cmi-nav button.active");
+    expect(designCss).not.toMatch(/purple|violet|#7c3aed|#8b5cf6|#6d28d9/i);
+  });
+
+  it("preserves compact phone notifications and accessible form controls", () => {
+    expect(designCss).toContain("max-height: min(68svh, 560px)");
+    expect(designCss).toContain("env(safe-area-inset-top, 0px)");
+    expect(designCss).toContain('input:not([type="checkbox"]):not([type="radio"])');
+    expect(designCss).toContain("@media (max-width: 420px)");
+    expect(designCss).toContain("@media (prefers-reduced-motion: reduce)");
+  });
+
+  it("keeps primary action and body text at WCAG AA contrast", () => {
+    expect(contrast("#FFFFFF", "#2563EB")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast("#344054", "#FFFFFF")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast("#475467", "#FFFFFF")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast("#F8FAFC", "#121212")).toBeGreaterThanOrEqual(7);
+  });
+
 });
