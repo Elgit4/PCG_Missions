@@ -93,9 +93,10 @@ export async function readPublicContent(db: PublicContentDatabase, url: URL): Pr
         LIMIT ? OFFSET ?
       `).bind(...pageValues).all()).results ?? [];
 
-    case "events":
-      return (await db.prepare(`
-        SELECT id, title, description, starts_at, ends_at, timezone, location
+    case "events": {
+      const rows = (await db.prepare(`
+        SELECT id, title, description, starts_at, ends_at, timezone, location,
+               flyer_key, flyer_content_type
         FROM event
         WHERE visibility = 'public'
           AND status = 'published'
@@ -103,6 +104,27 @@ export async function readPublicContent(db: PublicContentDatabase, url: URL): Pr
         ORDER BY starts_at ASC, id
         LIMIT ? OFFSET ?
       `).bind(limit, offset).all()).results ?? [];
+      return rows.map((row) => {
+        const hasPublicFlyer =
+          typeof row.flyer_key === "string" &&
+          row.flyer_key.length > 0 &&
+          (row.flyer_content_type === "image/png" ||
+            row.flyer_content_type === "image/jpeg" ||
+            row.flyer_content_type === "image/webp");
+        return {
+          id: row.id,
+          title: row.title,
+          description: row.description ?? null,
+          starts_at: row.starts_at,
+          ends_at: row.ends_at,
+          timezone: row.timezone,
+          location: row.location ?? null,
+          flyer_url: hasPublicFlyer
+            ? `/api/v1/public-events/${encodeURIComponent(String(row.id))}/flyer`
+            : null,
+        };
+      });
+    }
 
     default:
       throw new PublicContentRequestError(404, "The requested public-content resource was not found.");
