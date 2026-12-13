@@ -427,6 +427,85 @@ try {
   assert(signInResponse.status() === 200, "The browser sign-in request did not succeed.");
   assert(staffSessionResponse.status() === 200, "The browser could not load the authenticated staff session.");
 
+  // Reproduce the first-login welcome flow on the authenticated synthetic
+  // Admin/Pastor profile. The dialog must be portalled above the entire
+  // workspace tree and remain fully inside desktop and compact phone viewports.
+  const staffSessionPayload = await staffSessionResponse.json();
+  const welcomeProfileId = staffSessionPayload?.data?.staff?.id;
+  assert(typeof welcomeProfileId === "string" && welcomeProfileId.length > 0,
+    "The authenticated session did not expose its staff profile for welcome acceptance.");
+  await page.evaluate((profileId) => {
+    sessionStorage.setItem("pcg-missions:staff-welcome-pending:" + profileId, "1");
+    localStorage.removeItem("pcg-missions:staff-welcome:v1:" + profileId);
+  }, welcomeProfileId);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const welcomeLayer = page.locator(".pcg-welcome-layer");
+  const welcomeDialog = page.locator(".pcg-welcome-dialog");
+  await welcomeLayer.waitFor({ state: "visible", timeout: 15_000 });
+  await page.getByRole("heading", { name: /^Welcome,/ }).waitFor({ state: "visible", timeout: 5_000 });
+
+  for (const viewport of [
+    { width: 320, height: 640, label: "320x640 phone" },
+    { width: 375, height: 667, label: "375x667 phone" },
+    { width: 390, height: 844, label: "390x844 phone" },
+    { width: 414, height: 896, label: "414x896 phone" },
+    { width: 1440, height: 900, label: "desktop" },
+  ]) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    const geometry = await page.evaluate(() => {
+      const layer = document.querySelector(".pcg-welcome-layer");
+      const overlay = document.querySelector(".pcg-welcome-overlay");
+      const dialog = document.querySelector(".pcg-welcome-dialog");
+      if (!(layer instanceof HTMLElement) || !(overlay instanceof HTMLElement) ||
+          !(dialog instanceof HTMLElement)) return null;
+      const layerRect = layer.getBoundingClientRect();
+      const overlayRect = overlay.getBoundingClientRect();
+      const dialogRect = dialog.getBoundingClientRect();
+      const layerStyle = getComputedStyle(layer);
+      return {
+        mounted: document.body.contains(layer),
+        insideAppRoot: Boolean(document.getElementById("root")?.contains(layer)),
+        position: layerStyle.position,
+        zIndex: Number(layerStyle.zIndex),
+        layer: { left: layerRect.left, top: layerRect.top, right: layerRect.right, bottom: layerRect.bottom },
+        overlay: { left: overlayRect.left, top: overlayRect.top, right: overlayRect.right, bottom: overlayRect.bottom },
+        dialog: { left: dialogRect.left, top: dialogRect.top, right: dialogRect.right, bottom: dialogRect.bottom, width: dialogRect.width, height: dialogRect.height },
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        dialogOverflowY: getComputedStyle(dialog).overflowY,
+      };
+    });
+    assert(geometry !== null && geometry.mounted && !geometry.insideAppRoot &&
+      geometry.position === "fixed" && geometry.zIndex >= 2147483000,
+    "The first-login welcome dialog is not mounted in the top-level viewport portal at " + viewport.label + ": " + JSON.stringify(geometry));
+    assert(
+      geometry.overlay.left <= 0 && geometry.overlay.top <= 0 &&
+      geometry.overlay.right >= geometry.viewport.width && geometry.overlay.bottom >= geometry.viewport.height,
+      "The welcome backdrop does not cover the full viewport at " + viewport.label + ": " + JSON.stringify(geometry),
+    );
+    assert(
+      geometry.dialog.width > 0 && geometry.dialog.height > 0 &&
+      geometry.dialog.left >= -1 && geometry.dialog.top >= -1 &&
+      geometry.dialog.right <= geometry.viewport.width + 1 &&
+      geometry.dialog.bottom <= geometry.viewport.height + 1,
+      "The welcome dialog is clipped or outside the viewport at " + viewport.label + ": " + JSON.stringify(geometry),
+    );
+  }
+
+  await page.getByRole("button", { name: "Go to dashboard", exact: true }).click();
+  await welcomeLayer.waitFor({ state: "detached", timeout: 5_000 });
+  const welcomeCompletion = await page.evaluate((profileId) => ({
+    seen: localStorage.getItem("pcg-missions:staff-welcome:v1:" + profileId),
+    pending: sessionStorage.getItem("pcg-missions:staff-welcome-pending:" + profileId),
+  }), welcomeProfileId);
+  assert(welcomeCompletion.seen === "1" && welcomeCompletion.pending === null,
+    "Completing the first-login welcome dialog did not persist the per-staff completion state.");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForLoadState("load", { timeout: 10_000 }).catch(() => undefined);
+  await page.waitForTimeout(500);
+  assert(await page.locator(".pcg-welcome-layer").count() === 0,
+    "The first-login welcome dialog reappeared after the same staff member completed it.");
+  console.log("BROWSER_STAFF_WELCOME_DIALOG_VIEWPORT_VISIBILITY_PASSED");
+
   // First entry into the authenticated workspace gets one focused install
   // introduction. Skipping it leaves only the compact 44px toolbar icon.
   await page.locator(".pcg-pwa-install-panel-welcome").waitFor({ state: "visible", timeout: 5_000 });
