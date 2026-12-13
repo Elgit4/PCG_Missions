@@ -30,6 +30,9 @@ interface TeamAdministrationWorkspaceProps {
 function apiMessage(error: unknown): string {
   if (error instanceof CmiApiError) {
     if (error.code === "TEAM_LEADER_ROLE_REQUIRED") return "Assign this staff member the Team Leader role before adding them as a team leader.";
+    if (error.code === "STAFF_FIRST_LOGIN_REQUIRED_FOR_TEAM_PLACEMENT") return "This staff member must sign in and complete the initial password change before being added to a team.";
+    if (error.code === "STAFF_NOT_ACTIVE_IN_BRANCH") return "This staff member needs an active role in this branch before being added to the team.";
+    if (error.code === "TEAM_MEMBER_ALREADY_ACTIVE") return "This staff member is already an active member of this team.";
     if (error.code === "TEAM_NOT_ACTIVE") return "This team or branch is inactive. Reactivate it before adding members.";
     if (error.code === "TEAM_HAS_ACTIVE_MEMBERS") return "This team still has active members. Reassign or end their memberships before deactivating the team.";
     if (error.code === "TEAM_HAS_ACTIVE_CONTACT_ASSIGNMENTS" || error.code === "TEAM_HAS_ACTIVE_FOLLOWUP_TASKS" || error.code === "TEAM_HAS_ACTIVE_EVENT_ASSIGNMENTS") return "This team still owns operational work. Complete its handover before deactivation.";
