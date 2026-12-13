@@ -910,6 +910,7 @@ try {
     const sentMessageRow = page.locator(
       '.cmi-chat-message-row[data-message-id="' + adminSendPayload.data.id + '"]',
     );
+    await sentMessageRow.waitFor({ state: "visible", timeout: 10_000 });
     await sentMessageRow.focus();
     await sentMessageRow.press("Shift+F10");
     await sentMessageRow.locator(".cmi-chat-message-actions").waitFor({ state: "visible", timeout: 5_000 });
