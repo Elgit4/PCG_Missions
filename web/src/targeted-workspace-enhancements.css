@@ -1,0 +1,775 @@
+/* Focused polish for the existing notification, contact and chat experiences.
+   This layer intentionally preserves current page structure, routes and workflows. */
+
+.cmi-telegram-shell .cmi-notification-center {
+  position: relative;
+  isolation: isolate;
+}
+
+.cmi-telegram-shell .cmi-notification-trigger {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  border-radius: 13px;
+  transition: background-color .16s ease, color .16s ease, border-color .16s ease;
+}
+
+.cmi-telegram-shell .cmi-notification-trigger:hover,
+.cmi-telegram-shell .cmi-notification-trigger[aria-expanded="true"] {
+  color: var(--cmi-blue, #2563eb);
+  background: var(--cmi-panel-soft, #f3f6fa);
+}
+
+.cmi-telegram-shell .cmi-notification-panel {
+  z-index: 1400 !important;
+  display: flex !important;
+  flex-direction: column;
+  width: min(410px, calc(100vw - 24px));
+  max-width: min(410px, calc(100vw - 24px));
+  max-height: min(72dvh, 620px);
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid #dfe6ef !important;
+  border-radius: 17px !important;
+  background: #fff !important;
+  color: #172338 !important;
+  box-shadow: 0 22px 64px rgb(15 23 42 / 19%) !important;
+}
+
+.cmi-telegram-shell .cmi-notification-heading {
+  min-height: 66px;
+  flex: 0 0 auto;
+  padding: 12px 15px;
+  border-bottom: 1px solid #e8edf3;
+  background: #fff;
+}
+
+.cmi-telegram-shell .cmi-notification-heading strong {
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: -.02em;
+}
+
+.cmi-telegram-shell .cmi-notification-heading small {
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.cmi-telegram-shell .cmi-notification-heading-actions {
+  align-items: center;
+  gap: 5px;
+}
+
+.cmi-telegram-shell .cmi-notification-heading-actions button,
+.cmi-telegram-shell .cmi-notification-close {
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+}
+
+.cmi-telegram-shell .cmi-notification-heading-actions button:hover,
+.cmi-telegram-shell .cmi-notification-close:hover {
+  border-color: #e4eaf1;
+  background: #f5f7fa;
+}
+
+.cmi-telegram-shell .cmi-notification-list {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-gutter: stable;
+}
+
+.cmi-telegram-shell .cmi-notification-item {
+  min-height: 78px;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 10px;
+  padding: 13px 15px;
+  border-bottom: 1px solid #edf1f5;
+  text-align: left;
+  transition: background-color .14s ease;
+}
+
+.cmi-telegram-shell .cmi-notification-item.unread {
+  background: #f4f8ff;
+  box-shadow: inset 3px 0 0 #3b82f6;
+}
+
+.cmi-telegram-shell .cmi-notification-item:hover {
+  background: #f7f9fc;
+}
+
+.cmi-telegram-shell .cmi-notification-indicator {
+  padding-top: 4px;
+}
+
+.cmi-telegram-shell .cmi-notification-copy {
+  gap: 5px;
+}
+
+.cmi-telegram-shell .cmi-notification-copy strong {
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 720;
+}
+
+.cmi-telegram-shell .cmi-notification-copy > span {
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.cmi-telegram-shell .cmi-notification-copy small {
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.cmi-telegram-shell .cmi-notification-empty,
+.cmi-telegram-shell .cmi-notification-error {
+  padding: 18px 16px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.cmi-telegram-shell .cmi-live-notification {
+  z-index: 1450 !important;
+  width: min(360px, calc(100vw - 28px));
+  border: 1px solid #dfe6ef;
+  border-radius: 15px;
+  background: #fff;
+  box-shadow: 0 18px 48px rgb(15 23 42 / 17%);
+}
+
+.cmi-telegram-shell .cmi-live-notification-copy {
+  min-width: 0;
+}
+
+.cmi-telegram-shell .cmi-live-notification-copy :is(strong, span) {
+  overflow-wrap: anywhere;
+}
+
+.cmi-telegram-shell .cmi-live-notification-close {
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+}
+
+html[data-theme="dark"] .cmi-telegram-shell .cmi-notification-panel,
+html[data-theme="dark"] .cmi-telegram-shell .cmi-notification-heading,
+html[data-theme="dark"] .cmi-telegram-shell .cmi-live-notification {
+  border-color: #303030 !important;
+  background: #121212 !important;
+  color: #f4f4f5 !important;
+}
+
+html[data-theme="dark"] .cmi-telegram-shell .cmi-notification-heading {
+  border-bottom-color: #292929;
+}
+
+html[data-theme="dark"] .cmi-telegram-shell .cmi-notification-heading-actions button:hover,
+html[data-theme="dark"] .cmi-telegram-shell .cmi-notification-close:hover {
+  border-color: #373737;
+  background: #202020;
+}
+
+html[data-theme="dark"] .cmi-telegram-shell .cmi-notification-item {
+  border-bottom-color: #292929;
+  color: #f4f4f5;
+}
+
+html[data-theme="dark"] .cmi-telegram-shell .cmi-notification-item.unread {
+  background: #152238;
+  box-shadow: inset 3px 0 0 #60a5fa;
+}
+
+html[data-theme="dark"] .cmi-telegram-shell .cmi-notification-item:hover {
+  background: #1a1a1a;
+}
+
+html[data-theme="dark"] .cmi-telegram-shell .cmi-notification-copy > span,
+html[data-theme="dark"] .cmi-telegram-shell .cmi-notification-copy small,
+html[data-theme="dark"] .cmi-telegram-shell .cmi-notification-heading small {
+  color: #b0b0b5;
+}
+
+html[data-theme="dark"] .cmi-telegram-shell .cmi-live-notification {
+  color: #f4f4f5;
+  box-shadow: 0 18px 48px rgb(0 0 0 / 48%);
+}
+
+/* Contact record: strengthen hierarchy and make the long record easier to scan. */
+.cmi-detail-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, calc(100vw - 32px));
+  max-width: 760px;
+  max-height: calc(100dvh - 28px);
+  overflow: hidden;
+  border-radius: 20px;
+}
+
+.cmi-detail-header {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 19px 22px 16px;
+}
+
+.cmi-detail-heading {
+  min-width: 0;
+}
+
+.cmi-detail-title {
+  font-size: clamp(21px, 2.2vw, 26px);
+  line-height: 1.2;
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+
+.cmi-detail-scroll {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-gutter: stable;
+  padding: 0 22px 24px;
+}
+
+.cmi-detail-section {
+  padding: 20px 0;
+}
+
+.cmi-detail-section-heading {
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.cmi-detail-section-heading h3 {
+  font-size: 15px;
+  line-height: 1.35;
+  letter-spacing: -.015em;
+}
+
+.cmi-detail-count {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.cmi-detail-facts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  overflow: hidden;
+  border-radius: 13px;
+}
+
+.cmi-detail-facts > div {
+  min-width: 0;
+  padding: 13px 15px;
+  overflow-wrap: anywhere;
+}
+
+.cmi-detail-facts dt {
+  margin-bottom: 5px;
+  font-size: 10px;
+  line-height: 1.4;
+  font-weight: 700;
+  letter-spacing: .045em;
+  text-transform: uppercase;
+}
+
+.cmi-detail-facts dd {
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.cmi-contact-responsibility,
+.cmi-contact-communication,
+.cmi-contact-assignment-history {
+  min-width: 0;
+}
+
+.cmi-contact-responsibility-current {
+  min-width: 0;
+}
+
+.cmi-contact-communication {
+  margin-top: 14px;
+  padding: 15px;
+  border: 1px solid #e5ebf2;
+  border-radius: 14px;
+  background: #f7f9fc;
+}
+
+.cmi-contact-communication-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cmi-contact-communication-actions .cmi-button {
+  min-height: 44px;
+  flex: 0 1 auto;
+}
+
+.cmi-detail-timeline {
+  display: grid;
+  gap: 10px;
+}
+
+.cmi-detail-timeline-item {
+  min-width: 0;
+  padding: 13px;
+  border-radius: 13px;
+  background: #fff;
+}
+
+.cmi-detail-timeline-item :is(p, span, small, strong) {
+  overflow-wrap: anywhere;
+}
+
+.cmi-detail-timeline-icon {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 11px;
+}
+
+.cmi-detail-form,
+.cmi-detail-form-grid {
+  border-radius: 13px;
+  padding: 15px;
+}
+
+.cmi-detail-form-footer,
+.cmi-detail-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cmi-detail-form-footer > button,
+.cmi-detail-form-actions > button {
+  min-height: 44px;
+}
+
+.cmi-detail-close {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+}
+
+html[data-theme="dark"] .cmi-detail-dialog,
+html[data-theme="dark"] .cmi-detail-header,
+html[data-theme="dark"] .cmi-detail-scroll {
+  border-color: #303030;
+  background: #121212;
+  color: #f4f4f5;
+}
+
+html[data-theme="dark"] .cmi-detail-facts {
+  border-color: #303030;
+  background: #161616;
+}
+
+html[data-theme="dark"] .cmi-detail-facts > div {
+  border-color: #303030;
+  background: #161616;
+}
+
+html[data-theme="dark"] .cmi-detail-facts dt {
+  color: #a1a1aa;
+}
+
+html[data-theme="dark"] .cmi-detail-facts dd,
+html[data-theme="dark"] .cmi-detail-title,
+html[data-theme="dark"] .cmi-detail-section-heading h3 {
+  color: #f4f4f5;
+}
+
+html[data-theme="dark"] .cmi-contact-communication {
+  border-color: #303030;
+  background: #181818;
+}
+
+html[data-theme="dark"] .cmi-detail-timeline-item {
+  border-color: #303030;
+  background: #161616;
+}
+
+/* Existing PCG Chat: improve readable rhythm without changing chat operations. */
+.cmi-chat-workspace {
+  min-width: 0;
+  border-radius: 18px;
+  box-shadow: 0 14px 38px rgb(15 23 42 / 7%);
+}
+
+.cmi-chat-conversation {
+  min-height: 74px;
+}
+
+.cmi-chat-conversation-top strong {
+  font-size: 13px;
+}
+
+.cmi-chat-conversation-bottom > span {
+  font-size: 11px;
+}
+
+.cmi-chat-thread-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cmi-chat-icon-action,
+.cmi-chat-back {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  border-radius: 12px;
+}
+
+.cmi-chat-connection {
+  min-height: 36px;
+  font-size: 10px;
+}
+
+.cmi-chat-message-row {
+  max-width: min(82%, 700px);
+}
+
+.cmi-chat-message-sender {
+  font-size: 11px;
+}
+
+.cmi-chat-bubble {
+  padding: 11px 14px;
+}
+
+.cmi-chat-bubble p {
+  font-size: 14px;
+  line-height: 1.58;
+}
+
+.cmi-chat-message-content time {
+  font-size: 10px;
+}
+
+.cmi-chat-composer {
+  padding: 14px 18px max(14px, env(safe-area-inset-bottom));
+}
+
+.cmi-chat-composer textarea {
+  min-height: 52px;
+  font-size: 14px;
+}
+
+.cmi-chat-compose-actions button,
+.cmi-chat-welcome button {
+  min-height: 44px;
+}
+
+.cmi-chat-new-button {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  border-radius: 12px;
+}
+
+.cmi-chat-search {
+  min-height: 44px;
+}
+
+.cmi-chat-search input {
+  min-height: 40px;
+  font-size: 14px;
+}
+
+.cmi-chat-person-option {
+  min-height: 58px;
+}
+
+html[data-theme="dark"] .cmi-chat-workspace {
+  --chat-canvas: #000;
+  --chat-surface: #121212;
+  --chat-surface-soft: #1a1a1a;
+  --chat-line: #303030;
+  --chat-ink: #f4f4f5;
+  --chat-muted: #b0b0b5;
+  --chat-quiet: #888891;
+  --chat-accent: #60a5fa;
+  --chat-accent-soft: #17263d;
+  --chat-own-bubble: #17304e;
+  border-color: #303030;
+  box-shadow: none;
+}
+
+@media (max-width: 760px) {
+  .cmi-telegram-shell .cmi-notification-panel {
+    position: fixed !important;
+    top: max(12px, calc(env(safe-area-inset-top, 0px) + 10px)) !important;
+    right: 8px !important;
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important;
+    left: 8px !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: none !important;
+    border-radius: 17px !important;
+  }
+
+  .cmi-telegram-shell .cmi-notification-dismiss {
+    position: fixed !important;
+    z-index: 1398 !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+  }
+
+  .cmi-telegram-shell .cmi-notification-panel {
+    z-index: 1399 !important;
+  }
+
+  .cmi-telegram-shell .cmi-notification-heading {
+    min-height: 62px;
+    padding: 9px 12px;
+  }
+
+  .cmi-telegram-shell .cmi-notification-heading-actions button,
+  .cmi-telegram-shell .cmi-notification-close {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .cmi-telegram-shell .cmi-live-notification {
+    position: fixed !important;
+    right: 12px !important;
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important;
+    left: 12px !important;
+    width: auto !important;
+    max-width: none !important;
+  }
+
+  .cmi-detail-dialog {
+    width: calc(100vw - 12px);
+    max-width: calc(100vw - 12px);
+    max-height: calc(100dvh - max(12px, env(safe-area-inset-top, 0px)) - 8px);
+    border-radius: 18px;
+  }
+
+  .cmi-detail-header {
+    gap: 9px;
+    padding: 14px 14px 12px;
+  }
+
+  .cmi-detail-header-actions {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+    margin-left: 0;
+  }
+
+  .cmi-detail-header-actions .cmi-button {
+    flex: 1 1 140px;
+    max-width: none;
+    min-height: 44px;
+    white-space: normal;
+  }
+
+  .cmi-detail-scroll {
+    padding: 0 14px max(18px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .cmi-detail-section {
+    padding: 16px 0;
+  }
+
+  .cmi-detail-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cmi-contact-communication {
+    padding: 12px;
+  }
+
+  .cmi-contact-communication-actions .cmi-button {
+    flex: 1 1 130px;
+    min-width: 0;
+    white-space: normal;
+  }
+
+  .cmi-chat-workspace {
+    min-height: 420px;
+    height: max(420px, calc(100dvh - 196px));
+    border-radius: 14px;
+  }
+
+  .cmi-chat-thread-header {
+    display: grid;
+    grid-template-columns: 44px 40px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    grid-template-areas:
+      "back avatar heading"
+      "tools tools tools";
+    gap: 5px 7px;
+    min-height: 104px;
+    padding: 8px 11px;
+  }
+
+  .cmi-chat-back {
+    grid-area: back;
+  }
+
+  .cmi-chat-thread-header > .cmi-chat-avatar {
+    grid-area: avatar;
+    width: 38px;
+    height: 38px;
+    flex-basis: 38px;
+  }
+
+  .cmi-chat-thread-heading {
+    grid-area: heading;
+  }
+
+  .cmi-chat-thread-tools {
+    grid-area: tools;
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .cmi-chat-thread-header .cmi-chat-icon-action:last-child {
+    display: grid !important;
+  }
+
+  .cmi-chat-icon-action,
+  .cmi-chat-back {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .cmi-chat-message-scroll {
+    min-height: 0;
+    padding: 15px 11px 14px;
+    gap: 12px;
+  }
+
+  .cmi-chat-message-row {
+    max-width: 92%;
+  }
+
+  .cmi-chat-message-avatar {
+    display: none;
+  }
+
+  .cmi-chat-bubble {
+    max-width: 100%;
+    padding: 10px 12px;
+  }
+
+  .cmi-chat-bubble p {
+    font-size: 14px;
+  }
+
+  .cmi-chat-composer {
+    padding: 9px 10px max(12px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .cmi-chat-composer textarea {
+    min-height: 48px;
+    max-height: 112px;
+    font-size: 16px;
+    resize: none;
+  }
+
+  .cmi-chat-composer-footer {
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .cmi-chat-compose-actions {
+    margin-left: auto;
+    gap: 7px;
+  }
+
+  .cmi-chat-compose-actions button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .cmi-chat-sidebar-heading {
+    min-height: 86px;
+  }
+
+  .cmi-chat-sidebar-footer {
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 380px) {
+  .cmi-detail-title {
+    font-size: 20px;
+  }
+
+  .cmi-detail-header-actions .cmi-button {
+    flex-basis: 100%;
+  }
+
+  .cmi-chat-workspace {
+    height: max(400px, calc(100dvh - 188px));
+  }
+
+  .cmi-chat-thread-header {
+    grid-template-columns: 40px 36px minmax(0, 1fr);
+    gap: 4px 5px;
+    padding-inline: 8px;
+  }
+
+  .cmi-chat-thread-tools {
+    justify-content: space-between;
+  }
+
+  .cmi-chat-icon-action,
+  .cmi-chat-back {
+    width: 42px;
+    min-width: 42px;
+    height: 42px;
+    min-height: 42px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cmi-telegram-shell .cmi-notification-trigger,
+  .cmi-telegram-shell .cmi-notification-item {
+    transition: none;
+  }
+}
