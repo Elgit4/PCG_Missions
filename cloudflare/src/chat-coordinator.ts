@@ -398,7 +398,7 @@ export class ChatCoordinator {
     }
     if (command.action === "toggle_reaction" && validId(command.conversation_id) &&
         validId(command.message_id) && validId(command.profile_id) && typeof command.emoji === "string") {
-      const allowed = new Set(["👍", "❤️", "🙏", "😂", "👏", "✅", "🎉", "🔥", "🤝", "🙌", "😊", "💪"]);
+      const allowed = new Set(["👋", "🙏", "❤️", "👍", "👏", "😊", "🙌", "🤝", "🎉", "💪", "✅", "🔥"]);
       if (!allowed.has(command.emoji)) throw new Error("Unsupported reaction");
       const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
