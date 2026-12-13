@@ -523,6 +523,10 @@ try {
     "The first-login welcome dialog reappeared after the same staff member completed it.");
   console.log("BROWSER_STAFF_WELCOME_DIALOG_VIEWPORT_VISIBILITY_PASSED");
 
+  // The preceding viewport loop ends at desktop width. Restore a phone viewport
+  // before asserting the mobile-only navigation; otherwise this tests the desktop
+  // layout and fails even when the mobile navigation is correct.
+  await page.setViewportSize({ width: 414, height: 896 });
   // At mobile width, the desktop sidebar sign-out control is intentionally hidden.
   // Verify the rendered Overview heading and active mobile Home navigation item.
   await assertMobileOverviewWorkspace(page);
