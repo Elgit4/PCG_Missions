@@ -108,7 +108,7 @@ export function TeamAdministrationWorkspace({
     setLoading(true);
     setError("");
     try {
-      const [teamResult, staffResult, placementResult] = await Promise.all([
+      const requests = [
         canViewTeams ? api.listTeams(branchId) : Promise.resolve(null),
         canReadStaff ? (async () => {
           const all: StaffDirectoryEntry[] = [];
@@ -121,23 +121,41 @@ export function TeamAdministrationWorkspace({
           return { data: all };
         })() : Promise.resolve(null),
         canManageTeams ? api.listTeamPlacementRequests(branchId) : Promise.resolve(null),
-      ]);
+      ] as const;
+      const settled = await Promise.allSettled(requests);
       if (requestId !== loadVersion.current) return;
-      if (teamResult) {
-        setTeams(teamResult.data.teams);
-        setSelectedTeamId((current) =>
-          teamResult.data.teams.some((team) => team.id === current)
-            ? current
-            : teamResult.data.teams[0]?.id ?? null
-        );
-      } else {
-        setTeams([]);
-        setSelectedTeamId(null);
+      const teamResult = settled[0].status === "fulfilled" ? settled[0].value : null;
+      const staffResult = settled[1].status === "fulfilled" ? settled[1].value : null;
+      const placementResult = settled[2].status === "fulfilled" ? settled[2].value : null;
+      if (settled[0].status === "fulfilled") {
+        if (teamResult) {
+          setTeams(teamResult.data.teams);
+          setSelectedTeamId((current) =>
+            teamResult.data.teams.some((team) => team.id === current)
+              ? current
+              : teamResult.data.teams[0]?.id ?? null
+          );
+        } else {
+          setTeams([]);
+          setSelectedTeamId(null);
+        }
       }
-      if (staffResult) setStaff(staffResult.data);
-      else setStaff([]);
-      if (placementResult) setPlacementRequests(placementResult.data.requests);
-      else setPlacementRequests([]);
+      if (settled[1].status === "fulfilled") {
+        if (staffResult) setStaff(staffResult.data);
+        else setStaff([]);
+      }
+      if (settled[2].status === "fulfilled") {
+        if (placementResult) setPlacementRequests(placementResult.data.requests);
+        else setPlacementRequests([]);
+      }
+      const failedReads = settled.filter((item): item is PromiseRejectedResult => item.status === "rejected");
+      const sessionFailure = failedReads.find((item) =>
+        item.reason instanceof CmiApiError && item.reason.status === 401);
+      if (sessionFailure) {
+        onSessionExpired();
+      } else if (failedReads.length > 0) {
+        setError("Some Teams workspace information could not be refreshed. The sections that loaded remain available; verify the affected section before repeating a change.");
+      }
     } catch (cause) {
       if (requestId !== loadVersion.current) return;
       if (cause instanceof CmiApiError && cause.status === 401) {
