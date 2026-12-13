@@ -500,9 +500,9 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
               ))}
               {!workspaceLoading && filteredConversations.length === 0 && (
                 <div className="cmi-chat-empty-list"><MessageCircle size={22} />
-                  <strong>{conversationSearch ? "No matches" : "No conversations yet"}</strong>
-                  <p>{conversationSearch ? "Try another name." : "Start a private conversation with a member of staff."}</p>
-                  {!conversationSearch && <button type="button" onClick={() => setNewChatOpen(true)}>Start a conversation</button>}
+                  <strong>{conversationSearch ? "No matches" : conversationFilter === "unread" ? "You're all caught up" : conversationFilter === "groups" ? "No group conversations" : "No conversations yet"}</strong>
+                  <p>{conversationSearch ? "Try another name." : conversationFilter === "unread" ? "New messages will appear here when someone reaches out." : conversationFilter === "groups" ? "Group conversations you belong to will appear here." : "Start a private conversation with a member of staff."}</p>
+                  {!conversationSearch && conversationFilter === "all" && <button type="button" onClick={() => setNewChatOpen(true)}>Start a conversation</button>}
                 </div>
               )}
             </div>
