@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as authModule from "../src/auth.ts";
-const { createAuth, createBetterAuthUser, createBetterAuthUserWithStatements, deleteBetterAuthUser, updateBetterAuthUserPassword, verifyLegacyBcryptPassword, verifyStaffPassword, STAFF_PASSWORD_BCRYPT_COST } = authModule;
+const { createAuth, createBetterAuthUser, createBetterAuthUserWithStatements, deleteBetterAuthUser, updateBetterAuthUserPassword, verifyLegacyBcryptPassword, hashStaffPassword, verifyStaffPassword, STAFF_PASSWORD_BCRYPT_COST } = authModule;
 import { rateLimit } from "../src/auth-schema.ts";
 
 function fakeDatabase() {
@@ -70,6 +70,10 @@ test("Better Auth creates a D1 user and credential without an external Auth API"
   assert.equal(STAFF_PASSWORD_BCRYPT_COST, 10);
   assert.equal(await verifyStaffPassword(password, statements[1].values[3], passwordSecret), true);
   assert.equal(await verifyStaffPassword("wrong temporary password", statements[1].values[3], passwordSecret), false);
+  const longPassword = "A" + "x".repeat(110) + "9!b";
+  const longPasswordHash = await hashStaffPassword(longPassword, passwordSecret);
+  assert.equal(await verifyStaffPassword(longPassword, longPasswordHash, passwordSecret), true);
+  assert.equal(await verifyStaffPassword(longPassword + "x", longPasswordHash, passwordSecret), false);
 });
 
 test("staff identity, profile, role assignment and audit are committed in one D1 batch", async () => {
