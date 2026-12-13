@@ -3040,6 +3040,23 @@ if (createdTeam.status !== 201 || !createdTeam.payload?.data?.id) {
     createdTeam.status + " code=" + (createdTeam.payload?.error?.code ?? "unexpected_response"));
 }
 const managedTeamId = createdTeam.payload.data.id;
+const nonLeaderMembership = await api(
+  adminCookie,
+  "/api/v1/teams/" + managedTeamId + "/members?branch_id=" + branchId,
+  "POST",
+  { staff_profile_id: worker.profileId, membership_role: "leader" },
+);
+if (nonLeaderMembership.status !== 409 ||
+    nonLeaderMembership.payload?.error?.code !== "TEAM_LEADER_ROLE_REQUIRED") {
+  throw new Error("A non-Team-Leader account must receive a clear 409 response instead of a server error when selected as a team leader.");
+}
+const nonLeaderMembershipCount = await d1(
+  "SELECT COUNT(*) AS count FROM staff_team_membership WHERE team_id=? AND staff_profile_id=? AND revoked_at IS NULL",
+  [managedTeamId, worker.profileId],
+);
+if (Number(nonLeaderMembershipCount[0]?.count) !== 0) {
+  throw new Error("A non-Team-Leader account was incorrectly added with leader membership.");
+}
 const listedTeams = await api(adminCookie, "/api/v1/teams?branch_id=" + branchId);
 if (listedTeams.status !== 200 ||
     !(listedTeams.payload?.data?.teams ?? []).some((team) => team.id === managedTeamId)) {
