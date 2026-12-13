@@ -38,6 +38,7 @@ function composite(foreground, background) {
   return "#" + values.map((value) => value.toString(16).padStart(2, "0")).join("");
 }
 
+// Preview-only stylesheet precedence verification for the restored workspace layer.
 describe("PCG frontend system", () => {
   const light = css.match(/:root\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
   const dark = darkCss.match(/html\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
