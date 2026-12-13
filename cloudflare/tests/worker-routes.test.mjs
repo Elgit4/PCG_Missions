@@ -3254,7 +3254,7 @@ test("published public event flyer removal confirms persisted state when D1 repo
 
   assert.equal(response.status, 200);
   assert.equal(payload.data.removed, true);
-  assert.equal(persistedFlyerKey, null);
+  assert.equal(fixture.eventRow.flyer_key, null);
   assert.deepEqual(deletedKeys, [objectKey]);
 });
 
@@ -3307,7 +3307,7 @@ test("published event flyer removal preserves a concurrent replacement when D1 r
 
   assert.equal(response.status, 409);
   assert.equal(payload.error.code, "EVENT_CHANGED");
-  assert.equal(persistedFlyerKey, replacementKey);
+  assert.equal(fixture.eventRow.flyer_key, replacementKey);
   assert.deepEqual(deletedKeys, []);
 });
 
