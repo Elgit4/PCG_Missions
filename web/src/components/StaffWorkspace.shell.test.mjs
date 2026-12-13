@@ -685,8 +685,8 @@ describe('PCG Chat thread privacy and asynchronous state', () => {
     const sendStart = chatWorkspace.indexOf('const sendMessage = async');
     const sendEnd = chatWorkspace.indexOf('const notifyTyping', sendStart);
     const sendHandler = chatWorkspace.slice(sendStart, sendEnd);
-    expect(sendHandler).toContain('await refreshConversations()');
-    expect(sendHandler).not.toContain('await refreshConversations(selectedId)');
+    expect(sendHandler).not.toContain('await refreshConversationList()');
+    expect(sendHandler).toContain('if (sent) void refreshConversationList().catch(handleFailure)');
   });
 
   it('rejects older-page responses after the user has switched conversations', () => {
