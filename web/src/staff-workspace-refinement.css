@@ -410,6 +410,7 @@ html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-detail-meta sp
   .cmi-telegram-shell.is-chat-page .cmi-chat-message-scroll { padding: 15px 12px; }
   .cmi-telegram-shell.is-chat-page .cmi-chat-composer { padding: 9px 10px max(10px, env(safe-area-inset-bottom)); }
   .cmi-telegram-shell.is-chat-page .cmi-chat-error { top: 8px; right: 8px; left: 8px; max-width: none; }
+  .cmi-telegram-shell.is-chat-page .cmi-chat-workspace:not(.has-selected-thread) .cmi-chat-thread { display: none; }
   .cmi-telegram-shell.is-chat-page .cmi-chat-workspace.has-selected-thread .cmi-chat-sidebar { display: none; }
   .cmi-telegram-shell.is-chat-page .cmi-chat-workspace.has-selected-thread .cmi-chat-thread { display: flex; }
 }
