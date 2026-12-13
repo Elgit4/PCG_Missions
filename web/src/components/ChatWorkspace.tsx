@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowLeft, Check, Circle, MessageCircle, Plus, RefreshCw, Search, Send, ShieldCheck, Users, X } from "lucide-react";
+import { ArrowLeft, Check, Circle, MessageCircle, Plus, RefreshCw, Search, Send, ShieldCheck, Smile, Users, X } from "lucide-react";
 import { CmiApiClient, CmiApiError, type ChatConversationRecord, type ChatMessageRecord, type ChatPersonRecord, type TeamRecord } from "../lib/cmi-api";
 
 interface ChatWorkspaceProps {
@@ -13,6 +13,47 @@ interface ChatWorkspaceProps {
 }
 type SocketStatus = "connecting" | "connected" | "reconnecting" | "offline";
 type ConversationFilter = "all" | "unread" | "groups";
+
+const CHAT_EMOJI_OPTIONS = [
+  { emoji: "👋", label: "Wave" },
+  { emoji: "🙏", label: "Thank you" },
+  { emoji: "❤️", label: "Love" },
+  { emoji: "👍", label: "Thumbs up" },
+  { emoji: "👏", label: "Applause" },
+  { emoji: "😊", label: "Smile" },
+  { emoji: "🙌", label: "Praise" },
+  { emoji: "🤝", label: "Agreement" },
+  { emoji: "🎉", label: "Celebration" },
+  { emoji: "💪", label: "Strength" },
+  { emoji: "✅", label: "Confirmed" },
+  { emoji: "🔥", label: "Excellent" },
+  { emoji: "💬", label: "Conversation" },
+  { emoji: "🤗", label: "Hug" },
+  { emoji: "🥰", label: "Warmth" },
+  { emoji: "✨", label: "Shine" },
+  { emoji: "🌱", label: "Growth" },
+  { emoji: "📖", label: "Scripture" },
+  { emoji: "🕊️", label: "Peace" },
+  { emoji: "⛪", label: "Church" },
+  { emoji: "🙏🏾", label: "Thank you (medium-dark skin tone)" },
+  { emoji: "🙌🏾", label: "Praise (medium-dark skin tone)" },
+  { emoji: "👏🏾", label: "Applause (medium-dark skin tone)" },
+  { emoji: "❤️‍🔥", label: "Heart on fire" },
+] as const;
+
+export function insertEmojiAtSelection(
+  value: string,
+  emoji: string,
+  selectionStart: number,
+  selectionEnd: number,
+  maximumLength = 4000,
+): { value: string; cursor: number } | null {
+  const start = Math.max(0, Math.min(value.length, selectionStart));
+  const end = Math.max(start, Math.min(value.length, selectionEnd));
+  const nextValue = value.slice(0, start) + emoji + value.slice(end);
+  if (nextValue.length > maximumLength) return null;
+  return { value: nextValue, cursor: start + emoji.length };
+}
 
 function chatError(error: unknown): string {
   if (error instanceof CmiApiError) {
@@ -83,6 +124,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [messageCursor, setMessageCursor] = useState<{ before: string; cursor_id: string } | null>(null);
   const [sending, setSending] = useState(false);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const [refreshingMessages, setRefreshingMessages] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
@@ -108,6 +150,8 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
       }));
   }, [teams, branchId, currentProfileId]);
   const selectedTeam = availableLeaderTeams.find((team) => team.id === selectedTeamId) ?? null;
+
+  useEffect(() => { setEmojiPickerOpen(false); }, [selectedId]);
 
   const selectedConversation = useMemo(
     () => conversations.find((conversation) => conversation.id === selectedId) ?? null,
@@ -425,6 +469,24 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
       }
     }, 1500);
   };
+  const insertEmoji = (emoji: string) => {
+    const textarea = composerRef.current;
+    const start = textarea?.selectionStart ?? draft.length;
+    const end = textarea?.selectionEnd ?? draft.length;
+    const next = insertEmojiAtSelection(draft, emoji, start, end, 4000);
+    setEmojiPickerOpen(false);
+    if (!next) {
+      setError("This message is at the 4,000-character limit.");
+      return;
+    }
+    setDraft(next.value);
+    notifyTyping();
+    window.requestAnimationFrame(() => {
+      if (!textarea) return;
+      textarea.focus();
+      textarea.setSelectionRange(next.cursor, next.cursor);
+    });
+  };
   const onDraftKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -448,11 +510,12 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
         event.preventDefault();
         conversationSearchRef.current?.focus();
       }
+      if (event.key === "Escape" && emojiPickerOpen) setEmojiPickerOpen(false);
       if (event.key === "Escape" && newChatOpen) setNewChatOpen(false);
     };
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [newChatOpen]);
+  }, [newChatOpen, emojiPickerOpen]);
 
   return (
     <section className={"cmi-chat-workspace" + (selectedId ? " has-selected-thread" : "")} aria-label="PCG Chat">
@@ -639,9 +702,34 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
               aria-label="Write a message" disabled={sending} />
             <div className="cmi-chat-composer-footer">
               <span>Enter to send · Shift + Enter for a new line</span>
-              <span className="cmi-chat-compose-actions"><small>{draft.length}/4000</small>
+              <div className="cmi-chat-compose-actions"><small>{draft.length}/4000</small>
+                <div className="cmi-chat-emoji-anchor">
+                  <button type="button" className="cmi-chat-emoji-trigger"
+                    onClick={() => setEmojiPickerOpen((open) => !open)}
+                    aria-label="Insert emoji" aria-expanded={emojiPickerOpen}
+                    aria-controls="cmi-chat-emoji-picker" title="Insert emoji">
+                    <Smile size={19} />
+                  </button>
+                  {emojiPickerOpen && (
+                    <div className="cmi-chat-emoji-picker" id="cmi-chat-emoji-picker"
+                      role="group" aria-label="Choose an emoji">
+                      <div className="cmi-chat-emoji-picker-heading">
+                        <strong>Emoji</strong><span>For your message</span>
+                      </div>
+                      <div className="cmi-chat-emoji-grid">
+                        {CHAT_EMOJI_OPTIONS.map(({ emoji, label }) => (
+                          <button type="button" key={label}
+                            onClick={() => insertEmoji(emoji)}
+                            aria-label={`Insert ${label} emoji`} title={label}>
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
                 <button type="button" onClick={() => void sendMessage()} disabled={!draft.trim() || sending}><Send size={17} /><span>{sending ? "Sending…" : "Send"}</span></button>
-              </span>
+              </div>
             </div>
           </form>
         </> : <div className="cmi-chat-welcome">
