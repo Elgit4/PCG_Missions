@@ -18,6 +18,7 @@ const refinementStyles = readFileSync(new URL('../staff-workspace-refinement.css
 const appEntry = readFileSync(new URL('../main.tsx', import.meta.url), 'utf8');
 const smsLiveWorkspace = readFileSync(new URL('./SmsLiveWorkspace.tsx', import.meta.url), 'utf8');
 const chatWorkspace = readFileSync(new URL('./ChatWorkspace.tsx', import.meta.url), 'utf8');
+const teamWorkspace = readFileSync(new URL('./TeamAdministrationWorkspace.tsx', import.meta.url), 'utf8');
 const staffLoginStyles = readFileSync(new URL('./StaffLogin.css', import.meta.url), 'utf8');
 
 describe('staff workspace shell layout contract', () => {
@@ -876,5 +877,35 @@ describe("PCG Chat staff-first landing experience", () => {
     expect(chatWorkspace).toContain('onClick={() => setSelectedId(null)}');
     expect(chatWorkspace).toContain('setSidebarMode("staff")');
     expect(chatWorkspace).toContain('setSelectedId((current) => resolveChatSelection(undefined, current, conversationResult.data))');
+  });
+});
+
+
+describe('partial refresh and team onboarding safety', () => {
+  it('updates successful workspace sections when an unrelated refresh request fails', () => {
+    const refresh = workspace.slice(
+      workspace.indexOf('const refresh = async'),
+      workspace.indexOf('const createStaffAccount ='),
+    );
+    expect(refresh).toContain('const refreshSection = async <T,>');
+    expect(refresh).toContain('await Promise.all([');
+    expect(refresh).toContain('successfully loaded sections have been updated');
+    expect(refresh).not.toContain('} catch (error) { handleActionError(error); }');
+  });
+
+  it('does not offer staff who still need first-login password setup for manual team placement', () => {
+    expect(teamWorkspace).toContain('member.must_change_password === false');
+    expect(teamWorkspace).toContain('awaitingFirstLoginStaff');
+    expect(teamWorkspace).toContain('team-placement request for approval');
+    expect(teamWorkspace).toContain('STAFF_FIRST_LOGIN_REQUIRED_FOR_TEAM_PLACEMENT');
+  });
+
+  it('loads teams, staff and placement requests independently after mutations', () => {
+    const start = teamWorkspace.indexOf('const loadWorkspace = useCallback');
+    const end = teamWorkspace.indexOf('useEffect(() => {', start);
+    const loader = teamWorkspace.slice(start, end);
+    expect(loader).toContain('const loadSection = async <T,>');
+    expect(loader).toContain('await Promise.all([');
+    expect(loader).toContain('successfully loaded sections remain available');
   });
 });
