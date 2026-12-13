@@ -6218,18 +6218,47 @@ async function handleTeamMembershipMutation(
                 AND assignment.revoked_at IS NULL AND assignment.starts_at <= ?
                 AND (assignment.ends_at IS NULL OR assignment.ends_at > ?)
             )
+            AND EXISTS (
+              SELECT 1
+              FROM team t
+              JOIN branch b ON b.id = t.branch_id
+              WHERE t.id = ? AND t.branch_id = ?
+                AND t.is_active = 1 AND b.is_active = 1
+            )
         `).bind(id, parentId, branchId, membershipRole, now, actorProfileId, now,
-          staffProfileId, branchId, now, now),
+          staffProfileId, branchId, now, now, parentId, branchId),
         env.DB.prepare(`
           INSERT INTO team_management_audit (id, branch_id, actor_profile_id, target_type, target_id, action, metadata, created_at)
-          VALUES (?, ?, ?, 'team_membership', ?, 'team.member.added', ?, ?)
-        `).bind(auditId, branchId, actorProfileId, id, JSON.stringify({ team_id: parentId, staff_profile_id: staffProfileId, membership_role: membershipRole }), now),
+          SELECT ?, ?, ?, 'team_membership', ?, 'team.member.added', ?, ?
+          WHERE EXISTS (
+            SELECT 1 FROM staff_team_membership
+            WHERE id = ? AND team_id = ? AND branch_id = ?
+              AND staff_profile_id = ? AND created_by = ? AND revoked_at IS NULL
+          )
+        `).bind(auditId, branchId, actorProfileId, id,
+          JSON.stringify({ team_id: parentId, staff_profile_id: staffProfileId, membership_role: membershipRole }), now,
+          id, parentId, branchId, staffProfileId, actorProfileId),
       ]);
       if (results.some((result) => !result.success)) throw new Error("TEAM_MEMBER_CREATE_FAILED");
-      if ((results[0]?.meta?.changes ?? 0) !== 1) {
-        return json(409, { ok: false, error: { code: "STAFF_FIRST_LOGIN_REQUIRED_FOR_TEAM_PLACEMENT" } }, requestId, origin);
+      const [persisted, audit] = await Promise.all([
+        env.DB.prepare(`
+          SELECT id, team_id, staff_profile_id, membership_role, starts_at, ends_at, created_at
+          FROM staff_team_membership
+          WHERE id = ? AND team_id = ? AND branch_id = ? AND staff_profile_id = ?
+          LIMIT 1
+        `).bind(id, parentId, branchId, staffProfileId).first<Record<string, unknown>>(),
+        env.DB.prepare(`
+          SELECT id FROM team_management_audit
+          WHERE id = ? AND branch_id = ? AND target_type = 'team_membership'
+            AND target_id = ? AND action = 'team.member.added'
+          LIMIT 1
+        `).bind(auditId, branchId, id).first<{ id: string }>(),
+      ]);
+      if (persisted && audit) {
+        return json(201, { ok: true, data: persisted }, requestId, origin);
       }
-      return json(201, { ok: true, data: { id, team_id: parentId, staff_profile_id: staffProfileId, membership_role: membershipRole, starts_at: now, ends_at: null, created_at: now } }, requestId, origin);
+      if (persisted || audit) throw new Error("TEAM_MEMBER_CREATE_AUDIT_INCONSISTENT");
+      return json(409, { ok: false, error: { code: "TEAM_MEMBER_CREATE_CONFLICT" } }, requestId, origin);
     }
 
     if (teamMemberRoleUpdate) {
@@ -6351,14 +6380,27 @@ async function handleTeamMembershipMutation(
           JSON.stringify({ team_id: parentId, staff_profile_id: current.staff_profile_id, from_role: current.membership_role, membership_role: membershipRole }), now),
       ]);
       if (results.some((result) => !result.success)) throw new Error("TEAM_MEMBER_UPDATE_FAILED");
-      if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1) {
-        return json(409, { ok: false, error: { code: membershipRole === "leader" ? "TEAM_LEADER_ROLE_REQUIRED" : "TEAM_MEMBER_UPDATE_CONFLICT" } }, requestId, origin);
+      const [updated, audit] = await Promise.all([
+        env.DB.prepare(`
+          SELECT id, team_id, staff_profile_id, membership_role, starts_at, ends_at, created_at
+          FROM staff_team_membership
+          WHERE id = ? AND team_id = ? AND branch_id = ?
+          LIMIT 1
+        `).bind(childId, parentId, branchId).first<Record<string, unknown>>(),
+        env.DB.prepare(`
+          SELECT id FROM team_management_audit
+          WHERE id = ? AND branch_id = ? AND target_type = 'team_membership'
+            AND target_id = ? AND action = 'team.member.role_changed'
+          LIMIT 1
+        `).bind(auditId, branchId, childId).first<{ id: string }>(),
+      ]);
+      if (updated?.membership_role === membershipRole && audit) {
+        return json(200, { ok: true, data: updated }, requestId, origin);
       }
-      const updated = await env.DB.prepare(`
-        SELECT id, team_id, staff_profile_id, membership_role, starts_at, ends_at, created_at
-        FROM staff_team_membership WHERE id = ? LIMIT 1
-      `).bind(childId).first<Record<string, unknown>>();
-      return json(200, { ok: true, data: updated }, requestId, origin);
+      if (updated?.membership_role !== current.membership_role || audit) {
+        throw new Error("TEAM_MEMBER_UPDATE_AUDIT_INCONSISTENT");
+      }
+      return json(409, { ok: false, error: { code: membershipRole === "leader" ? "TEAM_LEADER_ROLE_REQUIRED" : "TEAM_MEMBER_UPDATE_CONFLICT" } }, requestId, origin);
     }
 
     if (teamMemberRevoke) {
@@ -6374,15 +6416,30 @@ async function handleTeamMembershipMutation(
           .bind(now, childId, parentId, branchId),
         env.DB.prepare(`
           INSERT INTO team_management_audit (id, branch_id, actor_profile_id, target_type, target_id, action, metadata, created_at)
-          VALUES (?, ?, ?, 'team_membership', ?, 'team.member.revoked', ?, ?)
+          SELECT ?, ?, ?, 'team_membership', ?, 'team.member.revoked', ?, ?
+          WHERE changes() = 1
         `).bind(auditId, branchId, actorProfileId, childId, JSON.stringify({ team_id: parentId }), now),
       ]);
       if (results.some((result) => !result.success)) throw new Error("TEAM_MEMBER_REVOKE_FAILED");
-      const updated = await env.DB.prepare(`
-        SELECT id, team_id, staff_profile_id, membership_role, starts_at, ends_at, created_at
-        FROM staff_team_membership WHERE id = ? LIMIT 1
-      `).bind(childId).first<Record<string, unknown>>();
-      return json(200, { ok: true, data: updated }, requestId, origin);
+      const [updated, audit] = await Promise.all([
+        env.DB.prepare(`
+          SELECT id, team_id, staff_profile_id, membership_role, starts_at, ends_at, revoked_at, created_at
+          FROM staff_team_membership
+          WHERE id = ? AND team_id = ? AND branch_id = ?
+          LIMIT 1
+        `).bind(childId, parentId, branchId).first<Record<string, unknown>>(),
+        env.DB.prepare(`
+          SELECT id FROM team_management_audit
+          WHERE id = ? AND branch_id = ? AND target_type = 'team_membership'
+            AND target_id = ? AND action = 'team.member.revoked'
+          LIMIT 1
+        `).bind(auditId, branchId, childId).first<{ id: string }>(),
+      ]);
+      if (updated?.revoked_at && audit) {
+        return json(200, { ok: true, data: updated }, requestId, origin);
+      }
+      if (updated?.revoked_at || audit) throw new Error("TEAM_MEMBER_REVOKE_AUDIT_INCONSISTENT");
+      return json(409, { ok: false, error: { code: "TEAM_MEMBER_REVOKE_CONFLICT" } }, requestId, origin);
     }
 
     return json(404, { ok: false, error: { code: "ROUTE_NOT_FOUND" } }, requestId, origin);
