@@ -74,7 +74,7 @@ describe("formatApplicationError", () => {
     for (const status of [500, 503]) {
       const message = formatApplicationError(new CmiApiError(status, "INTERNAL_ERROR", "stack trace", "trace-456"));
       expect(message).toContain("couldn't confirm whether the change was saved");
-      expect(message).toContain("check whether the change appears");
+      expect(message).toMatch(/check whether the change appears/i);
       expect(message).toContain("Reference: trace-456");
       expect(message).not.toMatch(/refresh before retrying/i);
       expect(message).not.toContain("stack trace");
