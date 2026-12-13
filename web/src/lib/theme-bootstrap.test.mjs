@@ -75,7 +75,7 @@ describe("pre-paint theme bootstrap", () => {
       tagName: "link",
       rel: "preload",
       as: "image",
-      href: "/patterns/pcg-ghana-kente-dark.svg?v=1",
+      href: "/patterns/pcg-ghana-kente-dark.svg?v=2",
       fetchPriority: "high",
     });
 
@@ -85,7 +85,7 @@ describe("pre-paint theme bootstrap", () => {
       tagName: "link",
       rel: "preload",
       as: "image",
-      href: "/patterns/pcg-ghana-kente.svg?v=1",
+      href: "/patterns/pcg-ghana-kente.svg?v=2",
       fetchPriority: "high",
     });
   });
