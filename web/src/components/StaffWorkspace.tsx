@@ -755,14 +755,14 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         setStaffMembers(directory.data);
       } catch {
         setActionNotice((current) =>
-          current + " The account was created, but the staff list could not refresh. Refresh the list manually; do not create the account again.",
+          current + " The account was created, but the staff list could not update. Do not create the account again; verify its status before retrying.",
         );
       }
     } catch (error) {
       handleActionError(error);
       if (error instanceof CmiApiError && error.code === "STAFF_EMAIL_ALREADY_IN_USE") {
         setActionNotice(
-          "No second account was created. Refresh the Staff list and recover the existing account through the Admin/Pastor-approved password reset process.",
+          "No second account was created. Check the Staff list and recover the existing account through the Admin/Pastor-approved password reset process.",
         );
         try {
           const directory = await api.listStaffDirectory(branchId, { limit: 50, offset: 0 });
@@ -772,7 +772,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         }
       } else if (!(error instanceof CmiApiError) || error.status === 0 || error.status >= 500) {
         setActionNotice(
-          "The create request may have reached the server even though its response was not received. Refresh the Staff list before retrying. If the account appears, use Forgot password and the Admin/Pastor Access requests approval flow to issue a fresh temporary password.",
+          "The create request may have reached the server even though its response was not received. Check the Staff list before retrying. If the account appears, use Forgot password and the Admin/Pastor Access requests approval flow to issue a fresh temporary password; do not create another account until its status is verified.",
         );
       } else {
         setActionNotice("");
@@ -844,28 +844,31 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       }
       setRoleAction(null);
       setRoleActionReason("");
-      // The mutation has committed at this point. Refreshes are secondary reads:
-      // a failed list reload must never make the saved role change look rejected.
-      try {
-        const directory = await api.listStaffDirectory(branchId, { limit: 50, offset: 0 });
-        setStaffMembers(directory.data);
-        if (canApproveStaffRoles) {
-          const [elevations, revocations] = await Promise.all([
-            api.listAdminElevationRequests(branchId), api.listAdminRevocationRequests(branchId),
-          ]);
-          setElevationRequests(elevations.data);
-          setRevocationRequests(revocations.data);
-        }
-      } catch {
+      // The mutation has committed at this point. Readbacks are independent:
+      // one unavailable list must not block the other successful updates.
+      const reads = [
+        api.listStaffDirectory(branchId, { limit: 50, offset: 0 }),
+        canApproveStaffRoles ? api.listAdminElevationRequests(branchId) : Promise.resolve(null),
+        canApproveStaffRoles ? api.listAdminRevocationRequests(branchId) : Promise.resolve(null),
+      ] as const;
+      const settled = await Promise.allSettled(reads);
+      const directory = settled[0].status === "fulfilled" ? settled[0].value : null;
+      const elevations = settled[1].status === "fulfilled" ? settled[1].value : null;
+      const revocations = settled[2].status === "fulfilled" ? settled[2].value : null;
+      if (directory) setStaffMembers(directory.data);
+      if (elevations) setElevationRequests(elevations.data);
+      if (revocations) setRevocationRequests(revocations.data);
+      const failedReads = settled.filter((item): item is PromiseRejectedResult => item.status === "rejected");
+      if (failedReads.length > 0) {
         setActionNotice((current) =>
           (current ? current + " " : "") +
-          "The change was saved, but the staff or approval list could not refresh. Use Refresh workspace before taking another action.",
+          "The role change was saved, but one or more related lists could not update. Do not submit the role change again until its status is verified.",
         );
       }
     } catch (error) {
       handleActionError(error);
       if (error instanceof CmiApiError && (error.status === 0 || error.status >= 500)) {
-        setActionNotice("The role change may have reached the server even though its response was not received. Refresh the Staff list and approval queue before retrying.");
+        setActionNotice("The role change may have reached the server even though its response was not received. Check the Staff list and approval queue before retrying; do not submit another role change until the current status is verified.");
       }
     }
     finally {
