@@ -143,7 +143,7 @@ async function insertUser(roleCode, label, assignerProfileId, bootstrapAdmin = f
   const password = `PcgQa-${randomBytes(24).toString("base64url")}-9!`;
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();
-  const passwordHash = await hash(password, 12);
+  const passwordHash = await hash(password, 10);
   await d1(
     'INSERT INTO "user"(id,name,email,emailVerified,createdAt,updatedAt) VALUES(?,?,?,?,?,?)',
     [userId, `PCG QA ${label}`, email, 1, nowMs, nowMs],
