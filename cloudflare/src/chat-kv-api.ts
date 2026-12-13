@@ -230,7 +230,7 @@ async function createDirect(request: Request, env: ChatKvEnvironment, requestId:
       const member: ChatMembershipRecord = {
         conversation_id: conversationId, branch_id: auth.access.branchId, profile_id: profileId,
         member_role: profileId === auth.access.profileId ? "owner" : "member",
-        joined_at: timestamp, left_at: null, added_by: auth.access.profileId,
+        joined_at: timestamp, joined_sequence: 1, left_at: null, added_by: auth.access.profileId,
       };
       await coordinator(env, auth.access.branchId, { action: "put_member", member });
     }
@@ -309,7 +309,7 @@ async function createGroup(request: Request, env: ChatKvEnvironment, requestId: 
     const member: ChatMembershipRecord = {
       conversation_id: conversationId, branch_id: access.branchId, profile_id: profileId,
       member_role: profileId === access.profileId ? "owner" : "member",
-      joined_at: timestamp, left_at: null, added_by: access.profileId,
+      joined_at: timestamp, joined_sequence: 1, left_at: null, added_by: access.profileId,
     };
     await coordinator(env, access.branchId, { action: "put_member", member });
   }
@@ -342,11 +342,14 @@ async function listMessages(request: Request, env: ChatKvEnvironment, conversati
   if (!conversation) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
   const result = await coordinator(env, auth.access.branchId, {
     action: "list_messages", conversation_id: conversationId, limit,
-    history_policy: conversation.history_policy, joined_at: member.joined_at,
+    profile_id: auth.access.profileId, history_policy: conversation.history_policy,
+    joined_at: member.joined_at, joined_sequence: member.joined_sequence,
     ...(before ? { before } : {}), ...(cursorId ? { cursor_id: cursorId } : {}),
   }) as { data: ChatStoredMessage[]; has_more: boolean; next_cursor: { before: string; cursor_id: string } | null };
   const page = result.data.filter((message) =>
-    conversation.history_policy === "all_history" || member.joined_at <= message.created_at);
+    Number.isInteger(member.joined_sequence) && (member.joined_sequence ?? 0) > 0
+      ? message.sequence >= (member.joined_sequence ?? 0)
+      : message.created_at >= member.joined_at);
   const reactions = await coordinator(env, auth.access.branchId, {
     action: "list_reactions", conversation_id: conversationId, profile_id: auth.access.profileId,
   }) as ChatReactionRecord[];
@@ -491,6 +494,7 @@ async function markRead(request: Request, env: ChatKvEnvironment, conversationId
     action: "mark_read_through", conversation_id: conversationId,
     message_id: input.message_id, profile_id: auth.access.profileId,
     history_policy: conversation.history_policy, joined_at: member.joined_at,
+    joined_sequence: member.joined_sequence,
   }) as { read_through_message_id: string; read_at: string; updated_receipts: number };
   return json(200, { ok: true, data: result }, requestId);
 }
@@ -573,7 +577,8 @@ async function manageMembers(
   const joinedAt = now();
   const member: ChatMembershipRecord = {
     conversation_id: conversationId, branch_id: auth.access.branchId, profile_id: targetProfileId,
-    member_role: "member", joined_at: joinedAt, left_at: null, added_by: auth.access.profileId,
+    member_role: "member", joined_at: joinedAt,
+    joined_sequence: conversation.last_sequence + 1, left_at: null, added_by: auth.access.profileId,
   };
   await coordinator(env, auth.access.branchId, { action: "put_member", member });
   const audit: ChatAuditRecord = {
@@ -586,10 +591,25 @@ async function manageMembers(
 }
 
 
+async function messageVisibleToMember(
+  env: ChatKvEnvironment, access: Access, conversationId: string,
+  member: ChatMembershipRecord, messageId: string,
+): Promise<ChatStoredMessage | null> {
+  const message = await coordinator(env, access.branchId, {
+    action: "get_message", conversation_id: conversationId, message_id: messageId,
+  }) as ChatStoredMessage | null;
+  if (!message) return null;
+  const visible = Number.isInteger(member.joined_sequence) && (member.joined_sequence ?? 0) > 0
+    ? message.sequence >= (member.joined_sequence ?? 0)
+    : message.created_at >= member.joined_at;
+  return visible ? message : null;
+}
+
 async function listPins(request: Request, env: ChatKvEnvironment, conversationId: string, requestId: string): Promise<Response> {
   const auth = await accessFor(request, env, requestId);
   if ("response" in auth) return auth.response;
-  if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const member = await activeMember(env, auth.access, conversationId);
+  if (!member) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
   const pins = await coordinator(env, auth.access.branchId, {
     action: "list_pins", conversation_id: conversationId, profile_id: auth.access.profileId,
   }) as ChatPinnedMessageRecord[];
@@ -599,7 +619,8 @@ async function listPins(request: Request, env: ChatKvEnvironment, conversationId
 async function listSaved(request: Request, env: ChatKvEnvironment, conversationId: string, requestId: string): Promise<Response> {
   const auth = await accessFor(request, env, requestId);
   if ("response" in auth) return auth.response;
-  if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const member = await activeMember(env, auth.access, conversationId);
+  if (!member) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
   const saved = await coordinator(env, auth.access.branchId, {
     action: "list_saved", conversation_id: conversationId, profile_id: auth.access.profileId,
   }) as ChatSavedMessageRecord[];
@@ -609,7 +630,11 @@ async function listSaved(request: Request, env: ChatKvEnvironment, conversationI
 async function toggleReaction(request: Request, env: ChatKvEnvironment, conversationId: string, messageId: string, requestId: string): Promise<Response> {
   const auth = await accessFor(request, env, requestId);
   if ("response" in auth) return auth.response;
-  if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const member = await activeMember(env, auth.access, conversationId);
+  if (!member) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  if (!await messageVisibleToMember(env, auth.access, conversationId, member, messageId)) {
+    return fail(404, "MESSAGE_NOT_FOUND", requestId);
+  }
   const input = await body(request, 1024);
   if (!input || Object.keys(input).some((key) => key !== "emoji") || typeof input.emoji !== "string") {
     return fail(400, "INVALID_CHAT_REACTION", requestId);
@@ -627,7 +652,18 @@ async function toggleReaction(request: Request, env: ChatKvEnvironment, conversa
 async function togglePin(request: Request, env: ChatKvEnvironment, conversationId: string, messageId: string, pinned: boolean, requestId: string): Promise<Response> {
   const auth = await accessFor(request, env, requestId);
   if ("response" in auth) return auth.response;
-  if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const member = await activeMember(env, auth.access, conversationId);
+  if (!member) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const conversation = await coordinator(env, auth.access.branchId, {
+    action: "get_conversation", conversation_id: conversationId,
+  }) as ChatConversationRecord | null;
+  if (conversation?.conversation_type === "group" &&
+      member.member_role !== "owner" && member.member_role !== "admin") {
+    return fail(403, "CHAT_PIN_FORBIDDEN", requestId);
+  }
+  if (!await messageVisibleToMember(env, auth.access, conversationId, member, messageId)) {
+    return fail(404, "MESSAGE_NOT_FOUND", requestId);
+  }
   const pins = await coordinator(env, auth.access.branchId, {
     action: "toggle_pin", conversation_id: conversationId, message_id: messageId,
     profile_id: auth.access.profileId, pinned,
@@ -640,7 +676,11 @@ async function togglePin(request: Request, env: ChatKvEnvironment, conversationI
 async function toggleSaved(request: Request, env: ChatKvEnvironment, conversationId: string, messageId: string, saved: boolean, requestId: string): Promise<Response> {
   const auth = await accessFor(request, env, requestId);
   if ("response" in auth) return auth.response;
-  if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const member = await activeMember(env, auth.access, conversationId);
+  if (!member) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  if (!await messageVisibleToMember(env, auth.access, conversationId, member, messageId)) {
+    return fail(404, "MESSAGE_NOT_FOUND", requestId);
+  }
   const records = await coordinator(env, auth.access.branchId, {
     action: "toggle_saved", conversation_id: conversationId, message_id: messageId,
     profile_id: auth.access.profileId, saved,
@@ -651,7 +691,11 @@ async function toggleSaved(request: Request, env: ChatKvEnvironment, conversatio
 async function updateMessage(request: Request, env: ChatKvEnvironment, conversationId: string, messageId: string, remove: boolean, requestId: string): Promise<Response> {
   const auth = await accessFor(request, env, requestId);
   if ("response" in auth) return auth.response;
-  if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const member = await activeMember(env, auth.access, conversationId);
+  if (!member) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const target = await messageVisibleToMember(env, auth.access, conversationId, member, messageId);
+  if (!target || target.deleted_at) return fail(404, "MESSAGE_NOT_FOUND", requestId);
+  if (target.sender_profile_id !== auth.access.profileId) return fail(403, "CHAT_MESSAGE_FORBIDDEN", requestId);
   let input: Record<string, unknown> | null = {};
   if (!remove) input = await body(request, 8192);
   if (!input || Object.keys(input).some((key) => key !== "body") || (!remove && typeof input.body !== "string")) {
@@ -675,15 +719,18 @@ async function forwardMessage(request: Request, env: ChatKvEnvironment, destinat
       !isId(input.source_conversation_id) || !isId(input.source_message_id)) {
     return fail(400, "INVALID_FORWARDED_MESSAGE", requestId);
   }
-  if (!await activeMember(env, auth.access, destinationConversationId) ||
-      !await activeMember(env, auth.access, input.source_conversation_id)) {
-    return fail(404, "CONVERSATION_NOT_FOUND", requestId);
-  }
-  const original = await coordinator(env, auth.access.branchId, {
+  const destinationMember = await activeMember(env, auth.access, destinationConversationId);
+  const sourceMember = await activeMember(env, auth.access, input.source_conversation_id);
+  if (!destinationMember || !sourceMember) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const original = await messageVisibleToMember(
+    env, auth.access, input.source_conversation_id, sourceMember, input.source_message_id,
+  );
+  if (!original) return fail(404, "MESSAGE_NOT_FOUND", requestId);
+  const verifiedOriginal = await coordinator(env, auth.access.branchId, {
     action: "get_message", conversation_id: input.source_conversation_id, message_id: input.source_message_id,
   }) as ChatStoredMessage | null;
-  if (!original || original.deleted_at || !original.body) return fail(404, "MESSAGE_NOT_FOUND", requestId);
-  const forwarded = "↪ Forwarded message\n" + original.body;
+  if (!verifiedOriginal || verifiedOriginal.deleted_at || !verifiedOriginal.body) return fail(404, "MESSAGE_NOT_FOUND", requestId);
+  const forwarded = "↪ Forwarded message\n" + verifiedOriginal.body;
   const headers = new Headers(request.headers);
   headers.delete("content-length");
   headers.set("content-type", "application/json");
