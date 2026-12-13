@@ -45,6 +45,9 @@ export function formatApplicationError(error: unknown, fallback = "We couldn't c
     if (error.code === "STAFF_AUTH_ADMIN_UNAVAILABLE") return withReference("Secure sign-in setup did not complete. Refresh the Staff list before retrying; contact an authorised administrator if the account is not shown.", reference);
     if (error.code === "STAFF_ACCOUNT_PROVISIONING_FAILED") return withReference("The account could not be fully provisioned. Refresh the Staff list before retrying so you do not create a duplicate account.", reference);
     if (error.code === "STAFF_ACCOUNT_NOT_ACTIVE") return withReference("This staff account is inactive. Contact an authorised church administrator.", reference);
+    if (error.code === "STAFF_FIRST_LOGIN_REQUIRED_FOR_TEAM_PLACEMENT") return withReference("This staff member must complete the first-login password change before they can be added to a team.", reference);
+    if (error.code === "TEAM_MEMBER_ALREADY_ACTIVE") return withReference("This staff member is already on the selected team. Refresh the Teams workspace to see the current membership.", reference);
+    if (error.code === "STAFF_NOT_ACTIVE_IN_BRANCH") return withReference("This staff member does not have an active assignment in the selected branch and cannot be added to this team.", reference);
     if (error.code === "NO_ACTIVE_BRANCH") return withReference("Your account doesn't have an active branch assignment. Contact an authorised church administrator.", reference);
     if (error.code === "PASSWORD_SETUP_EXPIRED") return withReference("Your temporary password has expired. Sign-in has been ended for your security. Enter your staff email below to request a replacement; an authorised Admin/Pastor must review the request and issue a new temporary password.", reference);
     if (error.status === 0) return withReference("We couldn't reach the PCG Missions service. Check your internet connection and try again.", reference);
