@@ -1054,3 +1054,166 @@ html[data-theme="dark"] .cmi-chat-workspace .cmi-chat-message-scroll {
   .cmi-chat-inline-reaction-picker { grid-template-columns: repeat(6, 40px); }
   .cmi-chat-inline-reaction-picker button { width: 40px; height: 40px; }
 }
+
+
+/* PCG Chat opens on the staff directory; existing conversations remain one tab away. */
+.cmi-chat-sidebar-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin: 0 14px 12px;
+  padding: 4px;
+  border: 1px solid var(--chat-line);
+  border-radius: 11px;
+  background: var(--chat-canvas);
+}
+.cmi-chat-sidebar-tabs button {
+  display: flex;
+  min-width: 0;
+  min-height: 39px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--chat-muted);
+  background: transparent;
+  font: 650 11px/1.2 var(--cmi-font-ui, Inter, sans-serif);
+  cursor: pointer;
+}
+.cmi-chat-sidebar-tabs button.is-active,
+.cmi-chat-sidebar-tabs button[aria-selected="true"] {
+  color: var(--chat-ink);
+  background: var(--chat-surface);
+  box-shadow: 0 1px 4px rgb(15 23 42 / 9%);
+}
+.cmi-chat-sidebar-tabs button > span {
+  display: inline-grid;
+  min-width: 18px;
+  min-height: 18px;
+  place-items: center;
+  padding: 0 4px;
+  border-radius: 99px;
+  color: var(--chat-muted);
+  background: var(--chat-canvas);
+  font-size: 9px;
+  font-weight: 750;
+}
+.cmi-chat-sidebar-tabs button > em {
+  display: inline-grid;
+  min-width: 18px;
+  min-height: 18px;
+  place-items: center;
+  padding: 0 4px;
+  border-radius: 99px;
+  color: #fff;
+  background: var(--chat-accent);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 800;
+}
+.cmi-chat-staff-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 8px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--chat-line) transparent;
+}
+.cmi-chat-staff-person {
+  display: flex;
+  width: 100%;
+  min-height: 70px;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 11px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: var(--chat-ink);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease;
+}
+.cmi-chat-staff-person:hover,
+.cmi-chat-staff-person:focus-visible {
+  outline: none;
+  border-color: var(--chat-line);
+  background: var(--chat-surface);
+}
+.cmi-chat-staff-person:focus-visible {
+  box-shadow: 0 0 0 2px var(--chat-accent);
+}
+.cmi-chat-staff-person:disabled { opacity: .6; cursor: progress; }
+.cmi-chat-staff-person .cmi-chat-avatar {
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  font-size: 12px;
+}
+.cmi-chat-staff-person-copy {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: grid;
+  gap: 4px;
+}
+.cmi-chat-staff-person-copy strong {
+  overflow: hidden;
+  color: var(--chat-ink);
+  font: 700 12px/1.3 var(--cmi-font-ui, Inter, sans-serif);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmi-chat-staff-person-copy small {
+  overflow: hidden;
+  color: var(--chat-muted);
+  font: 500 10px/1.35 var(--cmi-font-ui, Inter, sans-serif);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmi-chat-staff-person-action {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--chat-line);
+  border-radius: 10px;
+  color: var(--chat-accent);
+  background: var(--chat-surface);
+  font: 650 9px/1.2 var(--cmi-font-ui, Inter, sans-serif);
+}
+.cmi-chat-welcome {
+  flex: 1 1 auto;
+  min-height: 0;
+  align-content: center;
+  padding: 30px;
+}
+.cmi-chat-welcome h2 {
+  max-width: 440px;
+  font-size: clamp(19px, 2vw, 25px);
+  letter-spacing: -.035em;
+}
+.cmi-chat-welcome p {
+  max-width: 390px;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.cmi-chat-sidebar-tabs button:focus-visible,
+.cmi-chat-staff-person:focus-visible,
+.cmi-chat-welcome button:focus-visible {
+  outline: 2px solid var(--chat-accent);
+  outline-offset: 2px;
+}
+@media (max-width: 820px) {
+  .cmi-chat-sidebar-tabs { margin: 0 12px 10px; }
+  .cmi-chat-sidebar-tabs button { min-height: 42px; font-size: 12px; }
+  .cmi-chat-staff-list { padding-inline: 7px; }
+  .cmi-chat-staff-person { min-height: 68px; padding-inline: 10px; }
+  .cmi-chat-welcome { padding: 22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cmi-chat-staff-person { transition: none; }
+}
