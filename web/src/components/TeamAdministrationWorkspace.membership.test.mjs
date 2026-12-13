@@ -27,6 +27,13 @@ describe("team leader membership eligibility", () => {
   });
 });
 
+describe("Teams workspace refresh reliability", () => {
+  it("keeps successful Teams, staff and placement reads when one section fails", () => {
+    expect(workspace).toContain("Promise.allSettled(requests)");
+    expect(workspace).toContain("Some Teams workspace information could not be refreshed");
+  });
+});
+
 describe("team membership form safeguards", () => {
   it("binds the Team Leader option to the selected staff member's role", () => {
     expect(workspace).toContain("const selectedMemberCanLead = canAssignTeamLeader(activeStaff, memberCandidateId)");
