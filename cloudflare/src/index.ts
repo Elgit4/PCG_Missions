@@ -6291,9 +6291,21 @@ async function handleTeamMembershipMutation(
     ];
     const rejection = expectedRejections.find((item) => message.includes(item.marker));
     if (rejection) {
+      console.warn("TEAM_MEMBERSHIP_GUARD_REJECTED", JSON.stringify({
+        requestId,
+        code: rejection.code,
+      }));
       return json(rejection.status, { ok: false, error: { code: rejection.code } }, requestId, origin);
     }
     const conflict = /UNIQUE|constraint/i.test(message);
+    if (!conflict) {
+      // Keep the response reference correlatable without logging SQL values,
+      // staff identifiers, request bodies or database error details.
+      console.error("TEAM_MEMBERSHIP_OPERATION_FAILED", JSON.stringify({
+        requestId,
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      }));
+    }
     return json(conflict ? 409 : 500, {
       ok: false,
       error: { code: conflict ? "TEAM_MEMBERSHIP_CONFLICT" : "TEAM_MEMBERSHIP_OPERATION_FAILED" },
