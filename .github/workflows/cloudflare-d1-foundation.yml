@@ -64,7 +64,7 @@ jobs:
 
   authenticated-chat-browser-acceptance:
     name: Authenticated Chat browser acceptance (D1 authorization + KV chat; two independent staff sessions)
-    if: (github.event_name == 'pull_request' && github.head_ref != 'feat/teams-operational-completion') || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/fix/pcg-chat-websocket') || github.ref == 'refs/heads/feat/pcg-chat-kv-live'))
+    if: (github.event_name == 'pull_request' && github.head_ref != 'feat/teams-operational-completion') || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/fix/pcg-chat-websocket') || github.ref == 'refs/heads/feat/pcg-chat-kv-live' || github.ref == 'refs/heads/fix/reconciled-mobile-workspace-release'))
     needs:
       - sqlite-foundation
       - worker-typecheck
@@ -256,7 +256,7 @@ jobs:
 
   authenticated-teams-api-acceptance:
     name: Authenticated Teams API acceptance (local D1)
-    if: (github.event_name == 'pull_request' && (github.head_ref == 'feat/teams-operational-completion' || github.head_ref == 'fix/reliable-team-membership-and-chat-interactions')) || (github.event_name == 'push' && (github.ref == 'refs/heads/feat/teams-operational-completion' || github.ref == 'refs/heads/fix/reliable-team-membership-and-chat-interactions'))
+    if: (github.event_name == 'pull_request' && (github.head_ref == 'feat/teams-operational-completion' || github.head_ref == 'fix/reliable-team-membership-and-chat-interactions' || github.head_ref == 'fix/reconciled-mobile-workspace-release')) || (github.event_name == 'push' && (github.ref == 'refs/heads/feat/teams-operational-completion' || github.ref == 'refs/heads/fix/reliable-team-membership-and-chat-interactions' || github.ref == 'refs/heads/fix/reconciled-mobile-workspace-release'))
     needs:
       - sqlite-foundation
       - worker-typecheck
