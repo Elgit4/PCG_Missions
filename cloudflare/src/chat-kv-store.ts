@@ -39,6 +39,8 @@ export interface ChatMembershipRecord {
   profile_id: string;
   member_role: "owner" | "admin" | "member";
   joined_at: string;
+  /** First message sequence this membership is allowed to read. */
+  joined_sequence?: number;
   left_at: string | null;
   added_by: string;
 }
