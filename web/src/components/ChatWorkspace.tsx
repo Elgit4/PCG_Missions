@@ -12,6 +12,7 @@ interface ChatWorkspaceProps {
   onSessionExpired: () => void;
 }
 type SocketStatus = "connecting" | "connected" | "reconnecting" | "offline";
+type ConversationFilter = "all" | "unread" | "groups";
 
 function chatError(error: unknown): string {
   if (error instanceof CmiApiError) {
@@ -58,6 +59,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     setDrafts((current) => ({ ...current, [selectedId]: value }));
   }, [selectedId]);
   const [conversationSearch, setConversationSearch] = useState("");
+  const [conversationFilter, setConversationFilter] = useState<ConversationFilter>("all");
   const [peopleSearch, setPeopleSearch] = useState("");
   const [selectedPeople, setSelectedPeople] = useState<string[]>([]);
   const [groupTitle, setGroupTitle] = useState("");
@@ -295,9 +297,14 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
 
   const filteredConversations = useMemo(() => {
     const query = conversationSearch.trim().toLocaleLowerCase();
-    if (!query) return conversations;
-    return conversations.filter((item) => conversationName(item).toLocaleLowerCase().includes(query));
-  }, [conversations, conversationSearch]);
+    return conversations.filter((item) => {
+      const matchesQuery = !query || conversationName(item).toLocaleLowerCase().includes(query);
+      const matchesFilter = conversationFilter === "all" ||
+        (conversationFilter === "unread" && item.unread_count > 0) ||
+        (conversationFilter === "groups" && item.conversation_type === "group");
+      return matchesQuery && matchesFilter;
+    });
+  }, [conversations, conversationSearch, conversationFilter]);
   const filteredPeople = useMemo(() => {
     const query = peopleSearch.trim().toLocaleLowerCase();
     const allowedTeamMembers = groupCreateScope === "team" && selectedTeamId
@@ -395,7 +402,8 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     <section className={"cmi-chat-workspace" + (selectedId ? " has-selected-thread" : "")} aria-label="PCG Chat">
       <aside className="cmi-chat-sidebar">
         <div className="cmi-chat-sidebar-heading">
-          <div><p className="cmi-chat-eyebrow">STAFF COMMUNICATION</p><h2>Chat</h2><span>Private conversations for ministry teams</span></div>
+          <div className="cmi-chat-brand-lockup"><span className="cmi-chat-brand-mark"><MessageCircle size={18} /></span><span><p className="cmi-chat-eyebrow">PCG MISSIONS</p><h2>Chat</h2></span></div>
+          <span className="cmi-chat-sidebar-subtitle">Your ministry conversations, in one place.</span>
           <button type="button" className="cmi-chat-new-button" onClick={() => {
             setNewChatOpen((value) => !value); setError(""); setSelectedPeople([]);
             if (!newChatOpen && groupCreateScope === "team") setSelectedTeamId(availableLeaderTeams[0]?.id ?? "");
@@ -454,9 +462,22 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
           <>
             <label className="cmi-chat-search"><Search size={16} />
               <input value={conversationSearch} onChange={(event) => setConversationSearch(event.target.value)}
-                placeholder="Search conversations" aria-label="Search conversations" />
+                placeholder="Search people or groups" aria-label="Search conversations" />
               {conversationSearch && <button type="button" onClick={() => setConversationSearch("")} aria-label="Clear search"><X size={14} /></button>}
             </label>
+            <div className="cmi-chat-filter-row" role="group" aria-label="Filter conversations">
+              {([
+                ["all", "All", conversations.length],
+                ["unread", "Unread", conversations.filter((item) => item.unread_count > 0).length],
+                ["groups", "Groups", conversations.filter((item) => item.conversation_type === "group").length],
+              ] as const).map(([value, label, count]) => (
+                <button type="button" key={value} className={conversationFilter === value ? "is-active" : ""}
+                  onClick={() => setConversationFilter(value)} aria-pressed={conversationFilter === value}>
+                  {label}<span>{count}</span>
+                </button>
+              ))}
+            </div>
+            <div className="cmi-chat-list-caption"><span>RECENT CONVERSATIONS</span><span>{filteredConversations.length}</span></div>
             <div className="cmi-chat-conversation-list">
               {workspaceLoading ? <div className="cmi-chat-loading-list">
                 {[1, 2, 3, 4].map((item) => <div key={item}><i /><span><b /><em /></span></div>)}
