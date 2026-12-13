@@ -226,4 +226,78 @@ describe("OverviewDashboard", () => {
     expect(html).not.toContain("Branch-wide ownership");
   });
 
+
+  it("uses names carried by task records when the contact is outside the first contacts page", () => {
+    const html = renderToStaticMarkup(createElement(OverviewDashboard, {
+      ...baseProps,
+      contacts: [],
+      tasks: [
+        {
+          id: "task-preferred",
+          branch_id: "branch-1",
+          contact_id: "contact-outside-page",
+          preferred_name: "Esi",
+          first_name: "Esi",
+          last_name: "Owusu",
+          priority: 2,
+          due_at: null,
+          task_note: null,
+          status: "open",
+        },
+        {
+          id: "task-full-name",
+          branch_id: "branch-1",
+          contact_id: "another-contact-outside-page",
+          first_name: "Kwame",
+          last_name: "Boateng",
+          priority: 3,
+          due_at: "2026-12-20T10:00:00.000Z",
+          task_note: null,
+          status: "open",
+        },
+      ],
+    }));
+
+    expect(html).toContain("Esi");
+    expect(html).toContain("Kwame Boateng");
+    expect(html).not.toContain("Linked contact");
+    expect(html).toContain("Unscheduled");
+    expect(html).toContain("No due date");
+  });
+
+  it("qualifies overdue and completed figures when more than the first 50 tasks exist", () => {
+    const html = renderToStaticMarkup(createElement(OverviewDashboard, {
+      ...baseProps,
+      tasksHasMore: true,
+      tasks: [
+        {
+          id: "task-overdue",
+          branch_id: "branch-1",
+          contact_id: "contact-1",
+          first_name: "Past",
+          last_name: "Due",
+          priority: 1,
+          due_at: "2020-01-01T10:00:00.000Z",
+          task_note: null,
+          status: "open",
+        },
+        {
+          id: "task-completed",
+          branch_id: "branch-1",
+          contact_id: "contact-2",
+          first_name: "Done",
+          last_name: "Task",
+          priority: 2,
+          due_at: "2026-12-01T10:00:00.000Z",
+          task_note: null,
+          status: "completed",
+        },
+      ],
+    }));
+
+    expect(html).toContain("Within the first 50 loaded tasks");
+    expect(html).toContain("In the first 50 loaded tasks");
+    expect(html).not.toContain("Branch total");
+  });
+
 });
