@@ -35,6 +35,12 @@ describe("Teams workspace refresh reliability", () => {
 });
 
 describe("team membership form safeguards", () => {
+  it("explains first-login, branch-role and duplicate membership rejections", () => {
+    expect(workspace).toContain("STAFF_FIRST_LOGIN_REQUIRED_FOR_TEAM_PLACEMENT");
+    expect(workspace).toContain("STAFF_NOT_ACTIVE_IN_BRANCH");
+    expect(workspace).toContain("TEAM_MEMBER_ALREADY_ACTIVE");
+  });
+
   it("binds the Team Leader option to the selected staff member's role", () => {
     expect(workspace).toContain("const selectedMemberCanLead = canAssignTeamLeader(activeStaff, memberCandidateId)");
     expect(workspace).toContain('disabled={!selectedMemberCanLead}');
