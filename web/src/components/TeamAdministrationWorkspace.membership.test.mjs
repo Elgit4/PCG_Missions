@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { canAssignTeamLeader } from "./TeamAdministrationWorkspace";
+
+const workspace = readFileSync(new URL("./TeamAdministrationWorkspace.tsx", import.meta.url), "utf8");
 
 describe("team leader membership eligibility", () => {
   const staff = [
@@ -21,5 +24,13 @@ describe("team leader membership eligibility", () => {
     expect(canAssignTeamLeader(staff, "leader-1")).toBe(true);
     expect(canAssignTeamLeader(staff, "worker-1")).toBe(false);
     expect(canAssignTeamLeader(staff, "missing")).toBe(false);
+  });
+});
+
+describe("team membership form safeguards", () => {
+  it("binds the Team Leader option to the selected staff member's role", () => {
+    expect(workspace).toContain("const selectedMemberCanLead = canAssignTeamLeader(activeStaff, memberCandidateId)");
+    expect(workspace).toContain('disabled={!selectedMemberCanLead}');
+    expect(workspace).toContain('membershipRole === "leader" && !canAssignTeamLeader(activeStaff, staffProfileId)');
   });
 });
