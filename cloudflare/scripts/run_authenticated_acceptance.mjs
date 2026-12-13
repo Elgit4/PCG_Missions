@@ -1036,6 +1036,8 @@ const publicFlyerBytes = Buffer.from(
   "base64",
 );
 let publicFlyerWasRemoved = false;
+let publicFlyerWasCancelled = false;
+let publicFlyerPrimaryError = null;
 try {
   const publicFlyerForm = new FormData();
   publicFlyerForm.append(
@@ -1114,15 +1116,46 @@ try {
     throw new Error("Removed public flyer remained addressable or in the visitor projection.");
   }
   console.log("PUBLIC_EVENT_FLYER_WITHDRAWAL_AND_PROJECTION_REVOCATION_PASSED");
+
+  const cancelled = await api(
+    adminCookie, "/api/v1/events/" + publicFlyerEventId + "/cancel", "POST", {},
+  );
+  if (cancelled.status !== 200) {
+    throw new Error("Synthetic public event fixture could not be cancelled: " +
+      cancelled.status + " " + JSON.stringify(cancelled.payload));
+  }
+  publicFlyerWasCancelled = true;
+} catch (error) {
+  publicFlyerPrimaryError = error;
+  throw error;
 } finally {
+  const cleanupFailures = [];
   if (!publicFlyerWasRemoved) {
-    const cleanup = await api(
-      adminCookie, "/api/v1/events/" + publicFlyerEventId + "/flyer/remove", "POST",
-    );
-    if (cleanup.status !== 200) {
-      throw new Error("Public event flyer fixture cleanup failed: " +
-        cleanup.status + " " + JSON.stringify(cleanup.payload));
+    try {
+      const cleanup = await api(
+        adminCookie, "/api/v1/events/" + publicFlyerEventId + "/flyer/remove", "POST",
+      );
+      if (cleanup.status === 200) publicFlyerWasRemoved = true;
+      else cleanupFailures.push("flyer remove returned " + cleanup.status + " " + JSON.stringify(cleanup.payload));
+    } catch (cleanupError) {
+      cleanupFailures.push("flyer remove threw " + String(cleanupError));
     }
+  }
+  if (!publicFlyerWasCancelled) {
+    try {
+      const cleanup = await api(
+        adminCookie, "/api/v1/events/" + publicFlyerEventId + "/cancel", "POST", {},
+      );
+      if (cleanup.status === 200) publicFlyerWasCancelled = true;
+      else cleanupFailures.push("event cancel returned " + cleanup.status + " " + JSON.stringify(cleanup.payload));
+    } catch (cleanupError) {
+      cleanupFailures.push("event cancel threw " + String(cleanupError));
+    }
+  }
+  if (cleanupFailures.length) {
+    const diagnostic = "Public event flyer fixture cleanup incomplete: " + cleanupFailures.join("; ");
+    if (publicFlyerPrimaryError) console.error(diagnostic);
+    else throw new Error(diagnostic);
   }
 }
 
