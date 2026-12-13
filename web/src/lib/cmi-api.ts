@@ -83,6 +83,8 @@ export interface ChatMessageRecord {
   conversation_id: string;
   branch_id: string;
   sender_profile_id: string;
+  /** Monotonic per-conversation order assigned by the chat coordinator. */
+  sequence?: number;
   body: string;
   reply_to_message_id: string | null;
   created_at: string;
