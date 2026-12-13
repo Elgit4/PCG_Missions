@@ -21,6 +21,7 @@ import "./overview-hero-kente.css";
 import "./eltech-brand.css";
 import "./global-success-feedback.css";
 import "./staff-welcome-audio.css";
+import "./mobile-first-final.css";
 import "./mobile-topbar-polish.css";
 import App from "./App";
 import { ThemeProvider } from "./lib/theme";
