@@ -10,6 +10,8 @@ const entry = readFileSync(new URL("./main.tsx", import.meta.url), "utf8");
 const finalUiCss = readFileSync(new URL("./dark-mode-contrast-mobile-final.css", import.meta.url), "utf8");
 const mobileMetricsCss = readFileSync(new URL("./mobile-overview-metrics.css", import.meta.url), "utf8");
 const designCss = readFileSync(new URL("./professional-design-system.css", import.meta.url), "utf8");
+const lightPattern = readFileSync(new URL("../public/patterns/pcg-ghana-kente.svg", import.meta.url), "utf8");
+const darkPattern = readFileSync(new URL("../public/patterns/pcg-ghana-kente-dark.svg", import.meta.url), "utf8");
 
 function token(block, name) {
   return block.match(new RegExp("--" + name + ":\\s*(#[0-9a-f]{6}|rgba?\\([^;]+\\))", "i"))?.[1] ?? null;
@@ -223,10 +225,16 @@ describe("PCG frontend system", () => {
   });
 
   it("keeps the login Kente backdrop visible while preserving monochrome dark-mode artwork", () => {
-    expect(designCss).toContain("opacity: 0.38 !important;");
-    expect(designCss).toContain("background-size: 220px 220px;");
-    expect(designCss).toContain("opacity: 0.32 !important;");
-    expect(designCss).toContain("filter: grayscale(1) contrast(1.15);");
+    expect(designCss).toContain("opacity: 0.68 !important;");
+    expect(designCss).toContain("background-size: 204px 204px;");
+    expect(designCss).toContain("opacity: 0.56 !important;");
+    expect(designCss).toContain("filter: grayscale(1) contrast(1.12);");
+    expect(designCss).toContain("height: 8px;");
+    expect(designCss).toContain("linear-gradient(90deg, #8D493E 0%, #B3924F 25%, #526C55 50%, #B3924F 75%, #8D493E 100%)");
+    expect(designCss).toContain("linear-gradient(90deg, rgba(208,185,141,.14), rgba(208,185,141,.025), rgba(208,185,141,.14))");
+    expect(lightPattern).toContain("opacity=\".52\"");
+    expect(darkPattern).not.toContain("<path fill=");
+    expect(darkPattern).toContain("stroke=\"#D0B98D\"");
   });
 
   it("preserves compact phone notifications and accessible form controls", () => {
