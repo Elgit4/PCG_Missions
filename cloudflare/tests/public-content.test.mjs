@@ -43,13 +43,37 @@ test("public daily words and tracts remain available", async () => {
   assert.match(tractsDb.calls[0].sql, /FROM digital_tract/);
 });
 
-test("public event projection excludes flyer keys and filters private or unpublished events", async () => {
-  const db = database([{ id: "event-1", title: "Sunday service", visibility: "public" }]);
-  await readPublicContent(db, new URL("https://example.test/api/v1/public-content?resource=events&limit=10&offset=0"));
+test("public event projection returns an event-bound flyer URL without exposing private KV metadata", async () => {
+  const branch = "20000000-0000-4000-8000-000000000001";
+  const eventId = "40000000-0000-4000-8000-000000000001";
+  const key = `events/${branch}/${eventId}/60000000-0000-4000-8000-000000000001.png`;
+  const db = database([{
+    id: eventId, title: "Sunday service", description: "Welcome.", starts_at: "2026-12-20T09:00:00.000Z",
+    ends_at: "2026-12-20T11:00:00.000Z", timezone: "Africa/Accra", location: "Main auditorium",
+    visibility: "public", status: "published", flyer_key: key, flyer_content_type: "image/png",
+  }]);
+  const result = await readPublicContent(db, new URL("https://example.test/api/v1/public-content?resource=events&limit=10&offset=0"));
+
+  assert.deepEqual(result, [{
+    id: eventId, title: "Sunday service", description: "Welcome.",
+    starts_at: "2026-12-20T09:00:00.000Z", ends_at: "2026-12-20T11:00:00.000Z",
+    timezone: "Africa/Accra", location: "Main auditorium",
+    flyer_url: `/api/v1/public-events/${eventId}/flyer`,
+  }]);
   assert.match(db.calls[0].sql, /visibility = 'public'/);
   assert.match(db.calls[0].sql, /status = 'published'/);
-  assert.doesNotMatch(db.calls[0].sql, /flyer_key|flyer_content_type|event_registration/);
+  assert.equal(Object.hasOwn(result[0], "flyer_key"), false);
+  assert.equal(Object.hasOwn(result[0], "flyer_content_type"), false);
+  assert.equal(result[0].flyer_url.startsWith("/api/v1/public-events/"), true);
+  assert.doesNotMatch(db.calls[0].sql, /event_registration/);
   assert.deepEqual(db.calls[0].values, [10, 0]);
+});
+
+test("public events without a flyer receive a null safe flyer URL", async () => {
+  const db = database([{ id: "event-2", title: "Prayer gathering", flyer_key: null, flyer_content_type: null }]);
+  const result = await readPublicContent(db, new URL("https://example.test/api/v1/public-content?resource=events"));
+  assert.equal(result[0].flyer_url, null);
+  assert.equal(JSON.stringify(result).includes("flyer_key"), false);
 });
 
 test("church profile parses stored social links JSON", async () => {
