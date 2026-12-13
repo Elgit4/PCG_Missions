@@ -131,7 +131,7 @@ it('uses a one-time private credential handoff and never emails staff invitation
   expect(createHandler).toContain('No second account was created.');
   expect(createHandler).toContain('Admin/Pastor-approved password reset process');
   expect(createHandler).toContain('use Forgot password and the Admin/Pastor Access requests approval flow');
-  expect(createHandler).toContain('do not create the account again');
+  expect(createHandler).toContain('Do not create the account again');
   expect(workspace).toContain('PCG Missions will not send an invitation email');
   expect(workspace).toContain('<Dialog.Root');
   expect(workspace).toContain('<Dialog.Overlay className="cmi-credential-backdrop"');
