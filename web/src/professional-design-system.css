@@ -417,7 +417,7 @@ html[data-theme="dark"] .cmi-telegram-shell .cmi-nav button[aria-current="page"]
   background: var(--cmi-panel-soft);
 }
 
-.cmi-telegram-shell .cmi-content :is(input, select, textarea),
+.cmi-telegram-shell .cmi-content :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea),
 .cmi-telegram-shell .cmi-branch-picker select,
 .cmi-telegram-shell .cmi-followup-toolbar select {
   border-color: var(--cmi-control-border);
@@ -426,12 +426,12 @@ html[data-theme="dark"] .cmi-telegram-shell .cmi-nav button[aria-current="page"]
   color: var(--cmi-ink);
 }
 
-.cmi-telegram-shell .cmi-content :is(input, select, textarea)::placeholder {
+.cmi-telegram-shell .cmi-content :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea)::placeholder {
   color: var(--cmi-muted);
   opacity: 1;
 }
 
-.cmi-telegram-shell .cmi-content :is(input, select, textarea):focus-visible,
+.cmi-telegram-shell .cmi-content :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea):focus-visible,
 .cmi-telegram-shell .cmi-branch-picker select:focus-visible,
 .cmi-telegram-shell .cmi-followup-toolbar select:focus-visible {
   border-color: var(--cmi-primary);
@@ -751,6 +751,12 @@ html[data-theme="dark"] .pcg-auth .pcg-auth-message {
   .cmi-telegram-shell .cmi-topbar {
     padding-right: 12px;
     padding-left: 12px;
+  }
+
+  .cmi-telegram-shell .cmi-notification-panel {
+    right: 7px !important;
+    left: 7px !important;
+    width: auto !important;
   }
 
   .pcg-auth-card {
