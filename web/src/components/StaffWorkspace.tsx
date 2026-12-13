@@ -655,18 +655,24 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     paginationVersion.current += 1;
     setLoadingMore(false);
     setRefreshing(true); setActionError("");
+    const requests = [
+      canReadContacts ? api.listContacts(branchId, { limit: 50, offset: 0, search: debouncedQuery || undefined }) : Promise.resolve(null),
+      canReadContacts ? api.listContacts(branchId, { limit: 5, offset: 0 }) : Promise.resolve(null),
+      canReadTasks ? api.listFollowUpTasks(branchId, { limit: 50, offset: 0, status: "all" }) : Promise.resolve(null),
+      canManagePasswordResets ? api.listStaffPasswordResetRequests(branchId) : Promise.resolve(null),
+      canReadStaffDirectory ? api.listStaffDirectory(branchId, { limit: 50, offset: 0 }) : Promise.resolve(null),
+      canApproveStaffRoles ? api.listAdminElevationRequests(branchId) : Promise.resolve(null),
+      canApproveStaffRoles ? api.listAdminRevocationRequests(branchId) : Promise.resolve(null),
+      canReadTeams ? api.listTeams(branchId) : Promise.resolve(null),
+      canViewAssignmentProgress && canReadContacts && canReadTasks && canReadStaffDirectory ? api.listContactAssignmentSummary(branchId) : Promise.resolve(null),
+    ] as const;
     try {
-      const [contactResult, recentContactResult, taskResult, resetResult, staffResult, elevationResult, revocationResult, teamResult, assignmentResult] = await Promise.all([
-        canReadContacts ? api.listContacts(branchId, { limit: 50, offset: 0, search: debouncedQuery || undefined }) : Promise.resolve(null),
-        canReadContacts ? api.listContacts(branchId, { limit: 5, offset: 0 }) : Promise.resolve(null),
-        canReadTasks ? api.listFollowUpTasks(branchId, { limit: 50, offset: 0, status: "all" }) : Promise.resolve(null),
-        canManagePasswordResets ? api.listStaffPasswordResetRequests(branchId) : Promise.resolve(null),
-        canReadStaffDirectory ? api.listStaffDirectory(branchId, { limit: 50, offset: 0 }) : Promise.resolve(null),
-        canApproveStaffRoles ? api.listAdminElevationRequests(branchId) : Promise.resolve(null),
-        canApproveStaffRoles ? api.listAdminRevocationRequests(branchId) : Promise.resolve(null),
-        canReadTeams ? api.listTeams(branchId) : Promise.resolve(null),
-        canViewAssignmentProgress && canReadContacts && canReadTasks && canReadStaffDirectory ? api.listContactAssignmentSummary(branchId) : Promise.resolve(null),
-      ]);
+      const settled = await Promise.allSettled(requests);
+      const values = settled.map((item) => item.status === "fulfilled" ? item.value : null);
+      const [
+        contactResult, recentContactResult, taskResult, resetResult, staffResult,
+        elevationResult, revocationResult, teamResult, assignmentResult,
+      ] = values;
       if (contactResult) {
         setContacts(contactResult.data);
         setContactsTotal(contactResult.total ?? contactResult.data.length);
@@ -686,8 +692,16 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       if (assignmentResult) setAssignmentProgress(assignmentResult.data);
       if (elevationResult) setElevationRequests(elevationResult.data);
       if (revocationResult) setRevocationRequests(revocationResult.data);
-    } catch (error) { handleActionError(error); }
-    finally { setRefreshing(false); }
+
+      const failedReads = settled.filter((item): item is PromiseRejectedResult => item.status === "rejected");
+      const sessionFailure = failedReads.find((item) =>
+        item.reason instanceof CmiApiError && item.reason.status === 401);
+      if (sessionFailure) {
+        handleActionError(sessionFailure.reason);
+      } else if (failedReads.length > 0) {
+        setActionError("Some workspace sections could not be refreshed. The sections that loaded have been updated; verify the affected section before repeating a change.");
+      }
+    } finally { setRefreshing(false); }
   };
 
   const createStaffAccount = async (event: FormEvent<HTMLFormElement>) => {
