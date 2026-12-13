@@ -3632,7 +3632,9 @@ test("Arkesel delivery callback verifies HMAC, scopes accepted IDs and deduplica
     }
     return basePrepare(sql);
   };
-  // Keep a replay on the same signed timestamp even if the calls cross a second boundary.\n  const signedTimestamp = String(Math.floor(Date.now() / 1000));\n  const first = await worker.fetch(await signedArkeselCallbackRequest({ timestamp: signedTimestamp }), fixture.env);
+  // Keep a replay on the same signed timestamp even if the calls cross a second boundary.
+  const signedTimestamp = String(Math.floor(Date.now() / 1000));
+  const first = await worker.fetch(await signedArkeselCallbackRequest({ timestamp: signedTimestamp }), fixture.env);
   const firstPayload = await first.json();
   assert.equal(first.status, 200);
   assert.equal(firstPayload.data.duplicate, false);
