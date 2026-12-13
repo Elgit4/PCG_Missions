@@ -488,7 +488,7 @@ if (!chatOtherMemberEditVisible.payload?.data?.some((item) => item.id === chatMe
 const chatForeignEditDenied = await api(workerCookie,
   "/api/v1/chat/conversations/" + chatDirectId + "/messages/" + chatMessageId,
   "PATCH", { body: "A non-author must not edit this message." });
-if (chatForeignEditDenied.status !== 409) {
+if (chatForeignEditDenied.status !== 403) {
   throw new Error("A non-author was not rejected when attempting to edit another staff member's message.");
 }
 // The read endpoint persists the member's receipt in CHAT_DATA KV; no D1
@@ -537,7 +537,7 @@ const chatMemberPinDenied = await api(workerCookie,
   "/api/v1/chat/conversations/" + chatGroupId + "/pins", "POST", {
     message_id: chatForward.payload.data.id,
   });
-if (chatMemberPinDenied.status !== 409) {
+if (chatMemberPinDenied.status !== 403) {
   throw new Error("A regular group member unexpectedly gained permission to pin a message.");
 }
 const chatGroupPin = await api(adminCookie,
@@ -547,6 +547,67 @@ const chatGroupPin = await api(adminCookie,
 if (chatGroupPin.status !== 200 ||
     !chatGroupPin.payload?.data?.some((item) => item.message_id === chatForward.payload.data.id)) {
   throw new Error("The group owner could not pin a message.");
+}
+
+// A late-added staff member gets the conversation itself, but never the
+// messages that existed before their membership began.
+const chatLateMemberAdd = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/members", "POST", {
+    staff_profile_id: unassigned.profileId,
+  });
+if (chatLateMemberAdd.status !== 200) {
+  throw new Error("Could not add the new staff member to the existing group conversation.");
+}
+const chatLateMemberBeforeNewMessage = await api(unassignedCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/messages");
+if (chatLateMemberBeforeNewMessage.status !== 200 ||
+    chatLateMemberBeforeNewMessage.payload?.data?.some((item) => item.id === chatForward.payload.data.id)) {
+  throw new Error("A newly added staff member could read a message sent before joining the conversation.");
+}
+const chatLateMemberPins = await api(unassignedCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/pins");
+if (chatLateMemberPins.status !== 200 ||
+    chatLateMemberPins.payload?.data?.some((item) => item.message_id === chatForward.payload.data.id)) {
+  throw new Error("A newly added staff member could see a pin for a message sent before joining.");
+}
+const chatLateMemberReaction = await api(unassignedCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/messages/" +
+    chatForward.payload.data.id + "/reaction", "POST", { emoji: "🙏" });
+if (chatLateMemberReaction.status !== 404) {
+  throw new Error("A newly added staff member could react to a message sent before joining.");
+}
+const chatLateMemberSave = await api(unassignedCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/messages/" +
+    chatForward.payload.data.id + "/save", "POST");
+if (chatLateMemberSave.status !== 404) {
+  throw new Error("A newly added staff member could save a message sent before joining.");
+}
+const chatLateMemberReply = await api(unassignedCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/messages", "POST", {
+    body: "This reply must not target a pre-membership message.",
+    reply_to_message_id: chatForward.payload.data.id,
+  }, "pcg-chat-acceptance-" + runId + "-late-reply-001");
+if (chatLateMemberReply.status !== 404) {
+  throw new Error("A newly added staff member could reply to a message sent before joining.");
+}
+const chatAfterJoinMessage = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/messages", "POST", {
+    body: "Synthetic PCG Chat message after the new staff member joined.",
+  }, "pcg-chat-acceptance-" + runId + "-after-join-001");
+if (chatAfterJoinMessage.status !== 201) {
+  throw new Error("The existing group could not send a message after adding a staff member.");
+}
+const chatLateMemberAfterNewMessage = await api(unassignedCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/messages");
+if (chatLateMemberAfterNewMessage.status !== 200 ||
+    !chatLateMemberAfterNewMessage.payload?.data?.some((item) => item.id === chatAfterJoinMessage.payload?.data?.id) ||
+    chatLateMemberAfterNewMessage.payload?.data?.some((item) => item.id === chatForward.payload.data.id)) {
+  throw new Error("A newly added staff member did not receive only post-join conversation messages.");
+}
+const chatLateMemberConversations = await api(unassignedCookie, "/api/v1/chat/conversations");
+const lateMemberGroup = chatLateMemberConversations.payload?.data?.find((item) => item.id === chatGroupId);
+if (!lateMemberGroup || Number(lateMemberGroup.unread_count) !== 1) {
+  throw new Error("Pre-join messages were included in a newly added staff member's unread count.");
 }
 
 const chatReactionBeforeDelete = await api(workerCookie, chatReactionPath, "POST", { emoji: "👏" });
