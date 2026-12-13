@@ -300,12 +300,30 @@ export function TeamAdministrationWorkspace({
       setError("Only a staff member with the active Team Leader role can be added as a team leader.");
       return;
     }
-    await completeMutation("Staff member added to the team.", () =>
-      api.addTeamMember(branchId, selectedTeam.id, {
+    await completeMutation("Staff member added to the team.", async () => {
+      const result = await api.addTeamMember(branchId, selectedTeam.id, {
         staff_profile_id: staffProfileId,
         membership_role: membershipRole,
-      })
-    );
+      });
+      const directoryEntry = staffById.get(staffProfileId);
+      const member = {
+        ...result.data,
+        staff: directoryEntry ? {
+          id: directoryEntry.id,
+          full_name: directoryEntry.full_name,
+          account_status: directoryEntry.account_status,
+        } : null,
+      };
+      setTeams((current) => current.map((team) => team.id === selectedTeam.id
+        ? {
+            ...team,
+            members: team.members.some((item) => item.id === member.id)
+              ? team.members
+              : [...team.members, member],
+          }
+        : team));
+      return result;
+    });
   };
 
   const changeMemberRole = async (member: TeamMemberRecord) => {
