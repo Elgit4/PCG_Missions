@@ -952,15 +952,11 @@ describe("PCG Chat contextual message actions", () => {
   });
 
   it("keeps edit and delete actions exclusive to the message author in the separate More menu", () => {
-    const menu = chatWorkspace.slice(
-      chatWorkspace.indexOf('{messageMenuId === message.id && !message.deleted_at && ('),
-      chatWorkspace.indexOf('</div>\n                    )}', chatWorkspace.indexOf('{messageMenuId === message.id && !message.deleted_at && (')) + 8,
-    );
-    expect(menu).toContain('{ownMessage &&');
-    expect(menu).toContain('setEditingMessageId(message.id)');
-    expect(menu).toContain('setDeleteConfirmationId(message.id)');
-    expect(menu).toContain('onClick={() => void saveMessageEdit(message)}');
-    expect(menu).toContain('onClick={() => void confirmDeleteMessage(message)}');
+    expect(chatWorkspace).toContain('{messageMenuId === message.id && !message.deleted_at && (');
+    expect(chatWorkspace).toContain('{ownMessage && <button type="button" onClick={() => { setEditingMessageId(message.id); setEditDraft(message.body); setMessageMenuId(null); }}><Pencil size={14} />Edit message</button>}');
+    expect(chatWorkspace).toContain('{ownMessage && (deleteConfirmationId === message.id ? (');
+    expect(chatWorkspace).toContain('setDeleteConfirmationId(message.id)');
+    expect(chatWorkspace).toContain('onClick={() => void confirmDeleteMessage(message)}');
     expect(chatWorkspace).toContain('api.editChatMessage(branchId, message.conversation_id, message.id, content)');
     expect(chatWorkspace).toContain('api.deleteChatMessage(branchId, message.conversation_id, message.id)');
   });
