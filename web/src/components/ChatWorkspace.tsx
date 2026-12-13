@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowLeft, Bookmark, Check, Circle, Copy, Forward, MessageCircle, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, Reply, Search, Send, ShieldCheck, Smile, Trash2, Users, X } from "lucide-react";
 import { CmiApiClient, CmiApiError, type ChatConversationRecord, type ChatMessageRecord, type ChatPersonRecord, type ChatPinnedMessage, type ChatSavedMessage, type TeamRecord } from "../lib/cmi-api";
+import { orderChatMessages } from "../lib/chat-message-order";
 
 interface ChatWorkspaceProps {
   branchId: string;
@@ -252,7 +253,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
         if (!active) return;
         setPinnedMessages(pins.data);
         setSavedMessages(saved.data);
-        setMessages(result.data);
+        setMessages(orderChatMessages(result.data));
         setHasMoreMessages(result.has_more === true);
         setMessageCursor(result.next_cursor ?? null);
         const lastMessage = result.data[result.data.length - 1];
@@ -299,8 +300,11 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
             if (payload.type === "message" && payload.data && typeof payload.data === "object") {
               const incoming = payload.data as ChatMessageRecord;
               if (incoming.id && incoming.conversation_id === selectedId) {
-                setMessages((current) => current.some((item) => item.id === incoming.id)
-                  ? current : [...current, incoming].slice(-200));
+                setMessages((current) => orderChatMessages(
+                  current.some((item) => item.id === incoming.id)
+                    ? current
+                    : [...current, incoming],
+                ).slice(-200));
                 void api.markChatRead(branchId, selectedId, incoming.id)
                   .then(() => refreshConversationList(selectedId))
                   .catch((cause) => { if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired(); });
@@ -398,7 +402,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
       if (!result.data.length) prependScrollRef.current = null;
       setMessages((current) => {
         const existing = new Set(current.map((message) => message.id));
-        return [...result.data.filter((message) => !existing.has(message.id)), ...current];
+        return orderChatMessages([...result.data.filter((message) => !existing.has(message.id)), ...current]);
       });
       setHasMoreMessages(result.has_more === true);
       setMessageCursor(result.next_cursor ?? null);
@@ -513,8 +517,11 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
       setDrafts((current) => ({ ...current, [conversationId]: "" }));
       setReplyTarget(null);
       if (selectedIdRef.current === conversationId) {
-        setMessages((current) => current.some((item) => item.id === result.data.id)
-          ? current : [...current, result.data]);
+        setMessages((current) => orderChatMessages(
+          current.some((item) => item.id === result.data.id)
+            ? current
+            : [...current, result.data],
+        ));
       }
     } catch (cause) { handleFailure(cause); }
     finally { setSending(false); }
@@ -530,7 +537,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
         api.listSavedChatMessages(branchId, conversationId),
       ]);
       if (selectedIdRef.current !== conversationId) return;
-      setMessages(result.data);
+      setMessages(orderChatMessages(result.data));
       setPinnedMessages(pins.data);
       setSavedMessages(saved.data);
       setHasMoreMessages(result.has_more === true);
