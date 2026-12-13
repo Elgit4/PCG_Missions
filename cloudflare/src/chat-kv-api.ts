@@ -1,6 +1,6 @@
 import { authorizeRequestCapability, type StaffEnvironment } from "./staff-context.ts";
 import { ensureWebPushVapidKeys, sendWebPushNotification } from "./web-push.ts";
-import { ChatKvStore, type ChatDataKV, type ChatConversationRecord, type ChatMembershipRecord, type ChatStoredMessage, type ChatAuditRecord, type ChatReactionRecord, type ChatPinnedMessageRecord, type ChatSavedMessageRecord } from "./chat-kv-store.ts";
+import { ChatKvStore, type ChatDataKV, type ChatConversationRecord, type ChatMembershipRecord, type ChatStoredMessage, type ChatAuditRecord, type ChatReactionRecord, type ChatPinnedMessageRecord, type ChatSavedMessageRecord, canMemberReadChatMessage } from "./chat-kv-store.ts";
 
 interface CoordinatorNamespace {
   idFromName(name: string): DurableObjectId;
@@ -410,7 +410,8 @@ async function sendMessage(request: Request, env: ChatKvEnvironment, conversatio
         action: "get_conversation", conversation_id: conversationId,
       }) as ChatConversationRecord | null;
       const candidateMembers = members.filter((member) =>
-        member.left_at === null && member.profile_id !== result.message.sender_profile_id);
+        member.left_at === null && member.profile_id !== result.message.sender_profile_id &&
+        canMemberReadChatMessage(member, result.message));
       const authorizedMembers = chatConversation?.team_id
         ? (await Promise.all(candidateMembers.map(async (member) => ({
             member,
@@ -607,10 +608,7 @@ async function messageVisibleToMember(
     action: "get_message", conversation_id: conversationId, message_id: messageId,
   }) as ChatStoredMessage | null;
   if (!message) return null;
-  const visible = Number.isInteger(member.joined_sequence) && (member.joined_sequence ?? 0) > 0
-    ? message.sequence >= (member.joined_sequence ?? 0)
-    : message.created_at >= member.joined_at;
-  return visible ? message : null;
+  return canMemberReadChatMessage(member, message) ? message : null;
 }
 
 async function listPins(request: Request, env: ChatKvEnvironment, conversationId: string, requestId: string): Promise<Response> {
