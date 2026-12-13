@@ -1163,8 +1163,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       setReassigningTaskId(null);
       setActionNotice("Follow-up responsibility transferred and recorded.");
     } catch (error) {
-      handleActionError(error);
       if (error instanceof CmiApiError && (error.status === 409 || error.status === 0)) await refresh();
+      handleActionError(error);
     } finally {
       setSavingReassignmentId(null);
     }
@@ -1190,10 +1190,10 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               : "Follow-up task started.",
       );
     } catch (error) {
-      handleActionError(error);
       if (error instanceof CmiApiError && (error.status === 409 || error.status === 0)) {
         await refresh();
       }
+      handleActionError(error);
     } finally {
       taskMutationInFlight.current = false;
       setUpdatingTaskId(null);
