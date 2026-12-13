@@ -43,7 +43,7 @@ class BetterAuthMigrationTests(unittest.TestCase):
         db.close()
 
 
-    def test_schema_60_forward_migrations_preserve_sandbox_denial_and_add_immutable_sms_controls(self):
+    def test_schema_62_forward_migrations_preserve_sandbox_denial_and_add_immutable_sms_controls(self):
         db = sqlite3.connect(":memory:")
         db.execute("PRAGMA foreign_keys = ON")
         for migration in sorted(MIGRATIONS.glob("*.sql")):
@@ -53,7 +53,7 @@ class BetterAuthMigrationTests(unittest.TestCase):
             db.executescript(migration.read_text(encoding="utf-8"))
         self.assertEqual(
             db.execute("SELECT schema_version,environment FROM app_meta WHERE id=1").fetchone(),
-            (60, "production"),
+            (62, "production"),
         )
         self.assertEqual(
             db.execute(

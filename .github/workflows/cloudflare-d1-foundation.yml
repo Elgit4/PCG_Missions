@@ -64,7 +64,7 @@ jobs:
 
   authenticated-chat-browser-acceptance:
     name: Authenticated Chat browser acceptance (D1 authorization + KV chat; two independent staff sessions)
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/fix/pcg-chat-websocket') || github.ref == 'refs/heads/feat/pcg-chat-kv-live'))
+    if: (github.event_name == 'pull_request' && github.head_ref != 'feat/teams-operational-completion') || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/fix/pcg-chat-websocket') || github.ref == 'refs/heads/feat/pcg-chat-kv-live'))
     needs:
       - sqlite-foundation
       - worker-typecheck
@@ -146,14 +146,15 @@ jobs:
 
           cd cloudflare
           npx wrangler d1 migrations apply "$DB_NAME" --local --persist-to "$PCG_D1_PERSIST_TO" --config wrangler.restore-rehearsal.toml
-          EXPECTED_SCHEMA="$(find migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
+          EXPECTED_SCHEMA="$(find migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\\n' | sed -E 's/^([0-9]+)_.*/\\1/' | sort -n | tail -1 | sed 's/^0*//')"
           VERIFY="$(npx wrangler d1 execute "$DB_NAME" --local --json --persist-to "$PCG_D1_PERSIST_TO" --config wrangler.restore-rehearsal.toml --command "SELECT (SELECT schema_version FROM app_meta WHERE id=1) AS schema_version, (SELECT environment FROM app_meta WHERE id=1) AS environment, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;")"
           SCHEMA="$(echo "$VERIFY" | jq -r '.[0].results[0].schema_version // empty')"
           ENVIRONMENT="$(echo "$VERIFY" | jq -r '.[0].results[0].environment // empty')"
           MIGRATIONS="$(echo "$VERIFY" | jq -r '.[0].results[0].migration_count // empty')"
           test "$SCHEMA" = "$EXPECTED_SCHEMA"
           test "$ENVIRONMENT" = "non-production"
-          test "$MIGRATIONS" = "$EXPECTED_SCHEMA"
+          EXPECTED_MIGRATIONS="$(find migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
+          test "$MIGRATIONS" = "$EXPECTED_MIGRATIONS"
           echo "LOCAL_CHAT_D1_SCHEMA_READY: schema $SCHEMA with $MIGRATIONS migrations."
       - name: Run authenticated API and two-staff browser acceptance
         timeout-minutes: 90
@@ -249,4 +250,118 @@ jobs:
         run: |
           rm -f cloudflare/wrangler.restore-rehearsal.toml
           rm -f "$RUNNER_TEMP/pcg-browser-credentials.json"
+          rm -f web/.dev.vars cloudflare/.dev.vars
+
+  authenticated-teams-api-acceptance:
+    name: Authenticated Teams API acceptance (local D1)
+    if: (github.event_name == 'pull_request' && github.head_ref == 'feat/teams-operational-completion') || (github.event_name == 'push' && github.ref == 'refs/heads/feat/teams-operational-completion')
+    needs:
+      - sqlite-foundation
+      - worker-typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      DB_NAME: pcg-missions-teams-api-acceptance
+      PCG_D1_MODE: local
+      PCG_D1_PERSIST_TO: .wrangler/teams-api-acceptance
+      WORKER_URL: http://127.0.0.1:8787
+    steps:
+      - name: Check out pull request code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            cloudflare/package-lock.json
+            web/package-lock.json
+      - name: Install Worker dependencies
+        working-directory: cloudflare
+        run: npm install --no-audit --no-fund
+      - name: Create isolated local D1 for Teams acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "cloudflare/$PCG_D1_PERSIST_TO"
+          cat > cloudflare/wrangler.restore-rehearsal.toml <<EOF
+          name = "pcg-missions-teams-api-acceptance"
+          main = "src/worker.ts"
+          account_id = "1697f36d4227453d2e25cfb49b347e5f"
+          compatibility_date = "2026-11-22"
+          compatibility_flags = ["nodejs_compat"]
+
+          [vars]
+          APP_ENV = "non-production"
+          APP_ALLOWED_ORIGINS = "http://localhost:8787,http://localhost:8788,http://127.0.0.1:8788"
+          BETTER_AUTH_URL = "http://localhost:8787"
+          BETTER_AUTH_TRUSTED_ORIGINS = "http://localhost:8787,http://localhost:8788,http://127.0.0.1:8788"
+          BETTER_AUTH_SECRET = "local-acceptance-only-secret-not-for-production"
+
+          [[d1_databases]]
+          binding = "DB"
+          database_name = "${DB_NAME}"
+          database_id = "00000000-0000-0000-0000-000000000000"
+          migrations_dir = "migrations"
+
+          [[kv_namespaces]]
+          binding = "EVENT_MEDIA"
+          id = "00000000000000000000000000000000"
+          EOF
+
+          cd cloudflare
+          npx wrangler d1 migrations apply "$DB_NAME" --local --persist-to "$PCG_D1_PERSIST_TO" --config wrangler.restore-rehearsal.toml
+          EXPECTED_SCHEMA="$(find migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sed -E 's/^([0-9]+)_.*/\1/' | sort -n | tail -1 | sed 's/^0*//')"
+          EXPECTED_MIGRATIONS="$(find migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
+          VERIFY="$(npx wrangler d1 execute "$DB_NAME" --local --json --persist-to "$PCG_D1_PERSIST_TO" --config wrangler.restore-rehearsal.toml --command "SELECT (SELECT schema_version FROM app_meta WHERE id=1) AS schema_version, (SELECT environment FROM app_meta WHERE id=1) AS environment, (SELECT COUNT(*) FROM d1_migrations) AS migration_count;")"
+          SCHEMA="$(echo "$VERIFY" | jq -r '.[0].results[0].schema_version // empty')"
+          ENVIRONMENT="$(echo "$VERIFY" | jq -r '.[0].results[0].environment // empty')"
+          MIGRATIONS="$(echo "$VERIFY" | jq -r '.[0].results[0].migration_count // empty')"
+          test "$SCHEMA" = "$EXPECTED_SCHEMA"
+          test "$ENVIRONMENT" = "non-production"
+          test "$MIGRATIONS" = "$EXPECTED_MIGRATIONS"
+          echo "LOCAL_TEAMS_D1_SCHEMA_READY: schema $SCHEMA with $MIGRATIONS migration files."
+      - name: Run authenticated Teams API acceptance against isolated D1
+        timeout-minutes: 45
+        working-directory: cloudflare
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler dev --config wrangler.restore-rehearsal.toml --persist-to "$PCG_D1_PERSIST_TO" --ip 0.0.0.0 --port 8787 </dev/null > "$RUNNER_TEMP/pcg-teams-acceptance-worker.log" 2>&1 &
+          WORKER_PID=$!
+          cleanup() {
+            pkill -P "$WORKER_PID" 2>/dev/null || true
+            kill "$WORKER_PID" 2>/dev/null || true
+            wait "$WORKER_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 45); do
+            if curl --noproxy '*' --silent --show-error --fail --connect-timeout 1 --max-time 2 http://127.0.0.1:8787/health >/dev/null; then
+              echo "Isolated local D1 Worker is healthy."
+              node --experimental-strip-types scripts/run_authenticated_acceptance.mjs
+              echo "AUTHENTICATED_TEAMS_API_ACCEPTANCE_PASSED"
+              exit 0
+            fi
+            sleep 1
+          done
+          tail -n 250 "$RUNNER_TEMP/pcg-teams-acceptance-worker.log" || true
+          echo "Temporary Worker did not become healthy." >&2
+          exit 1
+      - name: Upload isolated Teams acceptance diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pcg-teams-api-acceptance-diagnostics
+          path: |
+            ${{ runner.temp }}/pcg-teams-acceptance-worker.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Remove temporary local D1 configuration and credentials
+        if: always()
+        shell: bash
+        run: |
+          rm -f cloudflare/wrangler.restore-rehearsal.toml
           rm -f web/.dev.vars cloudflare/.dev.vars

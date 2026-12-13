@@ -4016,6 +4016,40 @@ test("team directory exposes capability-derived eligible-owner flags without dis
 
 
 
+test("team placement declines require review feedback at the Worker boundary", () => {
+  const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  const start = source.indexOf("async function reviewTeamPlacementRequest(");
+  const end = source.indexOf("\nasync function ", start + 10);
+  const handler = source.slice(start, end);
+  assert.ok(handler.includes('decision === "reject" && reviewNote.length < 10'));
+  assert.ok(handler.includes("reviewNote.length > 500"));
+  assert.ok(handler.includes("INVALID_REVIEW_NOTE"));
+});
+
+test("team workload is aggregated by explicit team assignment and isolated to the requested branch", () => {
+  const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  const start = source.indexOf("async function listTeamOperationsCollection(");
+  const end = source.indexOf("\nfunction isPlainObject(", start);
+  const handler = source.slice(start, end);
+  assert.ok(handler.includes("FROM followup_task"));
+  assert.ok(handler.includes("WHERE branch_id = ? AND team_id IS NOT NULL"));
+  assert.ok(handler.includes("GROUP BY team_id"));
+  assert.ok(handler.includes("status IN ('open', 'in_progress')"));
+  assert.ok(handler.includes("due_at < ?"));
+  assert.ok(handler.includes("status = 'completed'"));
+  assert.ok(handler.includes("created_last_7_days"));
+  assert.ok(handler.includes("created_last_30_days"));
+  assert.ok(handler.includes("completed_last_7_days"));
+  assert.ok(handler.includes("completed_last_30_days"));
+  assert.ok(handler.includes("created_at >= ?"));
+  assert.ok(handler.includes("completed_at >= ?"));
+  assert.ok(handler.includes("sevenDaysAgo"));
+  assert.ok(handler.includes("thirtyDaysAgo"));
+  assert.ok(handler.includes("followup_workload: workloadByTeam.get(String(team.id))"));
+  assert.ok(!handler.includes("contact_id,"));
+  assert.ok(!handler.includes("task_note"));
+});
+
 test("follow-up lifecycle records cancelled and reopened events; reassignment is guarded by prior owner state", () => {
   const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
   const updateStart = source.indexOf("async function updateFollowupTask(");

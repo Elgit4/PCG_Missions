@@ -3,6 +3,8 @@ import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState, t
 import { StaffLogin, type StaffAuthView } from "./components/StaffLogin";
 import { PwaInstallButton } from "./components/PwaInstallButton";
 import { StaffWelcomeAudio } from "./components/StaffWelcomeAudio";
+import { TeamPlacementOnboarding } from "./components/TeamPlacementOnboarding";
+import "./team-placement-onboarding.css";
 
 const CHUNK_RECOVERY_PREFIX = "pcg-missions:chunk-recovery:";
 
@@ -101,6 +103,8 @@ function StaffApp() {
   const [notice, setNotice] = useState("");
   const [workspaceRetryAvailable, setWorkspaceRetryAvailable] = useState(false);
   const [welcomeAudioOpen, setWelcomeAudioOpen] = useState(false);
+  const [teamPlacementRequired, setTeamPlacementRequired] = useState(false);
+  const completeTeamPlacement = useCallback(() => setTeamPlacementRequired(false), []);
 
   const messageFor = useCallback((cause: unknown): string => cause instanceof AuthClientError ? cause.message : formatApplicationError(cause, "We could not complete the sign-in request. Please try again."), []);
 
@@ -119,6 +123,7 @@ function StaffApp() {
     setView("sign-in");
     setNotice("");
     setWorkspaceRetryAvailable(false);
+    setTeamPlacementRequired(false);
     return outcome;
   }, [auth]);
 
@@ -127,6 +132,7 @@ function StaffApp() {
     const result = await api.getStaffSession();
     const next = result.data;
     if (next.must_change_password) {
+      setTeamPlacementRequired(false);
       setStaffSession(next);
       setView("change-password");
       setNotice("");
@@ -137,6 +143,12 @@ function StaffApp() {
       throw new CmiApiError(403, "NO_ACTIVE_BRANCH", "Your account has no active branch assignment. Contact an administrator.", null);
     }
     setStaffSession(next);
+    if (next.branches.length === 1) {
+      const placement = await api.getTeamPlacementState(next.branches[0].id);
+      setTeamPlacementRequired(placement.data.status === "required" || placement.data.status === "rejected");
+    } else {
+      setTeamPlacementRequired(false);
+    }
     try {
       const seenKey = "pcg-missions:staff-welcome:v1:" + next.staff.id;
       const pendingKey = "pcg-missions:staff-welcome-pending:" + next.staff.id;
@@ -424,6 +436,17 @@ function StaffApp() {
           </div>
         </section>
       </main>
+    );
+  }
+
+  if (staffSession && !staffSession.must_change_password && teamPlacementRequired && api && staffSession.branches.length === 1) {
+    return (
+      <TeamPlacementOnboarding
+        api={api}
+        branchId={staffSession.branches[0].id}
+        staffName={staffSession.staff.full_name}
+        onComplete={completeTeamPlacement}
+      />
     );
   }
 

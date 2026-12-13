@@ -50,12 +50,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
 
-    def test_full_migration_chain_reaches_schema_60(self):
+    def test_full_migration_chain_reaches_schema_62(self):
         self.assertEqual(
             self.db.execute(
                 "SELECT schema_version, environment FROM app_meta WHERE id = 1"
             ).fetchone(),
-            (60, "non-production"),
+            (62, "non-production"),
         )
         self.assertEqual(
             self.role_codes(),
@@ -69,6 +69,21 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             },
         )
 
+
+    def test_team_handover_contact_exception_requires_matching_destination_assignment(self):
+        trigger = self.db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='team_deactivation_active_contact_assignments_guard'"
+        ).fetchone()[0]
+        self.assertIn("destination_assignment", trigger)
+        self.assertIn(
+            "destination_assignment.team_id = json_extract(handover.metadata, '$.target_team_id')",
+            trigger,
+        )
+        self.assertIn("destination_assignment.starts_at = handover.created_at", trigger)
+        self.assertIn("destination_assignment.ends_at IS NULL", trigger)
+        self.assertIn("TEAM_HANDOVER_TARGET_NOT_ACTIVE", trigger)
+        self.assertIn("destination_team.is_active = 1", trigger)
+        self.assertIn("destination_team.branch_id = OLD.branch_id", trigger)
 
     def test_manual_followup_task_creation_is_limited_to_supervisory_roles(self):
         create_capabilities = {"followup.task.create", "followup.create"}
@@ -131,7 +146,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
     def test_permanent_assignment_deletion_keeps_history_and_allows_unassigned_tasks(self):
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id=1").fetchone()[0],
-            60,
+            62,
         )
 
         for table in ("contact_assignment_audit", "contact_followup_report"):
@@ -1471,7 +1486,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            60,
+            62,
         )
 
     def test_worker_authorization_query_enforces_team_leader_membership_for_directory_read(self):
@@ -1580,7 +1595,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            60,
+            62,
         )
 
     
@@ -1664,7 +1679,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         isolated.execute("PRAGMA foreign_keys = ON")
         try:
             for migration_file in sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql")):
-                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql", "0050_arkesel_sandbox_sms_test.sql", "0051_arkesel_signed_delivery_callbacks.sql", "0052_retire_removed_module_capabilities.sql", "0054_contact_followup_reports.sql", "0056_permanent_contact_assignment_deletion.sql", "0057_contact_activity_idempotency.sql", "0058_restrict_manual_followup_task_creation.sql", "0059_align_contact_details_and_note_permissions.sql", "0060_pcg_chat_foundation.sql"}:
+                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql", "0050_arkesel_sandbox_sms_test.sql", "0051_arkesel_signed_delivery_callbacks.sql", "0052_retire_removed_module_capabilities.sql", "0054_contact_followup_reports.sql", "0056_permanent_contact_assignment_deletion.sql", "0057_contact_activity_idempotency.sql", "0058_restrict_manual_followup_task_creation.sql", "0059_align_contact_details_and_note_permissions.sql", "0060_pcg_chat_foundation.sql", "0061_guided_team_placement_onboarding.sql", "0062_guard_team_deactivation_from_unhanded_work.sql"}:
                     continue
                 isolated.executescript(migration_file.read_text(encoding="utf-8"))
             isolated.execute("UPDATE app_meta SET schema_version = 38 WHERE id = 1")

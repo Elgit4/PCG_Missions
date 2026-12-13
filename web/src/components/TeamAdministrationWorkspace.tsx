@@ -15,6 +15,7 @@ import {
   type StaffDirectoryEntry,
   type TeamRecord,
   type TeamMemberRecord,
+  type TeamPlacementReviewRecord,
 } from "../lib/cmi-api";
 import { hasCapability } from "../lib/capabilities";
 import { formatApplicationError } from "../lib/error-messages";
@@ -30,8 +31,18 @@ function apiMessage(error: unknown): string {
   if (error instanceof CmiApiError) {
     if (error.code === "TEAM_LEADER_ROLE_REQUIRED") return "Assign this staff member the Team Leader role before adding them as a team leader.";
     if (error.code === "TEAM_HAS_ACTIVE_MEMBERS") return "This team still has active members. Reassign or end their memberships before deactivating the team.";
+    if (error.code === "TEAM_HAS_ACTIVE_CONTACT_ASSIGNMENTS" || error.code === "TEAM_HAS_ACTIVE_FOLLOWUP_TASKS" || error.code === "TEAM_HAS_ACTIVE_EVENT_ASSIGNMENTS") return "This team still owns operational work. Complete its handover before deactivation.";
+    if (error.code === "TEAM_HAS_FUTURE_CONTACT_ASSIGNMENTS" || error.code === "TEAM_HAS_FUTURE_EVENT_ASSIGNMENTS") return "This team has scheduled assignments that need separate resolution before handover.";
+    if (error.code === "TEAM_CONTACT_ASSIGNMENTS_ALREADY_SCHEDULED_TO_END") return "Some contact assignments already have an end date. Let them expire before handing over the team.";
+    if (error.code === "TARGET_TEAM_NOT_READY_FOR_CONTACTS") return "The destination team needs an eligible Team Leader with contact-read access before it can receive contact assignments.";
+    if (error.code === "TARGET_TEAM_NOT_READY_FOR_FOLLOWUP") return "The destination team needs an eligible Team Leader with follow-up read and update access before it can receive tasks.";
+    if (error.code === "TARGET_TEAM_ALREADY_ASSIGNED_TO_CONTACT") return "The destination team already has an overlapping assignment for at least one contact. Resolve it before retrying.";
+    if (error.code === "TARGET_TEAM_HAS_NO_ACTIVE_MEMBERS_FOR_EVENTS") return "The destination team needs at least one active member before it can receive event staffing responsibilities.";
+    if (error.code === "TEAM_HANDOVER_TARGET_NOT_ACTIVE") return "The destination team became inactive during handover. No changes were committed; refresh the Teams workspace and choose another active destination.";
+    if (error.code === "BRANCH_CONTACT_ASSIGNMENT_PERMISSION_REQUIRED" || error.code === "BRANCH_FOLLOWUP_ASSIGNMENT_PERMISSION_REQUIRED" || error.code === "BRANCH_EVENT_ASSIGNMENT_PERMISSION_REQUIRED") return "Your account does not have the branch-wide permissions required to transfer every responsibility in this team.";
     if (error.code === "ACTIVE_ASSIGNMENTS_EXIST") return "This team still has active assignments. Reassign or revoke those assignments before deactivating it.";
     if (error.code === "TEAM_MEMBER_ALREADY_ACTIVE") return "This staff member already belongs to this team.";
+    if (error.code === "STAFF_FIRST_LOGIN_REQUIRED_FOR_TEAM_PLACEMENT") return "This staff member must complete their first-login password change before team membership can be created.";
     if (error.code === "DUPLICATE_RECORD") return "A team or membership with these details already exists. Review the existing records and try again.";
   }
   return formatApplicationError(error, "We could not save the team change. Please try again.");
@@ -59,7 +70,10 @@ export function TeamAdministrationWorkspace({
 
   const [teams, setTeams] = useState<TeamRecord[]>([]);
   const [staff, setStaff] = useState<StaffDirectoryEntry[]>([]);
+  const [placementRequests, setPlacementRequests] = useState<TeamPlacementReviewRecord[]>([]);
+  const [pendingPlacementRejection, setPendingPlacementRejection] = useState<string | null>(null);
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
+  const [pendingDeactivationTeam, setPendingDeactivationTeam] = useState<TeamRecord | null>(null);
   const [showTeamForm, setShowTeamForm] = useState(false);
   const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
   const [showMemberForm, setShowMemberForm] = useState(false);
@@ -86,7 +100,7 @@ export function TeamAdministrationWorkspace({
     setLoading(true);
     setError("");
     try {
-      const [teamResult, staffResult] = await Promise.all([
+      const [teamResult, staffResult, placementResult] = await Promise.all([
         canViewTeams ? api.listTeams(branchId) : Promise.resolve(null),
         canReadStaff ? (async () => {
           const all: StaffDirectoryEntry[] = [];
@@ -98,6 +112,7 @@ export function TeamAdministrationWorkspace({
           }
           return { data: all };
         })() : Promise.resolve(null),
+        canManageTeams ? api.listTeamPlacementRequests(branchId) : Promise.resolve(null),
       ]);
       if (requestId !== loadVersion.current) return;
       if (teamResult) {
@@ -113,6 +128,8 @@ export function TeamAdministrationWorkspace({
       }
       if (staffResult) setStaff(staffResult.data);
       else setStaff([]);
+      if (placementResult) setPlacementRequests(placementResult.data.requests);
+      else setPlacementRequests([]);
     } catch (cause) {
       if (requestId !== loadVersion.current) return;
       if (cause instanceof CmiApiError && cause.status === 401) {
@@ -123,15 +140,15 @@ export function TeamAdministrationWorkspace({
     } finally {
       if (requestId === loadVersion.current) setLoading(false);
     }
-  }, [api, branchId, canReadStaff, canViewTeams, onSessionExpired]);
+  }, [api, branchId, canManageTeams, canReadStaff, canViewTeams, onSessionExpired]);
 
   useEffect(() => {
     void loadWorkspace();
     return () => { loadVersion.current += 1; };
   }, [loadWorkspace]);
 
-  const completeMutation = async (successMessage: string, action: () => Promise<unknown>) => {
-    if (mutationInFlight.current) return;
+  const completeMutation = async (successMessage: string, action: () => Promise<unknown>): Promise<boolean> => {
+    if (mutationInFlight.current) return false;
     mutationInFlight.current = true;
     setSaving(true);
     setError("");
@@ -144,12 +161,14 @@ export function TeamAdministrationWorkspace({
       setShowMemberForm(false);
       setConfirmMemberId(null);
       await loadWorkspace();
+      return true;
     } catch (cause) {
       if (cause instanceof CmiApiError && cause.status === 401) {
         onSessionExpired();
       } else {
         setError(apiMessage(cause));
       }
+      return false;
     } finally {
       mutationInFlight.current = false;
       setSaving(false);
@@ -175,11 +194,69 @@ export function TeamAdministrationWorkspace({
 
   const setTeamActive = async (team: TeamRecord) => {
     if (!canManageTeams || saving) return;
-    const nextActive = !team.is_active;
-    await completeMutation(
-      nextActive ? "Team reactivated." : "Team deactivated.",
-      () => api.updateTeam(branchId, team.id, { is_active: nextActive }),
+    if (team.is_active) {
+      // Deactivation is a controlled lifecycle operation. Require an explicit
+      // handover review before attempting the server-side guarded transition.
+      setPendingDeactivationTeam(team);
+      return;
+    }
+    await completeMutation("Team reactivated.", () =>
+      api.updateTeam(branchId, team.id, { is_active: true }),
     );
+  };
+
+  const confirmTeamDeactivation = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const team = pendingDeactivationTeam;
+    if (!canManageTeams || saving || !team?.is_active) return;
+    const form = new FormData(event.currentTarget);
+    const targetTeamId = String(form.get("target_team_id") ?? "");
+    const reason = String(form.get("reason") ?? "").trim();
+    const confirmed = form.get("confirm_end_memberships") === "on";
+    if (!targetTeamId || reason.length < 10 || !confirmed) {
+      setError("Choose a destination team, provide a handover reason and confirm the membership handoff.");
+      return;
+    }
+    const completed = await completeMutation(
+      "Team responsibilities transferred and the old team deactivated.",
+      () => api.handoverTeam(branchId, team.id, {
+        target_team_id: targetTeamId,
+        reason,
+        confirm_end_memberships: true,
+      }),
+    );
+    if (completed) setPendingDeactivationTeam(null);
+  };
+
+  const reviewPlacement = async (placement: TeamPlacementReviewRecord, decision: "approve" | "reject") => {
+    if (!canManageTeams || saving) return;
+    if (decision === "reject") {
+      setPendingPlacementRejection(placement.id);
+      setError("");
+      return;
+    }
+    const success = placement.proposed_team_name
+      ? "New team created and staff placement approved."
+      : "Staff member added to the requested team.";
+    await completeMutation(success, () =>
+      api.reviewTeamPlacementRequest(branchId, placement.id, "approve"),
+    );
+  };
+
+  const submitPlacementRejection = async (event: FormEvent<HTMLFormElement>, placement: TeamPlacementReviewRecord) => {
+    event.preventDefault();
+    if (!canManageTeams || saving || pendingPlacementRejection !== placement.id) return;
+    const form = new FormData(event.currentTarget);
+    const reviewNote = String(form.get("review_note") ?? "").trim();
+    if (reviewNote.length < 10 || reviewNote.length > 500) {
+      setError("Provide at least 10 characters explaining why the request is declined and what to correct.");
+      return;
+    }
+    const completed = await completeMutation(
+      "Placement request declined with feedback for the staff member.",
+      () => api.reviewTeamPlacementRequest(branchId, placement.id, "reject", reviewNote),
+    );
+    if (completed) setPendingPlacementRejection(null);
   };
 
   const addMember = async (event: FormEvent<HTMLFormElement>) => {
@@ -222,6 +299,52 @@ export function TeamAdministrationWorkspace({
   return (
     <div className="cmi-structure-workspace">
       <section className="cmi-panel">
+        {canManageTeams && placementRequests.length > 0 && (
+          <section className="cmi-structure-placement-queue" aria-labelledby="team-placement-requests-title">
+            <div className="cmi-structure-section-heading">
+              <div>
+                <strong id="team-placement-requests-title">Pending team placement requests</strong>
+                <small>Review each request before membership is activated. Approval never changes the staff member's system role.</small>
+              </div>
+              <span className="cmi-structure-role">{placementRequests.length} pending</span>
+            </div>
+            <div className="cmi-structure-placement-list">
+              {placementRequests.map((placement) => (
+                <article className="cmi-structure-placement-request" key={placement.id}>
+                  <div className="cmi-structure-person-copy">
+                    <strong>{placement.staff_name}</strong>
+                    <small>
+                      Requests {placement.proposed_team_name ? `a new team: ${placement.proposed_team_name}` : `placement in ${placement.requested_team_name ?? "the selected team"}`}
+                      {" · "}{new Intl.DateTimeFormat("en-GH", { dateStyle: "medium" }).format(new Date(placement.requested_at))}
+                    </small>
+                    <p>{placement.request_reason}</p>
+                  </div>
+                  {pendingPlacementRejection === placement.id ? (
+                    <form className="cmi-structure-assignment-form" onSubmit={(event) => void submitPlacementRejection(event, placement)}>
+                      <label>Reason for declining this request
+                        <textarea name="review_note" minLength={10} maxLength={500} rows={3} required placeholder="Explain what the staff member should correct before submitting again." />
+                      </label>
+                      <div className="cmi-form-actions">
+                        <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setPendingPlacementRejection(null)} disabled={saving}>Cancel</button>
+                        <button type="submit" className="cmi-button cmi-button-primary" disabled={saving}>{saving ? "Saving feedback…" : "Decline request"}</button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="cmi-structure-person-actions">
+                      <button type="button" className="cmi-button cmi-button-secondary" onClick={() => void reviewPlacement(placement, "reject")} disabled={saving}>
+                        Decline
+                      </button>
+                      <button type="button" className="cmi-button cmi-button-primary" onClick={() => void reviewPlacement(placement, "approve")} disabled={saving}>
+                        {placement.proposed_team_name ? "Create & approve" : "Approve placement"}
+                      </button>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
         <div className="cmi-panel-heading cmi-structure-heading">
           <div>
             <p className="cmi-eyebrow">PEOPLE & MINISTRY STRUCTURE</p>
@@ -308,6 +431,52 @@ export function TeamAdministrationWorkspace({
                     <div><strong>{selectedTeam.has_eligible_contact_leader ? "Ready" : "Needs setup"}</strong><span>Contact assignment</span></div>
                     <div><strong>{selectedTeam.has_eligible_followup_leader ? "Ready" : "Needs setup"}</strong><span>Follow-up assignment</span></div>
                   </div>
+                  <div className="cmi-structure-metrics" aria-label="Team follow-up workload">
+                    <div><strong>{selectedTeam.followup_workload?.active ?? 0}</strong><span>Active follow-up</span></div>
+                    <div><strong>{selectedTeam.followup_workload?.overdue ?? 0}</strong><span>Overdue</span></div>
+                    <div><strong>{selectedTeam.followup_workload?.in_progress ?? 0}</strong><span>In progress</span></div>
+                    <div><strong>{selectedTeam.followup_workload?.completed ?? 0}</strong><span>Completed</span></div>
+                  </div>
+                  <div className="cmi-structure-metrics" aria-label="Team follow-up activity by reporting period">
+                    <div><strong>{selectedTeam.followup_workload?.created_last_7_days ?? 0}</strong><span>Created · 7 days</span></div>
+                    <div><strong>{selectedTeam.followup_workload?.created_last_30_days ?? 0}</strong><span>Created · 30 days</span></div>
+                    <div><strong>{selectedTeam.followup_workload?.completed_last_7_days ?? 0}</strong><span>Completed · 7 days</span></div>
+                    <div><strong>{selectedTeam.followup_workload?.completed_last_30_days ?? 0}</strong><span>Completed · 30 days</span></div>
+                  </div>
+                  <p className="cmi-scope-note">Workload counts include only tasks explicitly assigned to this team in this branch. Individually assigned tasks are not counted as team work.</p>
+                  {pendingDeactivationTeam?.id === selectedTeam.id && (
+                    <form className="cmi-structure-assignment-form cmi-team-handover-form" role="alertdialog" aria-modal="false" aria-labelledby="cmi-team-deactivation-title" onSubmit={(event) => void confirmTeamDeactivation(event)}>
+                      <div>
+                        <strong id="cmi-team-deactivation-title">Transfer responsibilities before deactivation</strong>
+                        <small>All current ministry responsibilities owned by this team will be transferred to the selected active team. Open tasks keep their due dates and history. Existing team memberships will end and be audited.</small>
+                      </div>
+                      <ul>
+                        <li>Transfer active contact assignments to the destination team.</li>
+                        <li>Move open and in-progress follow-up tasks, preserving task history and due dates.</li>
+                        <li>Move live event staffing responsibilities with their existing roles and end dates.</li>
+                        <li>End current team memberships while retaining their history.</li>
+                      </ul>
+                      <label>Destination team
+                        <select name="target_team_id" required defaultValue="">
+                          <option value="" disabled>Select another active team</option>
+                          {teams.filter((team) => team.is_active && team.id !== selectedTeam.id).map((team) => (
+                            <option value={team.id} key={team.id}>{team.name}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>Handover reason
+                        <textarea name="reason" minLength={10} maxLength={500} rows={3} required placeholder="Record why this team is being handed over and deactivated." />
+                      </label>
+                      <label className="cmi-team-handover-confirm">
+                        <input type="checkbox" name="confirm_end_memberships" required />
+                        <span>I confirm that all current memberships in this team will end as part of this handover.</span>
+                      </label>
+                      <div className="cmi-form-actions">
+                        <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setPendingDeactivationTeam(null)} disabled={saving}>Keep team active</button>
+                        <button type="submit" className="cmi-button cmi-button-primary" disabled={saving || teams.filter((team) => team.is_active && team.id !== selectedTeam.id).length === 0}>{saving ? "Transferring work…" : "Transfer & deactivate"}</button>
+                      </div>
+                    </form>
+                  )}
                   <div className="cmi-structure-action-row">
                     {canManageTeams && (
                       <>

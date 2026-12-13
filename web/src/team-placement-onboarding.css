@@ -1,0 +1,306 @@
+.team-placement-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: clamp(20px, 5vw, 64px);
+  background: var(--canvas, #f5f7fa);
+}
+.team-placement-card {
+  width: min(100%, 560px);
+  padding: clamp(24px, 5vw, 44px);
+  border: 1px solid var(--line, #e3e8f0);
+  border-radius: 22px;
+  background: var(--paper, #fff);
+  box-shadow: 0 22px 70px rgb(15 23 42 / 8%);
+}
+.team-placement-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-bottom: 38px;
+}
+.team-placement-brand-mark {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+}
+.team-placement-brand-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.team-placement-brand-copy,
+.team-placement-brand > span:last-child {
+  display: grid;
+  gap: 2px;
+}
+.team-placement-brand strong {
+  font-size: 12px;
+  letter-spacing: .11em;
+  color: var(--ink, #17243b);
+}
+.team-placement-brand small {
+  font-size: 9px;
+  letter-spacing: .16em;
+  color: var(--quiet, #78859a);
+}
+.team-placement-intro-icon,
+.team-placement-success-icon {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--blue, #1d5f8f) 10%, transparent);
+  color: var(--blue, #1d5f8f);
+  margin-bottom: 18px;
+}
+.team-placement-card .staff-login-overline {
+  margin: 0 0 9px;
+  color: var(--quiet, #78859a);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .14em;
+}
+.team-placement-card h1 {
+  margin: 0;
+  color: var(--ink, #17243b);
+  font-size: clamp(25px, 5vw, 32px);
+  line-height: 1.15;
+  letter-spacing: -.035em;
+}
+.team-placement-description,
+.team-placement-success > p:not(.staff-login-overline) {
+  margin: 12px 0 25px;
+  color: var(--muted, #52617a);
+  font-size: 14px;
+  line-height: 1.65;
+}
+.team-placement-card form {
+  display: grid;
+  gap: 11px;
+}
+.team-placement-label {
+  margin-top: 8px;
+  color: var(--ink, #17243b);
+  font-size: 12px;
+  font-weight: 650;
+}
+.team-placement-card select,
+.team-placement-card input,
+.team-placement-card textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 11px 12px;
+  border: 1px solid var(--line-strong, #c9d3e2);
+  border-radius: 10px;
+  background: var(--paper, #fff);
+  color: var(--ink, #17243b);
+  font: inherit;
+  font-size: 14px;
+}
+.team-placement-card textarea {
+  min-height: 92px;
+  resize: vertical;
+}
+.team-placement-card select:focus,
+.team-placement-card input:focus,
+.team-placement-card textarea:focus {
+  outline: 2px solid color-mix(in srgb, var(--blue, #1d5f8f) 35%, transparent);
+  outline-offset: 1px;
+  border-color: var(--blue, #1d5f8f);
+}
+.team-placement-security-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 7px 0 8px;
+  color: var(--quiet, #78859a);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.team-placement-security-note svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+.team-placement-card .cmi-button {
+  min-height: 44px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  margin-top: 4px;
+}
+.team-placement-error {
+  color: #b42318;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.team-placement-loading {
+  color: var(--quiet, #78859a);
+  font-size: 13px;
+}
+.team-placement-success {
+  display: grid;
+  justify-items: start;
+}
+.team-placement-success-icon {
+  background: color-mix(in srgb, #16a34a 10%, transparent);
+  color: #15803d;
+}
+html[data-theme="dark"] .team-placement-card {
+  background: #121212;
+  border-color: #2a2a2a;
+  box-shadow: 0 24px 80px rgb(0 0 0 / 35%);
+}
+html[data-theme="dark"] .team-placement-brand strong,
+html[data-theme="dark"] .team-placement-card h1,
+html[data-theme="dark"] .team-placement-label {
+  color: #f5f5f5;
+}
+html[data-theme="dark"] .team-placement-description,
+html[data-theme="dark"] .team-placement-success > p:not(.staff-login-overline) {
+  color: #b8bec8;
+}
+html[data-theme="dark"] .team-placement-card select,
+html[data-theme="dark"] .team-placement-card input,
+html[data-theme="dark"] .team-placement-card textarea {
+  background: #0b0b0b;
+  border-color: #353535;
+  color: #f5f5f5;
+}
+html[data-theme="dark"] .cmi-structure-placement-queue {
+  background: #0a0a0a;
+  border-color: #2a2a2a;
+}
+html[data-theme="dark"] .cmi-structure-placement-request {
+  background: #121212;
+  border-color: #303030;
+}
+html[data-theme="dark"] .cmi-structure-placement-request p,
+html[data-theme="dark"] .cmi-team-handover-confirm span {
+  color: #b8bec8;
+}
+html[data-theme="dark"] .cmi-team-handover-form > label {
+  color: #f5f5f5;
+}
+html[data-theme="dark"] .cmi-team-handover-form select,
+html[data-theme="dark"] .cmi-team-handover-form textarea {
+  background: #0b0b0b;
+  border-color: #353535;
+  color: #f5f5f5;
+}
+@media (max-width: 520px) {
+  .team-placement-page {
+    padding: 14px;
+    align-items: start;
+    padding-top: 28px;
+  }
+  .team-placement-card {
+    border-radius: 17px;
+  }
+}
+
+.cmi-structure-placement-queue {
+  margin: 4px 0 24px;
+  padding: 18px;
+  border: 1px solid var(--line, #e3e8f0);
+  border-radius: 15px;
+  background: var(--canvas, #f5f7fa);
+}
+.cmi-structure-placement-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 13px;
+}
+.cmi-structure-placement-request {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 14px;
+  border: 1px solid var(--line, #e3e8f0);
+  border-radius: 12px;
+  background: var(--paper, #fff);
+}
+.cmi-structure-placement-request p {
+  margin: 7px 0 0;
+  color: var(--muted, #52617a);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.cmi-structure-placement-request .cmi-structure-person-actions {
+  display: flex;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.cmi-structure-placement-request .cmi-button {
+  min-height: 35px;
+  padding: 7px 11px;
+  font-size: 11px;
+}
+@media (max-width: 680px) {
+  .cmi-structure-placement-queue { padding: 13px; }
+  .cmi-structure-placement-request {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .cmi-structure-placement-request .cmi-structure-person-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.cmi-team-handover-form > label {
+  display: grid;
+  gap: 7px;
+  color: var(--ink, #17243b);
+  font-size: 12px;
+  font-weight: 650;
+}
+.cmi-team-handover-form select,
+.cmi-team-handover-form textarea {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 11px;
+  border: 1px solid var(--line-strong, #c9d3e2);
+  border-radius: 9px;
+  background: var(--paper, #fff);
+  color: var(--ink, #17243b);
+  font: inherit;
+  font-size: 13px;
+}
+.cmi-team-handover-form textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+.cmi-team-handover-confirm {
+  display: flex !important;
+  align-items: flex-start;
+  gap: 9px !important;
+  font-weight: 500 !important;
+  line-height: 1.5;
+}
+.cmi-team-handover-confirm input {
+  margin-top: 2px;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+.cmi-team-handover-confirm span {
+  color: var(--muted, #52617a);
+}
+@media (prefers-color-scheme: dark) {
+  .cmi-team-handover-form > label {
+    color: #f5f5f5;
+  }
+  .cmi-team-handover-form select,
+  .cmi-team-handover-form textarea {
+    background: #0b0b0b;
+    border-color: #353535;
+    color: #f5f5f5;
+  }
+}

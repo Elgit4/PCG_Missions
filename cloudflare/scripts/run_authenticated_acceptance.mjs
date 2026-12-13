@@ -228,7 +228,7 @@ async function api(cookie, path, method = "GET", body = undefined, idempotencyKe
         headers: {
           origin,
           cookie,
-          "x-branch-id": selectedBranchId,
+          ...(selectedBranchId ? { "x-branch-id": selectedBranchId } : {}),
           ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
           ...(body === undefined ? {} : { "content-type": "application/json" }),
         },
@@ -594,7 +594,31 @@ console.log("STAFF_ACCOUNT_EMAIL_VALIDATION_AND_PROVISIONING_PASSED");
 const provisionedStaffCookie = await signIn(
   { email: staffAccountEmail, password: staffAccountCreate.payload.data.temporary_password },
   "Newly provisioned temporary staff credential",
+);const provisionedStaffProfile = (await d1(
+  "SELECT id FROM staff_profile WHERE email=? AND account_status='active' LIMIT 1",
+  [staffAccountEmail],
+))[0];
+if (!provisionedStaffProfile?.id) throw new Error("Provisioned staff profile could not be located for first-login placement checks.");
+const earlyManualTeamPlacement = await api(
+  adminCookie,
+  "/api/v1/teams/" + teamId + "/members?branch_id=" + branchId,
+  "POST",
+  { staff_profile_id: provisionedStaffProfile.id, membership_role: "member" },
 );
+const earlyManualMembershipCount = (await d1(
+  "SELECT COUNT(*) AS count FROM staff_team_membership WHERE staff_profile_id=? AND revoked_at IS NULL AND (ends_at IS NULL OR ends_at>?)",
+  [provisionedStaffProfile.id, new Date().toISOString()],
+))[0];
+if (earlyManualTeamPlacement.status !== 409 ||
+    earlyManualTeamPlacement.payload?.error?.code !== "STAFF_FIRST_LOGIN_REQUIRED_FOR_TEAM_PLACEMENT" ||
+    Number(earlyManualMembershipCount?.count) !== 0) {
+  throw new Error("Managers must not place staff in a team before the first-login password change has been completed.");
+}
+const placementBeforePasswordChange = await api(provisionedStaffCookie, "/api/v1/team-placement", "GET", undefined, undefined, null);
+if (placementBeforePasswordChange.status !== 403 ||
+    placementBeforePasswordChange.payload?.error?.code !== "FIRST_LOGIN_PASSWORD_CHANGE_REQUIRED") {
+  throw new Error("A staff member must not access team placement before replacing the temporary password.");
+}
 // First-login sessions deliberately have no active branch context until the
 // temporary password is changed. Do not send x-branch-id on this session read.
 const provisionedStaffSessionResponse = await fetchWithTimeout(workerUrl + "/api/v1/me", {
@@ -623,6 +647,87 @@ if (provisionedPasswordChange.status !== 200 ||
     provisionedPasswordChange.payload?.data?.password_changed !== true ||
     provisionedPasswordChange.payload?.data?.must_change_password !== false) {
   throw new Error("The newly provisioned staff account could not complete its forced password change.");
+}
+const placementState = await api(provisionedStaffCookie, "/api/v1/team-placement");
+if (placementState.status !== 200 ||
+    placementState.payload?.data?.status !== "required" ||
+    !(placementState.payload?.data?.teams ?? []).some((team) => team.id === teamId)) {
+  throw new Error("First-login team placement was not required and limited to active teams in the staff member's branch.");
+}
+const placementSubmission = await api(provisionedStaffCookie, "/api/v1/team-placement", "POST", {
+  team_id: teamId,
+  reason: "I am requesting placement in this ministry team for follow-up service.",
+});
+if (placementSubmission.status !== 201 || placementSubmission.payload?.data?.status !== "requested") {
+  throw new Error("The newly activated staff member could not submit a team placement request: " +
+    placementSubmission.status + " " + JSON.stringify(placementSubmission.payload));
+}
+const lowPrivilegePlacementQueue = await api(workerCookie, "/api/v1/team-placement-requests?branch_id=" + branchId);
+const coordinatorPlacementQueue = await api(reviewerCookie, "/api/v1/team-placement-requests?branch_id=" + branchId);
+const teamLeaderPlacementQueue = await api(teamLeaderCookie, "/api/v1/team-placement-requests?branch_id=" + branchId);
+const fieldWorkerTeams = await api(workerCookie, "/api/v1/teams?branch_id=" + branchId);
+const coordinatorTeams = await api(reviewerCookie, "/api/v1/teams?branch_id=" + branchId);
+const teamLeaderTeams = await api(teamLeaderCookie, "/api/v1/teams?branch_id=" + branchId);
+const coordinatorVisibleTeamIds = (coordinatorTeams.payload?.data?.teams ?? []).map((team) => team.id);
+const leaderVisibleTeamIds = (teamLeaderTeams.payload?.data?.teams ?? []).map((team) => team.id);
+if (lowPrivilegePlacementQueue.status !== 403 ||
+    coordinatorPlacementQueue.status !== 403 ||
+    teamLeaderPlacementQueue.status !== 403 ||
+    fieldWorkerTeams.status !== 403 ||
+    coordinatorTeams.status !== 200 ||
+    !coordinatorVisibleTeamIds.includes(teamId) ||
+    !coordinatorVisibleTeamIds.includes(outsideTeamId) ||
+    teamLeaderTeams.status !== 200 ||
+    !leaderVisibleTeamIds.includes(teamId) ||
+    leaderVisibleTeamIds.includes(outsideTeamId)) {
+  throw new Error("Role and team-scope access was not enforced: Field Workers cannot read team data, Coordinators read branch scope but cannot manage, and Team Leaders read only their own teams.");
+}
+const managerPlacementQueue = await api(adminCookie, "/api/v1/team-placement-requests?branch_id=" + branchId);
+if (managerPlacementQueue.status !== 200 ||
+    !(managerPlacementQueue.payload?.data?.requests ?? []).some((item) => item.id === placementSubmission.payload?.data?.id)) {
+  throw new Error("An authorised team manager could not review the pending placement request.");
+}
+const crossBranchPlacementQueue = await api(
+  adminCookie,
+  "/api/v1/team-placement-requests?branch_id=" + otherBranchId,
+  "GET",
+  undefined,
+  undefined,
+  otherBranchId,
+);
+if (crossBranchPlacementQueue.status !== 403) {
+  throw new Error("Team placement requests must remain isolated to the manager's authorised branch.");
+}
+const placementApproval = await api(
+  adminCookie,
+  "/api/v1/team-placement-requests/" + placementSubmission.payload.data.id + "/approve?branch_id=" + branchId,
+  "POST",
+  { review_note: "Approved for the requested ministry team." },
+);
+if (placementApproval.status !== 200 || placementApproval.payload?.data?.status !== "approved") {
+  throw new Error("The authorised manager could not approve the team placement: " +
+    placementApproval.status + " " + JSON.stringify(placementApproval.payload));
+}
+const placementPersisted = (await d1(
+  "SELECT p.status,p.assigned_team_id,m.membership_role,m.revoked_at,r.code AS role_code " +
+  "FROM staff_team_placement_onboarding p " +
+  "JOIN staff_team_membership m ON m.id = ? AND m.staff_profile_id = p.staff_profile_id " +
+  "JOIN staff_role_assignment a ON a.staff_profile_id = p.staff_profile_id AND a.branch_id = p.branch_id AND a.revoked_at IS NULL " +
+  "JOIN role r ON r.id = a.role_id " +
+  "WHERE p.id = ?",
+  [placementApproval.payload.data.membership_id, placementSubmission.payload.data.id],
+))[0];
+const placementAudit = await d1(
+  "SELECT action FROM staff_team_placement_audit WHERE request_id=? ORDER BY created_at",
+  [placementSubmission.payload.data.id],
+);
+if (placementPersisted?.status !== "approved" ||
+    placementPersisted?.assigned_team_id !== teamId ||
+    placementPersisted?.membership_role !== "member" ||
+    placementPersisted?.revoked_at !== null ||
+    placementPersisted?.role_code !== "field_worker" ||
+    !["requested", "approved"].every((action) => placementAudit.some((row) => row.action === action))) {
+  throw new Error("Team placement approval did not create an audited member-only affiliation while preserving the staff system role.");
 }
 await waitForSignInRateLimitSlot();
 const provisionedOldPasswordAttempt = await fetchWithTimeout(workerUrl + "/api/auth/sign-in/email", {
@@ -2784,8 +2889,166 @@ if (!membershipState?.revoked_at ||
       membershipAudit.some((item) => item.action === action))) {
   throw new Error("Team membership history or audit trail was not preserved after revocation.");
 }
+const sourceLeaderMembership = await api(
+  adminCookie,
+  "/api/v1/teams/" + managedTeamId + "/members?branch_id=" + branchId,
+  "POST",
+  { staff_profile_id: teamLeader.profileId, membership_role: "leader" },
+);
+if (sourceLeaderMembership.status !== 201 || !sourceLeaderMembership.payload?.data?.id) {
+  throw new Error("Could not restore an eligible source-team leader for the handover acceptance fixture.");
+}
 
 console.log("TEAM_AND_MEMBERSHIP_ADMINISTRATION_PASSED");
+
+// Verify that deactivation cannot orphan live responsibilities, then exercise
+// the full branch-scoped, audited transfer transaction.
+const handoverSourceTeamId = managedTeamId;
+const handoverTargetTeamId = teamId;
+const handoverContactCapture = await api(workerCookie, "/api/v1/contacts", "POST", {
+  first_name: "Handover",
+  last_name: "Acceptance",
+  preferred_name: null,
+  phone_e164: null,
+  email: null,
+  age_range: null,
+  preferred_language: null,
+  source_metadata: { device_type: "automated-test" },
+}, "qa-handover-contact-" + runId);
+if (handoverContactCapture.status !== 201 || !handoverContactCapture.payload?.data?.id) {
+  throw new Error("Could not create the synthetic contact for team-handover acceptance: " +
+    handoverContactCapture.status + " " + JSON.stringify(handoverContactCapture.payload));
+}
+const handoverContactId = handoverContactCapture.payload.data.id;
+const handoverNow = new Date().toISOString();
+const handoverEventId = randomUUID();
+const handoverEventStart = new Date(Date.now() + 24 * 60 * 60_000).toISOString();
+const handoverEventEnd = new Date(Date.now() + 25 * 60 * 60_000).toISOString();
+const handoverReason = "Authenticated acceptance verifies a full team handover transaction.";
+const handoverContactAssignmentId = randomUUID();
+await d1(
+  "INSERT INTO contact_assignment(id,contact_id,branch_id,assignee_user_id,team_id,assigned_by,starts_at,reason,created_at) " +
+    "VALUES(?,?,?,?,?,?,?,?,?)",
+  [handoverContactAssignmentId, handoverContactId, branchId, null, handoverSourceTeamId, admin.userId, handoverNow, "Initial synthetic team assignment for handover.", handoverNow],
+);
+const handoverTaskId = randomUUID();
+await d1(
+  "INSERT INTO followup_task(id,contact_id,branch_id,team_id,priority,due_at,status,task_note,created_by,created_at,updated_at) " +
+    "VALUES(?,?,?,?,3,?,'open','Synthetic task for team handover acceptance.',?,?,?)",
+  [handoverTaskId, handoverContactId, branchId, handoverSourceTeamId, new Date(Date.now() + 48 * 60 * 60_000).toISOString(), admin.userId, handoverNow, handoverNow],
+);
+const individuallyAssignedTaskId = randomUUID();
+await d1(
+  "INSERT INTO followup_task(id,contact_id,branch_id,assignee_user_id,team_id,priority,due_at,status,task_note,created_by,created_at,updated_at) " +
+    "VALUES(?,?,?,?,NULL,3,?,'in_progress','Individually assigned task must remain with its staff owner during team handover.',?,?,?)",
+  [individuallyAssignedTaskId, handoverContactId, branchId, worker.userId, new Date(Date.now() + 72 * 60 * 60_000).toISOString(), admin.userId, handoverNow, handoverNow],
+);
+const eventRegistrationField = ["registration", "state"].join("_");
+const eventCapacityField = ["capa", "city"].join("");
+const handoverEventInsertSql =
+  "INSERT INTO event(id,branch_id,title,description,starts_at,ends_at,timezone,location," +
+  eventCapacityField + "," + eventRegistrationField +
+  ",visibility,status,transport_enabled,created_by,created_at,updated_at,last_modified_by) " +
+  "VALUES(?,?,?,NULL,?,?,'Africa/Accra','Synthetic QA',NULL,'closed','staff','published',0,?,?,?,?)";
+await d1(handoverEventInsertSql, [
+  handoverEventId, branchId, "Synthetic Team Handover Event", handoverEventStart,
+  handoverEventEnd, admin.userId, handoverNow, handoverNow, admin.userId,
+]);
+const handoverEventAssignmentId = randomUUID();
+await d1(
+  "INSERT INTO event_team_assignment(id,event_id,branch_id,team_id,assignment_role,assigned_by,starts_at,created_at) " +
+    "VALUES(?,?,?,?,'support',?,?,?)",
+  [handoverEventAssignmentId, handoverEventId, branchId, handoverSourceTeamId, admin.userId, handoverNow, handoverNow],
+);
+
+const directDeactivationAttempt = await api(
+  adminCookie,
+  "/api/v1/teams/" + handoverSourceTeamId + "?branch_id=" + branchId,
+  "PATCH",
+  { is_active: false },
+);
+const directDeactivationBlockedBy = directDeactivationAttempt.payload?.error?.code;
+if (directDeactivationAttempt.status !== 409 ||
+    !["TEAM_HAS_ACTIVE_MEMBERS", "TEAM_HAS_ACTIVE_CONTACT_ASSIGNMENTS",
+      "TEAM_HAS_ACTIVE_FOLLOWUP_TASKS", "TEAM_HAS_ACTIVE_EVENT_ASSIGNMENTS"].includes(directDeactivationBlockedBy)) {
+  throw new Error("A team with active operational dependencies was deactivated without the handover workflow: " +
+    directDeactivationAttempt.status + " " + JSON.stringify(directDeactivationAttempt.payload));
+}
+
+const handoverMember = sourceLeaderMembership;
+
+const handoverResult = await api(
+  adminCookie,
+  "/api/v1/teams/" + handoverSourceTeamId + "/handover?branch_id=" + branchId,
+  "POST",
+  {
+    target_team_id: handoverTargetTeamId,
+    reason: handoverReason,
+    confirm_end_memberships: true,
+  },
+);
+if (handoverResult.status !== 200 || handoverResult.payload?.data?.deactivated !== true) {
+  throw new Error("The authenticated full team handover did not complete: " +
+    handoverResult.status + " " + JSON.stringify(handoverResult.payload));
+}
+
+const handoverSourceState = (await d1(
+  "SELECT is_active FROM team WHERE id=? AND branch_id=?",
+  [handoverSourceTeamId, branchId],
+))[0];
+const handoverContactState = (await d1(
+  "SELECT " +
+    "(SELECT COUNT(*) FROM contact_assignment WHERE contact_id=? AND branch_id=? AND team_id=? AND starts_at<=? AND (ends_at IS NULL OR ends_at>?)) AS target_assignment_count, " +
+    "(SELECT COUNT(*) FROM contact_assignment WHERE id=? AND ends_at IS NOT NULL AND ended_by=?) AS ended_source_assignment_count",
+  [handoverContactId, branchId, handoverTargetTeamId, new Date(Date.now() + 3000).toISOString(), new Date(Date.now() + 3000).toISOString(), handoverContactAssignmentId, admin.userId],
+))[0];
+const handoverTaskState = (await d1(
+  "SELECT team_id,assignee_user_id,status FROM followup_task WHERE id=?",
+  [handoverTaskId],
+))[0];
+const individuallyAssignedTaskState = (await d1(
+  "SELECT team_id,assignee_user_id,status FROM followup_task WHERE id=?",
+  [individuallyAssignedTaskId],
+))[0];
+const handoverEventState = (await d1(
+  "SELECT " +
+    "(SELECT COUNT(*) FROM event_team_assignment WHERE event_id=? AND team_id=? AND revoked_at IS NULL) AS target_assignment_count, " +
+    "(SELECT revoked_at FROM event_team_assignment WHERE id=?) AS source_revoked_at",
+  [handoverEventId, handoverTargetTeamId, handoverEventAssignmentId],
+))[0];
+const handoverMembershipState = (await d1(
+  "SELECT revoked_at FROM staff_team_membership WHERE id=?",
+  [handoverMember.payload.data.id],
+))[0];
+const handoverAudit = await d1(
+  "SELECT action,metadata FROM team_management_audit WHERE target_type='team' AND target_id=? AND action='team.handover_deactivated'",
+  [handoverSourceTeamId],
+);
+const handoverTaskEvents = await d1(
+  "SELECT event_type,details FROM followup_task_event WHERE task_id=? AND json_extract(details,'$.source')='team_handover'",
+  [handoverTaskId],
+);
+if (Number(handoverSourceState?.is_active) !== 0 ||
+    Number(handoverContactState?.target_assignment_count) !== 1 ||
+    Number(handoverContactState?.ended_source_assignment_count) !== 1 ||
+    handoverTaskState?.team_id !== handoverTargetTeamId ||
+    handoverTaskState?.assignee_user_id !== null ||
+    handoverTaskState?.status !== "open" ||
+    individuallyAssignedTaskState?.team_id !== null ||
+    individuallyAssignedTaskState?.assignee_user_id !== worker.userId ||
+    individuallyAssignedTaskState?.status !== "in_progress" ||
+    Number(handoverEventState?.target_assignment_count) !== 1 ||
+    !handoverEventState?.source_revoked_at ||
+    !handoverMembershipState?.revoked_at ||
+    handoverAudit.length !== 1 ||
+    handoverTaskEvents.length !== 1 ||
+    handoverResult.payload?.data?.transferred?.contacts !== 1 ||
+    handoverResult.payload?.data?.transferred?.followup_tasks !== 1 ||
+    handoverResult.payload?.data?.transferred?.event_responsibilities !== 1 ||
+    handoverResult.payload?.data?.ended_memberships !== 1) {
+  throw new Error("Team handover did not transfer every expected responsibility and preserve its audit history.");
+}
+console.log("TEAM_HANDOVER_TRANSFER_AND_DEACTIVATION_PASSED");
 
 // Exercise permanent staff deletion through the authenticated API using a fresh,
 // disposable identity with no open work or sensitive assignments.
@@ -2920,6 +3183,43 @@ const checks = {
   passwordResetOldPasswordRejected: resetOldCredentialAttempt.status === 401,
   passwordResetReplacementAccepted: resetUpdatedMe.status === 200,
   serverConfirmedSignOut: signOutResponse.ok && afterSignOut.status === 401,
+  firstLoginTeamPlacementWorkflow: placementBeforePasswordChange.status === 403 &&
+    placementState.payload?.data?.status === "required" &&
+    placementSubmission.status === 201 &&
+    lowPrivilegePlacementQueue.status === 403 &&
+    coordinatorPlacementQueue.status === 403 &&
+    teamLeaderPlacementQueue.status === 403 &&
+    fieldWorkerTeams.status === 403 &&
+    coordinatorTeams.status === 200 &&
+    coordinatorVisibleTeamIds.includes(teamId) &&
+    coordinatorVisibleTeamIds.includes(outsideTeamId) &&
+    teamLeaderTeams.status === 200 &&
+    leaderVisibleTeamIds.includes(teamId) &&
+    !leaderVisibleTeamIds.includes(outsideTeamId) &&
+    managerPlacementQueue.status === 200 &&
+    crossBranchPlacementQueue.status === 403 &&
+    placementApproval.status === 200 &&
+    placementPersisted?.status === "approved" &&
+    placementPersisted?.membership_role === "member" &&
+    placementPersisted?.role_code === "field_worker" &&
+    ["requested", "approved"].every((action) => placementAudit.some((row) => row.action === action)),
+  teamHandoverTransfersAllOperationalWork: directDeactivationAttempt.status === 409 &&
+    ["TEAM_HAS_ACTIVE_MEMBERS", "TEAM_HAS_ACTIVE_CONTACT_ASSIGNMENTS",
+      "TEAM_HAS_ACTIVE_FOLLOWUP_TASKS", "TEAM_HAS_ACTIVE_EVENT_ASSIGNMENTS"].includes(directDeactivationBlockedBy) &&
+    handoverResult.status === 200 &&
+    Number(handoverSourceState?.is_active) === 0 &&
+    Number(handoverContactState?.target_assignment_count) === 1 &&
+    Number(handoverContactState?.ended_source_assignment_count) === 1 &&
+    handoverTaskState?.team_id === handoverTargetTeamId &&
+    handoverTaskState?.assignee_user_id === null &&
+    individuallyAssignedTaskState?.team_id === null &&
+    individuallyAssignedTaskState?.assignee_user_id === worker.userId &&
+    individuallyAssignedTaskState?.status === "in_progress" &&
+    Number(handoverEventState?.target_assignment_count) === 1 &&
+    Boolean(handoverEventState?.source_revoked_at) &&
+    Boolean(handoverMembershipState?.revoked_at) &&
+    handoverAudit.length === 1 &&
+    handoverTaskEvents.length === 1,
   teamAndMembershipAdministration: membershipState?.revoked_at !== null &&
     ["team.member.added", "team.member.role_changed", "team.member.revoked"].every((action) => membershipAudit.some((item) => item.action === action)),
   permanentStaffAccountDeletion: deletionResponse.status === 200 &&
