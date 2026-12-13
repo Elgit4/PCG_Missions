@@ -29,7 +29,7 @@ describe("role-scoped contact activity", () => {
 
   it("keeps the dashboard count independent from a typed Contacts search", () => {
     expect(workspace).toContain("recentContactResult");
-    expect(workspace).toContain("recentContactResult.total ?? recentContactResult.data.length");
+    expect(workspace).toContain("recentContactResult.data.total ?? recentContactResult.data.data.length");
     expect(workspace).toContain("search: debouncedQuery || undefined");
   });
 });
