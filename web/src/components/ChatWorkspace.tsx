@@ -300,8 +300,13 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
               }
             } else if (payload.type === "message_update" && payload.data && typeof payload.data === "object") {
               const updated = payload.data as ChatMessageRecord;
-              if (updated.id) setMessages((current) => current.map((item) =>
-                item.id === updated.id ? { ...item, ...updated } : item));
+              if (updated.id) {
+                setMessages((current) => current.map((item) =>
+                  item.id === updated.id ? { ...item, ...updated, ...(updated.deleted_at ? { reactions: [] } : {}) } : item));
+                if (updated.deleted_at) {
+                  setPinnedMessages((current) => current.filter((item) => item.message_id !== updated.id));
+                }
+              }
             } else if (payload.type === "reactions" && payload.data && typeof payload.data === "object") {
               const update = payload.data as { message_id?: string; reactions?: ChatMessageRecord["reactions"] };
               if (update.message_id) setMessages((current) => current.map((item) =>
@@ -562,7 +567,8 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     setInteractionBusy(message.id);
     try {
       const result = await api.editChatMessage(branchId, message.conversation_id, message.id, content);
-      setMessages((current) => current.map((item) => item.id === message.id ? { ...item, ...result.data } : item));
+      setMessages((current) => current.map((item) => item.id === message.id
+        ? { ...item, ...result.data, reactions: [] } : item));
       setEditingMessageId(null);
       setEditDraft("");
       setMessageMenuId(null);
@@ -869,7 +875,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                         <button type="button" className="cmi-chat-reply-reference"
                           onClick={() => { setThreadRootId(message.reply_to_message_id); setInspector("thread"); }}
                           aria-label="Open the original message thread">
-                          <Reply size={12} /><span>{replyMessage?.body?.slice(0, 110) ?? "Reply to an earlier message"}</span>
+                          <Reply size={12} /><span>{replyMessage?.deleted_at ? "Original message was removed" : replyMessage?.body?.slice(0, 110) ?? "Reply to an earlier message"}</span>
                         </button>
                       )}
                       {editingMessageId === message.id ? (
