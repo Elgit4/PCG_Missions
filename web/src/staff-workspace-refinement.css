@@ -199,7 +199,7 @@ html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-detail-meta sp
 .cmi-telegram-shell.is-chat-page .cmi-content {
   display: flex !important;
   min-height: 0 !important;
-  height: 0;
+  height: auto;
   max-width: none;
   flex-direction: column;
   margin: 0;
