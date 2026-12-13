@@ -827,12 +827,24 @@ try {
   }
   console.log("BROWSER_PCG_CHAT_PAGES_WORKER_DURABLE_OBJECT_WEBSOCKET_PASSED");
   // A selected Chat thread uses the focused full-screen conversation layout,
-  // which intentionally hides workspace navigation. Return to the inbox before
-  // leaving Chat; then restore the mobile viewport and use the Home control.
+  // which intentionally hides workspace navigation. Return to the list that
+  // launched this thread (Chats), then explicitly return to Staff before
+  // leaving. This tests both navigation states instead of assuming one.
   const backToChatInbox = page.getByRole("button", { name: "Back to conversations", exact: true });
   if (await backToChatInbox.count()) await backToChatInbox.click();
+  await page.locator(".cmi-chat-conversation-list").waitFor({ state: "visible", timeout: 10_000 });
+  const chatsTabAfterReturn = page.locator('.cmi-chat-sidebar-tabs [role="tab"]').filter({ hasText: "Chats" });
+  assert(await chatsTabAfterReturn.getAttribute("aria-selected") === "true",
+    "Returning from a conversation did not restore the Chats list that opened it.");
+  const staffTabAfterReturn = page.locator('.cmi-chat-sidebar-tabs [role="tab"]').filter({ hasText: "Staff" });
+  await staffTabAfterReturn.click();
   await page.locator(".cmi-chat-staff-list").waitFor({ state: "visible", timeout: 10_000 });
+  assert(await staffTabAfterReturn.getAttribute("aria-selected") === "true",
+    "The Staff directory could not be restored after leaving a conversation.");
+  assert(await page.locator(".cmi-chat-conversation.is-active").count() === 0,
+    "Returning to the Staff directory left a conversation selected.");
   await page.setViewportSize({ width: 414, height: 896 });
+  await assertMobileViewportGeometry(page, "Chat Staff directory after returning from a thread");
   await mobileNav.waitFor({ state: "visible", timeout: 10_000 });
   await homeButton.waitFor({ state: "visible", timeout: 10_000 });
   await homeButton.click();
