@@ -6238,7 +6238,14 @@ async function handleTeamMembershipMutation(
         `).bind(auditId, branchId, actorProfileId, id,
           JSON.stringify({ team_id: parentId, staff_profile_id: staffProfileId, membership_role: membershipRole }), now,
           id, parentId, branchId, staffProfileId, actorProfileId),
-      ]);
+      ]).catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        if (message.includes("STAFF_TEAM_MEMBERSHIP_OVERLAP")) return null;
+        throw error;
+      });
+      if (!results) {
+        return json(409, { ok: false, error: { code: "TEAM_MEMBER_ALREADY_ACTIVE" } }, requestId, origin);
+      }
       if (results.some((result) => !result.success)) throw new Error("TEAM_MEMBER_CREATE_FAILED");
       const [persisted, audit] = await Promise.all([
         env.DB.prepare(`
@@ -6397,9 +6404,9 @@ async function handleTeamMembershipMutation(
       if (updated?.membership_role === membershipRole && audit) {
         return json(200, { ok: true, data: updated }, requestId, origin);
       }
-      if (updated?.membership_role !== current.membership_role || audit) {
-        throw new Error("TEAM_MEMBER_UPDATE_AUDIT_INCONSISTENT");
-      }
+      // Another request may have changed the membership after our preflight.
+      // D1 batches are atomic, so a missing request-specific audit receipt is a
+      // normal concurrency conflict rather than evidence that we should return 500.
       return json(409, { ok: false, error: { code: membershipRole === "leader" ? "TEAM_LEADER_ROLE_REQUIRED" : "TEAM_MEMBER_UPDATE_CONFLICT" } }, requestId, origin);
     }
 
@@ -6438,7 +6445,8 @@ async function handleTeamMembershipMutation(
       if (updated?.revoked_at && audit) {
         return json(200, { ok: true, data: updated }, requestId, origin);
       }
-      if (updated?.revoked_at || audit) throw new Error("TEAM_MEMBER_REVOKE_AUDIT_INCONSISTENT");
+      // A concurrent revoke may already have changed the row. Without this
+      // request's audit receipt, report the current-state conflict, not success.
       return json(409, { ok: false, error: { code: "TEAM_MEMBER_REVOKE_CONFLICT" } }, requestId, origin);
     }
 
