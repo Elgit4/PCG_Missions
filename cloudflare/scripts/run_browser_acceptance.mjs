@@ -443,6 +443,8 @@ try {
     "The dismissed install prompt did not collapse to a compact 44px toolbar icon: " + JSON.stringify(compactInstallBounds),
   );
 
+  // Restore a phone viewport before asserting mobile-only controls.
+  await page.setViewportSize({ width: 414, height: 896 });
   // At mobile width, the desktop sidebar sign-out control is intentionally hidden.
   // Verify the rendered Overview heading and active mobile Home navigation item.
   await assertMobileOverviewWorkspace(page);
