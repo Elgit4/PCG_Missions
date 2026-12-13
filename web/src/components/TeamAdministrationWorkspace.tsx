@@ -87,7 +87,15 @@ export function TeamAdministrationWorkspace({
 
   const selectedTeam = teams.find((team) => team.id === selectedTeamId) ?? null;
   const activeStaff = useMemo(
-    () => staff.filter((member) => member.account_status === "active"),
+    () => staff.filter((member) =>
+      member.account_status === "active" && member.must_change_password === false
+    ),
+    [staff],
+  );
+  const awaitingFirstLoginStaff = useMemo(
+    () => staff.filter((member) =>
+      member.account_status === "active" && member.must_change_password === true
+    ),
     [staff],
   );
   const staffById = useMemo(
@@ -97,12 +105,35 @@ export function TeamAdministrationWorkspace({
 
   const loadWorkspace = useCallback(async () => {
     const requestId = ++loadVersion.current;
+    const failures: string[] = [];
+    let sessionExpired = false;
     setLoading(true);
     setError("");
+
+    const loadSection = async <T,>(
+      request: Promise<T> | null,
+      label: string,
+    ): Promise<{ ok: true; value: T | null } | { ok: false; value: null }> => {
+      if (!request) return { ok: true, value: null };
+      try {
+        return { ok: true, value: await request };
+      } catch (cause) {
+        if (cause instanceof CmiApiError && cause.status === 401) {
+          if (!sessionExpired) {
+            sessionExpired = true;
+            onSessionExpired();
+          }
+        } else {
+          failures.push(label);
+        }
+        return { ok: false, value: null };
+      }
+    };
+
     try {
       const [teamResult, staffResult, placementResult] = await Promise.all([
-        canViewTeams ? api.listTeams(branchId) : Promise.resolve(null),
-        canReadStaff ? (async () => {
+        loadSection(canViewTeams ? api.listTeams(branchId) : null, "teams"),
+        loadSection(canReadStaff ? (async () => {
           const all: StaffDirectoryEntry[] = [];
           const pageSize = 50;
           for (let offset = 0; offset < 5000; offset += pageSize) {
@@ -111,31 +142,30 @@ export function TeamAdministrationWorkspace({
             if (page.data.length < pageSize) break;
           }
           return { data: all };
-        })() : Promise.resolve(null),
-        canManageTeams ? api.listTeamPlacementRequests(branchId) : Promise.resolve(null),
+        })() : null, "staff directory"),
+        loadSection(canManageTeams ? api.listTeamPlacementRequests(branchId) : null, "placement requests"),
       ]);
       if (requestId !== loadVersion.current) return;
-      if (teamResult) {
-        setTeams(teamResult.data.teams);
-        setSelectedTeamId((current) =>
-          teamResult.data.teams.some((team) => team.id === current)
-            ? current
-            : teamResult.data.teams[0]?.id ?? null
-        );
-      } else {
-        setTeams([]);
-        setSelectedTeamId(null);
+
+      if (teamResult.ok) {
+        if (teamResult.value) {
+          setTeams(teamResult.value.data.teams);
+          setSelectedTeamId((current) =>
+            teamResult.value!.data.teams.some((team) => team.id === current)
+              ? current
+              : teamResult.value!.data.teams[0]?.id ?? null
+          );
+        } else {
+          setTeams([]);
+          setSelectedTeamId(null);
+        }
       }
-      if (staffResult) setStaff(staffResult.data);
-      else setStaff([]);
-      if (placementResult) setPlacementRequests(placementResult.data.requests);
-      else setPlacementRequests([]);
-    } catch (cause) {
-      if (requestId !== loadVersion.current) return;
-      if (cause instanceof CmiApiError && cause.status === 401) {
-        onSessionExpired();
-      } else {
-        setError(apiMessage(cause));
+      if (staffResult.ok) setStaff(staffResult.value?.data ?? []);
+      if (placementResult.ok) setPlacementRequests(placementResult.value?.data.requests ?? []);
+
+      if (sessionExpired) return;
+      if (failures.length) {
+        setError("Some Teams workspace data could not be refreshed: " + failures.join(", ") + ". Retry the refresh; successfully loaded sections remain available.");
       }
     } finally {
       if (requestId === loadVersion.current) setLoading(false);
@@ -495,9 +525,17 @@ export function TeamAdministrationWorkspace({
 
                   {canManageTeams && showMemberForm && canReadStaff && (
                     <form className="cmi-structure-assignment-form" onSubmit={(event) => void addMember(event)}>
-                      <div><strong>Add staff to team</strong><small>Only active staff with the required ministry assignment are eligible.</small></div>
+                      <div>
+                        <strong>Add staff to team</strong>
+                        <small>Choose active staff who have completed their first-login password change and hold an active branch role.</small>
+                      </div>
                       <label>Staff member<select name="staff_profile_id" required defaultValue=""><option value="" disabled>Select a staff member</option>{activeStaff.filter((person) => !selectedTeam.members.some((member) => member.staff_profile_id === person.id)).map((person) => <option key={person.id} value={person.id}>{person.full_name} · {person.roles.map((role) => role.name).join(", ")}</option>)}</select></label>
                       <label>Team membership<select name="membership_role" defaultValue="member"><option value="member">Member</option><option value="leader" disabled={!activeStaff.some((person) => isLeader(person) && !selectedTeam.members.some((member) => member.staff_profile_id === person.id))}>Team Leader</option></select></label>
+                      {awaitingFirstLoginStaff.length > 0 && (
+                        <p className="cmi-scope-note" role="note">
+                          {awaitingFirstLoginStaff.length} new staff account{awaitingFirstLoginStaff.length === 1 ? " is" : "s are"} still awaiting first login. They must change their temporary password, then submit a team-placement request for approval before they can be added manually.
+                        </p>
+                      )}
                       {!activeStaff.some((person) => isLeader(person) && !selectedTeam.members.some((member) => member.staff_profile_id === person.id)) && <p className="cmi-scope-note cmi-structure-leader-note">No eligible Team Leaders are available. Assign the Team Leader role to an active staff account first.</p>}
                       <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => setShowMemberForm(false)} disabled={saving}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={saving || !activeStaff.some((person) => !selectedTeam.members.some((member) => member.staff_profile_id === person.id))}>{saving ? "Adding…" : "Add to team"}</button></div>
                     </form>
