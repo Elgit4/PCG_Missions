@@ -190,7 +190,7 @@ function EventActions({ event, churchName }: { event: PublicEvent; churchName: s
 function FeaturedEvent({ event, churchName }: { event: PublicEvent; churchName: string }) {
   const when = formatEventWhen(event);
   return (
-    <article className="visitor-featured-event" data-reveal>
+    <article className="visitor-featured-event" data-reveal data-public-event-id={event.id}>
       <div className="visitor-featured-event-top">
         <span className="visitor-card-eyebrow">NEXT GATHERING</span>
         <StatusBadge event={event} />
@@ -231,7 +231,7 @@ function EventRow({ event, churchName }: { event: PublicEvent; churchName: strin
   const month = parts.find((part) => part.type === "month")?.value ?? "TBA";
 
   return (
-    <article className="visitor-event-row" data-reveal>
+    <article className="visitor-event-row" data-reveal data-public-event-id={event.id}>
       <div className="visitor-event-date" aria-hidden="true">
         <strong>{day}</strong>
         <span>{month}</span>
