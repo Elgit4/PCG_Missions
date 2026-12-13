@@ -18,6 +18,8 @@ const refinementStyles = readFileSync(new URL('../staff-workspace-refinement.css
 const appEntry = readFileSync(new URL('../main.tsx', import.meta.url), 'utf8');
 const smsLiveWorkspace = readFileSync(new URL('./SmsLiveWorkspace.tsx', import.meta.url), 'utf8');
 const chatWorkspace = readFileSync(new URL('./ChatWorkspace.tsx', import.meta.url), 'utf8');
+const teamWorkspace = readFileSync(new URL('./TeamAdministrationWorkspace.tsx', import.meta.url), 'utf8');
+const mobileFirstStyles = readFileSync(new URL('../mobile-first-final.css', import.meta.url), 'utf8');
 const staffLoginStyles = readFileSync(new URL('./StaffLogin.css', import.meta.url), 'utf8');
 
 describe('staff workspace shell layout contract', () => {
@@ -914,5 +916,23 @@ describe("PCG Chat chronology and contextual message actions", () => {
     expect(refinementStyles).toContain(".cmi-chat-message-row.has-message-actions .cmi-chat-message-actions");
     expect(refinementStyles).not.toContain(".cmi-chat-message-row:hover .cmi-chat-message-actions");
     expect(refinementStyles).not.toContain(".cmi-chat-message-actions { opacity: 1; transform: none; position: static;");
+  });
+});
+
+
+describe('phone-first notification and first-login team placement safeguards', () => {
+  it('keeps first-login staff out of manual team membership options', () => {
+    expect(teamWorkspace).toContain('member.must_change_password === false');
+    expect(teamWorkspace).toContain('awaitingFirstLoginStaff');
+    expect(teamWorkspace).toContain('team-placement request for approval');
+  });
+
+  it('keeps notification inboxes and live alerts compact and inside phone safe areas', () => {
+    expect(appEntry).toContain('import "./mobile-first-final.css"');
+    expect(mobileFirstStyles).toContain('.cmi-notification-panel');
+    expect(mobileFirstStyles).toContain('env(safe-area-inset-bottom)');
+    expect(mobileFirstStyles).toContain('.cmi-live-notification');
+    expect(mobileFirstStyles).toContain('@media (max-width: 360px)');
+    expect(mobileFirstStyles).toContain('min-height: 44px');
   });
 });
