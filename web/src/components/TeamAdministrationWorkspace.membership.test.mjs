@@ -41,6 +41,12 @@ describe("team membership form safeguards", () => {
     expect(workspace).toContain("TEAM_MEMBER_ALREADY_ACTIVE");
   });
 
+  it("updates the selected team immediately after a successful member add", () => {
+    expect(workspace).toContain("const directoryEntry = staffById.get(staffProfileId)");
+    expect(workspace).toContain("members: team.members.some((item) => item.id === member.id)");
+    expect(workspace).toContain("[...team.members, member]");
+  });
+
   it("binds the Team Leader option to the selected staff member's role", () => {
     expect(workspace).toContain("const selectedMemberCanLead = canAssignTeamLeader(activeStaff, memberCandidateId)");
     expect(workspace).toContain('disabled={!selectedMemberCanLead}');
