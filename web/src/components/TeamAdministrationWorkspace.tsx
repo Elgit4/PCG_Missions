@@ -33,6 +33,8 @@ function apiMessage(error: unknown): string {
     if (error.code === "STAFF_FIRST_LOGIN_REQUIRED_FOR_TEAM_PLACEMENT") return "This staff member must sign in and complete the initial password change before being added to a team.";
     if (error.code === "STAFF_NOT_ACTIVE_IN_BRANCH") return "This staff member needs an active role in this branch before being added to the team.";
     if (error.code === "TEAM_MEMBER_ALREADY_ACTIVE") return "This staff member is already an active member of this team.";
+    if (error.code === "TEAM_MEMBER_CREATE_CONFLICT") return "The team or staff assignment changed while the member was being added. Reload the team and check its current membership before trying again.";
+    if (error.code === "TEAM_MEMBER_REVOKE_CONFLICT") return "The team membership changed before it could be removed. Reload the team to confirm its current status.";
     if (error.code === "TEAM_NOT_ACTIVE") return "This team or branch is inactive. Reactivate it before adding members.";
     if (error.code === "TEAM_HAS_ACTIVE_MEMBERS") return "This team still has active members. Reassign or end their memberships before deactivating the team.";
     if (error.code === "TEAM_HAS_ACTIVE_CONTACT_ASSIGNMENTS" || error.code === "TEAM_HAS_ACTIVE_FOLLOWUP_TASKS" || error.code === "TEAM_HAS_ACTIVE_EVENT_ASSIGNMENTS") return "This team still owns operational work. Complete its handover before deactivation.";
