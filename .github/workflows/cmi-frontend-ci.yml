@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - "web/**"
+      - "cloudflare/scripts/run_browser_acceptance.mjs"
       - ".github/workflows/cmi-frontend-ci.yml"
   push:
     branches: [main, feat/team-area-administration-mainline, feat/teams-operational-completion, "fix/*"]
     paths:
       - "web/**"
+      - "cloudflare/scripts/run_browser_acceptance.mjs"
       - ".github/workflows/cmi-frontend-ci.yml"
   workflow_dispatch:
 
