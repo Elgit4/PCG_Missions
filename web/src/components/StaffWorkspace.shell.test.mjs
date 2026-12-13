@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { insertEmojiAtSelection, resolveChatSelection } from './ChatWorkspace';
 
 const workspace = readFileSync(new URL('./StaffWorkspace.tsx', import.meta.url), 'utf8');
 const operationsWorkspace = readFileSync(new URL('./OperationsWorkspace.tsx', import.meta.url), 'utf8');
@@ -17,6 +18,7 @@ const refinementStyles = readFileSync(new URL('../staff-workspace-refinement.css
 const appEntry = readFileSync(new URL('../main.tsx', import.meta.url), 'utf8');
 const smsLiveWorkspace = readFileSync(new URL('./SmsLiveWorkspace.tsx', import.meta.url), 'utf8');
 const chatWorkspace = readFileSync(new URL('./ChatWorkspace.tsx', import.meta.url), 'utf8');
+const staffLoginStyles = readFileSync(new URL('./StaffLogin.css', import.meta.url), 'utf8');
 
 describe('staff workspace shell layout contract', () => {
   it('keeps the attribution in the desktop sidebar and out of the page footer', () => {
@@ -760,5 +762,119 @@ describe("PCG Chat message chronology and grouping", () => {
 
   it("keeps the inbox count explicit about unread conversations", () => {
     expect(chatWorkspace).toContain("unread chats");
+  });
+});
+
+
+describe("PCG Chat focus mode and page-title hierarchy", () => {
+  it("shows the top-level page title only on Overview and gives Chat a dedicated shell state", () => {
+    expect(workspace).toContain('(page === "Chat" ? " is-chat-page" : "")');
+    expect(workspace).toContain('(page === "Overview" ? " is-overview-page" : "")');
+    expect(workspace).toContain('{page === "Overview" && (');
+    expect(workspace).toContain('<h1>Overview</h1>');
+    expect(workspace).not.toContain('<h1>{page === "Chat" ? "Messages"');
+  });
+
+  it("removes the global top bar while Chat is open and promotes the thread header", () => {
+    expect(refinementStyles).toContain(".cmi-telegram-shell.is-chat-page .cmi-topbar");
+    expect(refinementStyles).toContain(".cmi-telegram-shell.is-chat-page .cmi-chat-thread-header");
+    expect(refinementStyles).toContain("grid-template-rows: minmax(0, 1fr) !important");
+  });
+
+  it("opens selected mobile conversations edge-to-edge without the global bottom navigation", () => {
+    expect(refinementStyles).toContain(":has(.cmi-chat-workspace.has-selected-thread) .cmi-content");
+    expect(refinementStyles).toContain(":has(.cmi-chat-workspace.has-selected-thread) .cmi-mobile-nav");
+    expect(refinementStyles).toContain("padding: 0 !important");
+    expect(refinementStyles).toContain("max(14px, env(safe-area-inset-bottom))");
+    expect(chatWorkspace).toContain('aria-label="Back to conversations"');
+  });
+});
+
+
+describe('PCG Chat Kente wallpaper and emoji composer', () => {
+  it("reuses the login page's light and dark Kente SVG artwork under a colour-preserving wash", () => {
+    expect(staffLoginStyles).toContain('url("/patterns/pcg-ghana-kente.svg?v=1")');
+    expect(staffLoginStyles).toContain('url("/patterns/pcg-ghana-kente-dark.svg?v=1")');
+    expect(refinementStyles).toContain('url("/patterns/pcg-ghana-kente.svg?v=1")');
+    expect(refinementStyles).toContain('url("/patterns/pcg-ghana-kente-dark.svg?v=1")');
+    expect(refinementStyles).toContain('background-color: var(--chat-canvas)');
+    expect(refinementStyles).toContain('--chat-wallpaper-overlay');
+    expect(refinementStyles).toContain('background-size: 100% 100%, 240px 240px');
+    expect(refinementStyles).toContain('@media (forced-colors: active)');
+  });
+
+  it('inserts emoji at the caret and replaces selected draft text without exceeding the message limit', () => {
+    expect(insertEmojiAtSelection('Hello world', '👋', 6, 6)).toEqual({
+      value: 'Hello 👋world',
+      cursor: 8,
+    });
+    expect(insertEmojiAtSelection('Hello world', '🙏', 6, 11)).toEqual({
+      value: 'Hello 🙏',
+      cursor: 8,
+    });
+    expect(insertEmojiAtSelection('1234', '🎉', 4, 4, 4)).toBeNull();
+  });
+
+  it('provides a keyboard-accessible emoji picker with ministry-appropriate choices', () => {
+    expect(chatWorkspace).toContain('CHAT_EMOJI_OPTIONS');
+    expect(chatWorkspace).toContain('aria-label="Insert emoji"');
+    expect(chatWorkspace).toContain('aria-label="Choose an emoji"');
+    expect(chatWorkspace).toContain('aria-expanded={emojiPickerOpen}');
+    expect(chatWorkspace).toContain('insertEmojiAtSelection(draft, emoji, start, end, 4000)');
+    for (const emoji of ['🙏', '❤️', '🙌', '🤝', '🎉', '📖', '🕊️', '⛪']) {
+      expect(chatWorkspace).toContain(emoji);
+    }
+  });
+});
+
+
+describe('PCG Chat interaction experience', () => {
+  it('connects message-management features to the Chat workspace', () => {
+    for (const feature of [
+      'toggleChatReaction', 'listChatPins', 'pinChatMessage', 'unpinChatMessage',
+      'listSavedChatMessages', 'saveChatMessage', 'unsaveChatMessage',
+      'editChatMessage', 'deleteChatMessage', 'forwardChatMessage',
+    ]) expect(apiClient).toContain(feature);
+    for (const control of [
+      'cmi-chat-message-actions', 'cmi-chat-reaction-chip', 'cmi-chat-inspector',
+      'cmi-chat-reply-composer', 'cmi-chat-message-menu', 'Pinned messages',
+      'Saved messages', 'Forward message',
+    ]) expect(chatWorkspace).toContain(control);
+  });
+
+  it('keeps reply metadata on normal sends and restricts edit/delete controls to the author', () => {
+    expect(chatWorkspace).toContain('replyTarget?.id ?? null');
+    expect(chatWorkspace).toContain('ownMessage && <button');
+    expect(chatWorkspace).toContain('api.editChatMessage');
+    expect(chatWorkspace).toContain('api.deleteChatMessage');
+  });
+});
+
+
+describe("PCG Chat staff-first landing experience", () => {
+  it("opens on the staff directory without automatically selecting a prior conversation", () => {
+    const conversations = [{ id: "chat-old" }, { id: "chat-new" }];
+    expect(resolveChatSelection(undefined, null, conversations)).toBeNull();
+    expect(resolveChatSelection(undefined, "chat-old", conversations)).toBe("chat-old");
+    expect(resolveChatSelection(undefined, "chat-revoked", conversations)).toBeNull();
+    expect(resolveChatSelection("chat-new", null, conversations)).toBe("chat-new");
+  });
+
+  it("makes Staff the default navigation tab and keeps existing conversations in a separate tab", () => {
+    expect(chatWorkspace).toContain('useState<SidebarMode>("staff")');
+    expect(chatWorkspace).toContain('aria-label="Chat navigation"');
+    expect(chatWorkspace).toContain('aria-selected={sidebarMode === "staff"}');
+    expect(chatWorkspace).toContain('aria-selected={sidebarMode === "chats"}');
+    expect(chatWorkspace).toContain('className="cmi-chat-staff-list"');
+    expect(chatWorkspace).toContain('className="cmi-chat-conversation-list"');
+    expect(chatWorkspace).toContain('openDirectConversation(person.id)');
+    expect(refinementStyles).toContain(".cmi-chat-sidebar-tabs");
+    expect(refinementStyles).toContain(".cmi-chat-staff-person");
+  });
+
+  it("returns to the Staff directory after closing a selected conversation", () => {
+    expect(chatWorkspace).toContain('onClick={() => setSelectedId(null)}');
+    expect(chatWorkspace).toContain('setSidebarMode("staff")');
+    expect(chatWorkspace).toContain('setSelectedId((current) => resolveChatSelection(undefined, current, conversationResult.data))');
   });
 });

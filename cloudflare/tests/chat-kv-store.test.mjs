@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ChatKvStore } from "../src/chat-kv-store.ts";
+import { ChatKvStore, canMemberReadChatMessage } from "../src/chat-kv-store.ts";
 
 class MemoryKV {
   values = new Map();
@@ -65,4 +65,32 @@ test("invalid identifiers and out-of-range history limits fail closed", async ()
   await assert.rejects(() => store.getConversation("../branch", "conversation_01"), /Invalid branch ID/);
   await assert.rejects(() => store.listMessages("branch_0001", "conversation_01", 101), /Invalid page size/);
   await assert.rejects(() => store.putMessage(fixture(1, "short", "Hello")), /Invalid idempotency key/);
+});
+
+
+test("shared membership history boundary excludes pre-join messages from every delivery surface", () => {
+  const member = {
+    conversation_id: "conversation_01",
+    branch_id: "branch_0001",
+    profile_id: "profile_0002",
+    member_role: "member",
+    joined_at: "2026-12-12T10:00:00.000Z",
+    joined_sequence: 4,
+    left_at: null,
+    added_by: "profile_0001",
+  };
+  assert.equal(canMemberReadChatMessage(member, {
+    sequence: 3, created_at: "2026-12-12T10:03:00.000Z",
+  }), false);
+  assert.equal(canMemberReadChatMessage(member, {
+    sequence: 4, created_at: "2026-12-12T09:59:00.000Z",
+  }), true);
+
+  const legacyMember = { ...member, joined_sequence: undefined };
+  assert.equal(canMemberReadChatMessage(legacyMember, {
+    sequence: 99, created_at: "2026-12-12T09:59:59.999Z",
+  }), false);
+  assert.equal(canMemberReadChatMessage(legacyMember, {
+    sequence: 1, created_at: "2026-12-12T10:00:00.000Z",
+  }), true);
 });

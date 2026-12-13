@@ -7,14 +7,19 @@ const secret = "pcg-chat-test-secret-with-at-least-32-characters";
 class MemoryKV {
   values = new Map();
   staleMessageReads = false;
+  staleMemberLists = false;
   async get(key) {
     if (this.staleMessageReads && key.includes(":message:")) return null;
     return this.values.get(key) ?? null;
   }
   async put(key, value) { this.values.set(key, value); }
   async list({ prefix = "", limit = 1000 } = {}) {
-    return { keys: [...this.values.keys()].filter((key) => key.startsWith(prefix))
-      .sort().slice(0, limit).map((name) => ({ name })), list_complete: true };
+    let names = [...this.values.keys()].filter((key) => key.startsWith(prefix));
+    // Simulate KV's eventual-consistency window for a just-added member.
+    if (this.staleMemberLists && prefix.includes(":member:")) {
+      names = names.filter((key) => !key.endsWith(":profile-0002"));
+    }
+    return { keys: names.sort().slice(0, limit).map((name) => ({ name })), list_complete: true };
   }
   async delete(key) { this.values.delete(key); }
 }
@@ -112,13 +117,14 @@ test("serializes concurrent messages, preserves idempotency and paginates ordere
   assert.equal(byId.body, "First");
 
   const history = await data(await command({
-    action: "list_messages", conversation_id: conversation.id, limit: 1,
+    action: "list_messages", conversation_id: conversation.id,
+    profile_id: "profile-0002", limit: 1,
   }));
   assert.equal(history.data.length, 1);
   assert.equal(history.has_more, true);
   const older = await data(await command({
-    action: "list_messages", conversation_id: conversation.id, limit: 1,
-    cursor_id: history.data[0].id,
+    action: "list_messages", conversation_id: conversation.id,
+    profile_id: "profile-0002", limit: 1, cursor_id: history.data[0].id,
   }));
   assert.equal(older.data.length, 1);
   assert.equal(older.has_more, false);
@@ -129,7 +135,8 @@ test("serializes concurrent messages, preserves idempotency and paginates ordere
   }));
   assert.equal(unread.unread_count, 2);
   const latest = await data(await command({
-    action: "list_messages", conversation_id: conversation.id, limit: 2,
+    action: "list_messages", conversation_id: conversation.id,
+    profile_id: "profile-0002", limit: 2,
   }));
   const read = await data(await command({
     action: "mark_read_through", conversation_id: conversation.id,
@@ -154,4 +161,161 @@ test("applies the per-staff message rate limit inside the serialized coordinator
   const limited = await command(append("rate-request-0041", "Too many"));
   assert.equal(limited.status, 429);
   assert.equal((await limited.json()).error, "CHAT_RATE_LIMITED");
+});
+
+
+test("new members only read post-join messages, pins and unread counts", async () => {
+  const { command, kv } = makeCoordinator();
+  await data(await command({ action: "put_conversation", conversation }));
+  await data(await command({ action: "put_member", member }));
+
+  const beforeJoin = (await data(await command(append("history-before-join-0001", "Before join")))).message;
+  await data(await command({
+    action: "toggle_pin", conversation_id: conversation.id,
+    message_id: beforeJoin.id, profile_id: member.profile_id, pinned: true,
+  }));
+
+  const lateMember = {
+    ...member, profile_id: "profile-0002", member_role: "member",
+    // The coordinator must calculate the boundary; it does not trust this value.
+    joined_sequence: 1,
+  };
+  const added = await data(await command({ action: "put_member", member: lateMember }));
+  assert.equal(added.joined_sequence, beforeJoin.sequence + 1);
+
+  // Simulate a just-added KV member not yet appearing in list operations.
+  // The strongly ordered Durable Object membership snapshot must be used by
+  // list_members and unread fan-out until KV converges.
+  kv.staleMemberLists = true;
+  const immediateMembers = await data(await command({
+    action: "list_members", conversation_id: conversation.id,
+  }));
+  assert.ok(immediateMembers.some((item) => item.profile_id === lateMember.profile_id));
+  const immediateConversations = await data(await command({
+    action: "list_conversations", profile_id: lateMember.profile_id,
+  }));
+  assert.deepEqual(immediateConversations.map((item) => item.conversation.id), [conversation.id]);
+
+  const preJoinHistory = await data(await command({
+    action: "list_messages", conversation_id: conversation.id,
+    profile_id: lateMember.profile_id, limit: 20,
+  }));
+  assert.deepEqual(preJoinHistory.data, []);
+  assert.equal(preJoinHistory.has_more, false);
+
+  const preJoinPins = await data(await command({
+    action: "list_pins", conversation_id: conversation.id, profile_id: lateMember.profile_id,
+  }));
+  assert.deepEqual(preJoinPins, []);
+
+  const hiddenReaction = await command({
+    action: "toggle_reaction", conversation_id: conversation.id,
+    message_id: beforeJoin.id, profile_id: lateMember.profile_id, emoji: "🙏",
+  });
+  assert.equal(hiddenReaction.status, 409);
+
+  const hiddenSave = await command({
+    action: "toggle_saved", conversation_id: conversation.id,
+    message_id: beforeJoin.id, profile_id: lateMember.profile_id, saved: true,
+  });
+  assert.equal(hiddenSave.status, 409);
+
+  const afterJoin = (await data(await command(append("history-after-join-0002", "After join")))).message;
+  const visibleHistory = await data(await command({
+    action: "list_messages", conversation_id: conversation.id,
+    profile_id: lateMember.profile_id, limit: 20,
+  }));
+  assert.deepEqual(visibleHistory.data.map((item) => item.id), [afterJoin.id]);
+
+  const unread = await data(await command({
+    action: "unread_count", conversation_id: conversation.id, profile_id: lateMember.profile_id,
+  }));
+  assert.equal(unread.unread_count, 1);
+});
+
+test("a rejoined member cannot replay or inspect any pre-rejoin message surface", async () => {
+  const { command } = makeCoordinator();
+  await data(await command({ action: "put_conversation", conversation }));
+  await data(await command({ action: "put_member", member }));
+  const secondMember = { ...member, profile_id: "profile-0002", member_role: "member" };
+  await data(await command({ action: "put_member", member: secondMember }));
+
+  const prior = (await data(await command(append("rejoin-history-key-0001", "Private before leaving")))).message;
+  const fromOtherMember = (await data(await command({
+    action: "append_message",
+    message: {
+      conversation_id: conversation.id, branch_id: conversation.branch_id,
+      sender_profile_id: secondMember.profile_id, client_request_id: "rejoin-other-message-0001",
+      body: "A message and receipt from before rejoining", reply_to_message_id: null,
+    },
+  }))).message;
+
+  const read = await data(await command({
+    action: "mark_read_through", conversation_id: conversation.id,
+    profile_id: member.profile_id, message_id: fromOtherMember.id,
+  }));
+  assert.equal(read.updated_receipts, 1);
+  await data(await command({
+    action: "toggle_reaction", conversation_id: conversation.id,
+    profile_id: member.profile_id, message_id: fromOtherMember.id, emoji: "🙏",
+  }));
+  await data(await command({
+    action: "toggle_pin", conversation_id: conversation.id,
+    profile_id: member.profile_id, message_id: fromOtherMember.id, pinned: true,
+  }));
+  await data(await command({
+    action: "toggle_saved", conversation_id: conversation.id,
+    profile_id: member.profile_id, message_id: fromOtherMember.id, saved: true,
+  }));
+
+  const departed = await data(await command({
+    action: "put_member",
+    member: { ...member, left_at: "2026-12-13T10:00:00.000Z" },
+  }));
+  assert.equal(departed.left_at, "2026-12-13T10:00:00.000Z");
+
+  const rejoined = await data(await command({
+    action: "put_member",
+    member: { ...member, joined_at: "2026-12-13T10:01:00.000Z", left_at: null },
+  }));
+  assert.equal(rejoined.joined_sequence, fromOtherMember.sequence + 1);
+
+  const replay = await command(append("rejoin-history-key-0001", "Attempted historical replay"));
+  assert.equal(replay.status, 409);
+
+  const hidden = await data(await command({
+    action: "list_messages", conversation_id: conversation.id,
+    profile_id: member.profile_id, limit: 20,
+  }));
+  assert.deepEqual(hidden.data, []);
+
+  for (const action of ["list_reactions", "list_pins", "list_saved"]) {
+    const result = await data(await command({
+      action, conversation_id: conversation.id, profile_id: member.profile_id,
+    }));
+    assert.deepEqual(result, [], action + " exposed a pre-rejoin record");
+  }
+  const hiddenReceipt = await command({
+    action: "get_receipt", conversation_id: conversation.id,
+    profile_id: member.profile_id, message_id: fromOtherMember.id,
+  });
+  assert.equal(hiddenReceipt.status, 409);
+
+  const postRejoin = (await data(await command({
+    action: "append_message",
+    message: {
+      conversation_id: conversation.id, branch_id: conversation.branch_id,
+      sender_profile_id: secondMember.profile_id, client_request_id: "rejoin-after-message-0001",
+      body: "Visible after rejoining", reply_to_message_id: null,
+    },
+  }))).message;
+  const visible = await data(await command({
+    action: "list_messages", conversation_id: conversation.id,
+    profile_id: member.profile_id, limit: 20,
+  }));
+  assert.deepEqual(visible.data.map((item) => item.id), [postRejoin.id]);
+  const postRejoinUnread = await data(await command({
+    action: "unread_count", conversation_id: conversation.id, profile_id: member.profile_id,
+  }));
+  assert.equal(postRejoinUnread.unread_count, 1);
 });

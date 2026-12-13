@@ -554,3 +554,21 @@ describe("Cloudflare Worker API client", () => {
   });
 
 });
+
+
+describe("PCG Chat interaction API", () => {
+  it("sends reply metadata with the normal idempotent message request", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({
+      data: {
+        id: "message-reply-001", conversation_id: "conversation-1",
+        branch_id: "branch-1", sender_profile_id: "staff-1",
+        body: "Reply", reply_to_message_id: "message-root-001",
+        created_at: "2026-12-13T09:00:00.000Z", edited_at: null, deleted_at: null,
+      }, request_id: "request-1",
+    }), { status: 201, headers: { "Content-Type": "application/json" } }));
+    const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
+    await api.sendChatMessage("branch-1", "conversation-1", "Reply", "request-1234567890", "message-root-001");
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({ body: "Reply", reply_to_message_id: "message-root-001" });
+  });
+});

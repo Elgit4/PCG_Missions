@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowLeft, Check, Circle, MessageCircle, Plus, RefreshCw, Search, Send, ShieldCheck, Users, X } from "lucide-react";
-import { CmiApiClient, CmiApiError, type ChatConversationRecord, type ChatMessageRecord, type ChatPersonRecord, type TeamRecord } from "../lib/cmi-api";
+import { ArrowLeft, Bookmark, Check, Circle, Copy, Forward, MessageCircle, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, Reply, Search, Send, ShieldCheck, Smile, Trash2, Users, X } from "lucide-react";
+import { CmiApiClient, CmiApiError, type ChatConversationRecord, type ChatMessageRecord, type ChatPersonRecord, type ChatPinnedMessage, type ChatSavedMessage, type TeamRecord } from "../lib/cmi-api";
 
 interface ChatWorkspaceProps {
   branchId: string;
@@ -13,6 +13,57 @@ interface ChatWorkspaceProps {
 }
 type SocketStatus = "connecting" | "connected" | "reconnecting" | "offline";
 type ConversationFilter = "all" | "unread" | "groups";
+type SidebarMode = "staff" | "chats";
+
+const CHAT_EMOJI_OPTIONS = [
+  { emoji: "👋", label: "Wave" },
+  { emoji: "🙏", label: "Thank you" },
+  { emoji: "❤️", label: "Love" },
+  { emoji: "👍", label: "Thumbs up" },
+  { emoji: "👏", label: "Applause" },
+  { emoji: "😊", label: "Smile" },
+  { emoji: "🙌", label: "Praise" },
+  { emoji: "🤝", label: "Agreement" },
+  { emoji: "🎉", label: "Celebration" },
+  { emoji: "💪", label: "Strength" },
+  { emoji: "✅", label: "Confirmed" },
+  { emoji: "🔥", label: "Excellent" },
+  { emoji: "💬", label: "Conversation" },
+  { emoji: "🤗", label: "Hug" },
+  { emoji: "🥰", label: "Warmth" },
+  { emoji: "✨", label: "Shine" },
+  { emoji: "🌱", label: "Growth" },
+  { emoji: "📖", label: "Scripture" },
+  { emoji: "🕊️", label: "Peace" },
+  { emoji: "⛪", label: "Church" },
+  { emoji: "🙏🏾", label: "Thank you (medium-dark skin tone)" },
+  { emoji: "🙌🏾", label: "Praise (medium-dark skin tone)" },
+  { emoji: "👏🏾", label: "Applause (medium-dark skin tone)" },
+  { emoji: "❤️‍🔥", label: "Heart on fire" },
+] as const;
+
+export function insertEmojiAtSelection(
+  value: string,
+  emoji: string,
+  selectionStart: number,
+  selectionEnd: number,
+  maximumLength = 4000,
+): { value: string; cursor: number } | null {
+  const start = Math.max(0, Math.min(value.length, selectionStart));
+  const end = Math.max(start, Math.min(value.length, selectionEnd));
+  const nextValue = value.slice(0, start) + emoji + value.slice(end);
+  if (nextValue.length > maximumLength) return null;
+  return { value: nextValue, cursor: start + emoji.length };
+}
+
+export function resolveChatSelection(
+  preferredId: string | undefined,
+  currentId: string | null,
+  availableConversations: readonly Pick<ChatConversationRecord, "id">[],
+): string | null {
+  if (preferredId && availableConversations.some((item) => item.id === preferredId)) return preferredId;
+  return currentId && availableConversations.some((item) => item.id === currentId) ? currentId : null;
+}
 
 function chatError(error: unknown): string {
   if (error instanceof CmiApiError) {
@@ -59,6 +110,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const [conversations, setConversations] = useState<ChatConversationRecord[]>([]);
   const [people, setPeople] = useState<ChatPersonRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [sidebarMode, setSidebarMode] = useState<SidebarMode>("staff");
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
   const [messages, setMessages] = useState<ChatMessageRecord[]>([]);
@@ -69,6 +121,8 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     setDrafts((current) => ({ ...current, [selectedId]: value }));
   }, [selectedId]);
   const [conversationSearch, setConversationSearch] = useState("");
+  const [directorySearch, setDirectorySearch] = useState("");
+  const [openingPersonId, setOpeningPersonId] = useState<string | null>(null);
   const conversationSearchRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const [conversationFilter, setConversationFilter] = useState<ConversationFilter>("all");
@@ -83,6 +137,19 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [messageCursor, setMessageCursor] = useState<{ before: string; cursor_id: string } | null>(null);
   const [sending, setSending] = useState(false);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [messageMenuId, setMessageMenuId] = useState<string | null>(null);
+  const [reactionPickerId, setReactionPickerId] = useState<string | null>(null);
+  const [replyTarget, setReplyTarget] = useState<ChatMessageRecord | null>(null);
+  const [threadRootId, setThreadRootId] = useState<string | null>(null);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [deleteConfirmationId, setDeleteConfirmationId] = useState<string | null>(null);
+  const [forwardingMessageId, setForwardingMessageId] = useState<string | null>(null);
+  const [inspector, setInspector] = useState<"thread" | "pins" | "saved" | "forward" | null>(null);
+  const [pinnedMessages, setPinnedMessages] = useState<ChatPinnedMessage[]>([]);
+  const [savedMessages, setSavedMessages] = useState<ChatSavedMessage[]>([]);
+  const [interactionBusy, setInteractionBusy] = useState<string | null>(null);
   const [refreshingMessages, setRefreshingMessages] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
@@ -109,6 +176,19 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   }, [teams, branchId, currentProfileId]);
   const selectedTeam = availableLeaderTeams.find((team) => team.id === selectedTeamId) ?? null;
 
+  useEffect(() => {
+    setEmojiPickerOpen(false);
+    setMessageMenuId(null);
+    setReactionPickerId(null);
+    setReplyTarget(null);
+    setThreadRootId(null);
+    setEditingMessageId(null);
+    setEditDraft("");
+    setDeleteConfirmationId(null);
+    setForwardingMessageId(null);
+    setInspector(null);
+  }, [selectedId]);
+
   const selectedConversation = useMemo(
     () => conversations.find((conversation) => conversation.id === selectedId) ?? null,
     [conversations, selectedId],
@@ -127,19 +207,13 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     ]);
     setConversations(conversationResult.data);
     setPeople(peopleResult.data);
-    setSelectedId((current) => preferId && conversationResult.data.some((item) => item.id === preferId)
-      ? preferId
-      : current && conversationResult.data.some((item) => item.id === current)
-        ? current : conversationResult.data[0]?.id ?? null);
+    setSelectedId((current) => resolveChatSelection(preferId, current, conversationResult.data));
   }, [api, branchId]);
 
   const refreshConversationList = useCallback(async (preferId?: string) => {
     const result = await api.listChatConversations(branchId);
     setConversations(result.data);
-    setSelectedId((current) => preferId && result.data.some((item) => item.id === preferId)
-      ? preferId
-      : current && result.data.some((item) => item.id === current)
-        ? current : result.data[0]?.id ?? null);
+    setSelectedId((current) => resolveChatSelection(preferId, current, result.data));
   }, [api, branchId]);
 
   useEffect(() => {
@@ -151,8 +225,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
         if (!active) return;
         setConversations(conversationResult.data);
         setPeople(peopleResult.data);
-        setSelectedId((current) => current && conversationResult.data.some((item) => item.id === current)
-          ? current : conversationResult.data[0]?.id ?? null);
+        setSelectedId((current) => resolveChatSelection(undefined, current, conversationResult.data));
       })
       .catch((cause) => { if (active) handleFailure(cause); })
       .finally(() => { if (active) setWorkspaceLoading(false); });
@@ -170,9 +243,14 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     setHasMoreMessages(false);
     setMessageCursor(null);
     setMessagesLoading(true);
-    api.listChatMessages(branchId, selectedId, { limit: 60 })
-      .then(async (result) => {
+    Promise.all([
+      api.listChatMessages(branchId, selectedId, { limit: 60 }),
+      api.listChatPins(branchId, selectedId),
+      api.listSavedChatMessages(branchId, selectedId),
+    ]).then(async ([result, pins, saved]) => {
         if (!active) return;
+        setPinnedMessages(pins.data);
+        setSavedMessages(saved.data);
         setMessages(result.data);
         setHasMoreMessages(result.has_more === true);
         setMessageCursor(result.next_cursor ?? null);
@@ -215,15 +293,32 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
           if (!active || typeof event.data !== "string") return;
           try {
             const payload = JSON.parse(event.data) as {
-              type?: string; data?: ChatMessageRecord; profile_id?: string; active?: boolean;
+              type?: string; data?: unknown; profile_id?: string; active?: boolean;
             };
-            if (payload.type === "message" && payload.data?.id && payload.data.conversation_id === selectedId) {
-              const incoming = payload.data;
-              setMessages((current) => current.some((item) => item.id === incoming.id)
-                ? current : [...current, incoming].slice(-200));
-              void api.markChatRead(branchId, selectedId, incoming.id)
-                .then(() => refreshConversationList(selectedId))
-                .catch((cause) => { if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired(); });
+            if (payload.type === "message" && payload.data && typeof payload.data === "object") {
+              const incoming = payload.data as ChatMessageRecord;
+              if (incoming.id && incoming.conversation_id === selectedId) {
+                setMessages((current) => current.some((item) => item.id === incoming.id)
+                  ? current : [...current, incoming].slice(-200));
+                void api.markChatRead(branchId, selectedId, incoming.id)
+                  .then(() => refreshConversationList(selectedId))
+                  .catch((cause) => { if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired(); });
+              }
+            } else if (payload.type === "message_update" && payload.data && typeof payload.data === "object") {
+              const updated = payload.data as ChatMessageRecord;
+              if (updated.id) {
+                setMessages((current) => current.map((item) =>
+                  item.id === updated.id ? { ...item, ...updated, ...(updated.deleted_at ? { reactions: [] } : {}) } : item));
+                if (updated.deleted_at) {
+                  setPinnedMessages((current) => current.filter((item) => item.message_id !== updated.id));
+                }
+              }
+            } else if (payload.type === "reactions" && payload.data && typeof payload.data === "object") {
+              const update = payload.data as { message_id?: string; reactions?: ChatMessageRecord["reactions"] };
+              if (update.message_id) setMessages((current) => current.map((item) =>
+                item.id === update.message_id ? { ...item, reactions: update.reactions ?? [] } : item));
+            } else if (payload.type === "pins" && Array.isArray(payload.data)) {
+              setPinnedMessages(payload.data as ChatPinnedMessage[]);
             } else if (payload.type === "typing" && typeof payload.profile_id === "string") {
               setTypingProfileId(payload.active ? payload.profile_id : null);
               if (typingTimerRef.current !== undefined) window.clearTimeout(typingTimerRef.current);
@@ -328,6 +423,11 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     () => conversations.filter((item) => item.unread_count > 0).length,
     [conversations],
   );
+  const filteredDirectoryPeople = useMemo(() => {
+    const query = directorySearch.trim().toLocaleLowerCase();
+    return people.filter((person) => person.full_name.toLocaleLowerCase().includes(query));
+  }, [people, directorySearch]);
+
   const filteredPeople = useMemo(() => {
     const query = peopleSearch.trim().toLocaleLowerCase();
     const allowedTeamMembers = groupCreateScope === "team" && selectedTeamId
@@ -346,6 +446,22 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     setSelectedPeople((current) => current.includes(profileId)
       ? current.filter((id) => id !== profileId) : [...current, profileId]);
   };
+  const openDirectConversation = async (profileId: string) => {
+    if (openingPersonId || !profileId) return;
+    setOpeningPersonId(profileId);
+    setError("");
+    try {
+      const result = await api.createDirectChat(branchId, profileId);
+      setSidebarMode("staff");
+      await refreshConversations(result.data.id);
+      setDirectorySearch("");
+    } catch (cause) {
+      handleFailure(cause);
+    } finally {
+      setOpeningPersonId(null);
+    }
+  };
+
   const createConversation = async () => {
     if (!selectedPeople.length) return;
     if (selectedPeople.length > 1 && !canCreateGroup) {
@@ -389,9 +505,12 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     setError("");
     let sent = false;
     try {
-      const result = await api.sendChatMessage(branchId, conversationId, content, crypto.randomUUID());
+      const result = await api.sendChatMessage(
+        branchId, conversationId, content, crypto.randomUUID(), replyTarget?.id ?? null,
+      );
       sent = true;
       setDrafts((current) => ({ ...current, [conversationId]: "" }));
+      setReplyTarget(null);
       if (selectedIdRef.current === conversationId) {
         setMessages((current) => current.some((item) => item.id === result.data.id)
           ? current : [...current, result.data]);
@@ -404,14 +523,114 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const refreshSelectedMessages = async (conversationId: string) => {
     setRefreshingMessages(true);
     try {
-      const result = await api.listChatMessages(branchId, conversationId, { limit: 60 });
+      const [result, pins, saved] = await Promise.all([
+        api.listChatMessages(branchId, conversationId, { limit: 60 }),
+        api.listChatPins(branchId, conversationId),
+        api.listSavedChatMessages(branchId, conversationId),
+      ]);
       if (selectedIdRef.current !== conversationId) return;
       setMessages(result.data);
+      setPinnedMessages(pins.data);
+      setSavedMessages(saved.data);
       setHasMoreMessages(result.has_more === true);
       setMessageCursor(result.next_cursor ?? null);
     } catch (cause) { handleFailure(cause); }
     finally { setRefreshingMessages(false); }
   };
+  const toggleReaction = async (message: ChatMessageRecord, emoji: string) => {
+    const conversationId = selectedId;
+    if (!conversationId || interactionBusy) return;
+    setInteractionBusy(message.id);
+    setReactionPickerId(null);
+    try {
+      const result = await api.toggleChatReaction(branchId, conversationId, message.id, emoji);
+      setMessages((current) => current.map((item) =>
+        item.id === message.id ? { ...item, reactions: result.data } : item));
+    } catch (cause) { handleFailure(cause); }
+    finally { setInteractionBusy(null); }
+  };
+
+  const togglePin = async (message: ChatMessageRecord) => {
+    const conversationId = selectedId;
+    if (!conversationId || interactionBusy) return;
+    setInteractionBusy(message.id);
+    try {
+      const isPinned = pinnedMessages.some((item) => item.message_id === message.id);
+      const result = isPinned
+        ? await api.unpinChatMessage(branchId, conversationId, message.id)
+        : await api.pinChatMessage(branchId, conversationId, message.id);
+      setPinnedMessages(result.data);
+      setMessageMenuId(null);
+    } catch (cause) { handleFailure(cause); }
+    finally { setInteractionBusy(null); }
+  };
+
+  const toggleSaved = async (message: ChatMessageRecord) => {
+    const conversationId = selectedId;
+    if (!conversationId || interactionBusy) return;
+    setInteractionBusy(message.id);
+    try {
+      const isSaved = savedMessages.some((item) => item.message_id === message.id);
+      const result = isSaved
+        ? await api.unsaveChatMessage(branchId, conversationId, message.id)
+        : await api.saveChatMessage(branchId, conversationId, message.id);
+      setSavedMessages(result.data);
+      setMessageMenuId(null);
+    } catch (cause) { handleFailure(cause); }
+    finally { setInteractionBusy(null); }
+  };
+
+  const copyMessage = async (message: ChatMessageRecord) => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard access is unavailable in this browser.");
+      await navigator.clipboard.writeText(message.body);
+      setMessageMenuId(null);
+    } catch { setError("Could not copy this message. Check clipboard permissions and try again."); }
+  };
+
+  const saveMessageEdit = async (message: ChatMessageRecord) => {
+    const content = editDraft.trim();
+    if (!content || Array.from(content).length > 4000 || interactionBusy) return;
+    setInteractionBusy(message.id);
+    try {
+      const result = await api.editChatMessage(branchId, message.conversation_id, message.id, content);
+      setMessages((current) => current.map((item) => item.id === message.id
+        ? { ...item, ...result.data, reactions: [] } : item));
+      setEditingMessageId(null);
+      setEditDraft("");
+      setMessageMenuId(null);
+    } catch (cause) { handleFailure(cause); }
+    finally { setInteractionBusy(null); }
+  };
+
+  const confirmDeleteMessage = async (message: ChatMessageRecord) => {
+    if (interactionBusy) return;
+    setInteractionBusy(message.id);
+    try {
+      const result = await api.deleteChatMessage(branchId, message.conversation_id, message.id);
+      setMessages((current) => current.map((item) => item.id === message.id ? { ...item, ...result.data } : item));
+      setPinnedMessages((current) => current.filter((item) => item.message_id !== message.id));
+      setDeleteConfirmationId(null);
+      setMessageMenuId(null);
+    } catch (cause) { handleFailure(cause); }
+    finally { setInteractionBusy(null); }
+  };
+
+  const forwardMessageTo = async (targetConversationId: string) => {
+    const conversationId = selectedId;
+    const messageId = forwardingMessageId;
+    if (!conversationId || !messageId || interactionBusy) return;
+    setInteractionBusy(messageId);
+    try {
+      await api.forwardChatMessage(branchId, targetConversationId, conversationId, messageId, crypto.randomUUID());
+      await refreshConversationList(targetConversationId);
+      setInspector(null);
+      setForwardingMessageId(null);
+      setMessageMenuId(null);
+    } catch (cause) { handleFailure(cause); }
+    finally { setInteractionBusy(null); }
+  };
+
   const notifyTyping = () => {
     const socket = socketRef.current;
     if (socket?.readyState === WebSocket.OPEN) {
@@ -424,6 +643,24 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
         try { current.send(JSON.stringify({ type: "typing", active: false })); } catch { /* best-effort ephemeral event */ }
       }
     }, 1500);
+  };
+  const insertEmoji = (emoji: string) => {
+    const textarea = composerRef.current;
+    const start = textarea?.selectionStart ?? draft.length;
+    const end = textarea?.selectionEnd ?? draft.length;
+    const next = insertEmojiAtSelection(draft, emoji, start, end, 4000);
+    setEmojiPickerOpen(false);
+    if (!next) {
+      setError("This message is at the 4,000-character limit.");
+      return;
+    }
+    setDraft(next.value);
+    notifyTyping();
+    window.requestAnimationFrame(() => {
+      if (!textarea) return;
+      textarea.focus();
+      textarea.setSelectionRange(next.cursor, next.cursor);
+    });
   };
   const onDraftKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
@@ -448,26 +685,49 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
         event.preventDefault();
         conversationSearchRef.current?.focus();
       }
+      if (event.key === "Escape") {
+        setEmojiPickerOpen(false);
+        setMessageMenuId(null);
+        setReactionPickerId(null);
+        setDeleteConfirmationId(null);
+        setInspector(null);
+        setReplyTarget(null);
+      }
       if (event.key === "Escape" && newChatOpen) setNewChatOpen(false);
     };
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [newChatOpen]);
+  }, [newChatOpen, emojiPickerOpen]);
 
   return (
     <section className={"cmi-chat-workspace" + (selectedId ? " has-selected-thread" : "")} aria-label="PCG Chat">
       <aside className="cmi-chat-sidebar">
         <div className="cmi-chat-sidebar-heading">
           <div className="cmi-chat-brand-lockup"><span className="cmi-chat-brand-mark"><MessageCircle size={18} /></span><span><p className="cmi-chat-eyebrow">PCG MISSIONS</p><h2>Messages</h2></span></div>
-          <span className="cmi-chat-sidebar-subtitle">Staff inbox</span>
-          <button type="button" className="cmi-chat-new-button" onClick={() => {
+          <span className="cmi-chat-sidebar-subtitle">{sidebarMode === "staff" ? "Staff directory" : "Your conversations"}</span>
+          {canCreateGroup && <button type="button" className="cmi-chat-new-button" onClick={() => {
             setNewChatOpen((value) => !value); setError(""); setSelectedPeople([]);
             if (!newChatOpen && groupCreateScope === "team") setSelectedTeamId(availableLeaderTeams[0]?.id ?? "");
-          }} aria-label="Start a new conversation" title="New conversation">
-            {newChatOpen ? <X size={18} /> : <Plus size={18} />}<span>{newChatOpen ? "Close" : "New chat"}</span>
+          }} aria-label={newChatOpen ? "Close group conversation builder" : "Create a group conversation"} title={newChatOpen ? "Close group builder" : "New group"}>
+            {newChatOpen ? <X size={18} /> : <Plus size={18} />}<span>{newChatOpen ? "Close" : "New group"}</span>
+          </button>}
+        </div>
+        <div className="cmi-chat-sidebar-tabs" role="tablist" aria-label="Chat navigation">
+          <button type="button" role="tab" aria-selected={sidebarMode === "staff"}
+            className={sidebarMode === "staff" ? "is-active" : ""}
+            onClick={() => { setSidebarMode("staff"); setSelectedId(null); setNewChatOpen(false); }}>
+            <Users size={15} /> Staff <span>{people.length}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={sidebarMode === "chats"}
+            className={sidebarMode === "chats" ? "is-active" : ""}
+            onClick={() => { setSidebarMode("chats"); setSelectedId(null); setNewChatOpen(false); }}>
+            <MessageCircle size={15} /> Chats <span>{conversations.length}</span>
+            {unreadConversationCount > 0 && <em>{unreadConversationCount > 99 ? "99+" : unreadConversationCount}</em>}
           </button>
         </div>
-        {!newChatOpen && <div className="cmi-chat-inbox-summary"><span>{conversations.length} {conversations.length === 1 ? "conversation" : "conversations"}</span><span>{unreadConversationCount} unread chats</span></div>}
+        {sidebarMode === "chats" && !newChatOpen && (
+          <div className="cmi-chat-inbox-summary"><span>{conversations.length} {conversations.length === 1 ? "conversation" : "conversations"}</span><span>{unreadConversationCount} unread chats</span></div>
+        )}
         {newChatOpen ? (
           <div className="cmi-chat-create-panel">
             <div className="cmi-chat-create-title"><strong>New conversation</strong><span>Select one person or several for a group.</span></div>
@@ -515,6 +775,43 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
             {canCreateGroup && groupCreateScope === "team" && availableLeaderTeams.length === 0 &&
               <p className="cmi-chat-scope-hint">No active team leadership assignment is available for group creation in this branch.</p>}
           </div>
+        ) : sidebarMode === "staff" ? (
+          <>
+            <label className="cmi-chat-search"><Search size={16} />
+              <input ref={conversationSearchRef} value={directorySearch} onChange={(event) => setDirectorySearch(event.target.value)}
+                placeholder="Find a staff member" aria-label="Search staff directory" />
+              {directorySearch && <button type="button" onClick={() => setDirectorySearch("")} aria-label="Clear staff search"><X size={14} /></button>}
+            </label>
+            <div className="cmi-chat-list-caption"><span>AVAILABLE STAFF</span><span>{filteredDirectoryPeople.length} shown</span></div>
+            <div className="cmi-chat-staff-list">
+              {workspaceLoading ? (
+                <div className="cmi-chat-loading-list">
+                  {[1, 2, 3, 4, 5].map((item) => <div key={item}><i /><span><b /><em /></span></div>)}
+                </div>
+              ) : filteredDirectoryPeople.map((person) => (
+                <button type="button" key={person.id}
+                  className="cmi-chat-staff-person"
+                  onClick={() => void openDirectConversation(person.id)}
+                  disabled={openingPersonId !== null}
+                  aria-label={"Open conversation with " + person.full_name}>
+                  <span className="cmi-chat-avatar">{initials(person.full_name)}</span>
+                  <span className="cmi-chat-staff-person-copy">
+                    <strong>{person.full_name}</strong>
+                    <small>Available on Chat</small>
+                  </span>
+                  <span className="cmi-chat-staff-person-action">
+                    {openingPersonId === person.id ? "Opening…" : <MessageCircle size={16} />}
+                  </span>
+                </button>
+              ))}
+              {!workspaceLoading && filteredDirectoryPeople.length === 0 && (
+                <div className="cmi-chat-empty-list"><Users size={22} />
+                  <strong>{directorySearch ? "No matching staff" : "No other staff available"}</strong>
+                  <p>{directorySearch ? "Try a different name." : "Active staff with Chat access in this branch will appear here."}</p>
+                </div>
+              )}
+            </div>
+          </>
         ) : (
           <>
             <label className="cmi-chat-search"><Search size={16} />
@@ -542,7 +839,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
               </div> : filteredConversations.map((conversation) => (
                 <button type="button" key={conversation.id} data-conversation-id={conversation.id}
                   className={"cmi-chat-conversation" + (selectedId === conversation.id ? " is-active" : "")}
-                  onClick={() => { setSelectedId(conversation.id); setError(""); }}>
+                  onClick={() => { setSidebarMode("chats"); setSelectedId(conversation.id); setError(""); }}>
                   <span className={"cmi-chat-avatar" + (conversation.conversation_type === "group" ? " is-group" : "")}>
                     {conversation.conversation_type === "group" ? <Users size={18} /> : initials(conversationName(conversation))}
                   </span>
@@ -591,13 +888,31 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                 aria-label={"Live connection: " + socketStatus} aria-live="polite">
                 <Circle size={8} fill="currentColor" /><span>{socketStatus === "connected" ? "Live" : socketStatus === "connecting" ? "Connecting" : socketStatus === "reconnecting" ? "Reconnecting" : "Offline"}</span>
               </div>
+              <button type="button" className={"cmi-chat-icon-action" + (inspector === "pins" ? " is-active" : "")}
+                onClick={() => setInspector((current) => current === "pins" ? null : "pins")}
+                aria-label="Pinned messages" aria-expanded={inspector === "pins"} title="Pinned messages">
+                <Pin size={16} /><span className="cmi-chat-tool-count">{pinnedMessages.length}</span>
+              </button>
+              <button type="button" className={"cmi-chat-icon-action" + (inspector === "saved" ? " is-active" : "")}
+                onClick={() => setInspector((current) => current === "saved" ? null : "saved")}
+                aria-label="Saved messages" aria-expanded={inspector === "saved"} title="Saved messages">
+                <Bookmark size={16} />
+              </button>
               <button type="button" className="cmi-chat-icon-action" onClick={() => void refreshSelectedMessages(selectedConversation.id)}
                 disabled={refreshingMessages} aria-label={refreshingMessages ? "Refreshing messages" : "Refresh messages"} title="Refresh messages">
                 <RefreshCw size={16} className={refreshingMessages ? "is-spinning" : undefined} />
               </button>
             </div>
           </header>
-          <div className="cmi-chat-message-scroll" ref={messageScrollRef} aria-label="Messages">
+          <div className="cmi-chat-message-scroll" ref={messageScrollRef} aria-label="Messages"
+            onClick={(event) => {
+              const target = event.target;
+              if (target instanceof Element &&
+                  !target.closest(".cmi-chat-message-actions, .cmi-chat-message-menu, .cmi-chat-inline-reaction-picker")) {
+                setMessageMenuId(null);
+                setReactionPickerId(null);
+              }
+            }}>
             {hasMoreMessages && !messagesLoading && (
               <button type="button" className="cmi-chat-load-older"
                 onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages}>
@@ -618,14 +933,107 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                 const grouped = Boolean(previous && !startsNewDay &&
                   previous.sender_profile_id === message.sender_profile_id &&
                   Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= 5 * 60 * 1000);
+                const replyMessage = message.reply_to_message_id
+                  ? messages.find((item) => item.id === message.reply_to_message_id) : null;
+                const reactionGroups = Array.from(new Set((message.reactions ?? []).map((item) => item.emoji)))
+                  .map((emoji) => ({ emoji, records: (message.reactions ?? []).filter((item) => item.emoji === emoji) }));
+                const pinned = pinnedMessages.some((item) => item.message_id === message.id);
+                const saved = savedMessages.some((item) => item.message_id === message.id);
+                const replyCount = messages.filter((item) => item.reply_to_message_id === message.id).length;
+                const canPin = selectedConversation.conversation_type === "direct" ||
+                  selectedConversation.member_role === "owner" || selectedConversation.member_role === "admin";
                 return <Fragment key={message.id}>
                   {startsNewDay && <div className="cmi-chat-day-divider"><span>{messageDayLabel(message.created_at)}</span></div>}
-                  <article className={"cmi-chat-message-row" + (ownMessage ? " is-own" : "") + (grouped ? " is-grouped" : "")}>
+                  <article data-message-id={message.id}
+                    className={"cmi-chat-message-row" + (ownMessage ? " is-own" : "") + (grouped ? " is-grouped" : "")}>
                     {!ownMessage && !grouped && <span className="cmi-chat-message-avatar">{initials(senderName)}</span>}
                     <div className="cmi-chat-message-content">
-                      {!ownMessage && !grouped && selectedConversation.conversation_type === "group" && <span className="cmi-chat-message-sender">{senderName}</span>}
-                      <div className="cmi-chat-bubble"><p>{message.deleted_at ? "This message was removed." : message.body}</p></div>
-                      <time>{messageTime(message.created_at)}{message.edited_at ? " · edited" : ""}</time>
+                      {!ownMessage && !grouped && selectedConversation.conversation_type === "group" &&
+                        <span className="cmi-chat-message-sender">{senderName}</span>}
+                      {message.reply_to_message_id && (
+                        <button type="button" className="cmi-chat-reply-reference"
+                          onClick={() => { setThreadRootId(message.reply_to_message_id); setInspector("thread"); }}
+                          aria-label="Open the original message thread">
+                          <Reply size={12} /><span>{replyMessage?.deleted_at ? "Original message was removed" : replyMessage?.body?.slice(0, 110) ?? "Reply to an earlier message"}</span>
+                        </button>
+                      )}
+                      {editingMessageId === message.id ? (
+                        <div className="cmi-chat-edit-form">
+                          <textarea aria-label="Edit message" value={editDraft}
+                            onChange={(event) => setEditDraft(event.target.value)} maxLength={4000} autoFocus />
+                          <div>
+                            <button type="button" onClick={() => { setEditingMessageId(null); setEditDraft(""); }}>Cancel</button>
+                            <button type="button" className="is-primary" disabled={!editDraft.trim() || interactionBusy === message.id}
+                              onClick={() => void saveMessageEdit(message)}>{interactionBusy === message.id ? "Saving…" : "Save edit"}</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className={"cmi-chat-bubble" + (message.deleted_at ? " is-deleted" : "")}>
+                          <p>{message.deleted_at ? "This message was removed." : message.body}</p>
+                        </div>
+                      )}
+                      {reactionGroups.length > 0 && !message.deleted_at && (
+                        <div className="cmi-chat-reaction-list" aria-label="Message reactions">
+                          {reactionGroups.map(({ emoji, records }) => (
+                            <button type="button" key={emoji}
+                              className={"cmi-chat-reaction-chip" + (records.some((item) => item.profile_id === currentProfileId) ? " is-own" : "")}
+                              onClick={() => void toggleReaction(message, emoji)}
+                              title={records.map((item) => people.find((person) => person.id === item.profile_id)?.full_name ?? "Staff member").join(", ")}>
+                              <span>{emoji}</span><small>{records.length}</small>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="cmi-chat-message-meta">
+                        <time>{messageTime(message.created_at)}{message.edited_at ? " · edited" : ""}</time>
+                        {!message.deleted_at && (
+                          <span className="cmi-chat-message-markers">
+                            {pinned && <Pin size={11} aria-label="Pinned" />}
+                            {saved && <Bookmark size={11} aria-label="Saved" />}
+                          </span>
+                        )}
+                        {replyCount > 0 && (
+                          <button type="button" className="cmi-chat-thread-count"
+                            onClick={() => { setThreadRootId(message.id); setInspector("thread"); }}>
+                            <Reply size={12} /> {replyCount} {replyCount === 1 ? "reply" : "replies"}
+                          </button>
+                        )}
+                      </div>
+                      {!message.deleted_at && (
+                        <div className="cmi-chat-message-actions" role="toolbar" aria-label="Message actions">
+                          <button type="button" onClick={() => { setReplyTarget(message); composerRef.current?.focus(); }}
+                            aria-label="Reply to message" title="Reply"><Reply size={14} /></button>
+                          <button type="button" onClick={() => setReactionPickerId((current) => current === message.id ? null : message.id)}
+                            aria-label="Add a reaction" aria-expanded={reactionPickerId === message.id} title="React"><Smile size={14} /></button>
+                          <button type="button" onClick={() => { setMessageMenuId((current) => current === message.id ? null : message.id); setReactionPickerId(null); }}
+                            aria-label="More message actions" aria-expanded={messageMenuId === message.id} title="More"><MoreHorizontal size={15} /></button>
+                        </div>
+                      )}
+                      {reactionPickerId === message.id && !message.deleted_at && (
+                        <div className="cmi-chat-inline-reaction-picker" role="group" aria-label="Choose a reaction">
+                          {CHAT_EMOJI_OPTIONS.slice(0, 12).map(({ emoji, label }) => (
+                            <button type="button" key={label} onClick={() => void toggleReaction(message, emoji)}
+                              aria-label={"React with " + label} title={label}>{emoji}</button>
+                          ))}
+                        </div>
+                      )}
+                      {messageMenuId === message.id && !message.deleted_at && (
+                        <div className="cmi-chat-message-menu" role="group" aria-label="More message actions">
+                          <button type="button" onClick={() => void copyMessage(message)}><Copy size={14} />Copy message</button>
+                          <button type="button" onClick={() => void toggleSaved(message)}><Bookmark size={14} />{saved ? "Remove saved message" : "Save message"}</button>
+                          {canPin && <button type="button" onClick={() => void togglePin(message)}><Pin size={14} />{pinned ? "Unpin message" : "Pin message"}</button>}
+                          <button type="button" onClick={() => { setForwardingMessageId(message.id); setInspector("forward"); setMessageMenuId(null); }}><Forward size={14} />Forward message</button>
+                          {ownMessage && <button type="button" onClick={() => { setEditingMessageId(message.id); setEditDraft(message.body); setMessageMenuId(null); }}><Pencil size={14} />Edit message</button>}
+                          {ownMessage && (deleteConfirmationId === message.id ? (
+                            <div className="cmi-chat-delete-confirm">
+                              <span>Delete this message for everyone?</span>
+                              <button type="button" onClick={() => setDeleteConfirmationId(null)}>Keep</button>
+                              <button type="button" className="is-danger" disabled={interactionBusy === message.id}
+                                onClick={() => void confirmDeleteMessage(message)}>{interactionBusy === message.id ? "Deleting…" : "Delete"}</button>
+                            </div>
+                          ) : <button type="button" className="is-danger" onClick={() => setDeleteConfirmationId(message.id)}><Trash2 size={14} />Delete message</button>)}
+                        </div>
+                      )}
                     </div>
                   </article>
                 </Fragment>;
@@ -633,22 +1041,162 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
             {typingName && <div className="cmi-chat-typing"><span /><span /><span /> {typingName} is typing</div>}
             <div ref={endOfMessagesRef} />
           </div>
+          {inspector && (
+            <aside className="cmi-chat-inspector" aria-label={
+              inspector === "thread" ? "Message thread" : inspector === "pins" ? "Pinned messages" :
+              inspector === "saved" ? "Saved messages" : "Forward message"
+            }>
+              <header>
+                <div>
+                  <strong>{inspector === "thread" ? "Thread" : inspector === "pins" ? "Pinned messages" :
+                    inspector === "saved" ? "Saved messages" : "Forward to"}</strong>
+                  <span>{inspector === "thread" ? "Replies stay connected to the original message" :
+                    inspector === "pins" ? pinnedMessages.length + " pinned" :
+                    inspector === "saved" ? savedMessages.length + " saved in this conversation" : "Choose a conversation you can access"}</span>
+                </div>
+                <button type="button" onClick={() => { setInspector(null); setForwardingMessageId(null); }}
+                  aria-label="Close panel"><X size={17} /></button>
+              </header>
+              <div className="cmi-chat-inspector-content">
+                {inspector === "thread" && (() => {
+                  const root = messages.find((item) => item.id === threadRootId);
+                  const replies = messages.filter((item) => item.reply_to_message_id === threadRootId);
+                  return root ? <>
+                    <div className="cmi-chat-inspector-message is-root">
+                      <small>ORIGINAL MESSAGE</small>
+                      <p>{root.deleted_at ? "This message was removed." : root.body}</p>
+                      <time>{messageTime(root.created_at)}</time>
+                    </div>
+                    <div className="cmi-chat-inspector-subheading">{replies.length} replies loaded</div>
+                    {replies.map((reply) => (
+                      <div key={reply.id} className="cmi-chat-inspector-message">
+                        <small>{reply.sender_profile_id === currentProfileId ? "You" :
+                          people.find((person) => person.id === reply.sender_profile_id)?.full_name ?? "Staff member"}</small>
+                        <p>{reply.deleted_at ? "This message was removed." : reply.body}</p>
+                        <time>{messageTime(reply.created_at)}</time>
+                      </div>
+                    ))}
+                    <button type="button" className="cmi-chat-inspector-primary"
+                      onClick={() => { setReplyTarget(root); setInspector(null); composerRef.current?.focus(); }}>
+                      <Reply size={15} /> Reply to thread
+                    </button>
+                  </> : <>
+                    <p className="cmi-chat-empty-small">This message is outside the recent history.</p>
+                    <button type="button" className="cmi-chat-inspector-primary"
+                      onClick={() => void loadOlderMessages()} disabled={!hasMoreMessages || loadingOlderMessages}>
+                      {loadingOlderMessages ? "Loading earlier messages…" : hasMoreMessages ? "Load earlier messages" : "No earlier messages"}
+                    </button>
+                  </>;
+                })()}
+                {inspector === "pins" && (
+                  pinnedMessages.length ? pinnedMessages.map((pin) => {
+                    const pinnedMessage = messages.find((item) => item.id === pin.message_id);
+                    return <button type="button" key={pin.message_id} className="cmi-chat-inspector-message is-clickable"
+                      onClick={() => {
+                        const target = document.querySelector('[data-message-id="' + pin.message_id + '"]');
+                        if (target) {
+                          setInspector(null);
+                          target.scrollIntoView({ behavior: "smooth", block: "center" });
+                        } else if (hasMoreMessages && !loadingOlderMessages) {
+                          void loadOlderMessages();
+                        }
+                      }}>
+                      <small><Pin size={11} /> PINNED MESSAGE</small>
+                      <p>{pinnedMessage?.deleted_at ? "This message was removed." : pinnedMessage?.body ?? (hasMoreMessages ? "Tap to load earlier history" : "Message is outside the retained history")}</p>
+                      <time>{new Date(pin.pinned_at).toLocaleString()}</time>
+                    </button>;
+                  }) : <p className="cmi-chat-empty-small">No pinned messages yet.</p>
+                )}
+                {inspector === "saved" && (
+                  savedMessages.length ? savedMessages.map((saved) => {
+                    const savedMessage = messages.find((item) => item.id === saved.message_id);
+                    return <button type="button" key={saved.message_id} className="cmi-chat-inspector-message is-clickable"
+                      onClick={() => {
+                        const target = document.querySelector('[data-message-id="' + saved.message_id + '"]');
+                        if (target) {
+                          setInspector(null);
+                          target.scrollIntoView({ behavior: "smooth", block: "center" });
+                        } else if (hasMoreMessages && !loadingOlderMessages) {
+                          void loadOlderMessages();
+                        }
+                      }}>
+                      <small><Bookmark size={11} /> SAVED MESSAGE</small>
+                      <p>{savedMessage?.deleted_at ? "This message was removed." : savedMessage?.body ?? (hasMoreMessages ? "Tap to load earlier history" : "Message is outside the retained history")}</p>
+                      <time>{new Date(saved.saved_at).toLocaleString()}</time>
+                    </button>;
+                  }) : <p className="cmi-chat-empty-small">Save a message to keep it easy to find later.</p>
+                )}
+                {inspector === "forward" && (
+                  <>
+                    <p className="cmi-chat-forward-note">Forward this message to a conversation you already belong to. Access is checked again before it is sent.</p>
+                    {conversations.filter((item) => item.id !== selectedId).map((conversation) => (
+                      <button key={conversation.id} type="button" className="cmi-chat-forward-target"
+                        disabled={interactionBusy === forwardingMessageId}
+                        onClick={() => void forwardMessageTo(conversation.id)}>
+                        <span className="cmi-chat-avatar">{conversation.conversation_type === "group" ? <Users size={16} /> : initials(conversationName(conversation))}</span>
+                        <span>{conversationName(conversation)}</span><Forward size={14} />
+                      </button>
+                    ))}
+                  </>
+                )}
+              </div>
+            </aside>
+          )}
           <form className="cmi-chat-composer" onSubmit={(event) => void sendMessage(event)} aria-label="Send a message">
+            {replyTarget && (
+              <div className="cmi-chat-reply-composer">
+                <Reply size={15} />
+                <span><strong>Replying to {replyTarget.sender_profile_id === currentProfileId ? "your message" :
+                  people.find((person) => person.id === replyTarget.sender_profile_id)?.full_name ?? "staff member"}</strong>
+                  <small>{replyTarget.body.slice(0, 100)}</small></span>
+                <button type="button" onClick={() => setReplyTarget(null)} aria-label="Cancel reply"><X size={15} /></button>
+              </div>
+            )}
             <textarea ref={composerRef} value={draft} onChange={(event) => { setDraft(event.target.value); notifyTyping(); }}
               onKeyDown={onDraftKeyDown} maxLength={4000} rows={1} placeholder="Write a message…"
               aria-label="Write a message" disabled={sending} />
             <div className="cmi-chat-composer-footer">
               <span>Enter to send · Shift + Enter for a new line</span>
-              <span className="cmi-chat-compose-actions"><small>{draft.length}/4000</small>
+              <div className="cmi-chat-compose-actions"><small>{draft.length}/4000</small>
+                <div className="cmi-chat-emoji-anchor">
+                  <button type="button" className="cmi-chat-emoji-trigger"
+                    onClick={() => setEmojiPickerOpen((open) => !open)}
+                    aria-label="Insert emoji" aria-expanded={emojiPickerOpen}
+                    aria-controls="cmi-chat-emoji-picker" title="Insert emoji">
+                    <Smile size={19} />
+                  </button>
+                  {emojiPickerOpen && (
+                    <div className="cmi-chat-emoji-picker" id="cmi-chat-emoji-picker"
+                      role="group" aria-label="Choose an emoji">
+                      <div className="cmi-chat-emoji-picker-heading">
+                        <strong>Emoji</strong><span>For your message</span>
+                      </div>
+                      <div className="cmi-chat-emoji-grid">
+                        {CHAT_EMOJI_OPTIONS.map(({ emoji, label }) => (
+                          <button type="button" key={label}
+                            onClick={() => insertEmoji(emoji)}
+                            aria-label={`Insert ${label} emoji`} title={label}>
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
                 <button type="button" onClick={() => void sendMessage()} disabled={!draft.trim() || sending}><Send size={17} /><span>{sending ? "Sending…" : "Send"}</span></button>
-              </span>
+              </div>
             </div>
           </form>
         </> : <div className="cmi-chat-welcome">
-          <span className="cmi-chat-welcome-icon"><MessageCircle size={27} /></span>
-          <h2>Keep ministry connected.</h2>
-          <p>Choose a conversation or start a private message with another staff member.</p>
-          <button type="button" onClick={() => setNewChatOpen(true)}><Plus size={16} /> New conversation</button>
+          <span className="cmi-chat-welcome-icon"><Users size={27} /></span>
+          <h2>Select a colleague to start</h2>
+          <p>The staff directory is open. Choose a colleague from the Staff list, or switch to Chats to return to an existing conversation.</p>
+          {canCreateGroup && <button type="button" onClick={() => {
+            setSidebarMode("staff");
+            setNewChatOpen(true);
+            setSelectedPeople([]);
+            if (groupCreateScope === "team") setSelectedTeamId(availableLeaderTeams[0]?.id ?? "");
+          }}><Plus size={16} /> Create a group</button>}
         </div>}
         {error && <div className="cmi-chat-error" role="alert"><span>{error}</span><button type="button" onClick={() => setError("")} aria-label="Dismiss error"><X size={15} /></button></div>}
       </main>

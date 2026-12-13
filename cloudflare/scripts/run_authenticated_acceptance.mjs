@@ -404,6 +404,93 @@ const chatRead = await api(workerCookie,
 if (chatRead.status !== 200 || Number(chatRead.payload?.data?.updated_receipts) !== 1) {
   throw new Error("The second member could not persist a KV-backed read-through receipt.");
 }
+
+// Exercise the new message interactions across two independent staff sessions.
+const chatReactionPath = "/api/v1/chat/conversations/" + chatDirectId +
+  "/messages/" + chatMessageId + "/reaction";
+const chatReactionSet = await api(workerCookie, chatReactionPath, "POST", { emoji: "🙏" });
+if (chatReactionSet.status !== 200 ||
+    !chatReactionSet.payload?.data?.some((item) => item.profile_id === worker.profileId && item.emoji === "🙏")) {
+  throw new Error("The second member could not add a message reaction.");
+}
+const chatReactionVisible = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages");
+if (!chatReactionVisible.payload?.data?.some((item) => item.id === chatMessageId &&
+    item.reactions?.some((reaction) => reaction.profile_id === worker.profileId && reaction.emoji === "🙏"))) {
+  throw new Error("Message reactions were not visible to the other conversation member.");
+}
+const chatReactionToggleOff = await api(workerCookie, chatReactionPath, "POST", { emoji: "🙏" });
+if (chatReactionToggleOff.status !== 200 ||
+    chatReactionToggleOff.payload?.data?.some((item) => item.profile_id === worker.profileId)) {
+  throw new Error("Selecting the same reaction did not remove the member's reaction.");
+}
+
+const chatSave = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages/" + chatMessageId + "/save", "POST");
+const chatSavedList = await api(workerCookie, "/api/v1/chat/conversations/" + chatDirectId + "/saved");
+const chatOtherSavedList = await api(adminCookie, "/api/v1/chat/conversations/" + chatDirectId + "/saved");
+if (chatSave.status !== 200 ||
+    !chatSavedList.payload?.data?.some((item) => item.message_id === chatMessageId) ||
+    chatOtherSavedList.status !== 200 || chatOtherSavedList.payload?.data?.some((item) => item.message_id === chatMessageId)) {
+  throw new Error("Personal saved messages were not persisted privately to the saving staff member.");
+}
+
+const chatDirectPin = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/pins", "POST", { message_id: chatMessageId });
+const chatDirectPinsVisible = await api(adminCookie, "/api/v1/chat/conversations/" + chatDirectId + "/pins");
+if (chatDirectPin.status !== 200 ||
+    !chatDirectPinsVisible.payload?.data?.some((item) => item.message_id === chatMessageId)) {
+  throw new Error("A direct-conversation pin was not visible to both participants.");
+}
+const chatDirectUnpin = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/pins/" + chatMessageId, "DELETE");
+if (chatDirectUnpin.status !== 200 ||
+    chatDirectUnpin.payload?.data?.some((item) => item.message_id === chatMessageId)) {
+  throw new Error("A direct-conversation pin could not be removed.");
+}
+
+const chatReplySend = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages", "POST", {
+    body: "Synthetic PCG Chat threaded reply.",
+    reply_to_message_id: chatMessageId,
+  }, "pcg-chat-acceptance-" + runId + "-reply-001");
+if (chatReplySend.status !== 201 ||
+    chatReplySend.payload?.data?.reply_to_message_id !== chatMessageId) {
+  throw new Error("A reply did not retain its original message reference.");
+}
+const chatReplyReaction = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages/" +
+    chatReplySend.payload.data.id + "/reaction", "POST", { emoji: "✅" });
+if (chatReplyReaction.status !== 200 || chatReplyReaction.payload?.data?.length !== 1 ||
+    chatReplyReaction.payload.data[0]?.message_id !== chatReplySend.payload.data.id) {
+  throw new Error("A reaction update returned reactions belonging to a different message.");
+}
+const chatReplyVisible = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages");
+if (!chatReplyVisible.payload?.data?.some((item) => item.id === chatReplySend.payload.data.id &&
+    item.reply_to_message_id === chatMessageId)) {
+  throw new Error("The other member could not read the threaded reply relationship.");
+}
+
+const chatEdited = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages/" + chatMessageId,
+  "PATCH", { body: "Synthetic PCG Chat edited acceptance message." });
+if (chatEdited.status !== 200 || !chatEdited.payload?.data?.edited_at ||
+    chatEdited.payload?.data?.body !== "Synthetic PCG Chat edited acceptance message.") {
+  throw new Error("The message author could not edit their own message.");
+}
+const chatOtherMemberEditVisible = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages");
+if (!chatOtherMemberEditVisible.payload?.data?.some((item) => item.id === chatMessageId &&
+    item.body === "Synthetic PCG Chat edited acceptance message." && item.edited_at)) {
+  throw new Error("The other member could not see the canonical edited message.");
+}
+const chatForeignEditDenied = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages/" + chatMessageId,
+  "PATCH", { body: "A non-author must not edit this message." });
+if (chatForeignEditDenied.status !== 403) {
+  throw new Error("A non-author was not rejected when attempting to edit another staff member's message.");
+}
 // The read endpoint persists the member's receipt in CHAT_DATA KV; no D1
 // chat tables are queried by this acceptance harness.
 const chatNonMemberHistory = await api(unassignedCookie,
@@ -430,6 +517,119 @@ const chatGroupId = chatGroupCreate.payload.data.id;
 const chatGroupVisible = await api(workerCookie, "/api/v1/chat/conversations");
 if (!chatGroupVisible.payload?.data?.some((item) => item.id === chatGroupId)) {
   throw new Error("The newly added group member could not see the group conversation.");
+}
+
+const chatForward = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/forward", "POST", {
+    source_conversation_id: chatDirectId,
+    source_message_id: chatMessageId,
+  }, "pcg-chat-acceptance-" + runId + "-forward-001");
+if (chatForward.status !== 201 || !chatForward.payload?.data?.id) {
+  throw new Error("A member could not forward a message into another permitted conversation.");
+}
+const chatGroupHistory = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/messages");
+if (!chatGroupHistory.payload?.data?.some((item) => item.id === chatForward.payload.data.id &&
+    item.body.startsWith("↪ Forwarded message\n"))) {
+  throw new Error("The forwarded message was not delivered with its forwarded marker.");
+}
+const chatMemberPinDenied = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/pins", "POST", {
+    message_id: chatForward.payload.data.id,
+  });
+if (chatMemberPinDenied.status !== 403) {
+  throw new Error("A regular group member unexpectedly gained permission to pin a message.");
+}
+const chatGroupPin = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/pins", "POST", {
+    message_id: chatForward.payload.data.id,
+  });
+if (chatGroupPin.status !== 200 ||
+    !chatGroupPin.payload?.data?.some((item) => item.message_id === chatForward.payload.data.id)) {
+  throw new Error("The group owner could not pin a message.");
+}
+
+// A late-added staff member gets the conversation itself, but never the
+// messages that existed before their membership began.
+const chatLateMemberAdd = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/members", "POST", {
+    staff_profile_id: unassigned.profileId,
+  });
+if (chatLateMemberAdd.status !== 200) {
+  throw new Error("Could not add the new staff member to the existing group conversation.");
+}
+const chatLateMemberBeforeNewMessage = await api(unassignedCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/messages");
+if (chatLateMemberBeforeNewMessage.status !== 200 ||
+    chatLateMemberBeforeNewMessage.payload?.data?.some((item) => item.id === chatForward.payload.data.id)) {
+  throw new Error("A newly added staff member could read a message sent before joining the conversation.");
+}
+const chatLateMemberPins = await api(unassignedCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/pins");
+if (chatLateMemberPins.status !== 200 ||
+    chatLateMemberPins.payload?.data?.some((item) => item.message_id === chatForward.payload.data.id)) {
+  throw new Error("A newly added staff member could see a pin for a message sent before joining.");
+}
+const chatLateMemberReaction = await api(unassignedCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/messages/" +
+    chatForward.payload.data.id + "/reaction", "POST", { emoji: "🙏" });
+if (chatLateMemberReaction.status !== 404) {
+  throw new Error("A newly added staff member could react to a message sent before joining.");
+}
+const chatLateMemberSave = await api(unassignedCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/messages/" +
+    chatForward.payload.data.id + "/save", "POST");
+if (chatLateMemberSave.status !== 404) {
+  throw new Error("A newly added staff member could save a message sent before joining.");
+}
+const chatLateMemberReply = await api(unassignedCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/messages", "POST", {
+    body: "This reply must not target a pre-membership message.",
+    reply_to_message_id: chatForward.payload.data.id,
+  }, "pcg-chat-acceptance-" + runId + "-late-reply-001");
+if (chatLateMemberReply.status !== 404) {
+  throw new Error("A newly added staff member could reply to a message sent before joining.");
+}
+const chatAfterJoinMessage = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/messages", "POST", {
+    body: "Synthetic PCG Chat message after the new staff member joined.",
+  }, "pcg-chat-acceptance-" + runId + "-after-join-001");
+if (chatAfterJoinMessage.status !== 201) {
+  throw new Error("The existing group could not send a message after adding a staff member.");
+}
+const chatLateMemberAfterNewMessage = await api(unassignedCookie,
+  "/api/v1/chat/conversations/" + chatGroupId + "/messages");
+if (chatLateMemberAfterNewMessage.status !== 200 ||
+    !chatLateMemberAfterNewMessage.payload?.data?.some((item) => item.id === chatAfterJoinMessage.payload?.data?.id) ||
+    chatLateMemberAfterNewMessage.payload?.data?.some((item) => item.id === chatForward.payload.data.id)) {
+  throw new Error("A newly added staff member did not receive only post-join conversation messages.");
+}
+const chatLateMemberConversations = await api(unassignedCookie, "/api/v1/chat/conversations");
+const lateMemberGroup = chatLateMemberConversations.payload?.data?.find((item) => item.id === chatGroupId);
+if (!lateMemberGroup || Number(lateMemberGroup.unread_count) !== 1) {
+  throw new Error("Pre-join messages were included in a newly added staff member's unread count.");
+}
+
+const chatReactionBeforeDelete = await api(workerCookie, chatReactionPath, "POST", { emoji: "👏" });
+const chatPinBeforeDelete = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/pins", "POST", { message_id: chatMessageId });
+if (chatReactionBeforeDelete.status !== 200 ||
+    !chatReactionBeforeDelete.payload?.data?.some((item) => item.profile_id === worker.profileId) ||
+    chatPinBeforeDelete.status !== 200 ||
+    !chatPinBeforeDelete.payload?.data?.some((item) => item.message_id === chatMessageId)) {
+  throw new Error("Could not re-establish reaction and pin fixtures before testing message deletion cleanup.");
+}
+const chatDelete = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages/" + chatMessageId, "DELETE");
+const chatDeleteVisible = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/messages");
+const chatPinsAfterDelete = await api(adminCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/pins");
+if (chatDelete.status !== 200 || !chatDelete.payload?.data?.deleted_at ||
+    chatDelete.payload?.data?.body !== "" ||
+    !chatDeleteVisible.payload?.data?.some((item) => item.id === chatMessageId && item.deleted_at && item.body === "" && (item.reactions ?? []).length === 0) ||
+    chatPinsAfterDelete.payload?.data?.some((item) => item.message_id === chatMessageId)) {
+  throw new Error("Message deletion did not redact the body for both members and remove its pin.");
 }
 const chatMemberRemove = await api(adminCookie,
   "/api/v1/chat/conversations/" + chatGroupId + "/members/" + worker.profileId, "DELETE");

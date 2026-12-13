@@ -514,7 +514,15 @@ try {
     const destination = mobileNav.getByRole("button", { name: navigationLabel, exact: true });
     if (await destination.count() === 0) continue;
     await destination.click();
-    await page.locator(".cmi-topbar-heading h1").filter({ hasText: heading }).waitFor({ state: "visible", timeout: 15_000 });
+    // Non-Overview pages intentionally no longer duplicate their title in the
+    // global top bar. Verify the active mobile route instead of waiting for
+    // the retired heading element.
+    await page.waitForFunction((label) => {
+      const navigation = document.querySelector('nav[aria-label="Primary navigation"]');
+      const button = Array.from(navigation?.querySelectorAll("button") ?? [])
+        .find((item) => item.textContent?.trim() === label);
+      return button?.getAttribute("aria-current") === "page" || button?.classList.contains("active");
+    }, navigationLabel, { timeout: 15_000 });
     const skeleton = page.locator(".cmi-loading-skeleton");
     if (await skeleton.count()) await skeleton.waitFor({ state: "detached", timeout: 20_000 });
     await assertMobileViewportGeometry(page, heading + " workspace");
@@ -558,7 +566,18 @@ try {
       continue;
     }
     await destination.click();
-    await page.locator(".cmi-topbar-heading h1").filter({ hasText: heading }).waitFor({ state: "visible", timeout: 15_000 });
+    // Workspace titles are intentionally not duplicated in the top bar.
+    // Confirm navigation state, then wait for the destination content to settle.
+    await page.waitForFunction((label) => {
+      const navigation = document.querySelector('nav[aria-label="Primary navigation"]');
+      const moreList = document.querySelector("#cmi-mobile-more-list");
+      const buttons = [
+        ...Array.from(navigation?.querySelectorAll("button") ?? []),
+        ...Array.from(moreList?.querySelectorAll("button") ?? []),
+      ];
+      const button = buttons.find((item) => item.textContent?.trim() === label);
+      return button?.getAttribute("aria-current") === "page" || button?.classList.contains("active");
+    }, navigationLabel, { timeout: 15_000 });
     const skeleton = page.locator(".cmi-loading-skeleton");
     if (await skeleton.count()) await skeleton.waitFor({ state: "detached", timeout: 20_000 });
     await assertMobileViewportGeometry(page, heading + " workspace");
@@ -580,19 +599,19 @@ try {
   // This runs against the disposable local D1/DO fixture created by the CI job.
   const chatNavigationButton = mobileNav.getByRole("button", { name: "Chat", exact: true });
   assert(await chatNavigationButton.count() === 1, "The authenticated staff account does not have the Chat navigation item.");
-  const chatWebSocketPromise = page.waitForEvent("websocket", { timeout: 30_000 });
   await chatNavigationButton.click();
   await page.locator(".cmi-chat-workspace").waitFor({ state: "visible", timeout: 20_000 });
-  const chatWebSocket = await chatWebSocketPromise;
-  const chatWebSocketPath = new URL(chatWebSocket.url()).pathname;
-  assert(chatWebSocketPath === "/api/v1/chat/socket",
-    "The browser Chat socket did not use the same-origin Pages gateway: " + chatWebSocketPath);
-  await page.locator(".cmi-chat-connection.is-connected").waitFor({ state: "visible", timeout: 20_000 });
-  await page.locator(".cmi-chat-composer textarea").waitFor({ state: "visible", timeout: 10_000 });
+  await page.locator(".cmi-chat-staff-list").waitFor({ state: "visible", timeout: 15_000 });
+  assert(await page.locator('.cmi-chat-sidebar-tabs [role="tab"][aria-selected="true"]').filter({ hasText: "Staff" }).count() === 1,
+    "Opening Chat did not land on the Staff directory tab.");
+  assert(await page.locator(".cmi-chat-conversation.is-active").count() === 0,
+    "Opening Chat unexpectedly selected an existing conversation.");
+  assert(await page.locator(".cmi-chat-composer").count() === 0,
+    "Opening Chat unexpectedly opened a message composer before a staff member was selected.");
 
-  // Keep the initial navigation and socket handshake covered at mobile width.
-  // On mobile, selecting any thread intentionally hides the conversation list;
-  // the direct-conversation identity assertion below needs the desktop split view.
+  // The staff directory must be the usable mobile landing view. The thread is
+  // only opened after a staff member chooses a direct conversation.
+  await assertMobileViewportGeometry(page, "Chat staff directory landing");
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator(".cmi-chat-sidebar").waitFor({ state: "visible", timeout: 10_000 });
 
@@ -631,20 +650,17 @@ try {
   }, { targetProfileId: workerProfileRows[0].id, branchId: browserStaffRows[0].branch_id });
   const browserConversationId = browserConversation?.id;
   assert(browserConversationId, "Authenticated Chat acceptance did not leave the expected admin/worker direct conversation.");
+  const chatsTab = page.locator('.cmi-chat-sidebar-tabs [role="tab"]').filter({ hasText: "Chats" });
+  await chatsTab.waitFor({ state: "visible", timeout: 10_000 });
+  await chatsTab.click();
   const adminDirectConversation = page.locator('.cmi-chat-conversation[data-conversation-id="' + browserConversationId + '"]');
   await adminDirectConversation.waitFor({ state: "visible", timeout: 15_000 });
-  const activeAdminConversationId = await page.locator(".cmi-chat-conversation.is-active").getAttribute("data-conversation-id");
-  if (activeAdminConversationId !== browserConversationId) {
-    // The admin may land on a newer group thread. Wait for the replacement
-    // socket after selecting the direct thread, not merely the old group socket.
-    const directConversationSocketPromise = page.waitForEvent("websocket", { timeout: 30_000 });
-    await adminDirectConversation.click();
-    const directConversationSocket = await directConversationSocketPromise;
-    assert(new URL(directConversationSocket.url()).pathname === "/api/v1/chat/socket",
-      "The admin browser did not open a same-origin WebSocket for the direct conversation.");
-  } else {
-    await adminDirectConversation.click();
-  }
+  const directConversationSocketPromise = page.waitForEvent("websocket", { timeout: 30_000 });
+  await adminDirectConversation.click();
+  const directConversationSocket = await directConversationSocketPromise;
+  const directConversationSocketPath = new URL(directConversationSocket.url()).pathname;
+  assert(directConversationSocketPath === "/api/v1/chat/socket",
+    "The admin browser did not open a same-origin WebSocket for the selected direct conversation: " + directConversationSocketPath);
   await page.locator(".cmi-chat-connection.is-connected").waitFor({ state: "visible", timeout: 20_000 });
   assert(await page.locator(".cmi-chat-conversation.is-active").getAttribute("data-conversation-id") === browserConversationId,
     "The admin browser did not select the expected admin/worker direct conversation.");
@@ -716,18 +732,24 @@ try {
     const workerNav = workerPage.getByRole("navigation", { name: "communication navigation" });
     const workerChatButton = workerNav.getByRole("button", { name: "PCG Chat", exact: true });
     await workerChatButton.waitFor({ state: "visible", timeout: 15_000 });
-    const workerSocketPromise = workerPage.waitForEvent("websocket", { timeout: 30_000 });
     await workerChatButton.click();
     await workerPage.locator(".cmi-chat-workspace").waitFor({ state: "visible", timeout: 20_000 });
-    const workerSocket = await workerSocketPromise;
-    assert(new URL(workerSocket.url()).pathname === "/api/v1/chat/socket",
-      "The second staff browser did not connect through the same-origin Pages gateway.");
-    await workerPage.locator(".cmi-chat-connection.is-connected").waitFor({ state: "visible", timeout: 20_000 });
+    await workerPage.locator(".cmi-chat-staff-list").waitFor({ state: "visible", timeout: 15_000 });
+    assert(await workerPage.locator('.cmi-chat-sidebar-tabs [role="tab"][aria-selected="true"]').filter({ hasText: "Staff" }).count() === 1,
+      "The second staff browser did not open on the Staff directory.");
+    const workerChatsTab = workerPage.locator('.cmi-chat-sidebar-tabs [role="tab"]').filter({ hasText: "Chats" });
+    await workerChatsTab.waitFor({ state: "visible", timeout: 10_000 });
+    await workerChatsTab.click();
 
     const workerConversation = workerPage.locator(".cmi-chat-conversation")
       .filter({ hasText: "PCG QA admin" }).first();
     await workerConversation.waitFor({ state: "visible", timeout: 15_000 });
+    const workerSocketPromise = workerPage.waitForEvent("websocket", { timeout: 30_000 });
     await workerConversation.click();
+    const workerSocket = await workerSocketPromise;
+    assert(new URL(workerSocket.url()).pathname === "/api/v1/chat/socket",
+      "The second staff browser did not connect through the same-origin Pages gateway.");
+    await workerPage.locator(".cmi-chat-connection.is-connected").waitFor({ state: "visible", timeout: 20_000 });
     assert(await workerPage.locator(".cmi-chat-conversation.is-active").getAttribute("data-conversation-id") === browserConversationId,
       "The worker browser did not select the same admin/worker direct conversation as the admin browser.");
     await workerPage.locator(".cmi-chat-thread").waitFor({ state: "visible", timeout: 10_000 });
@@ -804,10 +826,25 @@ try {
     await workerContext.close();
   }
   console.log("BROWSER_PCG_CHAT_PAGES_WORKER_DURABLE_OBJECT_WEBSOCKET_PASSED");
-  // The two-person test uses a desktop split view. Restore the mobile viewport
-  // before using the mobile Home control captured above; at desktop width that
-  // navigation is intentionally hidden and cannot be clicked.
+  // A selected Chat thread uses the focused full-screen conversation layout,
+  // which intentionally hides workspace navigation. Return to the list that
+  // launched this thread (Chats), then explicitly return to Staff before
+  // leaving. This tests both navigation states instead of assuming one.
+  const backToChatInbox = page.getByRole("button", { name: "Back to conversations", exact: true });
+  if (await backToChatInbox.count()) await backToChatInbox.click();
+  await page.locator(".cmi-chat-conversation-list").waitFor({ state: "visible", timeout: 10_000 });
+  const chatsTabAfterReturn = page.locator('.cmi-chat-sidebar-tabs [role="tab"]').filter({ hasText: "Chats" });
+  assert(await chatsTabAfterReturn.getAttribute("aria-selected") === "true",
+    "Returning from a conversation did not restore the Chats list that opened it.");
+  const staffTabAfterReturn = page.locator('.cmi-chat-sidebar-tabs [role="tab"]').filter({ hasText: "Staff" });
+  await staffTabAfterReturn.click();
+  await page.locator(".cmi-chat-staff-list").waitFor({ state: "visible", timeout: 10_000 });
+  assert(await staffTabAfterReturn.getAttribute("aria-selected") === "true",
+    "The Staff directory could not be restored after leaving a conversation.");
+  assert(await page.locator(".cmi-chat-conversation.is-active").count() === 0,
+    "Returning to the Staff directory left a conversation selected.");
   await page.setViewportSize({ width: 414, height: 896 });
+  await assertMobileViewportGeometry(page, "Chat Staff directory after returning from a thread");
   await mobileNav.waitFor({ state: "visible", timeout: 10_000 });
   await homeButton.waitFor({ state: "visible", timeout: 10_000 });
   await homeButton.click();

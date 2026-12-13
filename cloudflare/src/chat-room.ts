@@ -1,4 +1,4 @@
-import { type ChatMembershipRecord, type ChatStoredMessage } from "./chat-kv-store.ts";
+import { canMemberReadChatMessage, type ChatMembershipRecord, type ChatPinnedMessageRecord, type ChatStoredMessage } from "./chat-kv-store.ts";
 
 interface RoomEnvironment {
   DB: {
@@ -118,6 +118,13 @@ export class ChatRoom {
     return true;
   }
 
+  private canMemberReadMessage(
+    member: ChatMembershipRecord,
+    message: Pick<ChatStoredMessage, "sequence" | "created_at">,
+  ): boolean {
+    return canMemberReadChatMessage(member, message);
+  }
+
   private async join(request: Request): Promise<Response> {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket" || !this.env.CHAT_TICKET_SECRET) {
       return new Response("Upgrade required", { status: 426 });
@@ -193,46 +200,104 @@ export class ChatRoom {
       this.env.CHAT_TICKET_SECRET, "broadcast:v1:" + body,
       request.headers.get("x-chat-internal-signature") ?? "",
     )) return new Response("Unauthorized", { status: 401 });
-    let event: { type?: string; conversation_id?: string; message?: ChatStoredMessage };
+    let event: { type?: string; conversation_id?: string; branch_id?: string; message?: ChatStoredMessage; data?: unknown };
     try { event = JSON.parse(body) as typeof event; } catch { return new Response("Bad request", { status: 400 }); }
-    if (event.type !== "message" || !event.conversation_id || !event.message ||
-        event.message.conversation_id !== event.conversation_id ||
-        event.message.branch_id.length < 8 || !event.message.client_request_id) {
+    const supported = new Set(["message", "reactions", "pins", "message_update"]);
+    const branchId = event.message?.branch_id ?? event.branch_id;
+    if (!event.type || !supported.has(event.type) || !event.conversation_id ||
+        typeof branchId !== "string" || branchId.length < 8) return new Response("Bad request", { status: 400 });
+    let canonical: ChatStoredMessage | null = null;
+    if (event.type === "message") {
+      if (!event.message || event.message.conversation_id !== event.conversation_id ||
+          !event.message.client_request_id) return new Response("Bad request", { status: 400 });
+      canonical = await this.coordinator(branchId, {
+        action: "get_message", conversation_id: event.conversation_id, message_id: event.message.id,
+      }) as ChatStoredMessage | null;
+      if (!canonical || canonical.id !== event.message.id) return new Response("Not committed", { status: 409 });
+    } else if (event.data === undefined) {
       return new Response("Bad request", { status: 400 });
     }
-    const canonical = await this.coordinator(event.message.branch_id, {
-      action: "get_message", conversation_id: event.conversation_id, message_id: event.message.id,
-    }) as ChatStoredMessage | null;
-    if (!canonical || canonical.id !== event.message.id) return new Response("Not committed", { status: 409 });
-    const members = await this.coordinator(event.message.branch_id, {
+    const members = await this.coordinator(branchId, {
       action: "list_members", conversation_id: event.conversation_id,
     }) as ChatMembershipRecord[];
-    const activeMemberIds = new Set(members.filter((member) => member.left_at === null).map((member) => member.profile_id));
-    const payload = JSON.stringify({ type: "message", data: canonical });
+    const activeMembers = new Map(members
+      .filter((member) => member.left_at === null)
+      .map((member) => [member.profile_id, member]));
+
+    // Resolve event targets once, then filter each payload against the
+    // receiving staff member's own history boundary.
+    let updatedMessage: ChatStoredMessage | null = null;
+    let reactionMessage: ChatStoredMessage | null = null;
+    const pinMessages = new Map<string, ChatStoredMessage | null>();
+    if (event.type === "message_update" && event.data && typeof event.data === "object") {
+      const candidate = event.data as ChatStoredMessage;
+      if (typeof candidate.id === "string") {
+        updatedMessage = await this.coordinator(branchId, {
+          action: "get_message", conversation_id: event.conversation_id, message_id: candidate.id,
+        }) as ChatStoredMessage | null;
+      }
+    } else if (event.type === "reactions" && event.data && typeof event.data === "object") {
+      const candidate = event.data as { message_id?: string };
+      if (typeof candidate.message_id === "string") {
+        reactionMessage = await this.coordinator(branchId, {
+          action: "get_message", conversation_id: event.conversation_id, message_id: candidate.message_id,
+        }) as ChatStoredMessage | null;
+      }
+    } else if (event.type === "pins" && Array.isArray(event.data)) {
+      const pins = event.data as ChatPinnedMessageRecord[];
+      await Promise.all(pins.map(async (pin) => {
+        if (typeof pin.message_id !== "string" || pinMessages.has(pin.message_id)) return;
+        const message = await this.coordinator(branchId, {
+          action: "get_message", conversation_id: event.conversation_id, message_id: pin.message_id,
+        }) as ChatStoredMessage | null;
+        pinMessages.set(pin.message_id, message);
+      }));
+    }
+
     const delivered: SocketAttachment[] = [];
     for (const socket of this.state.getWebSockets()) {
       const attachment = socket.deserializeAttachment() as SocketAttachment | null;
+      const member = attachment ? activeMembers.get(attachment.profileId) : undefined;
       if (!attachment || attachment.conversationId !== event.conversation_id ||
-          attachment.branchId !== event.message.branch_id || !activeMemberIds.has(attachment.profileId) ||
+          attachment.branchId !== branchId || !member ||
           !await this.currentMember({
             aud: "pcg-chat-room", conversation_id: attachment.conversationId,
             branch_id: attachment.branchId, profile_id: attachment.profileId,
             session_id: attachment.sessionId, exp: Math.floor(Date.now() / 1000) + 1, nonce: "broadcast",
           })) {
-        try { socket.close(1008, "Membership revoked"); } catch { /* already closed */ }
+        try { socket.close(1008, "Membership revoked"); } catch { /* closed */ }
         continue;
       }
+
+      let recipientData: unknown = event.type === "message" ? canonical : event.data;
+      if (event.type === "message" && canonical && !this.canMemberReadMessage(member, canonical)) continue;
+      if (event.type === "message_update") {
+        if (!updatedMessage || !this.canMemberReadMessage(member, updatedMessage)) continue;
+        recipientData = updatedMessage;
+      } else if (event.type === "reactions") {
+        if (!reactionMessage || !this.canMemberReadMessage(member, reactionMessage)) continue;
+      } else if (event.type === "pins") {
+        const pins = (Array.isArray(event.data) ? event.data : []) as ChatPinnedMessageRecord[];
+        recipientData = pins.filter((pin) => {
+          const message = pinMessages.get(pin.message_id);
+          return Boolean(message && this.canMemberReadMessage(member, message));
+        });
+      }
+
+      const payload = JSON.stringify({ type: event.type, data: recipientData });
       try { socket.send(payload); delivered.push(attachment); }
       catch { try { socket.close(1011, "Delivery failed"); } catch { /* closed */ } }
     }
-    const deliveredAt = new Date().toISOString();
-    await Promise.all(delivered.map((recipient) => this.coordinator(recipient.branchId, {
-      action: "put_receipt",
-      receipt: {
-        conversation_id: event.conversation_id!, branch_id: recipient.branchId,
-        message_id: canonical.id, profile_id: recipient.profileId, delivered_at: deliveredAt, read_at: null,
-      },
-    })));
+    if (canonical) {
+      const deliveredAt = new Date().toISOString();
+      await Promise.all(delivered.map((recipient) => this.coordinator(recipient.branchId, {
+        action: "put_receipt",
+        receipt: {
+          conversation_id: event.conversation_id!, branch_id: recipient.branchId,
+          message_id: canonical!.id, profile_id: recipient.profileId, delivered_at: deliveredAt, read_at: null,
+        },
+      })));
+    }
     return new Response(JSON.stringify({ ok: true }), { headers: { "content-type": "application/json" } });
   }
 
