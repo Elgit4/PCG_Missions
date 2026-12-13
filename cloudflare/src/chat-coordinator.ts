@@ -268,6 +268,14 @@ export class ChatCoordinator {
           conversation.last_sequence,
         );
         memberToStore = { ...command.member, joined_sequence: sequence + 1 };
+      } else if (previous && previous.left_at === null && command.member.left_at === null) {
+        // Repeated "add member" calls must not silently reset an existing
+        // member's history floor or make older messages disappear.
+        memberToStore = {
+          ...command.member,
+          joined_at: previous.joined_at,
+          joined_sequence: previous.joined_sequence,
+        };
       }
       await store.putMember(memberToStore);
       const unreadKey = "unread:" + command.member.conversation_id + ":" + command.member.profile_id;
