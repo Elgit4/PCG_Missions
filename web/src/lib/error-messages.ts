@@ -56,7 +56,8 @@ export function formatApplicationError(error: unknown, fallback = "We couldn't c
     if (error.status === 415) return withReference("This file type isn't supported. Choose an approved file format and try again.", reference);
     if (error.status === 422 || error.status === 400) return withReference("Some information is missing or invalid. Review the highlighted fields and try again.", reference);
     if (error.status === 429) return withReference("There have been too many requests. Wait a moment before trying again.", reference);
-    if (error.status === 503 || error.status >= 500) return withReference("This service is temporarily unavailable. Your changes may not have been saved. Refresh before retrying.", reference);
+    if (error.status === 503) return withReference("The service is temporarily unavailable. We couldn't confirm whether the change was saved. Check whether the change appears before trying again; don't submit it again until you've verified its status.", reference);
+    if (error.status >= 500) return withReference("The service encountered a problem. We couldn't confirm whether the change was saved. Check whether the change appears before trying again; don't submit it again until you've verified its status.", reference);
     return withReference(fallback, reference);
   }
 
