@@ -41,6 +41,13 @@ describe("team membership form safeguards", () => {
     expect(workspace).toContain("TEAM_MEMBER_ALREADY_ACTIVE");
   });
 
+  it("explains membership race conflicts without telling users to repeat blindly", () => {
+    expect(workspace).toContain("TEAM_MEMBER_CREATE_CONFLICT");
+    expect(workspace).toContain("TEAM_MEMBER_REVOKE_CONFLICT");
+    expect(workspace).toContain("check its current membership before trying again");
+    expect(workspace).toContain("Reload the team to confirm its current status");
+  });
+
   it("updates the selected team immediately after a successful member add", () => {
     expect(workspace).toContain("const directoryEntry = staffById.get(staffProfileId)");
     expect(workspace).toContain("members: team.members.some((item) => item.id === member.id)");
