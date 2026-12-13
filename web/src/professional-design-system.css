@@ -579,11 +579,13 @@ html[data-theme="dark"] .pcg-auth {
 }
 
 .pcg-auth::before {
-  opacity: 0.10 !important;
+  opacity: 0.38 !important;
+  background-size: 220px 220px;
 }
 
 html[data-theme="dark"] .pcg-auth::before {
-  opacity: 0.16 !important;
+  opacity: 0.32 !important;
+  filter: grayscale(1) contrast(1.15);
 }
 
 .pcg-auth-card {
