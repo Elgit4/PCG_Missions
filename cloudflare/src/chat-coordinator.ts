@@ -122,13 +122,56 @@ export class ChatCoordinator {
   }
 
   private async rememberMember(
-    member: ChatMembershipRecord, currentMembers: ChatMembershipRecord[],
+    store: ChatKvStore,
+    member: ChatMembershipRecord,
+    currentMembers: ChatMembershipRecord[],
   ): Promise<void> {
     const next = [
       ...currentMembers.filter((item) => item.profile_id !== member.profile_id),
       member,
     ];
     await this.state.storage.put("member-index:" + member.conversation_id, next);
+
+    // The staff conversation list is also read-after-write sensitive. Keep a
+    // per-staff conversation index in the same ordered coordinator so a newly
+    // added member can see the group immediately, even before KV list() converges.
+    const indexKey = "member-conversations:" + member.profile_id;
+    let conversationIds = await this.state.storage.get<string[]>(indexKey);
+    if (conversationIds === undefined) {
+      const memberships = await store.listMembers(member.branch_id);
+      conversationIds = [...new Set(memberships
+        .filter((item) => item.profile_id === member.profile_id && item.left_at === null)
+        .map((item) => item.conversation_id))];
+    }
+    const indexed = new Set(conversationIds);
+    if (member.left_at === null) indexed.add(member.conversation_id);
+    else indexed.delete(member.conversation_id);
+    await this.state.storage.put(indexKey, [...indexed]);
+  }
+
+  private async listConversationsForMember(
+    store: ChatKvStore, branchId: string, profileId: string,
+  ): Promise<Array<{ conversation: ChatConversationRecord; member: ChatMembershipRecord }>> {
+    const indexKey = "member-conversations:" + profileId;
+    let conversationIds = await this.state.storage.get<string[]>(indexKey);
+    if (conversationIds === undefined) {
+      const memberships = await store.listMembers(branchId);
+      conversationIds = [...new Set(memberships
+        .filter((member) => member.profile_id === profileId && member.left_at === null)
+        .map((member) => member.conversation_id))];
+      await this.state.storage.put(indexKey, conversationIds);
+    }
+    const rows = await Promise.all(conversationIds.map(async (conversationId) => {
+      const member = await this.getMember(store, branchId, conversationId, profileId);
+      if (!member || member.left_at !== null) return null;
+      const conversation = await store.getConversation(branchId, conversationId);
+      return conversation && conversation.status === "active"
+        ? { conversation, member } : null;
+    }));
+    return rows.filter((item): item is { conversation: ChatConversationRecord; member: ChatMembershipRecord } =>
+      item !== null).sort((a, b) =>
+      (b.conversation.last_message_at ?? b.conversation.created_at)
+        .localeCompare(a.conversation.last_message_at ?? a.conversation.created_at));
   }
 
   private canMemberReadMessage(
@@ -284,7 +327,7 @@ export class ChatCoordinator {
       return store.getConversation(branchId, command.conversation_id);
     }
     if (command.action === "list_conversations" && validId(command.profile_id)) {
-      return store.listConversationsForMember(branchId, command.profile_id);
+      return this.listConversationsForMember(store, branchId, command.profile_id);
     }
     if (command.action === "list_members" && validId(command.conversation_id)) {
       return this.memberSnapshot(store, branchId, command.conversation_id);
@@ -313,7 +356,7 @@ export class ChatCoordinator {
         };
       }
       await store.putMember(memberToStore);
-      await this.rememberMember(memberToStore, members);
+      await this.rememberMember(store, memberToStore, members);
       const unreadKey = "unread:" + command.member.conversation_id + ":" + command.member.profile_id;
       if (memberToStore.left_at !== null) {
         await this.state.storage.delete(unreadKey);
