@@ -70,6 +70,26 @@ describe("formatApplicationError", () => {
     expect(message).not.toContain("raw expiry detail");
   });
 
+  it("explains team-placement eligibility conflicts with actionable next steps", () => {
+    const firstLogin = new CmiApiError(
+      409, "STAFF_FIRST_LOGIN_REQUIRED_FOR_TEAM_PLACEMENT", "raw worker detail", "team-first-login-ref",
+    );
+    const duplicate = new CmiApiError(
+      409, "TEAM_MEMBER_ALREADY_ACTIVE", "raw constraint detail", "team-duplicate-ref",
+    );
+    const branchScope = new CmiApiError(
+      422, "STAFF_NOT_ACTIVE_IN_BRANCH", "raw scope detail", null,
+    );
+
+    expect(formatApplicationError(firstLogin)).toContain("complete the first-login password change");
+    expect(formatApplicationError(firstLogin)).toContain("team-first-login-ref");
+    expect(formatApplicationError(duplicate)).toContain("already on the selected team");
+    expect(formatApplicationError(duplicate)).toContain("team-duplicate-ref");
+    expect(formatApplicationError(branchScope)).toContain("active assignment in the selected branch");
+    expect(formatApplicationError(firstLogin)).not.toContain("raw worker detail");
+    expect(formatApplicationError(duplicate)).not.toContain("raw constraint detail");
+  });
+
   it("includes request references for server failures", () => {
     const error = new CmiApiError(500, "INTERNAL_ERROR", "stack trace", "trace-456");
     expect(formatApplicationError(error)).toContain("Reference: trace-456");
