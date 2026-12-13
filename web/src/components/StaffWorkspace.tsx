@@ -651,43 +651,76 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   });
 
   const refresh = async () => {
-    if (!branchId) return;
+    if (!branchId || refreshing) return;
     paginationVersion.current += 1;
     setLoadingMore(false);
-    setRefreshing(true); setActionError("");
+    setRefreshing(true);
+    setActionError("");
+
+    const failures: string[] = [];
+    let sessionExpired = false;
+    const refreshSection = async <T,>(
+      request: Promise<T> | null,
+      label: string,
+    ): Promise<{ ok: true; data: T | null } | { ok: false; data: null }> => {
+      if (!request) return { ok: true, data: null };
+      try {
+        return { ok: true, data: await request };
+      } catch (error) {
+        if (error instanceof CmiApiError && error.status === 401) {
+          if (!sessionExpired) {
+            sessionExpired = true;
+            handleActionError(error);
+          }
+        } else {
+          failures.push(label);
+        }
+        return { ok: false, data: null };
+      }
+    };
+
     try {
-      const [contactResult, recentContactResult, taskResult, resetResult, staffResult, elevationResult, revocationResult, teamResult, assignmentResult] = await Promise.all([
-        canReadContacts ? api.listContacts(branchId, { limit: 50, offset: 0, search: debouncedQuery || undefined }) : Promise.resolve(null),
-        canReadContacts ? api.listContacts(branchId, { limit: 5, offset: 0 }) : Promise.resolve(null),
-        canReadTasks ? api.listFollowUpTasks(branchId, { limit: 50, offset: 0, status: "all" }) : Promise.resolve(null),
-        canManagePasswordResets ? api.listStaffPasswordResetRequests(branchId) : Promise.resolve(null),
-        canReadStaffDirectory ? api.listStaffDirectory(branchId, { limit: 50, offset: 0 }) : Promise.resolve(null),
-        canApproveStaffRoles ? api.listAdminElevationRequests(branchId) : Promise.resolve(null),
-        canApproveStaffRoles ? api.listAdminRevocationRequests(branchId) : Promise.resolve(null),
-        canReadTeams ? api.listTeams(branchId) : Promise.resolve(null),
-        canViewAssignmentProgress && canReadContacts && canReadTasks && canReadStaffDirectory ? api.listContactAssignmentSummary(branchId) : Promise.resolve(null),
+      const [
+        contactResult, recentContactResult, taskResult, resetResult, staffResult,
+        elevationResult, revocationResult, teamResult, assignmentResult,
+      ] = await Promise.all([
+        refreshSection(canReadContacts ? api.listContacts(branchId, { limit: 50, offset: 0, search: debouncedQuery || undefined }) : null, "contacts"),
+        refreshSection(canReadContacts ? api.listContacts(branchId, { limit: 5, offset: 0 }) : null, "recent contacts"),
+        refreshSection(canReadTasks ? api.listFollowUpTasks(branchId, { limit: 50, offset: 0, status: "all" }) : null, "follow-up tasks"),
+        refreshSection(canManagePasswordResets ? api.listStaffPasswordResetRequests(branchId) : null, "password-reset requests"),
+        refreshSection(canReadStaffDirectory ? api.listStaffDirectory(branchId, { limit: 50, offset: 0 }) : null, "staff directory"),
+        refreshSection(canApproveStaffRoles ? api.listAdminElevationRequests(branchId) : null, "role elevation requests"),
+        refreshSection(canApproveStaffRoles ? api.listAdminRevocationRequests(branchId) : null, "role revocation requests"),
+        refreshSection(canReadTeams ? api.listTeams(branchId) : null, "teams"),
+        refreshSection(canViewAssignmentProgress && canReadContacts && canReadTasks && canReadStaffDirectory ? api.listContactAssignmentSummary(branchId) : null, "assignment progress"),
       ]);
-      if (contactResult) {
-        setContacts(contactResult.data);
-        setContactsTotal(contactResult.total ?? contactResult.data.length);
-        setContactsHasMore(contactResult.data.length === 50);
+
+      if (contactResult.ok && contactResult.data) {
+        setContacts(contactResult.data.data);
+        setContactsTotal(contactResult.data.total ?? contactResult.data.data.length);
+        setContactsHasMore(contactResult.data.data.length === 50);
       }
-      if (recentContactResult) {
-        setRecentContacts(recentContactResult.data);
-        setRecentContactsTotal(recentContactResult.total ?? recentContactResult.data.length);
+      if (recentContactResult.ok && recentContactResult.data) {
+        setRecentContacts(recentContactResult.data.data);
+        setRecentContactsTotal(recentContactResult.data.total ?? recentContactResult.data.data.length);
       }
-      if (taskResult) {
-        setTasks(taskResult.data);
-        setTasksHasMore(taskResult.data.length === 50);
+      if (taskResult.ok && taskResult.data) {
+        setTasks(taskResult.data.data);
+        setTasksHasMore(taskResult.data.data.length === 50);
       }
-      if (resetResult) setResetRequests(resetResult.data);
-      if (staffResult) setStaffMembers(staffResult.data);
-      if (teamResult) setTeams(teamResult.data.teams);
-      if (assignmentResult) setAssignmentProgress(assignmentResult.data);
-      if (elevationResult) setElevationRequests(elevationResult.data);
-      if (revocationResult) setRevocationRequests(revocationResult.data);
-    } catch (error) { handleActionError(error); }
-    finally { setRefreshing(false); }
+      if (resetResult.ok && resetResult.data) setResetRequests(resetResult.data.data);
+      if (staffResult.ok && staffResult.data) setStaffMembers(staffResult.data.data);
+      if (teamResult.ok && teamResult.data) setTeams(teamResult.data.data.teams);
+      if (assignmentResult.ok && assignmentResult.data) setAssignmentProgress(assignmentResult.data.data);
+      if (elevationResult.ok && elevationResult.data) setElevationRequests(elevationResult.data.data);
+      if (revocationResult.ok && revocationResult.data) setRevocationRequests(revocationResult.data.data);
+
+      if (!sessionExpired && failures.length) {
+        setActionError("Some workspace sections could not refresh: " + failures.join(", ") + ". Retry the refresh; successfully loaded sections have been updated.");
+      }
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const createStaffAccount = async (event: FormEvent<HTMLFormElement>) => {
