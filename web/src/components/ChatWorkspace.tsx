@@ -819,7 +819,15 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
               </button>
             </div>
           </header>
-          <div className="cmi-chat-message-scroll" ref={messageScrollRef} aria-label="Messages">
+          <div className="cmi-chat-message-scroll" ref={messageScrollRef} aria-label="Messages"
+            onClick={(event) => {
+              const target = event.target;
+              if (target instanceof Element &&
+                  !target.closest(".cmi-chat-message-actions, .cmi-chat-message-menu, .cmi-chat-inline-reaction-picker")) {
+                setMessageMenuId(null);
+                setReactionPickerId(null);
+              }
+            }}>
             {hasMoreMessages && !messagesLoading && (
               <button type="button" className="cmi-chat-load-older"
                 onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages}>
@@ -987,18 +995,29 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                       onClick={() => { setReplyTarget(root); setInspector(null); composerRef.current?.focus(); }}>
                       <Reply size={15} /> Reply to thread
                     </button>
-                  </> : <p className="cmi-chat-empty-small">This message is outside the currently loaded history. Load earlier messages to view it.</p>;
+                  </> : <>
+                    <p className="cmi-chat-empty-small">This message is outside the recent history.</p>
+                    <button type="button" className="cmi-chat-inspector-primary"
+                      onClick={() => void loadOlderMessages()} disabled={!hasMoreMessages || loadingOlderMessages}>
+                      {loadingOlderMessages ? "Loading earlier messages…" : hasMoreMessages ? "Load earlier messages" : "No earlier messages"}
+                    </button>
+                  </>;
                 })()}
                 {inspector === "pins" && (
                   pinnedMessages.length ? pinnedMessages.map((pin) => {
                     const pinnedMessage = messages.find((item) => item.id === pin.message_id);
                     return <button type="button" key={pin.message_id} className="cmi-chat-inspector-message is-clickable"
                       onClick={() => {
-                        setInspector(null);
-                        document.querySelector('[data-message-id="' + pin.message_id + '"]')?.scrollIntoView({ behavior: "smooth", block: "center" });
+                        const target = document.querySelector('[data-message-id="' + pin.message_id + '"]');
+                        if (target) {
+                          setInspector(null);
+                          target.scrollIntoView({ behavior: "smooth", block: "center" });
+                        } else if (hasMoreMessages && !loadingOlderMessages) {
+                          void loadOlderMessages();
+                        }
                       }}>
                       <small><Pin size={11} /> PINNED MESSAGE</small>
-                      <p>{pinnedMessage?.deleted_at ? "This message was removed." : pinnedMessage?.body ?? "Pinned message · Load earlier history to view"}</p>
+                      <p>{pinnedMessage?.deleted_at ? "This message was removed." : pinnedMessage?.body ?? (hasMoreMessages ? "Tap to load earlier history" : "Message is outside the retained history")}</p>
                       <time>{new Date(pin.pinned_at).toLocaleString()}</time>
                     </button>;
                   }) : <p className="cmi-chat-empty-small">No pinned messages yet.</p>
@@ -1008,11 +1027,16 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                     const savedMessage = messages.find((item) => item.id === saved.message_id);
                     return <button type="button" key={saved.message_id} className="cmi-chat-inspector-message is-clickable"
                       onClick={() => {
-                        setInspector(null);
-                        document.querySelector('[data-message-id="' + saved.message_id + '"]')?.scrollIntoView({ behavior: "smooth", block: "center" });
+                        const target = document.querySelector('[data-message-id="' + saved.message_id + '"]');
+                        if (target) {
+                          setInspector(null);
+                          target.scrollIntoView({ behavior: "smooth", block: "center" });
+                        } else if (hasMoreMessages && !loadingOlderMessages) {
+                          void loadOlderMessages();
+                        }
                       }}>
                       <small><Bookmark size={11} /> SAVED MESSAGE</small>
-                      <p>{savedMessage?.deleted_at ? "This message was removed." : savedMessage?.body ?? "Saved message · Load earlier history to view"}</p>
+                      <p>{savedMessage?.deleted_at ? "This message was removed." : savedMessage?.body ?? (hasMoreMessages ? "Tap to load earlier history" : "Message is outside the retained history")}</p>
                       <time>{new Date(saved.saved_at).toLocaleString()}</time>
                     </button>;
                   }) : <p className="cmi-chat-empty-small">Save a message to keep it easy to find later.</p>
