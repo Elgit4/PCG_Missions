@@ -876,6 +876,17 @@ try {
       "Worker-to-admin Chat message was not committed before notification verification.");
     await page.getByText(workerToAdmin, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
 
+    // Check the phone-first message controls at a common mobile viewport,
+    // then restore the original viewport for the remainder of desktop acceptance.
+    const originalViewport = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileOverflow = await page.evaluate(() => ({
+      client: document.documentElement.clientWidth,
+      scroll: document.documentElement.scrollWidth,
+    }));
+    assert(mobileOverflow.scroll <= mobileOverflow.client + 1,
+      "The Chat thread introduced horizontal page overflow at a 390px mobile viewport.");
+
     // Verify received-message actions appear only after a touch long-press,
     // survive the browser's follow-up click, and do not repeat on all messages.
     const receivedMessageRow = page.locator(
@@ -904,6 +915,11 @@ try {
     await receivedMessageRow.locator(".cmi-chat-message-actions").waitFor({ state: "visible", timeout: 5_000 });
     assert(await page.locator(".cmi-chat-message-actions").count() === 1,
       "The long-press toolbar was duplicated instead of being scoped to the selected message.");
+    await receivedMessageRow.getByRole("button", { name: "More message actions" }).click();
+    await receivedMessageRow.locator(".cmi-chat-message-menu").waitFor({ state: "visible", timeout: 5_000 });
+    assert(await receivedMessageRow.getByRole("button", { name: "Edit message", exact: true }).count() === 0 &&
+      await receivedMessageRow.getByRole("button", { name: "Delete message", exact: true }).count() === 0,
+      "A staff member was offered edit/delete controls for someone else's message.");
 
     // Sender-owned messages also expose the same contextual actions using
     // the standard keyboard context-menu shortcut.
@@ -916,6 +932,14 @@ try {
     await sentMessageRow.locator(".cmi-chat-message-actions").waitFor({ state: "visible", timeout: 5_000 });
     assert(await page.locator(".cmi-chat-message-actions").count() === 1,
       "Keyboard context-menu activation did not move the actions toolbar to the sender's own message.");
+    await sentMessageRow.getByRole("button", { name: "More message actions" }).click();
+    await sentMessageRow.locator(".cmi-chat-message-menu").waitFor({ state: "visible", timeout: 5_000 });
+    await sentMessageRow.getByRole("button", { name: "Edit message", exact: true }).waitFor({ state: "visible" });
+    await sentMessageRow.getByRole("button", { name: "Delete message", exact: true }).waitFor({ state: "visible" });
+    assert(await receivedMessageRow.getByRole("button", { name: "Edit message", exact: true }).count() === 0 &&
+      await receivedMessageRow.getByRole("button", { name: "Delete message", exact: true }).count() === 0,
+      "Author-only controls leaked to the received message.");
+    if (originalViewport) await page.setViewportSize(originalViewport);
     console.log("BROWSER_CHAT_LONG_PRESS_AND_KEYBOARD_MESSAGE_ACTIONS_PASSED");
 
     const adminInboxNotification = await d1(
