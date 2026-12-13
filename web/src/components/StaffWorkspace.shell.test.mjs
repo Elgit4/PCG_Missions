@@ -957,7 +957,11 @@ describe("PCG Chat contextual message actions", () => {
       chatWorkspace.indexOf('</div>\n                    )}', chatWorkspace.indexOf('{messageMenuId === message.id && !message.deleted_at && (')) + 8,
     );
     expect(menu).toContain('{ownMessage &&');
-    expect(menu).toContain('api.editChatMessage');
-    expect(menu).toContain('api.deleteChatMessage');
+    expect(menu).toContain('setEditingMessageId(message.id)');
+    expect(menu).toContain('setDeleteConfirmationId(message.id)');
+    expect(menu).toContain('onClick={() => void saveMessageEdit(message)}');
+    expect(menu).toContain('onClick={() => void confirmDeleteMessage(message)}');
+    expect(chatWorkspace).toContain('api.editChatMessage(branchId, message.conversation_id, message.id, content)');
+    expect(chatWorkspace).toContain('api.deleteChatMessage(branchId, message.conversation_id, message.id)');
   });
 });
