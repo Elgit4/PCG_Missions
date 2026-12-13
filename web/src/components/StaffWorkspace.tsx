@@ -904,24 +904,28 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       setRoleReviewReasons((current) => { const next = { ...current }; delete next[request.id]; return next; });
       // Keep approval outcome separate from list refresh so the reviewer is not
       // prompted to repeat an already-committed two-person decision.
-      try {
-        const [directory, elevations, revocations] = await Promise.all([
-          api.listStaffDirectory(branchId, { limit: 50, offset: 0 }),
-          api.listAdminElevationRequests(branchId),
-          api.listAdminRevocationRequests(branchId),
-        ]);
-        setStaffMembers(directory.data);
-        setElevationRequests(elevations.data);
-        setRevocationRequests(revocations.data);
-      } catch {
+      const reads = [
+        api.listStaffDirectory(branchId, { limit: 50, offset: 0 }),
+        api.listAdminElevationRequests(branchId),
+        api.listAdminRevocationRequests(branchId),
+      ] as const;
+      const settled = await Promise.allSettled(reads);
+      const directory = settled[0].status === "fulfilled" ? settled[0].value : null;
+      const elevations = settled[1].status === "fulfilled" ? settled[1].value : null;
+      const revocations = settled[2].status === "fulfilled" ? settled[2].value : null;
+      if (directory) setStaffMembers(directory.data);
+      if (elevations) setElevationRequests(elevations.data);
+      if (revocations) setRevocationRequests(revocations.data);
+      const failedReads = settled.filter((item): item is PromiseRejectedResult => item.status === "rejected");
+      if (failedReads.length > 0) {
         setActionNotice((current) =>
-          current + " The decision was saved, but the approval lists could not refresh. Use Refresh workspace before reviewing another request.",
+          current + " The decision was saved, but one or more approval lists could not update. Do not review the same request again until its status is verified.",
         );
       }
     } catch (error) {
       handleActionError(error);
       if (error instanceof CmiApiError && (error.status === 0 || error.status >= 500)) {
-        setActionNotice("The review decision may have reached the server. Refresh the approval queue before trying again.");
+        setActionNotice("The review decision may have reached the server. Check the approval queue before retrying; do not submit another decision until the current status is verified.");
       }
     }
     finally {
