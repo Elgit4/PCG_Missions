@@ -201,9 +201,12 @@ describe("PCG frontend system", () => {
     expect(css).toContain(":focus-visible");
   });
   
-  it("loads the professional design system after application component styles", () => {
+  it("loads the iOS-inspired workspace layer after the professional token foundation", () => {
     expect(entry).toContain('import "./professional-design-system.css";');
-    expect(entry.indexOf('import "./professional-design-system.css";')).toBeGreaterThan(
+    expect(entry.indexOf('import "./professional-design-system.css";')).toBeLessThan(
+      entry.indexOf('import "./ui-refresh.css";'),
+    );
+    expect(entry.indexOf('import "./ui-refresh.css";')).toBeLessThan(
       entry.indexOf('import App from "./App";'),
     );
   });
