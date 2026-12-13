@@ -48,9 +48,19 @@ describe("formatApplicationError", () => {
   });
 
   it("explains unavailable role and secure provisioning failures", () => {
-    expect(formatApplicationError(new CmiApiError(400, "ROLE_NOT_AVAILABLE", "raw", null))).toContain("Refresh the Staff page");
+    expect(formatApplicationError(new CmiApiError(400, "ROLE_NOT_AVAILABLE", "raw", null))).toContain("standard roles currently shown");
     expect(formatApplicationError(new CmiApiError(503, "STAFF_AUTH_ADMIN_UNAVAILABLE", "raw", null))).toContain("Secure sign-in setup did not complete");
     expect(formatApplicationError(new CmiApiError(503, "STAFF_ACCOUNT_PROVISIONING_FAILED", "raw", null))).toContain("do not create a duplicate account");
+  });
+
+  it("avoids blind refresh instructions for conflicts and uncertain staff provisioning", () => {
+    const conflict = formatApplicationError(new CmiApiError(409, "CONFLICT", "raw conflict", "conflict-ref"));
+    expect(conflict).toContain("Review the latest record");
+    expect(conflict).not.toMatch(/refresh/i);
+
+    const provisioning = formatApplicationError(new CmiApiError(503, "STAFF_ACCOUNT_PROVISIONING_FAILED", "raw provisioning", "provision-ref"));
+    expect(provisioning).toContain("Check the Staff list for an existing account");
+    expect(provisioning).not.toMatch(/refresh/i);
   });
 
   it("uses a generic credential message to avoid account enumeration", () => {
