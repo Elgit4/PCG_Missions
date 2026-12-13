@@ -805,11 +805,11 @@ describe('PCG Chat Kente wallpaper and emoji composer', () => {
 
   it('inserts emoji at the caret and replaces selected draft text without exceeding the message limit', () => {
     expect(insertEmojiAtSelection('Hello world', '👋', 6, 6)).toEqual({
-      value: 'Hello👋 world',
+      value: 'Hello 👋world',
       cursor: 8,
     });
     expect(insertEmojiAtSelection('Hello world', '🙏', 6, 11)).toEqual({
-      value: 'Hello🙏',
+      value: 'Hello 🙏',
       cursor: 8,
     });
     expect(insertEmojiAtSelection('1234', '🎉', 4, 4, 4)).toBeNull();
