@@ -14,6 +14,7 @@ const loginStyles = readFileSync(new URL("./login-simplification.css", import.me
 const mobileNavigation = readFileSync(new URL("./mobile-navigation-restoration.css", import.meta.url), "utf8");
 const mobileUsability = readFileSync(new URL("./mobile-usability-final.css", import.meta.url), "utf8");
 const mobileStability = readFileSync(new URL("./mobile-workspace-stability.css", import.meta.url), "utf8");
+const mobileFinal = readFileSync(new URL("./mobile-first-final.css", import.meta.url), "utf8");
 const viteConfig = readFileSync(new URL("../vite.config.ts", import.meta.url), "utf8");
 const offlinePage = readFileSync(
   new URL("../public/offline.html", import.meta.url),
@@ -162,5 +163,34 @@ describe("PCG Missions final mobile usability", () => {
     expect(mobileUsability).toContain("env(safe-area-inset-bottom)");
     expect(mobileUsability).toContain("overscroll-behavior-x: contain");
     expect(mobileUsability).toContain("font-size: 16px !important");
+  });
+});
+
+
+describe("PCG Missions final mobile-first layout", () => {
+  it("loads the final mobile layer after all earlier workspace styles", () => {
+    expect(entry).toContain('import "./mobile-first-final.css";');
+    expect(entry.indexOf('import "./mobile-first-final.css";')).toBeGreaterThan(entry.indexOf('import "./mobile-topbar-polish.css";'));
+  });
+
+  it("keeps the notification inbox within the viewport with an independently scrollable list", () => {
+    expect(mobileFinal).toContain(".cmi-notification-panel");
+    expect(mobileFinal).toContain("overflow-y: auto !important");
+    expect(mobileFinal).toContain("env(safe-area-inset-bottom)");
+    expect(mobileFinal).toContain(".cmi-notification-heading-actions button");
+  });
+
+  it("constrains incoming live alerts to a readable, dismissible mobile toast", () => {
+    expect(mobileFinal).toContain(".cmi-live-notification");
+    expect(mobileFinal).toContain("-webkit-line-clamp: 2");
+    expect(mobileFinal).toContain(".cmi-live-notification-close");
+    expect(mobileFinal).toContain("@media (max-width: 360px)");
+  });
+
+  it("keeps forms, controls, and data tables usable on narrow touch screens", () => {
+    expect(mobileFinal).toContain("grid-template-columns: minmax(0,1fr) !important");
+    expect(mobileFinal).toContain("font-size: 16px !important");
+    expect(mobileFinal).toContain("overflow-x: auto !important");
+    expect(mobileFinal).toContain("min-height: 44px");
   });
 });
