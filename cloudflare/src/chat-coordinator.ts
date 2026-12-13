@@ -260,14 +260,23 @@ export class ChatCoordinator {
       const conversation = await store.getConversation(branchId, command.member.conversation_id);
       if (!conversation || conversation.status !== "active") throw new Error("Conversation unavailable");
       const previous = await store.getMember(branchId, command.member.conversation_id, command.member.profile_id);
-      await store.putMember(command.member);
+      const isNewMembership = command.member.left_at === null && (!previous || previous.left_at !== null);
+      let memberToStore = command.member;
+      if (isNewMembership) {
+        const sequence = Math.max(
+          await this.state.storage.get<number>("sequence:" + command.member.conversation_id) ?? 0,
+          conversation.last_sequence,
+        );
+        memberToStore = { ...command.member, joined_sequence: sequence + 1 };
+      }
+      await store.putMember(memberToStore);
       const unreadKey = "unread:" + command.member.conversation_id + ":" + command.member.profile_id;
-      if (command.member.left_at !== null) {
+      if (memberToStore.left_at !== null) {
         await this.state.storage.delete(unreadKey);
-      } else if (!previous || previous.left_at !== null) {
+      } else if (isNewMembership) {
         await this.state.storage.put(unreadKey, 0);
       }
-      return command.member;
+      return memberToStore;
     }
     if (command.action === "get_member" && validId(command.conversation_id) && validId(command.profile_id)) {
       return store.getMember(branchId, command.conversation_id, command.profile_id);
@@ -329,7 +338,7 @@ export class ChatCoordinator {
       return { message: result.message, replayed: false };
     }
     if (command.action === "get_message" && validId(command.conversation_id) && validId(command.message_id)) {
-      const index = await this.state.storage.get<Array<{ key: string; id: string }>>("message-index:" + command.conversation_id) ?? [];
+      const index = await this.messageIndex(store, branchId, command.conversation_id);
       const found = index.find((item) => item.id === command.message_id);
       if (!found) return null;
       return await this.state.storage.get<ChatStoredMessage>(
@@ -391,6 +400,10 @@ export class ChatCoordinator {
         validId(command.message_id) && validId(command.profile_id)) {
       const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
+      const visibleMessage = await this.visibleMessage(
+        store, branchId, command.conversation_id, member, command.message_id,
+      );
+      if (!visibleMessage) throw new Error("Message unavailable");
       return store.getReceipt(branchId, command.conversation_id, command.message_id, command.profile_id);
     }
     if (command.action === "mark_read_through" && validId(command.conversation_id) &&
@@ -425,7 +438,12 @@ export class ChatCoordinator {
     if (command.action === "list_reactions" && validId(command.conversation_id) && validId(command.profile_id)) {
       const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
-      return this.reactionSnapshot(store, branchId, command.conversation_id);
+      const [reactions, visible] = await Promise.all([
+        this.reactionSnapshot(store, branchId, command.conversation_id),
+        this.visibleMessageIndex(store, branchId, command.conversation_id, member),
+      ]);
+      const visibleIds = new Set(visible.map((item) => item.id));
+      return reactions.filter((item) => visibleIds.has(item.message_id));
     }
     if (command.action === "toggle_reaction" && validId(command.conversation_id) &&
         validId(command.message_id) && validId(command.profile_id) && typeof command.emoji === "string") {
