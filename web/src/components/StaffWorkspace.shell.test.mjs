@@ -909,3 +909,10 @@ describe('partial refresh and team onboarding safety', () => {
     expect(loader).toContain('successfully loaded sections remain available');
   });
 });
+
+  it('keeps received, sent and paginated messages in coordinator sequence order', () => {
+    expect(chatWorkspace).toContain('orderChatMessages(result.data)');
+    expect(chatWorkspace).toContain('orderChatMessages([...current, incoming]');
+    expect(chatWorkspace).toContain('orderChatMessages([...current, result.data]');
+    expect(chatWorkspace).toContain('orderChatMessages([...result.data.filter((message) => !existing.has(message.id)), ...current])');
+  });
