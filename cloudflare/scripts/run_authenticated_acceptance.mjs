@@ -1015,6 +1015,117 @@ if (!flyerDownloadVerified || flyerAfterRemoval.status !== 404 || deletedFlyerOb
 }
 console.log("PRIVATE_EVENT_FLYER_STORAGE_LIFECYCLE_PASSED");
 
+
+const publicFlyerStart = new Date(Date.now() + 48 * 60 * 60_000).toISOString();
+const publicFlyerEnd = new Date(Date.now() + 49 * 60 * 60_000).toISOString();
+const publicFlyerEventCreate = await api(adminCookie, "/api/v1/events", "POST", {
+  title: "Synthetic Public Event Flyer Acceptance",
+  description: "Temporary public flyer projection fixture.",
+  starts_at: publicFlyerStart,
+  ends_at: publicFlyerEnd,
+  timezone: "Africa/Accra",
+  location: "Synthetic QA",
+});
+if (publicFlyerEventCreate.status !== 201 || !publicFlyerEventCreate.payload?.data?.id) {
+  throw new Error("Could not create the public flyer acceptance event: " +
+    publicFlyerEventCreate.status + " " + JSON.stringify(publicFlyerEventCreate.payload));
+}
+const publicFlyerEventId = publicFlyerEventCreate.payload.data.id;
+const publicFlyerBytes = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLx4AAAAASUVORK5CYII=",
+  "base64",
+);
+let publicFlyerWasRemoved = false;
+try {
+  const publicFlyerForm = new FormData();
+  publicFlyerForm.append(
+    "file",
+    new Blob([publicFlyerBytes], { type: "image/png" }),
+    "public-acceptance.png",
+  );
+  const uploadResponse = await fetchWithTimeout(
+    workerUrl + "/api/v1/events/" + publicFlyerEventId + "/flyer",
+    {
+      method: "POST",
+      headers: { origin, cookie: adminCookie, "x-branch-id": branchId },
+      body: publicFlyerForm,
+    },
+  );
+  if (!uploadResponse.ok) {
+    throw new Error("Could not upload the synthetic public event flyer: HTTP " + uploadResponse.status);
+  }
+
+  const publish = await api(adminCookie, "/api/v1/events/" + publicFlyerEventId + "/publish", "POST", {});
+  if (publish.status !== 200) {
+    throw new Error("Could not publish the synthetic public event fixture: " +
+      publish.status + " " + JSON.stringify(publish.payload));
+  }
+
+  const expectedFlyerPath = "/api/v1/public-events/" + publicFlyerEventId + "/flyer";
+  const publicListResponse = await fetchWithTimeout(
+    workerUrl + "/api/v1/public-content?resource=events&limit=50&offset=0",
+    { headers: { origin } },
+  );
+  const publicListText = await publicListResponse.text();
+  let publicListPayload;
+  try { publicListPayload = publicListText ? JSON.parse(publicListText) : {}; }
+  catch { publicListPayload = { raw: publicListText }; }
+  const publicEvent = publicListPayload?.data?.find?.((item) => item.id === publicFlyerEventId);
+  if (!publicListResponse.ok || publicEvent?.flyer_url !== expectedFlyerPath ||
+      Object.hasOwn(publicEvent ?? {}, "flyer_key") ||
+      Object.hasOwn(publicEvent ?? {}, "flyer_content_type")) {
+    throw new Error("Anonymous public event projection did not expose only the safe flyer URL: " +
+      publicListResponse.status + " " + JSON.stringify(publicEvent ?? publicListPayload));
+  }
+
+  const publicImageResponse = await fetchWithTimeout(workerUrl + expectedFlyerPath, {
+    headers: { origin },
+  });
+  const publicImageBytes = Buffer.from(await publicImageResponse.arrayBuffer());
+  if (!publicImageResponse.ok ||
+      publicImageResponse.headers.get("content-type") !== "image/png" ||
+      !publicImageBytes.equals(publicFlyerBytes)) {
+    throw new Error("Anonymous visitor could not retrieve the published public event flyer: HTTP " +
+      publicImageResponse.status);
+  }
+  console.log("PUBLIC_EVENT_FLYER_PUBLICATION_AND_ANONYMOUS_DELIVERY_PASSED");
+
+  const removed = await api(
+    adminCookie, "/api/v1/events/" + publicFlyerEventId + "/flyer/remove", "POST",
+  );
+  if (removed.status !== 200) {
+    throw new Error("Admin/Pastor could not remove the published event flyer: " +
+      removed.status + " " + JSON.stringify(removed.payload));
+  }
+  publicFlyerWasRemoved = true;
+
+  const revokedImage = await fetchWithTimeout(workerUrl + expectedFlyerPath, {
+    headers: { origin },
+  });
+  const publicListAfterRemoval = await fetchWithTimeout(
+    workerUrl + "/api/v1/public-content?resource=events&limit=50&offset=0",
+    { headers: { origin } },
+  );
+  const publicListAfterRemovalPayload = await publicListAfterRemoval.json();
+  const eventAfterRemoval = publicListAfterRemovalPayload?.data?.find?.(
+    (item) => item.id === publicFlyerEventId,
+  );
+  if (revokedImage.status !== 404 || eventAfterRemoval?.flyer_url !== null) {
+    throw new Error("Removed public flyer remained addressable or in the visitor projection.");
+  }
+  console.log("PUBLIC_EVENT_FLYER_WITHDRAWAL_AND_PROJECTION_REVOCATION_PASSED");
+} finally {
+  if (!publicFlyerWasRemoved) {
+    const cleanup = await api(
+      adminCookie, "/api/v1/events/" + publicFlyerEventId + "/flyer/remove", "POST",
+    );
+    if (cleanup.status !== 200) {
+      throw new Error("Public event flyer fixture cleanup failed: " +
+        cleanup.status + " " + JSON.stringify(cleanup.payload));
+    }
+  }
+}
+
 for (const [cookie, label] of [
   [adminCookie, "Admin/Pastor"],
   [secondAdminCookie, "Second Admin/Pastor"],
