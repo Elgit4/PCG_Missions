@@ -1,4 +1,4 @@
-import { type ChatMembershipRecord, type ChatPinnedMessageRecord, type ChatStoredMessage } from "./chat-kv-store.ts";
+import { canMemberReadChatMessage, type ChatMembershipRecord, type ChatPinnedMessageRecord, type ChatStoredMessage } from "./chat-kv-store.ts";
 
 interface RoomEnvironment {
   DB: {
@@ -122,9 +122,7 @@ export class ChatRoom {
     member: ChatMembershipRecord,
     message: Pick<ChatStoredMessage, "sequence" | "created_at">,
   ): boolean {
-    return Number.isInteger(member.joined_sequence) && (member.joined_sequence ?? 0) > 0
-      ? message.sequence >= (member.joined_sequence ?? 0)
-      : message.created_at >= member.joined_at;
+    return canMemberReadChatMessage(member, message);
   }
 
   private async join(request: Request): Promise<Response> {
