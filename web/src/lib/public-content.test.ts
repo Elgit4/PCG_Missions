@@ -11,7 +11,11 @@ import {
 describe("public content client", () => {
   it("uses the same-origin Cloudflare public-content route without Supabase credentials", async () => {
     const fetcher = vi.fn(async () =>
-      new Response(JSON.stringify({ data: [{ id: "event-1", title: "Sunday Gathering" }] }), {
+      new Response(JSON.stringify({ data: [{
+        id: "event-1",
+        title: "Sunday Gathering",
+        flyer_url: "/api/v1/public-events/event-1/flyer",
+      }] }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       })
@@ -20,7 +24,11 @@ describe("public content client", () => {
 
     const result = await client.listEvents();
 
-    expect(result).toEqual([{ id: "event-1", title: "Sunday Gathering" }]);
+    expect(result).toEqual([{
+      id: "event-1",
+      title: "Sunday Gathering",
+      flyer_url: "/api/v1/public-events/event-1/flyer",
+    }]);
     expect(fetcher).toHaveBeenCalledOnce();
     const [url, init] = vi.mocked(fetcher).mock.calls[0] ?? [];
     expect(String(url)).toContain("/api/v1/public-content?");
