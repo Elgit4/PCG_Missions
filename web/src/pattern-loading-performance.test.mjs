@@ -8,8 +8,8 @@ const loginStyles = readFileSync(new URL("./components/StaffLogin.css", import.m
 const overviewStyles = readFileSync(new URL("./overview-hero-kente.css", import.meta.url), "utf8");
 
 const versionedPatterns = [
-  "/patterns/pcg-ghana-kente.svg?v=1",
-  "/patterns/pcg-ghana-kente-dark.svg?v=1",
+  "/patterns/pcg-ghana-kente.svg?v=2",
+  "/patterns/pcg-ghana-kente-dark.svg?v=2",
   "/patterns/pcg-overview-kente-banner.svg?v=1",
   "/patterns/pcg-overview-kente-banner-dark.svg?v=1",
 ];
@@ -25,8 +25,8 @@ describe("PCG Missions decorative pattern loading", () => {
   });
 
   it("uses versioned URLs consistently in login and overview styles", () => {
-    expect(loginStyles).toContain('url("/patterns/pcg-ghana-kente.svg?v=1")');
-    expect(loginStyles).toContain('url("/patterns/pcg-ghana-kente-dark.svg?v=1")');
+    expect(loginStyles).toContain('url("/patterns/pcg-ghana-kente.svg?v=2")');
+    expect(loginStyles).toContain('url("/patterns/pcg-ghana-kente-dark.svg?v=2")');
     expect(overviewStyles).toContain('url("/patterns/pcg-overview-kente-banner.svg?v=1")');
     expect(overviewStyles).toContain('url("/patterns/pcg-overview-kente-banner-dark.svg?v=1")');
   });
@@ -35,7 +35,7 @@ describe("PCG Missions decorative pattern loading", () => {
     for (const asset of versionedPatterns) {
       expect(serviceWorker).toContain(`"${asset}"`);
     }
-    expect(serviceWorker).toContain('const CACHE_NAME = "pcg-missions-shell-v10"');
+    expect(serviceWorker).toContain('const CACHE_NAME = "pcg-missions-shell-v11"');
   });
 
   it("serves cached patterns before attempting a network request", () => {
