@@ -566,7 +566,18 @@ try {
       continue;
     }
     await destination.click();
-    await page.locator(".cmi-topbar-heading h1").filter({ hasText: heading }).waitFor({ state: "visible", timeout: 15_000 });
+    // Workspace titles are intentionally not duplicated in the top bar.
+    // Confirm navigation state, then wait for the destination content to settle.
+    await page.waitForFunction((label) => {
+      const navigation = document.querySelector('nav[aria-label="Primary navigation"]');
+      const moreList = document.querySelector("#cmi-mobile-more-list");
+      const buttons = [
+        ...Array.from(navigation?.querySelectorAll("button") ?? []),
+        ...Array.from(moreList?.querySelectorAll("button") ?? []),
+      ];
+      const button = buttons.find((item) => item.textContent?.trim() === label);
+      return button?.getAttribute("aria-current") === "page" || button?.classList.contains("active");
+    }, navigationLabel, { timeout: 15_000 });
     const skeleton = page.locator(".cmi-loading-skeleton");
     if (await skeleton.count()) await skeleton.waitFor({ state: "detached", timeout: 20_000 });
     await assertMobileViewportGeometry(page, heading + " workspace");
