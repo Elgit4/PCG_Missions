@@ -1052,8 +1052,53 @@ try {
     "The server did not clear the browser's authenticated session cookie on sign-out.",
   );
   await evaluateWithNavigationRetry(page, () => localStorage.setItem("pcg-missions-theme", "light"));
+
+  // Exercise the public visitor's published-flyer rendering independently of
+  // production records. The Worker D1/KV authorization is tested separately.
+  const publicFlyerFixtureId = "40000000-0000-4000-8000-000000000004";
+  const publicFlyerFixturePath = "/api/v1/public-events/" + publicFlyerFixtureId + "/flyer";
+  const publicFlyerPng = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLx4AAAAASUVORK5CYII=",
+    "base64",
+  );
+  const publicEventStart = new Date(Date.now() + 24 * 60 * 60_000).toISOString();
+  const publicEventEnd = new Date(Date.now() + 25 * 60 * 60_000).toISOString();
+  await page.route(/\/api\/v1\/public-content\?resource=events(?:&|$)/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        data: [{
+          id: publicFlyerFixtureId,
+          title: "Public event flyer browser acceptance",
+          description: "A published event fixture used for the visitor display test.",
+          starts_at: publicEventStart,
+          ends_at: publicEventEnd,
+          timezone: "Africa/Accra",
+          location: "Acceptance venue",
+          flyer_url: publicFlyerFixturePath,
+        }],
+      }),
+    });
+  });
+  await page.route("**" + publicFlyerFixturePath, async (route) => {
+    await route.fulfill({ status: 200, contentType: "image/png", body: publicFlyerPng });
+  });
   await page.goto(new URL("/visit", baseUrl).toString(), { waitUntil: "domcontentloaded" });
   await page.locator(".visitor-site").waitFor({ state: "visible", timeout: 20_000 });
+  const publicFlyerCard = page.locator(
+    '[data-public-event-id="' + publicFlyerFixtureId + '"] .visitor-event-flyer',
+  );
+  await publicFlyerCard.waitFor({ state: "visible", timeout: 15_000 });
+  await publicFlyerCard.scrollIntoViewIfNeeded();
+  await page.waitForFunction((eventId) => {
+    const img = document.querySelector('[data-public-event-id="' + eventId + '"] .visitor-event-flyer');
+    return img instanceof HTMLImageElement && img.complete && img.naturalWidth === 1;
+  }, publicFlyerFixtureId, { timeout: 15_000 });
+  const flyerPath = await publicFlyerCard.evaluate((img) => new URL(img.currentSrc).pathname);
+  assert(flyerPath === publicFlyerFixturePath, "Public event flyer did not render from the same-origin route: " + flyerPath);
+  console.log("BROWSER_PUBLIC_EVENT_FLYER_RENDERING_PASSED");
+
   const publicLight = await evaluateWithNavigationRetry(page, () => ({
     theme: document.documentElement.dataset.theme,
     themeColor: document.querySelector('meta[name="theme-color"]')?.content,

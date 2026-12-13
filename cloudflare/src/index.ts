@@ -7110,12 +7110,114 @@ async function handleEventFlyer(request:Request,env:Env,eventId:string,branchId:
   const now=new Date().toISOString();
   const updated=await env.DB.prepare("UPDATE event SET flyer_key=?,flyer_content_type=?,flyer_size=?,flyer_updated_at=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status=? AND visibility=?")
     .bind(key,type,file.size,now,context.staff.userId,now,eventId,branchId,event.status,event.visibility).run();
-  if(!updated.success||(updated.meta?.changes??0)<1){
+  // D1's affected-row metadata can be zero even when the conditional update
+  // has committed. Confirm the exact persisted object and event visibility
+  // before either reporting a conflict or deleting the newly uploaded object.
+  let uploadPersisted = updated.success && (updated.meta?.changes ?? 0) === 1;
+  if (updated.success && !uploadPersisted) {
+    const persisted = await env.DB.prepare(
+      "SELECT status,visibility,flyer_key,flyer_content_type,flyer_size FROM event WHERE id=? AND branch_id=? LIMIT 1",
+    ).bind(eventId,branchId).first<{
+      status:string; visibility:string; flyer_key:string|null;
+      flyer_content_type:string|null; flyer_size:number|null;
+    }>();
+    uploadPersisted = !!persisted && persisted.status===event.status &&
+      persisted.visibility===event.visibility && persisted.flyer_key===key &&
+      persisted.flyer_content_type===type && persisted.flyer_size===file.size;
+  }
+  if(!uploadPersisted){
     await env.EVENT_MEDIA.delete(key).catch(()=>undefined);
     return json(409,{ok:false,error:{code:"EVENT_CHANGED"}},requestId,origin);
   }
   if(event.flyer_key) await env.EVENT_MEDIA.delete(event.flyer_key).catch(()=>undefined);
   return json(200,{ok:true,data:{object_path:key,mime_type:type,size_bytes:file.size,signed_url:signedUrl,signed_url_expires_in:EVENT_MEDIA_URL_TTL_SECONDS}},requestId,origin);
+}
+
+async function servePublicEventFlyer(
+  request: Request,
+  env: Env,
+  eventId: string,
+  requestId: string,
+  origin?: string,
+): Promise<Response> {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return json(405, { ok: false, error: { code: "METHOD_NOT_ALLOWED" } }, requestId, origin);
+  }
+  if (!isUuidValue(eventId) || new URL(request.url).search) {
+    return json(404, { ok: false, error: { code: "PUBLIC_EVENT_FLYER_NOT_FOUND" } }, requestId, origin);
+  }
+
+  const now = new Date().toISOString();
+  try {
+    const event = await env.DB.prepare(
+      "SELECT id, branch_id, ends_at, flyer_key, flyer_content_type, flyer_size " +
+      "FROM event WHERE id = ? AND visibility = 'public' AND status = 'published' AND ends_at >= ? LIMIT 1",
+    ).bind(eventId, now).first<{
+      id: string;
+      branch_id: string;
+      ends_at: string;
+      flyer_key: string | null;
+      flyer_content_type: string | null;
+      flyer_size: number | null;
+    }>();
+    if (!event?.flyer_key || !isUuidValue(event.branch_id) ||
+        (event.flyer_content_type !== "image/png" &&
+          event.flyer_content_type !== "image/jpeg" &&
+          event.flyer_content_type !== "image/webp") ||
+        !Number.isInteger(event.flyer_size) || (event.flyer_size ?? 0) < 16 ||
+        (event.flyer_size ?? 0) > 5 * 1024 * 1024) {
+      return json(404, { ok: false, error: { code: "PUBLIC_EVENT_FLYER_NOT_FOUND" } }, requestId, origin);
+    }
+
+    const prefix = "events/" + event.branch_id + "/" + event.id + "/";
+    const filename = event.flyer_key.startsWith(prefix) ? event.flyer_key.slice(prefix.length) : "";
+    const filenameParts = filename.split(".");
+    const expectedExtension = event.flyer_content_type === "image/png"
+      ? "png" : event.flyer_content_type === "image/jpeg" ? "jpg" : "webp";
+    if (filenameParts.length !== 2 || !isUuidValue(filenameParts[0]) ||
+        filenameParts[1].toLowerCase() !== expectedExtension) {
+      return json(404, { ok: false, error: { code: "PUBLIC_EVENT_FLYER_NOT_FOUND" } }, requestId, origin);
+    }
+
+    const stored = await env.EVENT_MEDIA.getWithMetadata<ArrayBuffer, { contentType?: string }>(
+      event.flyer_key, { type: "arrayBuffer" },
+    );
+    if (!stored.value || stored.metadata?.contentType !== event.flyer_content_type ||
+        stored.value.byteLength !== event.flyer_size) {
+      return json(404, { ok: false, error: { code: "PUBLIC_EVENT_FLYER_NOT_FOUND" } }, requestId, origin);
+    }
+
+    // Revalidate publication and the exact object key after KV read. A flyer
+    // withdrawn or replaced while this request is in flight is never returned.
+    const current = await env.DB.prepare(
+      "SELECT flyer_key, flyer_content_type, flyer_size FROM event " +
+      "WHERE id = ? AND branch_id = ? AND visibility = 'public' " +
+      "AND status = 'published' AND ends_at >= ? LIMIT 1",
+    ).bind(eventId, event.branch_id, new Date().toISOString()).first<{
+      flyer_key: string | null;
+      flyer_content_type: string | null;
+      flyer_size: number | null;
+    }>();
+    if (!current || current.flyer_key !== event.flyer_key ||
+        current.flyer_content_type !== event.flyer_content_type ||
+        current.flyer_size !== event.flyer_size) {
+      return json(404, { ok: false, error: { code: "PUBLIC_EVENT_FLYER_NOT_FOUND" } }, requestId, origin);
+    }
+
+    const headers = new Headers({
+      "Content-Type": event.flyer_content_type,
+      "Content-Length": String(stored.value.byteLength),
+      "Cache-Control": "private, no-store, max-age=0",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Referrer-Policy": "no-referrer",
+      "Content-Disposition": "inline",
+      "X-Request-Id": requestId,
+    });
+    return new Response(request.method === "HEAD" ? null : stored.value, { status: 200, headers });
+  } catch {
+    return json(503, { ok: false, error: { code: "PUBLIC_EVENT_FLYER_UNAVAILABLE" } }, requestId, origin);
+  }
 }
 
 const EVENT_RESPONSE_COLUMNS="id,branch_id,title,description,starts_at,ends_at,timezone,location,status,visibility,flyer_content_type AS flyer_mime_type,flyer_size AS flyer_size_bytes,flyer_updated_at,created_at,updated_at";
@@ -7358,12 +7460,18 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     const result=await env.DB.prepare("UPDATE event SET flyer_key=NULL,flyer_content_type=NULL,flyer_size=NULL,flyer_updated_at=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status=? AND visibility=? AND flyer_key=?")
       .bind(now,context.staff.userId,now,eventId,branchId,event.status,event.visibility,current.flyer_key).run();
     if(!result.success) return json(409,{ok:false,error:{code:"EVENT_CHANGED"}},requestId,origin);
-    // D1's affected-row metadata can be zero even when a conditional update has
-    // committed. Confirm the persisted state before reporting a conflict.
+    // A published public event is editable for flyer removal too. Validate
+    // against the lifecycle state read for this request, not a draft-only
+    // fallback, and never delete a concurrently replaced flyer.
     if((result.meta?.changes??0)!==1){
-      const persisted=await env.DB.prepare("SELECT flyer_key,flyer_content_type,flyer_size FROM event WHERE id=? AND branch_id=? AND status='draft'")
-        .bind(eventId,branchId).first<{flyer_key:string|null;flyer_content_type:string|null;flyer_size:number|null}>();
-      if(!persisted||persisted.flyer_key!==null||persisted.flyer_content_type!==null||persisted.flyer_size!==null){
+      const persisted=await env.DB.prepare(
+        "SELECT status,visibility,flyer_key,flyer_content_type,flyer_size FROM event WHERE id=? AND branch_id=? LIMIT 1",
+      ).bind(eventId,branchId).first<{
+        status:string; visibility:string; flyer_key:string|null;
+        flyer_content_type:string|null; flyer_size:number|null;
+      }>();
+      if(!persisted||persisted.status!==event.status||persisted.visibility!==event.visibility||
+         persisted.flyer_key!==null||persisted.flyer_content_type!==null||persisted.flyer_size!==null){
         return json(409,{ok:false,error:{code:"EVENT_CHANGED"}},requestId,origin);
       }
     }
@@ -7377,8 +7485,13 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     if(Date.parse(String(event.ends_at))<=Date.parse(now)) return json(409,{ok:false,error:{code:"EVENT_ALREADY_ENDED"}},requestId,origin);
     const result=await env.DB.prepare("UPDATE event SET status='published',visibility='public',last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status='draft' AND visibility='private' AND ends_at>?")
       .bind(context.staff.userId,now,eventId,branchId,now).run();
-    if(!result.success||(result.meta?.changes??0)!==1) return json(409,{ok:false,error:{code:"EVENT_PUBLISH_CONFLICT"}},requestId,origin);
-    const published=await env.DB.prepare("SELECT "+EVENT_RESPONSE_COLUMNS+" FROM event WHERE id=? AND branch_id=?").bind(eventId,branchId).first();
+    if(!result.success) return json(409,{ok:false,error:{code:"EVENT_PUBLISH_CONFLICT"}},requestId,origin);
+    // Verify the persisted lifecycle state when D1 reports no changed rows;
+    // this also makes a concurrent identical publish safely idempotent.
+    const published=await env.DB.prepare(
+      "SELECT "+EVENT_RESPONSE_COLUMNS+" FROM event WHERE id=? AND branch_id=? AND status='published' AND visibility='public' AND ends_at>?",
+    ).bind(eventId,branchId,now).first<Record<string,unknown>>();
+    if(!published) return json(409,{ok:false,error:{code:"EVENT_PUBLISH_CONFLICT"}},requestId,origin);
     return json(200,{ok:true,data:published},requestId,origin);
   }
 
@@ -8113,6 +8226,14 @@ export default {
     const eventMediaPrefix="/api/v1/event-media/";
     if(url.pathname.startsWith(eventMediaPrefix)){
       return serveSignedEventMedia(request,env,requestId,origin);
+    }
+
+    const publicEventFlyerMatch = url.pathname.match(/^\/api\/v1\/public-events\/([^/]+)\/flyer$/);
+    if (publicEventFlyerMatch) {
+      let publicEventId: string;
+      try { publicEventId = decodeURIComponent(publicEventFlyerMatch[1]); }
+      catch { return json(404, { ok: false, error: { code: "PUBLIC_EVENT_FLYER_NOT_FOUND" } }, requestId, origin); }
+      return servePublicEventFlyer(request, env, publicEventId, requestId, origin);
     }
 
     if (url.pathname === "/api/v1/public-content") {

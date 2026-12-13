@@ -440,6 +440,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
               created_at: row.created_at, actor_name: "Coordinator" } : null;
           }
           if (this.sql.includes("SELECT id,branch_id,title,starts_at,ends_at,status") && this.sql.includes("FROM event")) return eventRow;
+          if (this.sql.includes("SELECT id,branch_id,title,description,starts_at,ends_at,timezone,location,status,visibility") && this.sql.includes("FROM event")) return eventRow;
           if (this.sql.includes("SELECT id,account_status FROM staff_profile")) return { id: STAFF_PROFILE_ID, account_status: "active" };
           if (this.sql.includes("SELECT sra.id FROM staff_role_assignment")) return { id: "active-role-assignment" };
           if (this.sql.includes("SELECT target_team.id") &&
@@ -809,6 +810,9 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
     setContactTeamTargetEligible(value) { contactTeamTargetEligible = value; },
     noteRows,
     interactionRows,
+    // Expose the fixture row so event publication/flyer tests can model
+    // persisted D1 state independently from affected-row metadata.
+    get eventRow() { return eventRow; },
     env: {
       DB,
       APP_ENV: "non-production",
@@ -3023,41 +3027,216 @@ test("Field Worker cannot discover contacts by hidden email or phone without ide
   }
 });
 
-test("event flyer removal confirms persisted metadata when D1 reports zero changed rows", async () => {
+test("anonymous public event flyer reads require a live published event and never expose its private KV key", async () => {
+  const { env } = fakeEnv();
+  const eventId = "40000000-0000-4000-8000-000000000001";
+  const objectKey = `events/${BRANCH_ID}/${eventId}/60000000-0000-4000-8000-000000000001.png`;
+  const bytes = new Uint8Array(24);
+  bytes.set([137, 80, 78, 71, 13, 10, 26, 10]);
+  const state = {
+    id: eventId,
+    branch_id: BRANCH_ID,
+    ends_at: "2099-12-31T23:59:59.000Z",
+    status: "published",
+    visibility: "public",
+    flyer_key: objectKey,
+    flyer_content_type: "image/png",
+    flyer_size: bytes.byteLength,
+  };
+  const querySql = [];
+  env.DB.prepare = (sql) => ({
+    bind(...values) {
+      return {
+        async first() {
+          querySql.push({ sql, values });
+          if (sql.includes("SELECT id, branch_id, ends_at, flyer_key")) {
+            return state.status === "published" && state.visibility === "public" &&
+              state.ends_at >= values[1] ? { ...state } : null;
+          }
+          if (sql.includes("SELECT flyer_key, flyer_content_type, flyer_size FROM event")) {
+            return state.status === "published" && state.visibility === "public" &&
+              state.ends_at >= values[2]
+              ? { flyer_key: state.flyer_key, flyer_content_type: state.flyer_content_type, flyer_size: state.flyer_size }
+              : null;
+          }
+          return null;
+        },
+      };
+    },
+  });
+  let requestedKey = null;
+  env.EVENT_MEDIA = {
+    async getWithMetadata(key) {
+      requestedKey = key;
+      return { value: bytes.buffer, metadata: { contentType: "image/png" } };
+    },
+  };
+
+  const response = await worker.fetch(new Request(
+    `https://worker.example/api/v1/public-events/${eventId}/flyer`,
+  ), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Content-Type"), "image/png");
+  assert.match(response.headers.get("Cache-Control"), /no-store/);
+  assert.equal(requestedKey, objectKey);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), bytes);
+  assert.equal(querySql.length, 2, "publication state must be rechecked after reading private KV");
+  assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+
+  const head = await worker.fetch(new Request(
+    `https://worker.example/api/v1/public-events/${eventId}/flyer`, { method: "HEAD" },
+  ), env);
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), "");
+});
+
+test("public event flyer is immediately unavailable after the event is private, unpublished, ended or has no flyer", async () => {
+  const { env } = fakeEnv();
+  const eventId = "40000000-0000-4000-8000-000000000002";
+  const objectKey = `events/${BRANCH_ID}/${eventId}/60000000-0000-4000-8000-000000000002.png`;
+  const state = {
+    id: eventId, branch_id: BRANCH_ID, ends_at: "2099-12-31T23:59:59.000Z",
+    status: "published", visibility: "public", flyer_key: objectKey,
+    flyer_content_type: "image/png", flyer_size: 24,
+  };
+  env.DB.prepare = (sql) => ({
+    bind(...values) {
+      return { async first() {
+        if (sql.includes("SELECT id, branch_id, ends_at, flyer_key")) {
+          return state.status === "published" && state.visibility === "public" &&
+            state.ends_at >= values[1] && state.flyer_key ? { ...state } : null;
+        }
+        if (sql.includes("SELECT flyer_key, flyer_content_type, flyer_size FROM event")) {
+          return state.status === "published" && state.visibility === "public" &&
+            state.ends_at >= values[2]
+            ? { flyer_key: state.flyer_key, flyer_content_type: state.flyer_content_type, flyer_size: state.flyer_size }
+            : null;
+        }
+        return null;
+      } };
+    },
+  });
+  let reads = 0;
+  env.EVENT_MEDIA = { async getWithMetadata() { reads += 1; return { value: new Uint8Array(24).buffer, metadata: { contentType: "image/png" } }; } };
+
+  const url = `https://worker.example/api/v1/public-events/${eventId}/flyer`;
+  for (const patch of [
+    { visibility: "private" },
+    { visibility: "public", status: "draft" },
+    { visibility: "public", status: "published", ends_at: "2000-01-01T00:00:00.000Z" },
+    { visibility: "public", status: "published", ends_at: "2099-12-31T23:59:59.000Z", flyer_key: null },
+  ]) {
+    Object.assign(state, patch);
+    const response = await worker.fetch(new Request(url), env);
+    assert.equal(response.status, 404);
+  }
+  assert.equal(reads, 0, "private, draft, expired or flyer-less events must not reach KV");
+});
+
+test("public event flyer response is denied when its object is replaced during the KV read", async () => {
+  const { env } = fakeEnv();
+  const eventId = "40000000-0000-4000-8000-000000000003";
+  const oldKey = `events/${BRANCH_ID}/${eventId}/60000000-0000-4000-8000-000000000003.png`;
+  const newKey = `events/${BRANCH_ID}/${eventId}/60000000-0000-4000-8000-000000000004.png`;
+  let currentKey = oldKey;
+  const state = {
+    id: eventId, branch_id: BRANCH_ID, ends_at: "2099-12-31T23:59:59.000Z",
+    status: "published", visibility: "public", flyer_content_type: "image/png", flyer_size: 24,
+  };
+  let queries = 0;
+  env.DB.prepare = (sql) => ({
+    bind(...values) {
+      return { async first() {
+        queries += 1;
+        if (sql.includes("SELECT id, branch_id, ends_at, flyer_key")) {
+          return { ...state, flyer_key: currentKey };
+        }
+        if (sql.includes("SELECT flyer_key, flyer_content_type, flyer_size FROM event")) {
+          return { flyer_key: currentKey, flyer_content_type: state.flyer_content_type, flyer_size: state.flyer_size };
+        }
+        return null;
+      } };
+    },
+  });
+  env.EVENT_MEDIA = {
+    async getWithMetadata() {
+      currentKey = newKey;
+      return { value: new Uint8Array(24).buffer, metadata: { contentType: "image/png" } };
+    },
+  };
+
+  const response = await worker.fetch(new Request(
+    `https://worker.example/api/v1/public-events/${eventId}/flyer`,
+  ), env);
+  assert.equal(response.status, 404);
+  assert.equal(queries, 2);
+});
+
+
+test("event publication confirms a persisted published state when D1 reports zero changed rows", async () => {
+  const fixture = authorizedDirectoryEnv("admin_pastor", [["events.manage", "branch"]]);
+  const eventId = fixture.eventRow.id;
+  fixture.eventRow.starts_at = "2099-12-30T09:00:00.000Z";
+  fixture.eventRow.ends_at = "2099-12-30T17:00:00.000Z";
+  const basePrepare = fixture.env.DB.prepare.bind(fixture.env.DB);
+
+  fixture.env.DB.prepare = (sql) => {
+    if (sql.startsWith("UPDATE event SET status='published'")) {
+      return {
+        bind() { return this; },
+        async run() {
+          fixture.eventRow.status = "published";
+          fixture.eventRow.visibility = "public";
+          return { success: true, meta: { changes: 0 } };
+        },
+      };
+    }
+    return basePrepare(sql);
+  };
+
+  const response = await worker.fetch(new Request(
+    `https://worker.example/api/v1/events/${eventId}/publish`,
+    { method: "POST", headers: { Cookie: "better-auth.session_token=verified-test-token", "X-Branch-Id": BRANCH_ID } },
+  ), fixture.env);
+  const payload = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(payload.data.status, "published");
+  assert.equal(payload.data.visibility, "public");
+  assert.equal(fixture.eventRow.status, "published");
+});
+
+test("published public event flyer removal confirms persisted state when D1 reports zero changed rows", async () => {
   const fixture = authorizedDirectoryEnv("admin_pastor", [["events.manage", "branch"]]);
   const eventId = "40000000-0000-4000-8000-000000000001";
   const objectKey = `events/${BRANCH_ID}/${eventId}/synthetic.png`;
-  let persistedFlyerKey = objectKey;
+  fixture.eventRow.status = "published";
+  fixture.eventRow.visibility = "public";
+  fixture.eventRow.starts_at = "2099-12-30T09:00:00.000Z";
+  fixture.eventRow.ends_at = "2099-12-30T17:00:00.000Z";
+  fixture.eventRow.flyer_key = objectKey;
+  fixture.eventRow.flyer_content_type = "image/png";
+  fixture.eventRow.flyer_size = 24;
   const deletedKeys = [];
   const basePrepare = fixture.env.DB.prepare.bind(fixture.env.DB);
 
   fixture.env.DB.prepare = (sql) => {
     if (sql.includes("SELECT flyer_key FROM event")) {
-      return {
-        bind() { return this; },
-        async first() { return { flyer_key: persistedFlyerKey }; },
-      };
+      return { bind() { return this; }, async first() { return { flyer_key: fixture.eventRow.flyer_key }; } };
     }
     if (sql.startsWith("UPDATE event SET flyer_key=NULL")) {
       return {
-        bind() { return this; },
+        bind(...values) { this.values = values; return this; },
         async run() {
-          persistedFlyerKey = null;
+          fixture.eventRow.flyer_key = null;
+          fixture.eventRow.flyer_content_type = null;
+          fixture.eventRow.flyer_size = null;
           return { success: true, meta: { changes: 0 } };
         },
       };
     }
-    if (sql.includes("SELECT flyer_key,flyer_content_type,flyer_size FROM event")) {
-      return {
-        bind() { return this; },
-        async first() {
-          return {
-            flyer_key: persistedFlyerKey,
-            flyer_content_type: persistedFlyerKey ? "image/png" : null,
-            flyer_size: persistedFlyerKey ? 24 : null,
-          };
-        },
-      };
+    if (sql.includes("SELECT status,visibility,flyer_key,flyer_content_type,flyer_size FROM event")) {
+      return { bind() { return this; }, async first() { return { ...fixture.eventRow }; } };
     }
     return basePrepare(sql);
   };
@@ -3075,17 +3254,23 @@ test("event flyer removal confirms persisted metadata when D1 reports zero chang
 
   assert.equal(response.status, 200);
   assert.equal(payload.data.removed, true);
-  assert.equal(persistedFlyerKey, null);
+  assert.equal(fixture.eventRow.flyer_key, null);
   assert.deepEqual(deletedKeys, [objectKey]);
 });
 
 
-test("event flyer removal preserves a concurrent replacement", async () => {
+test("published event flyer removal preserves a concurrent replacement when D1 reports zero changed rows", async () => {
   const fixture = authorizedDirectoryEnv("admin_pastor", [["events.manage", "branch"]]);
   const eventId = "40000000-0000-4000-8000-000000000001";
   const oldKey = `events/${BRANCH_ID}/${eventId}/old.png`;
   const replacementKey = `events/${BRANCH_ID}/${eventId}/replacement.png`;
-  let persistedFlyerKey = oldKey;
+  fixture.eventRow.status = "published";
+  fixture.eventRow.visibility = "public";
+  fixture.eventRow.starts_at = "2099-12-30T09:00:00.000Z";
+  fixture.eventRow.ends_at = "2099-12-30T17:00:00.000Z";
+  fixture.eventRow.flyer_key = oldKey;
+  fixture.eventRow.flyer_content_type = "image/png";
+  fixture.eventRow.flyer_size = 24;
   const deletedKeys = [];
   const basePrepare = fixture.env.DB.prepare.bind(fixture.env.DB);
 
@@ -3098,18 +3283,13 @@ test("event flyer removal preserves a concurrent replacement", async () => {
         bind() { return this; },
         async run() {
           // A replacement lands after the remove handler reads the old key.
-          persistedFlyerKey = replacementKey;
+          fixture.eventRow.flyer_key = replacementKey;
           return { success: true, meta: { changes: 0 } };
         },
       };
     }
-    if (sql.includes("SELECT flyer_key,flyer_content_type,flyer_size FROM event")) {
-      return {
-        bind() { return this; },
-        async first() {
-          return { flyer_key: persistedFlyerKey, flyer_content_type: "image/png", flyer_size: 24 };
-        },
-      };
+    if (sql.includes("SELECT status,visibility,flyer_key,flyer_content_type,flyer_size FROM event")) {
+      return { bind() { return this; }, async first() { return { ...fixture.eventRow }; } };
     }
     return basePrepare(sql);
   };
@@ -3127,7 +3307,7 @@ test("event flyer removal preserves a concurrent replacement", async () => {
 
   assert.equal(response.status, 409);
   assert.equal(payload.error.code, "EVENT_CHANGED");
-  assert.equal(persistedFlyerKey, replacementKey);
+  assert.equal(fixture.eventRow.flyer_key, replacementKey);
   assert.deepEqual(deletedKeys, []);
 });
 

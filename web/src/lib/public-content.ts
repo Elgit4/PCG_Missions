@@ -29,6 +29,7 @@ export interface PublicEvent {
   ends_at: string;
   timezone: string;
   location: string | null;
+  flyer_url?: string | null;
 }
 
 export interface PublicSiteContent {

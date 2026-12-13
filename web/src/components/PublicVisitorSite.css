@@ -249,6 +249,21 @@ html[data-theme="dark"] .visitor-alert { border-color: #704047; color: #ffd5d9; 
   font-size: clamp(26px, 3vw, 34px); font-weight: 620; letter-spacing: -.035em; line-height: 1.1;
 }
 .visitor-featured-event > p { max-width: 70ch; color: var(--visitor-muted); font-size: 15px; line-height: 1.7; white-space: pre-wrap; }
+
+.visitor-event-flyer {
+  display: block;
+  width: min(100%, 620px);
+  max-height: 320px;
+  object-fit: contain;
+  object-position: left center;
+  border: 1px solid var(--visitor-line);
+  border-radius: 12px;
+  background: var(--visitor-surface-soft);
+}
+.visitor-event-row .visitor-event-flyer {
+  width: min(100%, 340px);
+  max-height: 190px;
+}
 .visitor-event-meta { display: flex; flex-wrap: wrap; gap: 10px 22px; }
 .visitor-event-meta li { display: inline-flex; align-items: center; gap: 8px; color: var(--visitor-muted); font-size: 14px; font-weight: 600; }
 .visitor-event-meta svg { flex: 0 0 auto; color: var(--visitor-red); }
