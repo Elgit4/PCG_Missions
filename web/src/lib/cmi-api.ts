@@ -83,6 +83,8 @@ export interface ChatMessageRecord {
   conversation_id: string;
   branch_id: string;
   sender_profile_id: string;
+  /** Server-assigned per-conversation order used to keep live and paginated history chronological. */
+  sequence?: number;
   body: string;
   reply_to_message_id: string | null;
   created_at: string;
