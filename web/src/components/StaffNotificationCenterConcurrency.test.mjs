@@ -22,4 +22,18 @@ describe('notification mutation branch isolation', () => {
     expect(source).toContain('onClick={() => setOpen(false)}');
     expect(source).toContain('className="cmi-notification-heading-actions"');
   });
+  it('confirms the browser subscription belongs to the current staff profile before showing push as enabled', () => {
+    expect(source).toContain('api.checkStaffPushSubscription(branchId, subscription.endpoint)');
+    expect(source).toContain('if (status.data.subscribed)');
+    expect(source).toContain('setPushState("enabled")');
+    expect(source).toContain('setPushState("off")');
+    expect(source).toContain('not linked to your PCG Missions account');
+  });
+
+  it('keeps denied browser permission authoritative and handles an unauthenticated status check', () => {
+    expect(source).toContain('if (permission === "denied")');
+    expect(source).toContain('onSessionExpired()');
+    expect(source).toContain('if (!active) return');
+  });
+
 });

@@ -16,6 +16,7 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         cls.restore = (WORKFLOWS / "cloudflare-d1-restore-rehearsal.yml").read_text(encoding="utf-8")
         cls.restore_trigger = (WORKFLOWS / "cloudflare-d1-restore-rehearsal-trigger.yml").read_text(encoding="utf-8")
         cls.production_data_restore = (WORKFLOWS / "cloudflare-production-data-restore-rehearsal.yml").read_text(encoding="utf-8")
+        cls.staff_acceptance = (WORKFLOWS / "staff-credential-acceptance.yml").read_text(encoding="utf-8")
 
     def test_production_requires_full_restore_and_authenticated_acceptance(self):
         self.assertIn("uses: ./.github/workflows/cloudflare-d1-restore-rehearsal.yml", self.production)
@@ -283,6 +284,22 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("schema 62 health", workflow)
         self.assertNotIn("schema_version!==54", workflow)
         self.assertNotIn("schema 54 health", workflow)
+
+
+    def test_staff_acceptance_runs_on_pr_manual_and_guarded_production_marker_push(self):
+        workflow = self.staff_acceptance
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("pull_request:", workflow)
+        self.assertIn("branches:", workflow)
+        self.assertIn("- main", workflow)
+        push_start = workflow.index("\n  push:")
+        permissions_start = workflow.index("\npermissions:", push_start)
+        push = workflow[push_start:permissions_start]
+        self.assertIn(".github/production/DEPLOY-PRODUCTION-2026-12-03", push)
+        self.assertIn("local-authenticated-acceptance:", workflow)
+        self.assertIn("Run authenticated API and browser acceptance", workflow)
+        self.assertIn("AUTHENTICATED_API_AND_BROWSER_ACCEPTANCE_PASSED", workflow)
+        self.assertIn("node scripts/run_browser_acceptance.mjs", workflow)
 
 
 if __name__ == "__main__":
