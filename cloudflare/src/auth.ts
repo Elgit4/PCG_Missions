@@ -51,7 +51,7 @@ export async function verifyStaffPassword(password: string, storedHash: string, 
   if (storedHash.startsWith("pcg-bcrypt-hmac-sha256$")) {
     if (!storedHash.startsWith(STAFF_PASSWORD_HASH_PREFIX)) return false;
     const bcryptHashValue = storedHash.slice(STAFF_PASSWORD_HASH_PREFIX.length);
-    if (!/^\\$2[aby]\\$10\\$[./A-Za-z0-9]{53}$/.test(bcryptHashValue)) return false;
+    if (!/^\$2[aby]\$10\$[./A-Za-z0-9]{53}$/.test(bcryptHashValue)) return false;
     const prepared = await prehashStaffPassword(password, secret);
     return bcryptCompare(prepared, bcryptHashValue);
   }
