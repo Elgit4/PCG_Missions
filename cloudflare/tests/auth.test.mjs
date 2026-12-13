@@ -148,7 +148,7 @@ test("Admin-approved password reset rotates a credential and revokes existing se
   await updateBetterAuthUserPassword({ DB, BETTER_AUTH_SECRET: secret }, "staff-user-id", password, true);
   assert.equal(statements.length, 2);
   assert.match(statements[0].sql, /UPDATE account SET password/);
-  assert.match(statements[0].values[0], /^pcg-bcrypt-hmac-sha256\\$10\\$\\$2[aby]\\$10\\$/);
+  assert.match(statements[0].values[0], /^pcg-bcrypt-hmac-sha256\$10\$\$2[aby]\$10\$/);
   assert.equal(await verifyStaffPassword(password, statements[0].values[0], secret), true);
   assert.match(statements[1].sql, /DELETE FROM session WHERE userId/);
   assert.equal(statements[1].values[0], "staff-user-id");
@@ -161,7 +161,7 @@ test("forced first-login password replacement retains the active browser session
   await updateBetterAuthUserPassword({ DB, BETTER_AUTH_SECRET: secret }, "staff-user-id", password, false);
   assert.equal(statements.length, 1);
   assert.match(statements[0].sql, /UPDATE account SET password/);
-  assert.match(statements[0].values[0], /^pcg-bcrypt-hmac-sha256\\$10\\$\\$2[aby]\\$10\\$/);
+  assert.match(statements[0].values[0], /^pcg-bcrypt-hmac-sha256\$10\$\$2[aby]\$10\$/);
   assert.equal(await verifyStaffPassword(password, statements[0].values[0], secret), true);
 });
 
