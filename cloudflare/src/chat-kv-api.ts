@@ -221,7 +221,9 @@ async function createDirect(request: Request, env: ChatKvEnvironment, requestId:
       throw error;
     }
   }
-  await coordinator(env, auth.access.branchId, { action: "put_conversation", conversation });
+  if (!existingConversation) {
+    await coordinator(env, auth.access.branchId, { action: "put_conversation", conversation });
+  }
   for (const profileId of members) {
     const existing = await coordinator(env, auth.access.branchId, {
       action: "get_member", conversation_id: conversationId, profile_id: profileId,
@@ -377,6 +379,12 @@ async function sendMessage(request: Request, env: ChatKvEnvironment, conversatio
       !/^[A-Za-z0-9_-]{16,128}$/.test(idempotencyKey) ||
       (input.reply_to_message_id !== undefined && input.reply_to_message_id !== null && !isId(input.reply_to_message_id))) {
     return fail(400, "INVALID_CHAT_MESSAGE", requestId);
+  }
+  if (input.reply_to_message_id) {
+    const member = await activeMember(env, auth.access, conversationId);
+    if (!member || !await messageVisibleToMember(
+      env, auth.access, conversationId, member, String(input.reply_to_message_id),
+    )) return fail(404, "MESSAGE_NOT_FOUND", requestId);
   }
   let result: { message: ChatStoredMessage; replayed: boolean };
   try {
@@ -726,11 +734,8 @@ async function forwardMessage(request: Request, env: ChatKvEnvironment, destinat
     env, auth.access, input.source_conversation_id, sourceMember, input.source_message_id,
   );
   if (!original) return fail(404, "MESSAGE_NOT_FOUND", requestId);
-  const verifiedOriginal = await coordinator(env, auth.access.branchId, {
-    action: "get_message", conversation_id: input.source_conversation_id, message_id: input.source_message_id,
-  }) as ChatStoredMessage | null;
-  if (!verifiedOriginal || verifiedOriginal.deleted_at || !verifiedOriginal.body) return fail(404, "MESSAGE_NOT_FOUND", requestId);
-  const forwarded = "↪ Forwarded message\n" + verifiedOriginal.body;
+  if (original.deleted_at || !original.body) return fail(404, "MESSAGE_NOT_FOUND", requestId);
+  const forwarded = "↪ Forwarded message\n" + original.body;
   const headers = new Headers(request.headers);
   headers.delete("content-length");
   headers.set("content-type", "application/json");
