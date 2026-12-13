@@ -30,6 +30,7 @@ interface TeamAdministrationWorkspaceProps {
 function apiMessage(error: unknown): string {
   if (error instanceof CmiApiError) {
     if (error.code === "TEAM_LEADER_ROLE_REQUIRED") return "Assign this staff member the Team Leader role before adding them as a team leader.";
+    if (error.code === "TEAM_NOT_ACTIVE") return "This team or branch is inactive. Reactivate it before adding members.";
     if (error.code === "TEAM_HAS_ACTIVE_MEMBERS") return "This team still has active members. Reassign or end their memberships before deactivating the team.";
     if (error.code === "TEAM_HAS_ACTIVE_CONTACT_ASSIGNMENTS" || error.code === "TEAM_HAS_ACTIVE_FOLLOWUP_TASKS" || error.code === "TEAM_HAS_ACTIVE_EVENT_ASSIGNMENTS") return "This team still owns operational work. Complete its handover before deactivation.";
     if (error.code === "TEAM_HAS_FUTURE_CONTACT_ASSIGNMENTS" || error.code === "TEAM_HAS_FUTURE_EVENT_ASSIGNMENTS") return "This team has scheduled assignments that need separate resolution before handover.";
@@ -49,6 +50,10 @@ function apiMessage(error: unknown): string {
 } 
 function isLeader(staff: StaffDirectoryEntry | undefined): boolean {
   return !!staff?.roles.some((role) => role.code === "team_leader");
+}
+
+export function canAssignTeamLeader(staff: StaffDirectoryEntry[], staffProfileId: string): boolean {
+  return isLeader(staff.find((member) => member.id === staffProfileId));
 }
 
 function displayName(staff: Pick<StaffDirectoryEntry, "id" | "full_name" | "account_status"> | null | undefined): string {
@@ -77,6 +82,8 @@ export function TeamAdministrationWorkspace({
   const [showTeamForm, setShowTeamForm] = useState(false);
   const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
   const [showMemberForm, setShowMemberForm] = useState(false);
+  const [memberCandidateId, setMemberCandidateId] = useState("");
+  const [memberMembershipRole, setMemberMembershipRole] = useState<"member" | "leader">("member");
   const [confirmMemberId, setConfirmMemberId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -94,6 +101,7 @@ export function TeamAdministrationWorkspace({
     () => new Map(staff.map((member) => [member.id, member])),
     [staff],
   );
+  const selectedMemberCanLead = canAssignTeamLeader(activeStaff, memberCandidateId);
 
   const loadWorkspace = useCallback(async () => {
     const requestId = ++loadVersion.current;
@@ -159,6 +167,8 @@ export function TeamAdministrationWorkspace({
       setShowTeamForm(false);
       setEditingTeamId(null);
       setShowMemberForm(false);
+      setMemberCandidateId("");
+      setMemberMembershipRole("member");
       setConfirmMemberId(null);
       await loadWorkspace();
       return true;
@@ -265,6 +275,10 @@ export function TeamAdministrationWorkspace({
     const form = new FormData(event.currentTarget);
     const staffProfileId = String(form.get("staff_profile_id") ?? "");
     const membershipRole = String(form.get("membership_role") ?? "member") as "member" | "leader";
+    if (membershipRole === "leader" && !canAssignTeamLeader(activeStaff, staffProfileId)) {
+      setError("Only a staff member with the active Team Leader role can be added as a team leader.");
+      return;
+    }
     await completeMutation("Staff member added to the team.", () =>
       api.addTeamMember(branchId, selectedTeam.id, {
         staff_profile_id: staffProfileId,
@@ -386,7 +400,7 @@ export function TeamAdministrationWorkspace({
                   type="button"
                   key={team.id}
                   className={"cmi-structure-index-card" + (selectedTeamId === team.id ? " active" : "")}
-                  onClick={() => { setSelectedTeamId(team.id); setShowTeamForm(false); setShowMemberForm(false); setConfirmMemberId(null); }}
+                  onClick={() => { setSelectedTeamId(team.id); setShowTeamForm(false); setShowMemberForm(false); setMemberCandidateId(""); setMemberMembershipRole("member"); setConfirmMemberId(null); }}
                 >
                   <span className="cmi-structure-index-icon"><Users size={17} /></span>
                   <span className="cmi-structure-index-copy"><strong>{team.name}</strong><small>{team.members.length} active member{team.members.length === 1 ? "" : "s"}</small></span>
@@ -487,7 +501,7 @@ export function TeamAdministrationWorkspace({
                       </>
                     )}
                     {canManageTeams && canReadStaff && selectedTeam.is_active && (
-                      <button type="button" className="cmi-button cmi-button-primary" onClick={() => setShowMemberForm((value) => !value)} disabled={saving}>
+                      <button type="button" className="cmi-button cmi-button-primary" onClick={() => { setShowMemberForm((value) => !value); setMemberCandidateId(""); setMemberMembershipRole("member"); }} disabled={saving}>
                         <UserRoundPlus size={14} />Add member
                       </button>
                     )}
@@ -496,10 +510,11 @@ export function TeamAdministrationWorkspace({
                   {canManageTeams && showMemberForm && canReadStaff && (
                     <form className="cmi-structure-assignment-form" onSubmit={(event) => void addMember(event)}>
                       <div><strong>Add staff to team</strong><small>Only active staff with the required ministry assignment are eligible.</small></div>
-                      <label>Staff member<select name="staff_profile_id" required defaultValue=""><option value="" disabled>Select a staff member</option>{activeStaff.filter((person) => !selectedTeam.members.some((member) => member.staff_profile_id === person.id)).map((person) => <option key={person.id} value={person.id}>{person.full_name} · {person.roles.map((role) => role.name).join(", ")}</option>)}</select></label>
-                      <label>Team membership<select name="membership_role" defaultValue="member"><option value="member">Member</option><option value="leader" disabled={!activeStaff.some((person) => isLeader(person) && !selectedTeam.members.some((member) => member.staff_profile_id === person.id))}>Team Leader</option></select></label>
+                      <label>Staff member<select name="staff_profile_id" required value={memberCandidateId} onChange={(event) => { setMemberCandidateId(event.target.value); setMemberMembershipRole("member"); }}><option value="" disabled>Select a staff member</option>{activeStaff.filter((person) => !selectedTeam.members.some((member) => member.staff_profile_id === person.id)).map((person) => <option key={person.id} value={person.id}>{person.full_name} · {person.roles.map((role) => role.name).join(", ")}</option>)}</select></label>
+                      <label>Team membership<select name="membership_role" value={memberMembershipRole} onChange={(event) => setMemberMembershipRole(event.target.value as "member" | "leader")}><option value="member">Member</option><option value="leader" disabled={!selectedMemberCanLead}>Team Leader</option></select></label>
+                      {memberCandidateId && !selectedMemberCanLead && <p className="cmi-scope-note cmi-structure-leader-note">Team Leader membership is available only when the selected staff member already has the active Team Leader system role.</p>}
                       {!activeStaff.some((person) => isLeader(person) && !selectedTeam.members.some((member) => member.staff_profile_id === person.id)) && <p className="cmi-scope-note cmi-structure-leader-note">No eligible Team Leaders are available. Assign the Team Leader role to an active staff account first.</p>}
-                      <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => setShowMemberForm(false)} disabled={saving}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={saving || !activeStaff.some((person) => !selectedTeam.members.some((member) => member.staff_profile_id === person.id))}>{saving ? "Adding…" : "Add to team"}</button></div>
+                      <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => { setShowMemberForm(false); setMemberCandidateId(""); setMemberMembershipRole("member"); }} disabled={saving}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={saving || !activeStaff.some((person) => !selectedTeam.members.some((member) => member.staff_profile_id === person.id))}>{saving ? "Adding…" : "Add to team"}</button></div>
                     </form>
                   )}
 
