@@ -191,6 +191,10 @@ test("new members only read post-join messages, pins and unread counts", async (
     action: "list_members", conversation_id: conversation.id,
   }));
   assert.ok(immediateMembers.some((item) => item.profile_id === lateMember.profile_id));
+  const immediateConversations = await data(await command({
+    action: "list_conversations", profile_id: lateMember.profile_id,
+  }));
+  assert.deepEqual(immediateConversations.map((item) => item.conversation.id), [conversation.id]);
 
   const preJoinHistory = await data(await command({
     action: "list_messages", conversation_id: conversation.id,
