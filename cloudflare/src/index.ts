@@ -1177,7 +1177,7 @@ async function listStaffDirectory(
   }
   const now = new Date().toISOString();
   const rows = await env.DB.prepare(`
-    SELECT sp.id, sp.full_name, sp.account_status, sp.last_active_at,
+    SELECT sp.id, sp.full_name, sp.account_status, sp.last_active_at, sp.must_change_password,
            (
              SELECT json_group_array(json_object('assignment_id', sra2.id, 'code', r2.code, 'name', r2.name, 'starts_at', sra2.starts_at, 'ends_at', sra2.ends_at))
              FROM staff_role_assignment sra2
@@ -1213,13 +1213,13 @@ async function listStaffDirectory(
     search, search ? `%${search}%` : "",
     limit, offset,
   ).all<{
-    id: string; full_name: string; account_status: string; last_active_at: string | null; roles_json: string | null;
+    id: string; full_name: string; account_status: string; last_active_at: string | null; must_change_password: number; roles_json: string | null;
   }>();
   const staff = (rows.results ?? []).map((row) => {
     let roles: Array<{ assignment_id: string; code: string; name: string; starts_at: string; ends_at: string | null }> = [];
     try { roles = JSON.parse(row.roles_json ?? "[]") as Array<{ assignment_id: string; code: string; name: string; starts_at: string; ends_at: string | null }>; }
     catch { roles = []; }
-    return { id: row.id, full_name: row.full_name, account_status: row.account_status, roles };
+    return { id: row.id, full_name: row.full_name, account_status: row.account_status, must_change_password: Number(row.must_change_password) === 1, roles };
   });
   return json(200, { ok: true, data: staff }, requestId, origin);
 }

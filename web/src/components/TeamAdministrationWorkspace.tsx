@@ -99,7 +99,15 @@ export function TeamAdministrationWorkspace({
 
   const selectedTeam = teams.find((team) => team.id === selectedTeamId) ?? null;
   const activeStaff = useMemo(
-    () => staff.filter((member) => member.account_status === "active"),
+    () => staff.filter((member) =>
+      member.account_status === "active" && member.must_change_password === false
+    ),
+    [staff],
+  );
+  const awaitingFirstLoginStaff = useMemo(
+    () => staff.filter((member) =>
+      member.account_status === "active" && member.must_change_password === true
+    ),
     [staff],
   );
   const staffById = useMemo(
@@ -550,9 +558,14 @@ export function TeamAdministrationWorkspace({
 
                   {canManageTeams && showMemberForm && canReadStaff && (
                     <form className="cmi-structure-assignment-form" onSubmit={(event) => void addMember(event)}>
-                      <div><strong>Add staff to team</strong><small>Only active staff with the required ministry assignment are eligible.</small></div>
+                      <div><strong>Add staff to team</strong><small>Choose active staff who have completed their first-login password change and hold an active branch role.</small></div>
                       <label>Staff member<select name="staff_profile_id" required value={memberCandidateId} onChange={(event) => { setMemberCandidateId(event.target.value); setMemberMembershipRole("member"); }}><option value="" disabled>Select a staff member</option>{activeStaff.filter((person) => !selectedTeam.members.some((member) => member.staff_profile_id === person.id)).map((person) => <option key={person.id} value={person.id}>{person.full_name} · {person.roles.map((role) => role.name).join(", ")}</option>)}</select></label>
                       <label>Team membership<select name="membership_role" value={memberMembershipRole} onChange={(event) => setMemberMembershipRole(event.target.value as "member" | "leader")}><option value="member">Member</option><option value="leader" disabled={!selectedMemberCanLead}>Team Leader</option></select></label>
+                      {awaitingFirstLoginStaff.length > 0 && (
+                        <p className="cmi-scope-note" role="note">
+                          {awaitingFirstLoginStaff.length} new staff account{awaitingFirstLoginStaff.length === 1 ? " is" : "s are"} still awaiting first login. The Worker blocks manual team placement until the temporary password is changed. After first login, an authorised manager can add them here, or the staff member can submit a team-placement request for approval.
+                        </p>
+                      )}
                       {memberCandidateId && !selectedMemberCanLead
                         ? <p className="cmi-scope-note cmi-structure-leader-note">The selected staff member must already hold the active Team Leader system role to receive leader membership.</p>
                         : !activeStaff.some((person) => isLeader(person) && !selectedTeam.members.some((member) => member.staff_profile_id === person.id))

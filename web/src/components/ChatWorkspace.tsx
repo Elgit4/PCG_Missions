@@ -997,6 +997,16 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                 return <Fragment key={message.id}>
                   {startsNewDay && <div className="cmi-chat-day-divider"><span>{messageDayLabel(message.created_at)}</span></div>}
                   <article data-message-id={message.id}
+                    tabIndex={0}
+                    aria-label={`Message from ${senderName} at ${messageTime(message.created_at)}. Press Shift+F10 or the context-menu key for message actions.`}
+                    onKeyDown={(event) => {
+                      if ((event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) && !message.deleted_at) {
+                        event.preventDefault();
+                        setActiveMessageActionId(message.id);
+                        setMessageMenuId(null);
+                        setReactionPickerId(null);
+                      }
+                    }}
                     onPointerDown={(event) => beginMessageLongPress(message, event)}
                     onPointerUp={cancelMessageLongPress}
                     onPointerCancel={cancelMessageLongPress}
