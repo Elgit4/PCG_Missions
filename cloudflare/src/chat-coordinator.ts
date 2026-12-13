@@ -62,8 +62,9 @@ function validCommand(value: unknown): value is Command {
 
 /**
  * One branch-scoped coordinator serializes chat mutations before they reach KV.
- * KV contains canonical chat records; Durable Object storage is used only for
- * serialization/runtime coordination and WebSocket room state.
+ * KV contains canonical chat records. Durable Object storage keeps read-through
+ * indexes for messages and memberships so ordered writes remain visible during
+ * KV eventual-consistency windows.
  */
 export class ChatCoordinator {
   private readonly state: DurableObjectState;
@@ -94,6 +95,40 @@ export class ChatCoordinator {
       await this.state.storage.put(indexKey, index);
     }
     return index;
+  }
+
+  /**
+   * Membership writes are serialized here, not in KV. Keep a Durable Object
+   * snapshot so an immediately following message/fan-out cannot miss a newly
+   * added member while a KV list is still converging.
+   */
+  private async memberSnapshot(
+    store: ChatKvStore, branchId: string, conversationId: string,
+  ): Promise<ChatMembershipRecord[]> {
+    const key = "member-index:" + conversationId;
+    let members = await this.state.storage.get<ChatMembershipRecord[]>(key);
+    if (members === undefined) {
+      members = await store.listMembers(branchId, conversationId);
+      await this.state.storage.put(key, members);
+    }
+    return members;
+  }
+
+  private async getMember(
+    store: ChatKvStore, branchId: string, conversationId: string, profileId: string,
+  ): Promise<ChatMembershipRecord | null> {
+    return (await this.memberSnapshot(store, branchId, conversationId))
+      .find((member) => member.profile_id === profileId) ?? null;
+  }
+
+  private async rememberMember(
+    member: ChatMembershipRecord, currentMembers: ChatMembershipRecord[],
+  ): Promise<void> {
+    const next = [
+      ...currentMembers.filter((item) => item.profile_id !== member.profile_id),
+      member,
+    ];
+    await this.state.storage.put("member-index:" + member.conversation_id, next);
   }
 
   private canMemberReadMessage(
@@ -151,8 +186,7 @@ export class ChatCoordinator {
   private async incrementUnreadForMessage(
     store: ChatKvStore, branchId: string, conversationId: string, message: ChatStoredMessage,
   ): Promise<void> {
-    const members = await store.listMembers(branchId, conversationId);
-    const conversation = await store.getConversation(branchId, conversationId);
+    const members = await this.memberSnapshot(store, branchId, conversationId);
     await this.state.storage.transaction(async (txn) => {
       for (const member of members) {
         if (member.left_at !== null || member.profile_id === message.sender_profile_id ||
@@ -253,13 +287,14 @@ export class ChatCoordinator {
       return store.listConversationsForMember(branchId, command.profile_id);
     }
     if (command.action === "list_members" && validId(command.conversation_id)) {
-      return store.listMembers(branchId, command.conversation_id);
+      return this.memberSnapshot(store, branchId, command.conversation_id);
     }
     if (command.action === "put_member" && command.member) {
       if (command.member.branch_id !== branchId) throw new Error("Branch mismatch");
       const conversation = await store.getConversation(branchId, command.member.conversation_id);
       if (!conversation || conversation.status !== "active") throw new Error("Conversation unavailable");
-      const previous = await store.getMember(branchId, command.member.conversation_id, command.member.profile_id);
+      const members = await this.memberSnapshot(store, branchId, command.member.conversation_id);
+      const previous = members.find((item) => item.profile_id === command.member!.profile_id) ?? null;
       const isNewMembership = command.member.left_at === null && (!previous || previous.left_at !== null);
       let memberToStore = command.member;
       if (isNewMembership) {
@@ -278,6 +313,7 @@ export class ChatCoordinator {
         };
       }
       await store.putMember(memberToStore);
+      await this.rememberMember(memberToStore, members);
       const unreadKey = "unread:" + command.member.conversation_id + ":" + command.member.profile_id;
       if (memberToStore.left_at !== null) {
         await this.state.storage.delete(unreadKey);
@@ -287,7 +323,7 @@ export class ChatCoordinator {
       return memberToStore;
     }
     if (command.action === "get_member" && validId(command.conversation_id) && validId(command.profile_id)) {
-      return store.getMember(branchId, command.conversation_id, command.profile_id);
+      return this.getMember(store, branchId, command.conversation_id, command.profile_id);
     }
     if (command.action === "append_message" && command.message) {
       const input = command.message;
@@ -298,13 +334,18 @@ export class ChatCoordinator {
       }
       const conversation = await store.getConversation(branchId, input.conversation_id);
       if (!conversation || conversation.status !== "active") throw new Error("Conversation unavailable");
-      const member = await store.getMember(branchId, input.conversation_id, input.sender_profile_id);
+      const member = await this.getMember(store, branchId, input.conversation_id, input.sender_profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
       const cachedRequest = await this.state.storage.get<ChatStoredMessage>(
         "message-request:" + input.conversation_id + ":" + input.sender_profile_id + ":" + input.client_request_id,
       );
       const existing = cachedRequest ?? await store.getMessage(branchId, input.conversation_id, input.sender_profile_id, input.client_request_id);
       if (existing) {
+        // A replay key from an earlier membership must not bypass the current
+        // member's history boundary after they leave and later rejoin.
+        if (!this.canMemberReadMessage(member, existing)) {
+          throw new Error("CHAT_MESSAGE_HISTORY_FORBIDDEN");
+        }
         const existingKey = await store.messageKey(branchId, input.conversation_id, input.sender_profile_id, input.client_request_id);
         await this.rememberMessage(existing, existingKey);
         const currentSequence = await this.state.storage.get<number>("sequence:" + input.conversation_id) ?? conversation.last_sequence;
@@ -358,7 +399,7 @@ export class ChatCoordinator {
       if (!conversation || conversation.status !== "active") throw new Error("Conversation unavailable");
       const index = await this.messageIndex(store, branchId, command.conversation_id);
       const member = validId(command.profile_id)
-        ? await store.getMember(branchId, command.conversation_id, command.profile_id) : null;
+        ? await this.getMember(store, branchId, command.conversation_id, command.profile_id) : null;
       if (!member || member.left_at !== null) throw new Error("Membership required");
       const visibleIndex = index.filter((item) => this.canMemberReadMessage(member, item));
       const limit = command.limit ?? 60;
@@ -386,7 +427,7 @@ export class ChatCoordinator {
       };
     }
     if (command.action === "unread_count" && validId(command.conversation_id) && validId(command.profile_id)) {
-      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      const member = await this.getMember(store, branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
       const visibleIndex = await this.visibleMessageIndex(store, branchId, command.conversation_id, member);
       const unreadKey = "unread:" + command.conversation_id + ":" + command.profile_id;
@@ -406,7 +447,7 @@ export class ChatCoordinator {
     }
     if (command.action === "get_receipt" && validId(command.conversation_id) &&
         validId(command.message_id) && validId(command.profile_id)) {
-      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      const member = await this.getMember(store, branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
       const visibleMessage = await this.visibleMessage(
         store, branchId, command.conversation_id, member, command.message_id,
@@ -416,7 +457,7 @@ export class ChatCoordinator {
     }
     if (command.action === "mark_read_through" && validId(command.conversation_id) &&
         validId(command.message_id) && validId(command.profile_id)) {
-      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      const member = await this.getMember(store, branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
       const visibleIndex = await this.visibleMessageIndex(store, branchId, command.conversation_id, member);
       const targetIndex = visibleIndex.findIndex((item) => item.id === command.message_id);
@@ -444,7 +485,7 @@ export class ChatCoordinator {
       return { read_through_message_id: command.message_id, read_at: readAt, updated_receipts: changed };
     }
     if (command.action === "list_reactions" && validId(command.conversation_id) && validId(command.profile_id)) {
-      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      const member = await this.getMember(store, branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
       const [reactions, visible] = await Promise.all([
         this.reactionSnapshot(store, branchId, command.conversation_id),
@@ -457,7 +498,7 @@ export class ChatCoordinator {
         validId(command.message_id) && validId(command.profile_id) && typeof command.emoji === "string") {
       const allowed = new Set(["👋", "🙏", "❤️", "👍", "👏", "😊", "🙌", "🤝", "🎉", "💪", "✅", "🔥"]);
       if (!allowed.has(command.emoji)) throw new Error("Unsupported reaction");
-      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      const member = await this.getMember(store, branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
       const message = await this.visibleMessage(
         store, branchId, command.conversation_id, member, command.message_id,
@@ -489,7 +530,7 @@ export class ChatCoordinator {
       return next.filter((item) => item.message_id === command.message_id);
     }
     if (command.action === "list_pins" && validId(command.conversation_id) && validId(command.profile_id)) {
-      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      const member = await this.getMember(store, branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
       const [pins, visible] = await Promise.all([
         this.pinSnapshot(store, branchId, command.conversation_id),
@@ -501,7 +542,7 @@ export class ChatCoordinator {
     if (command.action === "toggle_pin" && validId(command.conversation_id) &&
         validId(command.message_id) && validId(command.profile_id) && typeof command.pinned === "boolean") {
       const [member, conversation] = await Promise.all([
-        store.getMember(branchId, command.conversation_id, command.profile_id),
+        this.getMember(store, branchId, command.conversation_id, command.profile_id),
         store.getConversation(branchId, command.conversation_id),
       ]);
       if (!member || member.left_at !== null || !conversation) throw new Error("Membership required");
@@ -533,7 +574,7 @@ export class ChatCoordinator {
       return nextPins;
     }
     if (command.action === "list_saved" && validId(command.conversation_id) && validId(command.profile_id)) {
-      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      const member = await this.getMember(store, branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
       const [saved, visible] = await Promise.all([
         this.savedSnapshot(store, branchId, command.conversation_id, command.profile_id),
@@ -544,7 +585,7 @@ export class ChatCoordinator {
     }
     if (command.action === "toggle_saved" && validId(command.conversation_id) &&
         validId(command.message_id) && validId(command.profile_id) && typeof command.saved === "boolean") {
-      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      const member = await this.getMember(store, branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
       const message = await this.visibleMessage(
         store, branchId, command.conversation_id, member, command.message_id,
@@ -571,7 +612,7 @@ export class ChatCoordinator {
     }
     if ((command.action === "edit_message" || command.action === "delete_message") &&
         validId(command.conversation_id) && validId(command.message_id) && validId(command.profile_id)) {
-      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      const member = await this.getMember(store, branchId, command.conversation_id, command.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
       const original = await this.visibleMessage(
         store, branchId, command.conversation_id, member, command.message_id,
@@ -617,7 +658,7 @@ export class ChatCoordinator {
     if (command.action === "put_receipt" && command.receipt) {
       const receipt = command.receipt;
       if (receipt.branch_id !== branchId) throw new Error("Branch mismatch");
-      const member = await store.getMember(branchId, receipt.conversation_id, receipt.profile_id);
+      const member = await this.getMember(store, branchId, receipt.conversation_id, receipt.profile_id);
       if (!member || member.left_at !== null) throw new Error("Membership required");
       await store.putReceipt(receipt);
       return receipt;
