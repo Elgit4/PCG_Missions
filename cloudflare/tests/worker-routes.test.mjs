@@ -3391,7 +3391,11 @@ test("Arkesel delivery callback verifies HMAC, scopes accepted IDs and deduplica
     }
     return basePrepare(sql);
   };
-  const first = await worker.fetch(await signedArkeselCallbackRequest(), fixture.env);
+  // A valid replay must preserve the original signed timestamp and payload.
+  // Recomputing the default timestamp on each call makes this assertion flaky
+  // when the two requests straddle a one-second boundary.
+  const signedTimestamp = String(Math.floor(Date.now() / 1000));
+  const first = await worker.fetch(await signedArkeselCallbackRequest({ timestamp: signedTimestamp }), fixture.env);
   const firstPayload = await first.json();
   assert.equal(first.status, 200);
   assert.equal(firstPayload.data.duplicate, false);
@@ -3402,7 +3406,10 @@ test("Arkesel delivery callback verifies HMAC, scopes accepted IDs and deduplica
   assert.equal(insertedRows[0].values[5], "DELIVERED");
   assert.equal(insertedRows[0].values.some(value =>
     typeof value === "string" && (value.includes("+233") || value.includes("message body"))), false);
-  const replay = await worker.fetch(await signedArkeselCallbackRequest({ callbackId: "replay-new-id" }), fixture.env);
+  const replay = await worker.fetch(await signedArkeselCallbackRequest({
+    callbackId: "replay-new-id",
+    timestamp: signedTimestamp,
+  }), fixture.env);
   const replayPayload = await replay.json();
   assert.equal(replay.status, 200);
   assert.equal(replayPayload.data.duplicate, true);
