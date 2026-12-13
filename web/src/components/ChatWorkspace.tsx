@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowLeft, Check, Circle, MessageCircle, Plus, RefreshCw, Search, Send, ShieldCheck, Users, X } from "lucide-react";
 import { CmiApiClient, CmiApiError, type ChatConversationRecord, type ChatMessageRecord, type ChatPersonRecord, type TeamRecord } from "../lib/cmi-api";
 
@@ -35,6 +35,16 @@ function messageTime(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "Time unavailable" :
     new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(date);
+}
+function messageDayLabel(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Date unavailable";
+  const today = new Date();
+  if (date.toDateString() === today.toDateString()) return "Today";
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" }).format(date);
 }
 function conversationTime(value: string | null): string {
   if (!value) return "";
@@ -457,7 +467,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
             {newChatOpen ? <X size={18} /> : <Plus size={18} />}<span>{newChatOpen ? "Close" : "New chat"}</span>
           </button>
         </div>
-        {!newChatOpen && <div className="cmi-chat-inbox-summary"><span>{conversations.length} {conversations.length === 1 ? "conversation" : "conversations"}</span><span>{unreadConversationCount} unread</span></div>}
+        {!newChatOpen && <div className="cmi-chat-inbox-summary"><span>{conversations.length} {conversations.length === 1 ? "conversation" : "conversations"}</span><span>{unreadConversationCount} unread chats</span></div>}
         {newChatOpen ? (
           <div className="cmi-chat-create-panel">
             <div className="cmi-chat-create-title"><strong>New conversation</strong><span>Select one person or several for a group.</span></div>
@@ -585,17 +595,29 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
             )}
             {messagesLoading ? <div className="cmi-chat-message-loading"><i /><i /><i /></div> : messages.length === 0 ? (
               <div className="cmi-chat-no-messages"><MessageCircle size={24} /><strong>No messages yet</strong><span>Send the first message to start the conversation.</span></div>
-            ) : messages.map((message) => {
+            ) : messages.map((message, index) => {
                 const ownMessage = message.sender_profile_id === currentProfileId;
                 const senderName = ownMessage ? "You" : people.find((person) => person.id === message.sender_profile_id)?.full_name || "Staff member";
-                return <article key={message.id} className={"cmi-chat-message-row" + (ownMessage ? " is-own" : "")}>
-                  {!ownMessage && <span className="cmi-chat-message-avatar">{initials(senderName)}</span>}
-                  <div className="cmi-chat-message-content">
-                    {!ownMessage && selectedConversation.conversation_type === "group" && <span className="cmi-chat-message-sender">{senderName}</span>}
-                    <div className="cmi-chat-bubble"><p>{message.deleted_at ? "This message was removed." : message.body}</p></div>
-                    <time>{messageTime(message.created_at)}{message.edited_at ? " · edited" : ""}</time>
-                  </div>
-                </article>;
+                const previous = messages[index - 1];
+                const startsNewDay = !previous ||
+                  new Date(previous.created_at).toDateString() !== new Date(message.created_at).toDateString();
+                const elapsed = previous
+                  ? Date.parse(message.created_at) - Date.parse(previous.created_at)
+                  : Number.NaN;
+                const grouped = Boolean(previous && !startsNewDay &&
+                  previous.sender_profile_id === message.sender_profile_id &&
+                  Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= 5 * 60 * 1000);
+                return <Fragment key={message.id}>
+                  {startsNewDay && <div className="cmi-chat-day-divider"><span>{messageDayLabel(message.created_at)}</span></div>}
+                  <article className={"cmi-chat-message-row" + (ownMessage ? " is-own" : "") + (grouped ? " is-grouped" : "")}>
+                    {!ownMessage && !grouped && <span className="cmi-chat-message-avatar">{initials(senderName)}</span>}
+                    <div className="cmi-chat-message-content">
+                      {!ownMessage && !grouped && selectedConversation.conversation_type === "group" && <span className="cmi-chat-message-sender">{senderName}</span>}
+                      <div className="cmi-chat-bubble"><p>{message.deleted_at ? "This message was removed." : message.body}</p></div>
+                      <time>{messageTime(message.created_at)}{message.edited_at ? " · edited" : ""}</time>
+                    </div>
+                  </article>
+                </Fragment>;
               })}
             {typingName && <div className="cmi-chat-typing"><span /><span /><span /> {typingName} is typing</div>}
             <div ref={endOfMessagesRef} />
