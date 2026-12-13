@@ -32,5 +32,7 @@ test("flyer replacement and removal update D1 and clean up the previous KV objec
   assert.match(worker, /UPDATE event SET flyer_key=\?,flyer_content_type=\?,flyer_size=\?,flyer_updated_at=\?,last_modified_by=\?/);
   assert.match(worker, /if\(event\.flyer_key\) await env\.EVENT_MEDIA\.delete\(event\.flyer_key\)/);
   assert.match(worker, /await env\.EVENT_MEDIA\.delete\(current\.flyer_key\)/);
-  assert.match(worker, /if\(!updated\.success\|\|\(updated\.meta\?\.changes\?\?0\)<1\)\{[\s\S]*?EVENT_MEDIA\.delete\(key\)/);
+  assert.match(worker, /uploadPersisted = !!persisted && persisted\.status===event\.status/);
+  assert.match(worker, /if\(!uploadPersisted\)\{[\s\S]*?EVENT_MEDIA\.delete\(key\)/);
+  assert.match(worker, /persisted\.status!==event\.status\|\|persisted\.visibility!==event\.visibility/);
 });
