@@ -3026,7 +3026,7 @@ test("Field Worker cannot discover contacts by hidden email or phone without ide
 test("anonymous public event flyer reads require a live published event and never expose its private KV key", async () => {
   const { env } = fakeEnv();
   const eventId = "40000000-0000-4000-8000-000000000001";
-  const objectKey = \`events/\${BRANCH_ID}/\${eventId}/60000000-0000-4000-8000-000000000001.png\`;
+  const objectKey = `events/${BRANCH_ID}/${eventId}/60000000-0000-4000-8000-000000000001.png`;
   const bytes = new Uint8Array(24);
   bytes.set([137, 80, 78, 71, 13, 10, 26, 10]);
   const state = {
@@ -3069,7 +3069,7 @@ test("anonymous public event flyer reads require a live published event and neve
   };
 
   const response = await worker.fetch(new Request(
-    \`https://worker.example/api/v1/public-events/\${eventId}/flyer\`,
+    `https://worker.example/api/v1/public-events/${eventId}/flyer`,
   ), env);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Content-Type"), "image/png");
@@ -3080,7 +3080,7 @@ test("anonymous public event flyer reads require a live published event and neve
   assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
 
   const head = await worker.fetch(new Request(
-    \`https://worker.example/api/v1/public-events/\${eventId}/flyer\`, { method: "HEAD" },
+    `https://worker.example/api/v1/public-events/${eventId}/flyer`, { method: "HEAD" },
   ), env);
   assert.equal(head.status, 200);
   assert.equal(await head.text(), "");
@@ -3089,7 +3089,7 @@ test("anonymous public event flyer reads require a live published event and neve
 test("public event flyer is immediately unavailable after the event is private, unpublished, ended or has no flyer", async () => {
   const { env } = fakeEnv();
   const eventId = "40000000-0000-4000-8000-000000000002";
-  const objectKey = \`events/\${BRANCH_ID}/\${eventId}/60000000-0000-4000-8000-000000000002.png\`;
+  const objectKey = `events/${BRANCH_ID}/${eventId}/60000000-0000-4000-8000-000000000002.png`;
   const state = {
     id: eventId, branch_id: BRANCH_ID, ends_at: "2099-12-31T23:59:59.000Z",
     status: "published", visibility: "public", flyer_key: objectKey,
@@ -3115,7 +3115,7 @@ test("public event flyer is immediately unavailable after the event is private, 
   let reads = 0;
   env.EVENT_MEDIA = { async getWithMetadata() { reads += 1; return { value: new Uint8Array(24).buffer, metadata: { contentType: "image/png" } }; } };
 
-  const url = \`https://worker.example/api/v1/public-events/\${eventId}/flyer\`;
+  const url = `https://worker.example/api/v1/public-events/${eventId}/flyer`;
   for (const patch of [
     { visibility: "private" },
     { visibility: "public", status: "draft" },
@@ -3132,8 +3132,8 @@ test("public event flyer is immediately unavailable after the event is private, 
 test("public event flyer response is denied when its object is replaced during the KV read", async () => {
   const { env } = fakeEnv();
   const eventId = "40000000-0000-4000-8000-000000000003";
-  const oldKey = \`events/\${BRANCH_ID}/\${eventId}/60000000-0000-4000-8000-000000000003.png\`;
-  const newKey = \`events/\${BRANCH_ID}/\${eventId}/60000000-0000-4000-8000-000000000004.png\`;
+  const oldKey = `events/${BRANCH_ID}/${eventId}/60000000-0000-4000-8000-000000000003.png`;
+  const newKey = `events/${BRANCH_ID}/${eventId}/60000000-0000-4000-8000-000000000004.png`;
   let currentKey = oldKey;
   const state = {
     id: eventId, branch_id: BRANCH_ID, ends_at: "2099-12-31T23:59:59.000Z",
@@ -3162,7 +3162,7 @@ test("public event flyer response is denied when its object is replaced during t
   };
 
   const response = await worker.fetch(new Request(
-    \`https://worker.example/api/v1/public-events/\${eventId}/flyer\`,
+    `https://worker.example/api/v1/public-events/${eventId}/flyer`,
   ), env);
   assert.equal(response.status, 404);
   assert.equal(queries, 2);
