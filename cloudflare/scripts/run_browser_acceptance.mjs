@@ -875,6 +875,48 @@ try {
     assert([200, 201].includes(workerSendResponse.status()) && typeof workerSendPayload?.data?.id === "string",
       "Worker-to-admin Chat message was not committed before notification verification.");
     await page.getByText(workerToAdmin, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+
+    // Verify received-message actions appear only after a touch long-press,
+    // survive the browser's follow-up click, and do not repeat on all messages.
+    const receivedMessageRow = page.locator(
+      '.cmi-chat-message-row[data-message-id="' + workerSendPayload.data.id + '"]',
+    );
+    await receivedMessageRow.waitFor({ state: "visible", timeout: 10_000 });
+    assert(await receivedMessageRow.locator(".cmi-chat-message-actions").count() === 0,
+      "Received-message actions were visible before a long-press.");
+    await receivedMessageRow.evaluate((row) => {
+      const rect = row.getBoundingClientRect();
+      row.dispatchEvent(new PointerEvent("pointerdown", {
+        bubbles: true, cancelable: true, pointerType: "touch", pointerId: 71,
+        isPrimary: true, clientX: rect.left + 12, clientY: rect.top + 12,
+      }));
+    });
+    await page.waitForTimeout(600);
+    await receivedMessageRow.evaluate((row) => {
+      const rect = row.getBoundingClientRect();
+      row.dispatchEvent(new PointerEvent("pointerup", {
+        bubbles: true, cancelable: true, pointerType: "touch", pointerId: 71,
+        isPrimary: true, clientX: rect.left + 12, clientY: rect.top + 12,
+      }));
+    });
+    await receivedMessageRow.locator(".cmi-chat-message-actions").waitFor({ state: "visible", timeout: 5_000 });
+    await receivedMessageRow.locator(".cmi-chat-bubble p").click();
+    await receivedMessageRow.locator(".cmi-chat-message-actions").waitFor({ state: "visible", timeout: 5_000 });
+    assert(await page.locator(".cmi-chat-message-actions").count() === 1,
+      "The long-press toolbar was duplicated instead of being scoped to the selected message.");
+
+    // Sender-owned messages also expose the same contextual actions using
+    // the standard keyboard context-menu shortcut.
+    const sentMessageRow = page.locator(
+      '.cmi-chat-message-row[data-message-id="' + adminSendPayload.data.id + '"]',
+    );
+    await sentMessageRow.focus();
+    await sentMessageRow.press("Shift+F10");
+    await sentMessageRow.locator(".cmi-chat-message-actions").waitFor({ state: "visible", timeout: 5_000 });
+    assert(await page.locator(".cmi-chat-message-actions").count() === 1,
+      "Keyboard context-menu activation did not move the actions toolbar to the sender's own message.");
+    console.log("BROWSER_CHAT_LONG_PRESS_AND_KEYBOARD_MESSAGE_ACTIONS_PASSED");
+
     const adminInboxNotification = await d1(
       "SELECT id,title,body FROM staff_notification WHERE recipient_user_id=? AND idempotency_key=?",
       [credentials.userId, "chat-message:" + workerSendPayload.data.id + ":" + credentials.userId],
