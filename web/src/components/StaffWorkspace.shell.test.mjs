@@ -721,6 +721,24 @@ describe("PCG Chat standalone communications workspace", () => {
     expect(refinementStyles).toContain(".cmi-chat-composer");
   });
 
+  it("gives each opened conversation a clear identity, scope and live connection hierarchy", () => {
+    expect(chatWorkspace).toContain('className="cmi-chat-thread-meta"');
+    expect(chatWorkspace).toContain('className="cmi-chat-thread-kind"');
+    expect(chatWorkspace).toContain('"Group conversation" : "Direct message"');
+    expect(chatWorkspace).toContain('"Staff-only"');
+    expect(chatWorkspace).toContain('className="cmi-chat-thread-tools"');
+    expect(chatWorkspace).toContain('aria-label={"Live connection: " + socketStatus}');
+    expect(refinementStyles).toContain(".cmi-chat-thread-meta");
+    expect(refinementStyles).toContain(".cmi-chat-thread-tools");
+  });
+
+  it("gives the selected mobile thread a full-width messenger layout with a readable composer", () => {
+    expect(refinementStyles).toContain(":has(.cmi-chat-workspace.has-selected-thread)");
+    expect(refinementStyles).toContain("font-size: 16px");
+    expect(refinementStyles).toContain("min-height: 44px");
+    expect(refinementStyles).toContain("env(safe-area-inset-bottom)");
+  });
+
   it("supports quick inbox search and does not wait for inbox refresh before releasing send", () => {
     expect(chatWorkspace).toContain('event.key.toLowerCase() === "k"');
     expect(chatWorkspace).toContain('void refreshConversationList().catch(handleFailure)');

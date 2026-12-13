@@ -572,19 +572,30 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
       <main className="cmi-chat-thread">
         {selectedConversation ? <>
           <header className="cmi-chat-thread-header">
-            <button type="button" className="cmi-chat-back" onClick={() => setSelectedId(null)} aria-label="Back to conversations"><ArrowLeft size={18} /></button>
+            <button type="button" className="cmi-chat-back" onClick={() => setSelectedId(null)}
+              aria-label="Back to conversations" title="Back to inbox"><ArrowLeft size={18} /></button>
             <span className={"cmi-chat-avatar" + (selectedConversation.conversation_type === "group" ? " is-group" : "")}>
               {selectedConversation.conversation_type === "group" ? <Users size={18} /> : initials(conversationName(selectedConversation))}
             </span>
-            <div className="cmi-chat-thread-heading"><strong>{conversationName(selectedConversation)}</strong>
-              <span>{selectedConversation.conversation_type === "group" ? selectedConversation.member_count + " members" : "Private staff conversation"}</span></div>
-            <div className={"cmi-chat-connection is-" + socketStatus} title={"Live connection: " + socketStatus} aria-live="polite">
-              <Circle size={8} fill="currentColor" /><span>{socketStatus === "connected" ? "Live" : socketStatus === "connecting" ? "Connecting" : socketStatus === "reconnecting" ? "Reconnecting" : "Offline"}</span>
+            <div className="cmi-chat-thread-heading">
+              <strong>{conversationName(selectedConversation)}</strong>
+              <span className="cmi-chat-thread-meta">
+                <span className="cmi-chat-thread-kind">{selectedConversation.conversation_type === "group" ? "Group conversation" : "Direct message"}</span>
+                <span className="cmi-chat-thread-meta-separator" aria-hidden="true">·</span>
+                <span>{selectedConversation.conversation_type === "group" ? selectedConversation.member_count + " members" : "Staff-only"}</span>
+              </span>
             </div>
-            <button type="button" className="cmi-chat-icon-action" onClick={() => void refreshSelectedMessages(selectedConversation.id)}
-              disabled={refreshingMessages} aria-label={refreshingMessages ? "Refreshing messages" : "Refresh messages"} title="Refresh messages">
-              <RefreshCw size={16} className={refreshingMessages ? "is-spinning" : undefined} />
-            </button>
+            <div className="cmi-chat-thread-tools">
+              <div className={"cmi-chat-connection is-" + socketStatus}
+                title={"Live connection: " + socketStatus}
+                aria-label={"Live connection: " + socketStatus} aria-live="polite">
+                <Circle size={8} fill="currentColor" /><span>{socketStatus === "connected" ? "Live" : socketStatus === "connecting" ? "Connecting" : socketStatus === "reconnecting" ? "Reconnecting" : "Offline"}</span>
+              </div>
+              <button type="button" className="cmi-chat-icon-action" onClick={() => void refreshSelectedMessages(selectedConversation.id)}
+                disabled={refreshingMessages} aria-label={refreshingMessages ? "Refreshing messages" : "Refresh messages"} title="Refresh messages">
+                <RefreshCw size={16} className={refreshingMessages ? "is-spinning" : undefined} />
+              </button>
+            </div>
           </header>
           <div className="cmi-chat-message-scroll" ref={messageScrollRef} aria-label="Messages">
             {hasMoreMessages && !messagesLoading && (
