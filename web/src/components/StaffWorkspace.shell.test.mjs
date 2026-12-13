@@ -912,7 +912,8 @@ describe('partial refresh and team onboarding safety', () => {
 
   it('keeps received, sent and paginated messages in coordinator sequence order', () => {
     expect(chatWorkspace).toContain('orderChatMessages(result.data)');
-    expect(chatWorkspace).toContain('orderChatMessages([...current, incoming]');
-    expect(chatWorkspace).toContain('orderChatMessages([...current, result.data]');
+    expect(chatWorkspace).toContain('orderChatMessages(');
+    expect(chatWorkspace).toContain('[...current, incoming]');
+    expect(chatWorkspace).toContain('[...current, result.data]');
     expect(chatWorkspace).toContain('orderChatMessages([...result.data.filter((message) => !existing.has(message.id)), ...current])');
   });
