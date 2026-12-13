@@ -6676,7 +6676,7 @@ async function handleTeamHandover(
           SELECT 1 FROM contact c WHERE c.id = contact_assignment.contact_id
             AND c.branch_id = contact_assignment.branch_id AND c.contact_status = 'active'
         )
-    `).bind(transitionAt, actorUserId, reason, sourceTeamId, branchId, now, transitionAt));
+    `).bind(transitionAt, actorUserId, reason, sourceTeamId, branchId, now));
     statements.push(env.DB.prepare(`
       INSERT INTO contact_assignment
         (id, contact_id, branch_id, assignee_user_id, team_id, assigned_by, starts_at, reason, created_at)
