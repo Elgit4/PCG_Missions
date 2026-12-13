@@ -546,7 +546,7 @@ html[data-theme="dark"] .cmi-telegram-shell .cmi-nav button[aria-current="page"]
   --auth-muted: #475467;
   --auth-border: #E4E7EC;
   --auth-control: #D0D5DD;
-  --auth-primary: #2563EB;
+  --auth-primary: #172E4B;
   --auth-primary-hover: #1D4ED8;
   --auth-on-primary: #FFFFFF;
   --auth-link: #1D4ED8;
@@ -569,7 +569,7 @@ html[data-theme="dark"] .pcg-auth {
   --auth-control: rgba(255, 255, 255, 0.22);
   --auth-primary: #3B82F6;
   --auth-primary-hover: #60A5FA;
-  --auth-on-primary: #071A34;
+  --auth-on-primary: #000000;
   --auth-link: #93C5FD;
   --auth-error-bg: rgba(239, 68, 68, 0.14);
   --auth-error-text: #FCA5A5;
