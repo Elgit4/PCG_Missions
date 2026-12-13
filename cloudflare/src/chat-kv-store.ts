@@ -65,6 +65,31 @@ export interface ChatReadReceipt {
   delivered_at: string | null;
   read_at: string | null;
 }
+
+export interface ChatReactionRecord {
+  branch_id: string;
+  conversation_id: string;
+  message_id: string;
+  profile_id: string;
+  emoji: string;
+  created_at: string;
+}
+
+export interface ChatPinnedMessageRecord {
+  branch_id: string;
+  conversation_id: string;
+  message_id: string;
+  pinned_by: string;
+  pinned_at: string;
+}
+
+export interface ChatSavedMessageRecord {
+  branch_id: string;
+  conversation_id: string;
+  message_id: string;
+  profile_id: string;
+  saved_at: string;
+}
 export interface ChatAuditRecord {
   id: string;
   branch_id: string;
@@ -208,6 +233,106 @@ export class ChatKvStore {
     const key = prefix(record.branch_id) + "receipt:" + segment(record.conversation_id) +
       ":" + segment(record.message_id) + ":" + segment(record.profile_id);
     await this.kv.put(key, serialize(record));
+  }
+
+  private async listRecords<T>(recordPrefix: string): Promise<T[]> {
+    const keys: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await this.kv.list({
+        prefix: recordPrefix, limit: 1000, ...(cursor ? { cursor } : {}),
+      });
+      keys.push(...page.keys.map((item) => item.name));
+      cursor = page.list_complete ? undefined : page.cursor;
+    } while (cursor);
+    const records = await Promise.all(keys.map(async (key) =>
+      parse<T>(await this.kv.get(key, "text"))));
+    return records.filter((record): record is T => record !== null);
+  }
+
+  private async putRecord(key: string, record: unknown): Promise<void> {
+    await this.kv.put(key, serialize(record));
+  }
+
+  async putMessageRecordByKey(key: string, record: ChatStoredMessage): Promise<void> {
+    if (!key.startsWith(ROOT + ":branch:") || record.id.length === 0) {
+      throw new TypeError("Invalid message record key");
+    }
+    await this.kv.put(key, serialize(record), {
+      metadata: { sequence: record.sequence, created_at: record.created_at },
+    });
+  }
+
+  reactionKey(branchId: string, conversationId: string, messageId: string, profileId: string): string {
+    assertId(conversationId, "conversation ID");
+    assertId(messageId, "message ID");
+    assertId(profileId, "profile ID");
+    return prefix(branchId) + "reaction:" + segment(conversationId) + ":" +
+      segment(messageId) + ":" + segment(profileId);
+  }
+
+  async getReaction(branchId: string, conversationId: string, messageId: string, profileId: string): Promise<ChatReactionRecord | null> {
+    return parse<ChatReactionRecord>(await this.kv.get(
+      this.reactionKey(branchId, conversationId, messageId, profileId), "text"));
+  }
+
+  async putReaction(record: ChatReactionRecord): Promise<void> {
+    await this.putRecord(this.reactionKey(record.branch_id, record.conversation_id,
+      record.message_id, record.profile_id), record);
+  }
+
+  async deleteReaction(branchId: string, conversationId: string, messageId: string, profileId: string): Promise<void> {
+    await this.kv.delete(this.reactionKey(branchId, conversationId, messageId, profileId));
+  }
+
+  async listReactions(branchId: string, conversationId: string): Promise<ChatReactionRecord[]> {
+    assertId(conversationId, "conversation ID");
+    return this.listRecords<ChatReactionRecord>(
+      prefix(branchId) + "reaction:" + segment(conversationId) + ":");
+  }
+
+  private pinKey(branchId: string, conversationId: string, messageId: string): string {
+    assertId(conversationId, "conversation ID");
+    assertId(messageId, "message ID");
+    return prefix(branchId) + "pin:" + segment(conversationId) + ":" + segment(messageId);
+  }
+
+  async putPin(record: ChatPinnedMessageRecord): Promise<void> {
+    await this.putRecord(this.pinKey(record.branch_id, record.conversation_id, record.message_id), record);
+  }
+
+  async deletePin(branchId: string, conversationId: string, messageId: string): Promise<void> {
+    await this.kv.delete(this.pinKey(branchId, conversationId, messageId));
+  }
+
+  async listPins(branchId: string, conversationId: string): Promise<ChatPinnedMessageRecord[]> {
+    assertId(conversationId, "conversation ID");
+    return this.listRecords<ChatPinnedMessageRecord>(
+      prefix(branchId) + "pin:" + segment(conversationId) + ":");
+  }
+
+  private savedKey(branchId: string, conversationId: string, messageId: string, profileId: string): string {
+    assertId(conversationId, "conversation ID");
+    assertId(messageId, "message ID");
+    assertId(profileId, "profile ID");
+    return prefix(branchId) + "saved:" + segment(profileId) + ":" +
+      segment(conversationId) + ":" + segment(messageId);
+  }
+
+  async putSaved(record: ChatSavedMessageRecord): Promise<void> {
+    await this.putRecord(this.savedKey(record.branch_id, record.conversation_id,
+      record.message_id, record.profile_id), record);
+  }
+
+  async deleteSaved(branchId: string, conversationId: string, messageId: string, profileId: string): Promise<void> {
+    await this.kv.delete(this.savedKey(branchId, conversationId, messageId, profileId));
+  }
+
+  async listSaved(branchId: string, conversationId: string, profileId: string): Promise<ChatSavedMessageRecord[]> {
+    assertId(conversationId, "conversation ID");
+    assertId(profileId, "profile ID");
+    return this.listRecords<ChatSavedMessageRecord>(
+      prefix(branchId) + "saved:" + segment(profileId) + ":" + segment(conversationId) + ":");
   }
 
   async listMembers(branchId: string, conversationId?: string): Promise<ChatMembershipRecord[]> {

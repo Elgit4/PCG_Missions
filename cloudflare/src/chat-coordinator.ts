@@ -1,4 +1,4 @@
-import { ChatKvStore, type ChatDataKV, type ChatConversationRecord, type ChatMembershipRecord, type ChatStoredMessage, type ChatReadReceipt, type ChatAuditRecord } from "./chat-kv-store.ts";
+import { ChatKvStore, type ChatDataKV, type ChatConversationRecord, type ChatMembershipRecord, type ChatStoredMessage, type ChatReadReceipt, type ChatAuditRecord, type ChatReactionRecord, type ChatPinnedMessageRecord, type ChatSavedMessageRecord } from "./chat-kv-store.ts";
 
 interface CoordinatorEnvironment {
   CHAT_DATA: ChatDataKV;
@@ -22,6 +22,9 @@ interface Command {
   before?: string | null;
   cursor_id?: string | null;
   message_id?: string;
+  emoji?: string;
+  pinned?: boolean;
+  saved?: boolean;
   joined_at?: string;
   history_policy?: "from_joined_at" | "all_history";
   bucket?: string;
@@ -360,6 +363,134 @@ export class ChatCoordinator {
         await txn.put(unreadKey, Math.max(0, current - changed));
       });
       return { read_through_message_id: command.message_id, read_at: readAt, updated_receipts: changed };
+    }
+    if (command.action === "list_reactions" && validId(command.conversation_id) && validId(command.profile_id)) {
+      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      if (!member || member.left_at !== null) throw new Error("Membership required");
+      return store.listReactions(branchId, command.conversation_id);
+    }
+    if (command.action === "toggle_reaction" && validId(command.conversation_id) &&
+        validId(command.message_id) && validId(command.profile_id) && typeof command.emoji === "string") {
+      const allowed = new Set(["👍", "❤️", "🙏", "😂", "👏", "✅", "🎉", "🔥", "🤝", "🙌", "😊", "💪"]);
+      if (!allowed.has(command.emoji)) throw new Error("Unsupported reaction");
+      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      if (!member || member.left_at !== null) throw new Error("Membership required");
+      const index = await this.state.storage.get<Array<{ key: string; id: string }>>(
+        "message-index:" + command.conversation_id) ?? [];
+      const found = index.find((item) => item.id === command.message_id);
+      if (!found) throw new Error("Message unavailable");
+      const message = await this.state.storage.get<ChatStoredMessage>(
+        "message-record:" + command.conversation_id + ":" + command.message_id)
+        ?? await store.getMessageByKey(found.key);
+      if (!message || message.deleted_at) throw new Error("Message unavailable");
+      await this.consumeRate(branchId, command.profile_id, "reaction_change", 90, 60);
+      const current = await store.getReaction(branchId, command.conversation_id, command.message_id, command.profile_id);
+      if (current?.emoji === command.emoji) {
+        await store.deleteReaction(branchId, command.conversation_id, command.message_id, command.profile_id);
+      } else {
+        await store.putReaction({
+          branch_id: branchId, conversation_id: command.conversation_id,
+          message_id: command.message_id, profile_id: command.profile_id,
+          emoji: command.emoji, created_at: new Date().toISOString(),
+        });
+      }
+      return store.listReactions(branchId, command.conversation_id);
+    }
+    if (command.action === "list_pins" && validId(command.conversation_id) && validId(command.profile_id)) {
+      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      if (!member || member.left_at !== null) throw new Error("Membership required");
+      return store.listPins(branchId, command.conversation_id);
+    }
+    if (command.action === "toggle_pin" && validId(command.conversation_id) &&
+        validId(command.message_id) && validId(command.profile_id) && typeof command.pinned === "boolean") {
+      const [member, conversation] = await Promise.all([
+        store.getMember(branchId, command.conversation_id, command.profile_id),
+        store.getConversation(branchId, command.conversation_id),
+      ]);
+      if (!member || member.left_at !== null || !conversation) throw new Error("Membership required");
+      if (conversation.conversation_type === "group" && member.member_role !== "owner" && member.member_role !== "admin") {
+        throw new Error("Pin management requires group administration");
+      }
+      const index = await this.state.storage.get<Array<{ key: string; id: string }>>(
+        "message-index:" + command.conversation_id) ?? [];
+      const found = index.find((item) => item.id === command.message_id);
+      if (!found) throw new Error("Message unavailable");
+      const message = await this.state.storage.get<ChatStoredMessage>(
+        "message-record:" + command.conversation_id + ":" + command.message_id)
+        ?? await store.getMessageByKey(found.key);
+      if (!message || message.deleted_at) throw new Error("Message unavailable");
+      if (command.pinned) {
+        await store.putPin({
+          branch_id: branchId, conversation_id: command.conversation_id,
+          message_id: command.message_id, pinned_by: command.profile_id,
+          pinned_at: new Date().toISOString(),
+        });
+      } else {
+        await store.deletePin(branchId, command.conversation_id, command.message_id);
+      }
+      await this.consumeRate(branchId, command.profile_id, "pin_change", 30, 60);
+      return store.listPins(branchId, command.conversation_id);
+    }
+    if (command.action === "list_saved" && validId(command.conversation_id) && validId(command.profile_id)) {
+      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      if (!member || member.left_at !== null) throw new Error("Membership required");
+      return store.listSaved(branchId, command.conversation_id, command.profile_id);
+    }
+    if (command.action === "toggle_saved" && validId(command.conversation_id) &&
+        validId(command.message_id) && validId(command.profile_id) && typeof command.saved === "boolean") {
+      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      if (!member || member.left_at !== null) throw new Error("Membership required");
+      const index = await this.state.storage.get<Array<{ key: string; id: string }>>(
+        "message-index:" + command.conversation_id) ?? [];
+      const found = index.find((item) => item.id === command.message_id);
+      if (!found) throw new Error("Message unavailable");
+      const message = await this.state.storage.get<ChatStoredMessage>(
+        "message-record:" + command.conversation_id + ":" + command.message_id)
+        ?? await store.getMessageByKey(found.key);
+      if (!message || message.deleted_at) throw new Error("Message unavailable");
+      if (command.saved) {
+        await store.putSaved({
+          branch_id: branchId, conversation_id: command.conversation_id,
+          message_id: command.message_id, profile_id: command.profile_id,
+          saved_at: new Date().toISOString(),
+        });
+      } else {
+        await store.deleteSaved(branchId, command.conversation_id, command.message_id, command.profile_id);
+      }
+      return store.listSaved(branchId, command.conversation_id, command.profile_id);
+    }
+    if ((command.action === "edit_message" || command.action === "delete_message") &&
+        validId(command.conversation_id) && validId(command.message_id) && validId(command.profile_id)) {
+      const member = await store.getMember(branchId, command.conversation_id, command.profile_id);
+      if (!member || member.left_at !== null) throw new Error("Membership required");
+      const index = await this.state.storage.get<Array<{ key: string; id: string }>>(
+        "message-index:" + command.conversation_id) ?? [];
+      const found = index.find((item) => item.id === command.message_id);
+      if (!found) throw new Error("Message unavailable");
+      const original = await this.state.storage.get<ChatStoredMessage>(
+        "message-record:" + command.conversation_id + ":" + command.message_id)
+        ?? await store.getMessageByKey(found.key);
+      if (!original || original.sender_profile_id !== command.profile_id || original.deleted_at) {
+        throw new Error("Message cannot be changed");
+      }
+      const editedAt = new Date().toISOString();
+      let updated: ChatStoredMessage;
+      if (command.action === "edit_message") {
+        if (typeof command.body !== "string" || !command.body.trim() || Array.from(command.body).length > 4000) {
+          throw new Error("Invalid edited message");
+        }
+        await this.consumeRate(branchId, command.profile_id, "message_edit", 30, 60);
+        updated = { ...original, body: command.body.trim(), edited_at: editedAt };
+      } else {
+        updated = { ...original, body: "", deleted_at: editedAt, edited_at: null };
+        await store.deletePin(branchId, command.conversation_id, command.message_id);
+        const reactions = await store.listReactions(branchId, command.conversation_id);
+        await Promise.all(reactions.filter((reaction) => reaction.message_id === command.message_id)
+          .map((reaction) => store.deleteReaction(branchId, command.conversation_id!, command.message_id!, reaction.profile_id)));
+      }
+      await store.putMessageRecordByKey(found.key, updated);
+      await this.state.storage.put("message-record:" + command.conversation_id + ":" + command.message_id, updated);
+      return updated;
     }
     if (command.action === "put_audit" && command.audit) {
       if (command.audit.branch_id !== branchId) throw new Error("Branch mismatch");

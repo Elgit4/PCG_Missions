@@ -1,6 +1,6 @@
 import { authorizeRequestCapability, type StaffEnvironment } from "./staff-context.ts";
 import { ensureWebPushVapidKeys, sendWebPushNotification } from "./web-push.ts";
-import { ChatKvStore, type ChatDataKV, type ChatConversationRecord, type ChatMembershipRecord, type ChatStoredMessage, type ChatAuditRecord } from "./chat-kv-store.ts";
+import { ChatKvStore, type ChatDataKV, type ChatConversationRecord, type ChatMembershipRecord, type ChatStoredMessage, type ChatAuditRecord, type ChatReactionRecord, type ChatPinnedMessageRecord, type ChatSavedMessageRecord } from "./chat-kv-store.ts";
 
 interface CoordinatorNamespace {
   idFromName(name: string): DurableObjectId;
@@ -108,6 +108,20 @@ Promise<ChatMembershipRecord | null> {
   if (conversation.team_id && !await activeTeamMember(env, access, conversation.team_id)) return null;
   return member;
 }
+
+async function broadcastChatEvent(env: ChatKvEnvironment, branchId: string, conversationId: string, type: string, data: unknown): Promise<void> {
+  if (!env.CHAT_ROOMS || !env.CHAT_TICKET_SECRET) return;
+  const bodyText = JSON.stringify({ type, conversation_id: conversationId, branch_id: branchId, data });
+  const signature = await hmac(env.CHAT_TICKET_SECRET, "broadcast:v1:" + bodyText);
+  const id = env.CHAT_ROOMS.idFromName(conversationId);
+  const response = await env.CHAT_ROOMS.get(id).fetch(new Request("https://chat-room.internal/internal/broadcast", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-chat-internal-signature": signature },
+    body: bodyText,
+  }));
+  if (!response.ok) throw new Error("CHAT_BROADCAST_FAILED");
+}
+
 async function broadcast(env: ChatKvEnvironment, message: ChatStoredMessage): Promise<void> {
   if (!env.CHAT_ROOMS || !env.CHAT_TICKET_SECRET) return;
   const bodyText = JSON.stringify({ type: "message", conversation_id: message.conversation_id, message });
@@ -333,8 +347,20 @@ async function listMessages(request: Request, env: ChatKvEnvironment, conversati
   }) as { data: ChatStoredMessage[]; has_more: boolean; next_cursor: { before: string; cursor_id: string } | null };
   const page = result.data.filter((message) =>
     conversation.history_policy === "all_history" || member.joined_at <= message.created_at);
+  const reactions = await coordinator(env, auth.access.branchId, {
+    action: "list_reactions", conversation_id: conversationId, profile_id: auth.access.profileId,
+  }) as ChatReactionRecord[];
+  const byMessage = new Map<string, ChatReactionRecord[]>();
+  for (const reaction of reactions) {
+    const current = byMessage.get(reaction.message_id) ?? [];
+    current.push(reaction);
+    byMessage.set(reaction.message_id, current);
+  }
+  const enriched = page.map((message) => ({
+    ...message, reactions: byMessage.get(message.id) ?? [],
+  }));
   return json(200, {
-    ok: true, data: page, has_more: result.has_more, next_cursor: result.next_cursor,
+    ok: true, data: enriched, has_more: result.has_more, next_cursor: result.next_cursor,
   }, requestId);
 }
 async function sendMessage(request: Request, env: ChatKvEnvironment, conversationId: string, requestId: string): Promise<Response> {
@@ -559,6 +585,113 @@ async function manageMembers(
   return json(200, { ok: true, data: { conversation_id: conversationId, staff_profile_id: targetProfileId, action, changed_at: joinedAt } }, requestId);
 }
 
+
+async function listPins(request: Request, env: ChatKvEnvironment, conversationId: string, requestId: string): Promise<Response> {
+  const auth = await accessFor(request, env, requestId);
+  if ("response" in auth) return auth.response;
+  if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const pins = await coordinator(env, auth.access.branchId, {
+    action: "list_pins", conversation_id: conversationId, profile_id: auth.access.profileId,
+  }) as ChatPinnedMessageRecord[];
+  return json(200, { ok: true, data: pins }, requestId);
+}
+
+async function listSaved(request: Request, env: ChatKvEnvironment, conversationId: string, requestId: string): Promise<Response> {
+  const auth = await accessFor(request, env, requestId);
+  if ("response" in auth) return auth.response;
+  if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const saved = await coordinator(env, auth.access.branchId, {
+    action: "list_saved", conversation_id: conversationId, profile_id: auth.access.profileId,
+  }) as ChatSavedMessageRecord[];
+  return json(200, { ok: true, data: saved }, requestId);
+}
+
+async function toggleReaction(request: Request, env: ChatKvEnvironment, conversationId: string, messageId: string, requestId: string): Promise<Response> {
+  const auth = await accessFor(request, env, requestId);
+  if ("response" in auth) return auth.response;
+  if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const input = await body(request, 1024);
+  if (!input || Object.keys(input).some((key) => key !== "emoji") || typeof input.emoji !== "string") {
+    return fail(400, "INVALID_CHAT_REACTION", requestId);
+  }
+  const reactions = await coordinator(env, auth.access.branchId, {
+    action: "toggle_reaction", conversation_id: conversationId, message_id: messageId,
+    profile_id: auth.access.profileId, emoji: input.emoji,
+  }) as ChatReactionRecord[];
+  try { await broadcastChatEvent(env, auth.access.branchId, conversationId, "reactions", { message_id: messageId, reactions }); }
+  catch { /* history refresh recovers after reconnect */ }
+  return json(200, { ok: true, data: reactions }, requestId);
+}
+
+async function togglePin(request: Request, env: ChatKvEnvironment, conversationId: string, messageId: string, pinned: boolean, requestId: string): Promise<Response> {
+  const auth = await accessFor(request, env, requestId);
+  if ("response" in auth) return auth.response;
+  if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const pins = await coordinator(env, auth.access.branchId, {
+    action: "toggle_pin", conversation_id: conversationId, message_id: messageId,
+    profile_id: auth.access.profileId, pinned,
+  }) as ChatPinnedMessageRecord[];
+  try { await broadcastChatEvent(env, auth.access.branchId, conversationId, "pins", pins); }
+  catch { /* history refresh recovers after reconnect */ }
+  return json(200, { ok: true, data: pins }, requestId);
+}
+
+async function toggleSaved(request: Request, env: ChatKvEnvironment, conversationId: string, messageId: string, saved: boolean, requestId: string): Promise<Response> {
+  const auth = await accessFor(request, env, requestId);
+  if ("response" in auth) return auth.response;
+  if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  const records = await coordinator(env, auth.access.branchId, {
+    action: "toggle_saved", conversation_id: conversationId, message_id: messageId,
+    profile_id: auth.access.profileId, saved,
+  }) as ChatSavedMessageRecord[];
+  return json(200, { ok: true, data: records }, requestId);
+}
+
+async function updateMessage(request: Request, env: ChatKvEnvironment, conversationId: string, messageId: string, remove: boolean, requestId: string): Promise<Response> {
+  const auth = await accessFor(request, env, requestId);
+  if ("response" in auth) return auth.response;
+  if (!await activeMember(env, auth.access, conversationId)) return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  let input: Record<string, unknown> | null = {};
+  if (!remove) input = await body(request, 8192);
+  if (!input || Object.keys(input).some((key) => key !== "body") || (!remove && typeof input.body !== "string")) {
+    return fail(400, "INVALID_CHAT_MESSAGE_UPDATE", requestId);
+  }
+  const message = await coordinator(env, auth.access.branchId, {
+    action: remove ? "delete_message" : "edit_message",
+    conversation_id: conversationId, message_id: messageId,
+    profile_id: auth.access.profileId, ...(remove ? {} : { body: input.body }),
+  }) as ChatStoredMessage;
+  try { await broadcastChatEvent(env, auth.access.branchId, conversationId, "message_update", message); }
+  catch { /* message history is authoritative */ }
+  return json(200, { ok: true, data: message }, requestId);
+}
+
+async function forwardMessage(request: Request, env: ChatKvEnvironment, destinationConversationId: string, requestId: string): Promise<Response> {
+  const auth = await accessFor(request, env, requestId);
+  if ("response" in auth) return auth.response;
+  const input = await body(request, 2048);
+  if (!input || Object.keys(input).some((key) => key !== "source_conversation_id" && key !== "source_message_id") ||
+      !isId(input.source_conversation_id) || !isId(input.source_message_id)) {
+    return fail(400, "INVALID_FORWARDED_MESSAGE", requestId);
+  }
+  if (!await activeMember(env, auth.access, destinationConversationId) ||
+      !await activeMember(env, auth.access, input.source_conversation_id)) {
+    return fail(404, "CONVERSATION_NOT_FOUND", requestId);
+  }
+  const original = await coordinator(env, auth.access.branchId, {
+    action: "get_message", conversation_id: input.source_conversation_id, message_id: input.source_message_id,
+  }) as ChatStoredMessage | null;
+  if (!original || original.deleted_at || !original.body) return fail(404, "MESSAGE_NOT_FOUND", requestId);
+  const forwarded = "↪ Forwarded message\n" + original.body;
+  const headers = new Headers(request.headers);
+  headers.delete("content-length");
+  headers.set("content-type", "application/json");
+  const forwardedRequest = new Request(request.url, {
+    method: "POST", headers, body: JSON.stringify({ body: forwarded }),
+  });
+  return sendMessage(forwardedRequest, env, destinationConversationId, requestId);
+}
+
 async function issueSocketTicket(request: Request, env: ChatKvEnvironment, conversationId: string, requestId: string): Promise<Response> {
   const auth = await accessFor(request, env, requestId);
   if ("response" in auth) return auth.response;
@@ -612,6 +745,36 @@ export async function handleChatKvRequest(request: Request, env: ChatKvEnvironme
     }
     if (!profileId) return fail(400, "INVALID_CHAT_MEMBER", requestId);
     return manageMembers(request, env, conversationId, profileId, "remove", requestId);
+  }
+  const interactionRoute = url.pathname.match(/^\/api\/v1\/chat\/conversations\/([^/]+)\/(pins|saved|forward)$/);
+  if (interactionRoute) {
+    let conversationId = "";
+    try { conversationId = decodeURIComponent(interactionRoute[1]); }
+    catch { return fail(400, "INVALID_CONVERSATION_ID", requestId); }
+    if (interactionRoute[2] === "pins" && request.method === "GET") return listPins(request, env, conversationId, requestId);
+    if (interactionRoute[2] === "pins" && request.method === "POST") {
+      const input = await body(request, 1024);
+      if (!input || Object.keys(input).some((key) => key !== "message_id") || !isId(input.message_id)) return fail(400, "INVALID_CHAT_PIN", requestId);
+      return togglePin(request, env, conversationId, input.message_id, true, requestId);
+    }
+    if (interactionRoute[2] === "saved" && request.method === "GET") return listSaved(request, env, conversationId, requestId);
+    if (interactionRoute[2] === "forward" && request.method === "POST") return forwardMessage(request, env, conversationId, requestId);
+  }
+  const pinDelete = url.pathname.match(/^\/api\/v1\/chat\/conversations\/([^/]+)\/pins\/([^/]+)$/);
+  if (pinDelete && request.method === "DELETE") {
+    try { return togglePin(request, env, decodeURIComponent(pinDelete[1]), decodeURIComponent(pinDelete[2]), false, requestId); }
+    catch { return fail(400, "INVALID_CHAT_PIN", requestId); }
+  }
+  const messageAction = url.pathname.match(/^\/api\/v1\/chat\/conversations\/([^/]+)\/messages\/([^/]+)(?:\/(reaction|save))?$/);
+  if (messageAction) {
+    let conversationId = ""; let messageId = "";
+    try { conversationId = decodeURIComponent(messageAction[1]); messageId = decodeURIComponent(messageAction[2]); }
+    catch { return fail(400, "INVALID_CHAT_MESSAGE", requestId); }
+    if (messageAction[3] === "reaction" && request.method === "POST") return toggleReaction(request, env, conversationId, messageId, requestId);
+    if (messageAction[3] === "save" && request.method === "POST") return toggleSaved(request, env, conversationId, messageId, true, requestId);
+    if (messageAction[3] === "save" && request.method === "DELETE") return toggleSaved(request, env, conversationId, messageId, false, requestId);
+    if (!messageAction[3] && request.method === "PATCH") return updateMessage(request, env, conversationId, messageId, false, requestId);
+    if (!messageAction[3] && request.method === "DELETE") return updateMessage(request, env, conversationId, messageId, true, requestId);
   }
   const read = url.pathname.match(/^\/api\/v1\/chat\/conversations\/([^/]+)\/read$/);
   if (read && request.method === "POST") {

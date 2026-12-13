@@ -56,6 +56,28 @@ export interface ChatPersonRecord {
   id: string;
   full_name: string;
 }
+export interface ChatMessageReaction {
+  branch_id: string;
+  conversation_id: string;
+  message_id: string;
+  profile_id: string;
+  emoji: string;
+  created_at: string;
+}
+export interface ChatPinnedMessage {
+  branch_id: string;
+  conversation_id: string;
+  message_id: string;
+  pinned_by: string;
+  pinned_at: string;
+}
+export interface ChatSavedMessage {
+  branch_id: string;
+  conversation_id: string;
+  message_id: string;
+  profile_id: string;
+  saved_at: string;
+}
 export interface ChatMessageRecord {
   id: string;
   conversation_id: string;
@@ -66,6 +88,7 @@ export interface ChatMessageRecord {
   created_at: string;
   edited_at: string | null;
   deleted_at: string | null;
+  reactions?: ChatMessageReaction[];
 }
 export interface ChatSocketTicketResult {
   ticket: string;
@@ -894,7 +917,7 @@ export class CmiApiClient {
         branchId, query: options,
       });
   }
-  sendChatMessage(branchId: string, conversationId: string, body: string, idempotencyKey: string) {
+  sendChatMessage(branchId: string, conversationId: string, body: string, idempotencyKey: string, replyToMessageId?: string | null) {
     const content = body.trim();
     if (!content || Array.from(content).length > 4000) {
       throw new TypeError("Enter a message of 1–4,000 characters.");
@@ -904,7 +927,65 @@ export class CmiApiClient {
     }
     return this.request<ChatMessageRecord>("pcg-chat",
       "/conversations/" + encodeURIComponent(conversationId) + "/messages", {
-        method: "POST", branchId, idempotencyKey, body: { body: content },
+        method: "POST", branchId, idempotencyKey,
+        body: { body: content, ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}) },
+      });
+  }
+  toggleChatReaction(branchId: string, conversationId: string, messageId: string, emoji: string) {
+    return this.request<ChatMessageReaction[]>("pcg-chat",
+      "/conversations/" + encodeURIComponent(conversationId) + "/messages/" + encodeURIComponent(messageId) + "/reaction", {
+        method: "POST", branchId, body: { emoji },
+      });
+  }
+  listChatPins(branchId: string, conversationId: string) {
+    return this.request<ChatPinnedMessage[]>("pcg-chat",
+      "/conversations/" + encodeURIComponent(conversationId) + "/pins", { branchId });
+  }
+  pinChatMessage(branchId: string, conversationId: string, messageId: string) {
+    return this.request<ChatPinnedMessage[]>("pcg-chat",
+      "/conversations/" + encodeURIComponent(conversationId) + "/pins", {
+        method: "POST", branchId, body: { message_id: messageId },
+      });
+  }
+  unpinChatMessage(branchId: string, conversationId: string, messageId: string) {
+    return this.request<ChatPinnedMessage[]>("pcg-chat",
+      "/conversations/" + encodeURIComponent(conversationId) + "/pins/" + encodeURIComponent(messageId), {
+        method: "DELETE", branchId,
+      });
+  }
+  listSavedChatMessages(branchId: string, conversationId: string) {
+    return this.request<ChatSavedMessage[]>("pcg-chat",
+      "/conversations/" + encodeURIComponent(conversationId) + "/saved", { branchId });
+  }
+  saveChatMessage(branchId: string, conversationId: string, messageId: string) {
+    return this.request<ChatSavedMessage[]>("pcg-chat",
+      "/conversations/" + encodeURIComponent(conversationId) + "/messages/" + encodeURIComponent(messageId) + "/save", {
+        method: "POST", branchId,
+      });
+  }
+  unsaveChatMessage(branchId: string, conversationId: string, messageId: string) {
+    return this.request<ChatSavedMessage[]>("pcg-chat",
+      "/conversations/" + encodeURIComponent(conversationId) + "/messages/" + encodeURIComponent(messageId) + "/save", {
+        method: "DELETE", branchId,
+      });
+  }
+  editChatMessage(branchId: string, conversationId: string, messageId: string, body: string) {
+    return this.request<ChatMessageRecord>("pcg-chat",
+      "/conversations/" + encodeURIComponent(conversationId) + "/messages/" + encodeURIComponent(messageId), {
+        method: "PATCH", branchId, body: { body },
+      });
+  }
+  deleteChatMessage(branchId: string, conversationId: string, messageId: string) {
+    return this.request<ChatMessageRecord>("pcg-chat",
+      "/conversations/" + encodeURIComponent(conversationId) + "/messages/" + encodeURIComponent(messageId), {
+        method: "DELETE", branchId,
+      });
+  }
+  forwardChatMessage(branchId: string, conversationId: string, sourceConversationId: string, sourceMessageId: string, idempotencyKey: string) {
+    return this.request<ChatMessageRecord>("pcg-chat",
+      "/conversations/" + encodeURIComponent(conversationId) + "/forward", {
+        method: "POST", branchId, idempotencyKey,
+        body: { source_conversation_id: sourceConversationId, source_message_id: sourceMessageId },
       });
   }
   markChatRead(branchId: string, conversationId: string, messageId: string) {

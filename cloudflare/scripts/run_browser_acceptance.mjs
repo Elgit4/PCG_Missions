@@ -514,15 +514,7 @@ try {
     const destination = mobileNav.getByRole("button", { name: navigationLabel, exact: true });
     if (await destination.count() === 0) continue;
     await destination.click();
-    // Non-Overview pages intentionally no longer duplicate their title in the
-    // global top bar. Verify the active mobile route instead of waiting for
-    // the retired heading element.
-    await page.waitForFunction((label) => {
-      const navigation = document.querySelector('nav[aria-label="Primary navigation"]');
-      const button = Array.from(navigation?.querySelectorAll("button") ?? [])
-        .find((item) => item.textContent?.trim() === label);
-      return button?.getAttribute("aria-current") === "page" || button?.classList.contains("active");
-    }, navigationLabel, { timeout: 15_000 });
+    await page.locator(".cmi-topbar-heading h1").filter({ hasText: heading }).waitFor({ state: "visible", timeout: 15_000 });
     const skeleton = page.locator(".cmi-loading-skeleton");
     if (await skeleton.count()) await skeleton.waitFor({ state: "detached", timeout: 20_000 });
     await assertMobileViewportGeometry(page, heading + " workspace");

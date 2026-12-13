@@ -193,27 +193,33 @@ export class ChatRoom {
       this.env.CHAT_TICKET_SECRET, "broadcast:v1:" + body,
       request.headers.get("x-chat-internal-signature") ?? "",
     )) return new Response("Unauthorized", { status: 401 });
-    let event: { type?: string; conversation_id?: string; message?: ChatStoredMessage };
+    let event: { type?: string; conversation_id?: string; branch_id?: string; message?: ChatStoredMessage; data?: unknown };
     try { event = JSON.parse(body) as typeof event; } catch { return new Response("Bad request", { status: 400 }); }
-    if (event.type !== "message" || !event.conversation_id || !event.message ||
-        event.message.conversation_id !== event.conversation_id ||
-        event.message.branch_id.length < 8 || !event.message.client_request_id) {
+    const supported = new Set(["message", "reactions", "pins", "message_update"]);
+    const branchId = event.message?.branch_id ?? event.branch_id;
+    if (!event.type || !supported.has(event.type) || !event.conversation_id ||
+        typeof branchId !== "string" || branchId.length < 8) return new Response("Bad request", { status: 400 });
+    let canonical: ChatStoredMessage | null = null;
+    if (event.type === "message") {
+      if (!event.message || event.message.conversation_id !== event.conversation_id ||
+          !event.message.client_request_id) return new Response("Bad request", { status: 400 });
+      canonical = await this.coordinator(branchId, {
+        action: "get_message", conversation_id: event.conversation_id, message_id: event.message.id,
+      }) as ChatStoredMessage | null;
+      if (!canonical || canonical.id !== event.message.id) return new Response("Not committed", { status: 409 });
+    } else if (event.data === undefined) {
       return new Response("Bad request", { status: 400 });
     }
-    const canonical = await this.coordinator(event.message.branch_id, {
-      action: "get_message", conversation_id: event.conversation_id, message_id: event.message.id,
-    }) as ChatStoredMessage | null;
-    if (!canonical || canonical.id !== event.message.id) return new Response("Not committed", { status: 409 });
-    const members = await this.coordinator(event.message.branch_id, {
+    const members = await this.coordinator(branchId, {
       action: "list_members", conversation_id: event.conversation_id,
     }) as ChatMembershipRecord[];
     const activeMemberIds = new Set(members.filter((member) => member.left_at === null).map((member) => member.profile_id));
-    const payload = JSON.stringify({ type: "message", data: canonical });
+    const payload = JSON.stringify({ type: event.type, data: event.type === "message" ? canonical : event.data });
     const delivered: SocketAttachment[] = [];
     for (const socket of this.state.getWebSockets()) {
       const attachment = socket.deserializeAttachment() as SocketAttachment | null;
       if (!attachment || attachment.conversationId !== event.conversation_id ||
-          attachment.branchId !== event.message.branch_id || !activeMemberIds.has(attachment.profileId) ||
+          attachment.branchId !== branchId || !activeMemberIds.has(attachment.profileId) ||
           !await this.currentMember({
             aud: "pcg-chat-room", conversation_id: attachment.conversationId,
             branch_id: attachment.branchId, profile_id: attachment.profileId,
@@ -225,14 +231,16 @@ export class ChatRoom {
       try { socket.send(payload); delivered.push(attachment); }
       catch { try { socket.close(1011, "Delivery failed"); } catch { /* closed */ } }
     }
-    const deliveredAt = new Date().toISOString();
-    await Promise.all(delivered.map((recipient) => this.coordinator(recipient.branchId, {
-      action: "put_receipt",
-      receipt: {
-        conversation_id: event.conversation_id!, branch_id: recipient.branchId,
-        message_id: canonical.id, profile_id: recipient.profileId, delivered_at: deliveredAt, read_at: null,
-      },
-    })));
+    if (canonical) {
+      const deliveredAt = new Date().toISOString();
+      await Promise.all(delivered.map((recipient) => this.coordinator(recipient.branchId, {
+        action: "put_receipt",
+        receipt: {
+          conversation_id: event.conversation_id!, branch_id: recipient.branchId,
+          message_id: canonical!.id, profile_id: recipient.profileId, delivered_at: deliveredAt, read_at: null,
+        },
+      })));
+    }
     return new Response(JSON.stringify({ ok: true }), { headers: { "content-type": "application/json" } });
   }
 
