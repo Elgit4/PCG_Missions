@@ -533,7 +533,7 @@ export function TeamAdministrationWorkspace({
                       <label>Team membership<select name="membership_role" defaultValue="member"><option value="member">Member</option><option value="leader" disabled={!activeStaff.some((person) => isLeader(person) && !selectedTeam.members.some((member) => member.staff_profile_id === person.id))}>Team Leader</option></select></label>
                       {awaitingFirstLoginStaff.length > 0 && (
                         <p className="cmi-scope-note" role="note">
-                          {awaitingFirstLoginStaff.length} new staff account{awaitingFirstLoginStaff.length === 1 ? " is" : "s are"} still awaiting first login. They must change their temporary password, then submit a team-placement request for approval before they can be added manually.
+                          {awaitingFirstLoginStaff.length} new staff account{awaitingFirstLoginStaff.length === 1 ? " is" : "s are"} still awaiting first login. The Worker blocks manual team placement until the temporary password is changed. After first login, an authorised manager can add them here, or the staff member can submit a team-placement request for approval.
                         </p>
                       )}
                       {!activeStaff.some((person) => isLeader(person) && !selectedTeam.members.some((member) => member.staff_profile_id === person.id)) && <p className="cmi-scope-note cmi-structure-leader-note">No eligible Team Leaders are available. Assign the Team Leader role to an active staff account first.</p>}
