@@ -668,11 +668,15 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     ] as const;
     try {
       const settled = await Promise.allSettled(requests);
-      const values = settled.map((item) => item.status === "fulfilled" ? item.value : null);
-      const [
-        contactResult, recentContactResult, taskResult, resetResult, staffResult,
-        elevationResult, revocationResult, teamResult, assignmentResult,
-      ] = values;
+      const contactResult = settled[0].status === "fulfilled" ? settled[0].value : null;
+      const recentContactResult = settled[1].status === "fulfilled" ? settled[1].value : null;
+      const taskResult = settled[2].status === "fulfilled" ? settled[2].value : null;
+      const resetResult = settled[3].status === "fulfilled" ? settled[3].value : null;
+      const staffResult = settled[4].status === "fulfilled" ? settled[4].value : null;
+      const elevationResult = settled[5].status === "fulfilled" ? settled[5].value : null;
+      const revocationResult = settled[6].status === "fulfilled" ? settled[6].value : null;
+      const teamResult = settled[7].status === "fulfilled" ? settled[7].value : null;
+      const assignmentResult = settled[8].status === "fulfilled" ? settled[8].value : null;
       if (contactResult) {
         setContacts(contactResult.data);
         setContactsTotal(contactResult.total ?? contactResult.data.length);
