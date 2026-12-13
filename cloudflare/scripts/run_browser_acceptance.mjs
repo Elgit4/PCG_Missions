@@ -826,9 +826,12 @@ try {
     await workerContext.close();
   }
   console.log("BROWSER_PCG_CHAT_PAGES_WORKER_DURABLE_OBJECT_WEBSOCKET_PASSED");
-  // The two-person test uses a desktop split view. Restore the mobile viewport
-  // before using the mobile Home control captured above; at desktop width that
-  // navigation is intentionally hidden and cannot be clicked.
+  // A selected Chat thread uses the focused full-screen conversation layout,
+  // which intentionally hides workspace navigation. Return to the inbox before
+  // leaving Chat; then restore the mobile viewport and use the Home control.
+  const backToChatInbox = page.getByRole("button", { name: "Back to conversations", exact: true });
+  if (await backToChatInbox.count()) await backToChatInbox.click();
+  await page.locator(".cmi-chat-staff-list").waitFor({ state: "visible", timeout: 10_000 });
   await page.setViewportSize({ width: 414, height: 896 });
   await mobileNav.waitFor({ state: "visible", timeout: 10_000 });
   await homeButton.waitFor({ state: "visible", timeout: 10_000 });
