@@ -6941,6 +6941,15 @@ async function handleTeamOperationsMutation(
     return json(200, { ok: true, data: { ...updated, is_active: Boolean(updated.is_active) } }, requestId, origin);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
+    if (message.includes("TEAM_HAS_ACTIVE_CONTACT_ASSIGNMENTS")) {
+      return json(409, { ok: false, error: { code: "TEAM_HAS_ACTIVE_CONTACT_ASSIGNMENTS" } }, requestId, origin);
+    }
+    if (message.includes("TEAM_HAS_ACTIVE_FOLLOWUP_TASKS")) {
+      return json(409, { ok: false, error: { code: "TEAM_HAS_ACTIVE_FOLLOWUP_TASKS" } }, requestId, origin);
+    }
+    if (message.includes("TEAM_HAS_ACTIVE_EVENT_ASSIGNMENTS")) {
+      return json(409, { ok: false, error: { code: "TEAM_HAS_ACTIVE_EVENT_ASSIGNMENTS" } }, requestId, origin);
+    }
     const conflict = message.includes("UNIQUE") || message.includes("constraint");
     return json(conflict ? 409 : 500, {
       ok: false,
