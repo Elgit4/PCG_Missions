@@ -6791,7 +6791,11 @@ async function handleTeamHandover(
 
   try {
     const results = await env.DB.batch(statements);
-    if (results.some((result) => !result.success)) throw new Error("TEAM_HANDOVER_BATCH_FAILED");
+    const failedStatementIndex = results.findIndex((result) => !result.success);
+    if (failedStatementIndex >= 0) {
+      const failedResult = results[failedStatementIndex] as { error?: string };
+      throw new Error(`TEAM_HANDOVER_BATCH_FAILED:${failedStatementIndex}:${failedResult.error ?? "unknown"}`);
+    }
     const inactive = await env.DB.prepare("SELECT id FROM team WHERE id = ? AND branch_id = ? AND is_active = 0 LIMIT 1")
       .bind(sourceTeamId, branchId).first<{ id: string }>();
     const audit = await env.DB.prepare("SELECT id FROM team_management_audit WHERE id = ? AND branch_id = ? LIMIT 1")
@@ -6807,7 +6811,13 @@ async function handleTeamHandover(
     if (message.includes("CONTACT_ASSIGNMENT_END_METADATA_REQUIRED") || message.includes("CONTACT_ASSIGNMENT_END_NOT_AUTHORIZED")) {
       return json(403, { ok: false, error: { code: "CONTACT_ASSIGNMENT_HANDOVER_NOT_AUTHORIZED" } }, requestId, origin);
     }
-    console.error(JSON.stringify({ event: "TEAM_HANDOVER_FAILED", request_id: requestId, error_type: error instanceof Error ? error.name : "unknown" }));
+    const localAcceptanceRequest = ["127.0.0.1", "localhost"].includes(new URL(request.url).hostname);
+    console.error(JSON.stringify({
+      event: "TEAM_HANDOVER_FAILED",
+      request_id: requestId,
+      error_type: error instanceof Error ? error.name : "unknown",
+      error_message: localAcceptanceRequest ? message.slice(0, 240) : undefined,
+    }));
     return json(409, { ok: false, error: { code: "TEAM_HANDOVER_CONFLICT" } }, requestId, origin);
   }
 
