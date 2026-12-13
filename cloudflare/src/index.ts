@@ -8434,6 +8434,32 @@ async function getStaffPushPublicKey(
   }
 }
 
+async function checkStaffPushSubscription(
+  request: Request, env: Env, requestId: string, origin?: string,
+): Promise<Response> {
+  const body = await readJsonBody(request, 4096);
+  if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
+  if (!isPlainObject(body.value) ||
+      Object.keys(body.value).some((key) => key !== "branch_id" && key !== "endpoint") ||
+      typeof body.value.branch_id !== "string" || typeof body.value.endpoint !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.value.branch_id) ||
+      body.value.endpoint.length > 2048 || !isAllowedPushEndpoint(body.value.endpoint)) {
+    return json(400, { ok: false, error: { code: "INVALID_PUSH_SUBSCRIPTION" } }, requestId, origin);
+  }
+  const actor = await resolveNotificationActor(request, env, body.value.branch_id, requestId, origin);
+  if (actor instanceof Response) return actor;
+  try {
+    // Return only a boolean for the current authenticated profile. Never
+    // disclose endpoint ownership, encryption material or other devices.
+    const row = await env.DB.prepare(
+      "SELECT 1 AS subscribed FROM staff_push_subscription WHERE staff_profile_id = ? AND endpoint = ? LIMIT 1",
+    ).bind(actor.profileId, body.value.endpoint).first<{ subscribed: number }>();
+    return json(200, { ok: true, data: { subscribed: row?.subscribed === 1 } }, requestId, origin);
+  } catch {
+    return json(503, { ok: false, error: { code: "PUSH_SUBSCRIPTION_STATUS_UNAVAILABLE" } }, requestId, origin);
+  }
+}
+
 async function manageStaffPushSubscription(
   request: Request, env: Env, requestId: string, origin?: string,
 ): Promise<Response> {
@@ -9162,6 +9188,9 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
 
     if (url.pathname === "/api/v1/notifications/push/public-key" && request.method === "GET") {
       return getStaffPushPublicKey(request, env, requestId, origin);
+    }
+    if (url.pathname === "/api/v1/notifications/push/subscriptions/status" && request.method === "POST") {
+      return checkStaffPushSubscription(request, env, requestId, origin);
     }
     if (url.pathname === "/api/v1/notifications/push/subscriptions" &&
         (request.method === "POST" || request.method === "DELETE")) {

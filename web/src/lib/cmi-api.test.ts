@@ -579,6 +579,26 @@ describe("Cloudflare Worker API client", () => {
 });
 
 
+  it("checks saved push subscription state through the authenticated Cloudflare Worker", async () => {
+    const fetcher = vi.fn(async () => response({ subscribed: true }));
+    const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
+    const result = await api.checkStaffPushSubscription(
+      "branch-1", "https://fcm.googleapis.com/fcm/send/opaque-device-token",
+    );
+    expect(result.data.subscribed).toBe(true);
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new URL(url).pathname).toBe("/api/v1/notifications/push/subscriptions/status");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({
+      branch_id: "branch-1",
+      endpoint: "https://fcm.googleapis.com/fcm/send/opaque-device-token",
+    });
+    expect(new Headers(init.headers).get("X-Branch-Id")).toBe("branch-1");
+    expect(init.credentials).toBe("include");
+    expect(new Headers(init.headers).has("Authorization")).toBe(false);
+  });
+
+
 describe("PCG Chat interaction API", () => {
   it("sends reply metadata with the normal idempotent message request", async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({

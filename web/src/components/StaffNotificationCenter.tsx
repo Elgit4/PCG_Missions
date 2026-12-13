@@ -123,7 +123,10 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
     }
     let active = true;
     const permission = Notification.permission;
-    if (permission === "denied") setPushState("denied");
+    if (permission === "denied") {
+      setPushState("denied");
+      return () => { active = false; };
+    }
     getAppServiceWorkerRegistration().then(async (registration) => {
       if (!registration) {
         if (active) setPushState("unsupported");
@@ -131,12 +134,40 @@ export function StaffNotificationCenter({ api, branchId, onNavigate, onOpenConta
       }
       const subscription = await registration.pushManager.getSubscription();
       if (!active) return;
-      setPushState(subscription ? "enabled" : permission === "denied" ? "denied" : "off");
-    }).catch(() => {
-      if (active) setPushState("unsupported");
+      if (!subscription || permission !== "granted") {
+        setPushState("off");
+        setPushError("");
+        return;
+      }
+      // A browser-side subscription can survive a failed account save or a
+      // switch of staff profile. Confirm it belongs to this staff account
+      // before presenting Web Push as enabled.
+      try {
+        const status = await api.checkStaffPushSubscription(branchId, subscription.endpoint);
+        if (!active) return;
+        if (status.data.subscribed) {
+          setPushState("enabled");
+          setPushError("");
+        } else {
+          setPushState("off");
+          setPushError("This browser has a saved alert subscription that is not linked to your PCG Missions account. Enable alerts to reconnect this device.");
+        }
+      } catch (cause) {
+        if (!active) return;
+        if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired();
+        else setPushError("We couldn't verify this device's saved alert subscription. Reconnect alerts to check it again.");
+        setPushState("off");
+      }
+    }).catch((cause) => {
+      if (!active) return;
+      if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired();
+      else {
+        setPushState("unsupported");
+        setPushError("We couldn't check notification support on this device.");
+      }
     });
     return () => { active = false; };
-  }, [branchId]);
+  }, [branchId, api, onSessionExpired]);
 
   useEffect(() => {
     if (!liveAlert) return;

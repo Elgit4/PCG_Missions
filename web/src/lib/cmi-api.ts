@@ -776,6 +776,7 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
     if (suffix === "/notifications" && verb === "GET") return "/api/v1/notifications";
     if (suffix === "/notifications/read-all" && verb === "POST") return "/api/v1/notifications/read-all";
     if (suffix === "/push/public-key" && verb === "GET") return "/api/v1/notifications/push/public-key";
+    if (suffix === "/push/subscriptions/status" && verb === "POST") return "/api/v1/notifications/push/subscriptions/status";
     if (suffix === "/push/subscriptions" && (verb === "POST" || verb === "DELETE")) return "/api/v1/notifications/push/subscriptions";
     if (/^\/notifications\/[^/]+\/read$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     return null;
@@ -1540,6 +1541,11 @@ export class CmiApiClient {
   getStaffPushPublicKey(branchId: string) {
     return this.request<{ public_key: string }>("staff-notifications", "/push/public-key", {
       query: { branch_id: branchId },
+    });
+  }
+  checkStaffPushSubscription(branchId: string, endpoint: string) {
+    return this.request<{ subscribed: boolean }>("staff-notifications", "/push/subscriptions/status", {
+      method: "POST", body: { branch_id: branchId, endpoint },
     });
   }
   saveStaffPushSubscription(branchId: string, subscription: StaffPushSubscriptionInput) {

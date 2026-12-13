@@ -2,7 +2,7 @@
 
 > **Current release evidence — 11 December 2026:** guarded production workflow [48780473054](https://github.com/Elgit4/PCG_Missions/actions/runs/48780473054) passed the schema-59 migration rehearsal, six-role authenticated API/browser acceptance, restore rehearsal, Worker/Pages release checks and cleanup gates. PR [#371](https://github.com/Elgit4/PCG_Missions/pull/371) subsequently retired the independent frontend-only production deployment workflow; its post-merge Worker typecheck and D1 foundation checks passed.
 
-> **Operational limits:** live production still needs authorized team setup, real staff sign-in and visitor follow-up acceptance, fresh production Cron registration/execution verification (synthetic due-reminder creation/inbox acceptance already passed), privacy governance and physical-device testing. SMS, email and push remain disabled. GitHub branch protection on `main` remains an owner action. Availability-monitor schedule delivery remains unreliable; track [issue #274](https://github.com/Elgit4/PCG_Missions/issues/274).
+> **Operational limits:** live production still needs authorized team setup, real staff sign-in and visitor follow-up acceptance, fresh production Cron registration/execution verification (synthetic due-reminder creation/inbox acceptance already passed), privacy governance and physical-device testing. SMS and email delivery remain disabled. Web Push is opt-in per authenticated staff device and only sends recipient-scoped generic alerts to saved subscriptions. GitHub branch protection on `main` remains an owner action. Availability-monitor schedule delivery remains unreliable; track [issue #274](https://github.com/Elgit4/PCG_Missions/issues/274).
 
 > **Historical evidence:** the 4 December checkpoint and older run references below are preserved for traceability. They must not be treated as current release status. Re-query mutable Cloudflare inventory (Worker version, deployments, bindings and Cron registration) read-only before using those historical values operationally.
 
@@ -123,7 +123,7 @@ Do not create a secret in Pages. Never expose a secret through any `VITE_*` vari
 - Use synthetic people and contact details in preview/testing.
 - Do not load real visitor, prayer or care records before the church's privacy notice, lawful purposes, retention/deletion rules, data-controller contact and pastoral-access policy are approved.
 - Prayer and care narratives are sensitive records. Do not use broad exports or screenshots for debugging; use request IDs and safe metadata.
-- Keep SMS/Arkesel disabled. Scheduled processing may create staff-only in-app due reminders only; no scheduled path may dispatch SMS, email or push.
+- Keep SMS/Arkesel disabled. Scheduled processing may create staff-only in-app due reminders only; no scheduled due-reminder path may dispatch SMS, email or Web Push. Web Push from live notification producers remains opt-in and recipient-scoped.
 - The retired PII-bound `pcg-test-account-reset.yml` workflow and its two hardcoded SQL scripts are removed. Production uses only the non-destructive owner-audited reconciliation: it deactivates eligible orphan profiles and revokes the specifically audited stale role while preserving profile/user identity, credentials and ministry history. Those email addresses remain reserved; any later identity anonymization or email release requires a separate explicit owner decision and review.
 - The production Worker Cron inventory and telemetry statement in this paragraph is a **4 December historical observation**, not a fresh 11 December infrastructure check. The source `scheduled()` handler is intended to create generic, staff-only due-follow-up in-app reminders. The 11 December guarded release passed its release/restore gates, but the live dataset had zero active follow-up tasks; that does not prove notification creation, deduplication or inbox visibility for a due task. Re-run an isolated synthetic due-task acceptance covering recipient scope, duplicate invocation, reschedule, reassignment and revoked/inactive staff before signing off reminders. Do not change the production Cron binding as part of this documentation work. No scheduled path may dispatch SMS, email or push.
 - Keep Transport, public self-registration and offline staff data disabled until their separate security and operational acceptance gates pass.
@@ -155,7 +155,7 @@ Do not create a secret in Pages. Never expose a secret through any `VITE_*` vari
 - [ ] Physical Android/iOS acceptance covers login, responsive navigation, notifications, PWA install/update, call/SMS handoff and accessibility.
 - [ ] Event media acceptance proves Worker-mediated flyer upload, HMAC-signed readback, expiry rejection, replacement and object deletion against the private EU KV namespace.
 - [x] Announcement drafts remain private; scheduled public announcement publishing is not part of this release and must not be implied by the follow-up reminder Cron.
-- [x] SMS, email and push automation remain disabled.
+- [x] SMS and email automation remain disabled. Web Push is an explicit opt-in for authenticated staff devices, not an automated campaign channel.
 
 
 ## Current production-readiness addendum — 11 December 2026
