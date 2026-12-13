@@ -70,9 +70,14 @@ describe("formatApplicationError", () => {
     expect(message).not.toContain("raw expiry detail");
   });
 
-  it("includes request references for server failures", () => {
-    const error = new CmiApiError(500, "INTERNAL_ERROR", "stack trace", "trace-456");
-    expect(formatApplicationError(error)).toContain("Reference: trace-456");
-    expect(formatApplicationError(error)).not.toContain("stack trace");
+  it("does not tell staff to refresh and retry when a server failure leaves the save result uncertain", () => {
+    for (const status of [500, 503]) {
+      const message = formatApplicationError(new CmiApiError(status, "INTERNAL_ERROR", "stack trace", "trace-456"));
+      expect(message).toContain("couldn't confirm whether the change was saved");
+      expect(message).toContain("check whether the change appears");
+      expect(message).toContain("Reference: trace-456");
+      expect(message).not.toMatch(/refresh before retrying/i);
+      expect(message).not.toContain("stack trace");
+    }
   });
 });
