@@ -427,6 +427,23 @@ try {
   assert(signInResponse.status() === 200, "The browser sign-in request did not succeed.");
   assert(staffSessionResponse.status() === 200, "The browser could not load the authenticated staff session.");
 
+  // First entry into the authenticated workspace gets one focused install
+  // introduction. Skipping it leaves only the compact 44px toolbar icon.
+  await page.locator(".pcg-pwa-install-panel-welcome").waitFor({ state: "visible", timeout: 5_000 });
+  await page.getByRole("heading", { name: "Take PCG Missions with you.", exact: true }).waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Not now", exact: true }).click();
+  await page.locator(".pcg-pwa-install-panel").waitFor({ state: "detached", timeout: 5_000 });
+  const compactInstallButton = page.getByRole("button", { name: "Install PCG Missions", exact: true });
+  await compactInstallButton.waitFor({ state: "visible", timeout: 5_000 });
+  const compactInstallBounds = await compactInstallButton.boundingBox();
+  assert(
+    compactInstallBounds !== null &&
+    Math.abs(compactInstallBounds.width - 44) <= 1 &&
+    Math.abs(compactInstallBounds.height - 44) <= 1,
+    "The dismissed install prompt did not collapse to a compact 44px toolbar icon: " + JSON.stringify(compactInstallBounds),
+  );
+
+
   // Reproduce the first-login welcome flow on the authenticated synthetic
   // Admin/Pastor profile. The dialog must be portalled above the entire
   // workspace tree and remain fully inside desktop and compact phone viewports.
@@ -505,22 +522,6 @@ try {
   assert(await page.locator(".pcg-welcome-layer").count() === 0,
     "The first-login welcome dialog reappeared after the same staff member completed it.");
   console.log("BROWSER_STAFF_WELCOME_DIALOG_VIEWPORT_VISIBILITY_PASSED");
-
-  // First entry into the authenticated workspace gets one focused install
-  // introduction. Skipping it leaves only the compact 44px toolbar icon.
-  await page.locator(".pcg-pwa-install-panel-welcome").waitFor({ state: "visible", timeout: 5_000 });
-  await page.getByRole("heading", { name: "Take PCG Missions with you.", exact: true }).waitFor({ state: "visible" });
-  await page.getByRole("button", { name: "Not now", exact: true }).click();
-  await page.locator(".pcg-pwa-install-panel").waitFor({ state: "detached", timeout: 5_000 });
-  const compactInstallButton = page.getByRole("button", { name: "Install PCG Missions", exact: true });
-  await compactInstallButton.waitFor({ state: "visible", timeout: 5_000 });
-  const compactInstallBounds = await compactInstallButton.boundingBox();
-  assert(
-    compactInstallBounds !== null &&
-    Math.abs(compactInstallBounds.width - 44) <= 1 &&
-    Math.abs(compactInstallBounds.height - 44) <= 1,
-    "The dismissed install prompt did not collapse to a compact 44px toolbar icon: " + JSON.stringify(compactInstallBounds),
-  );
 
   // At mobile width, the desktop sidebar sign-out control is intentionally hidden.
   // Verify the rendered Overview heading and active mobile Home navigation item.
