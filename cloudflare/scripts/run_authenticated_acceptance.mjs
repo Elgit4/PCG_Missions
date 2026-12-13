@@ -3057,6 +3057,50 @@ const nonLeaderMembershipCount = await d1(
 if (Number(nonLeaderMembershipCount[0]?.count) !== 0) {
   throw new Error("A non-Team-Leader account was incorrectly added with leader membership.");
 }
+
+const nonLeaderMemberAdd = await api(
+  adminCookie,
+  "/api/v1/teams/" + managedTeamId + "/members?branch_id=" + branchId,
+  "POST",
+  { staff_profile_id: worker.profileId, membership_role: "member" },
+);
+if (nonLeaderMemberAdd.status !== 201 || !nonLeaderMemberAdd.payload?.data?.id) {
+  throw new Error("A valid non-leader team member could not be added before testing leader promotion.");
+}
+const nonLeaderMembershipId = nonLeaderMemberAdd.payload.data.id;
+const nonLeaderPromotion = await api(
+  adminCookie,
+  "/api/v1/teams/" + managedTeamId + "/members/" + nonLeaderMembershipId + "?branch_id=" + branchId,
+  "PATCH",
+  { membership_role: "leader" },
+);
+if (nonLeaderPromotion.status !== 409 ||
+    nonLeaderPromotion.payload?.error?.code !== "TEAM_LEADER_ROLE_REQUIRED") {
+  throw new Error("A non-Team-Leader account must not be promoted through the membership role-update endpoint: " +
+    nonLeaderPromotion.status + " " + JSON.stringify(nonLeaderPromotion.payload));
+}
+const nonLeaderPromotionState = await d1(
+  "SELECT membership_role FROM staff_team_membership WHERE id=?",
+  [nonLeaderMembershipId],
+);
+if (nonLeaderPromotionState[0]?.membership_role !== "member") {
+  throw new Error("Rejected Team Leader promotion changed the existing membership role.");
+}
+const nonLeaderPromotionAudit = await d1(
+  "SELECT action FROM team_management_audit WHERE target_id=? ORDER BY created_at",
+  [nonLeaderMembershipId],
+);
+if (nonLeaderPromotionAudit.some((item) => item.action === "team.member.role_changed")) {
+  throw new Error("Rejected Team Leader promotion incorrectly emitted a role-changed audit event.");
+}
+const nonLeaderMembershipRevoke = await api(
+  adminCookie,
+  "/api/v1/teams/" + managedTeamId + "/members/" + nonLeaderMembershipId + "/revoke?branch_id=" + branchId,
+  "POST",
+);
+if (nonLeaderMembershipRevoke.status !== 200) {
+  throw new Error("Synthetic non-leader membership fixture could not be cleaned up.");
+}
 const listedTeams = await api(adminCookie, "/api/v1/teams?branch_id=" + branchId);
 if (listedTeams.status !== 200 ||
     !(listedTeams.payload?.data?.teams ?? []).some((team) => team.id === managedTeamId)) {
