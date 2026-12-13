@@ -778,7 +778,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
         ) : sidebarMode === "staff" ? (
           <>
             <label className="cmi-chat-search"><Search size={16} />
-              <input value={directorySearch} onChange={(event) => setDirectorySearch(event.target.value)}
+              <input ref={conversationSearchRef} value={directorySearch} onChange={(event) => setDirectorySearch(event.target.value)}
                 placeholder="Find a staff member" aria-label="Search staff directory" />
               {directorySearch && <button type="button" onClick={() => setDirectorySearch("")} aria-label="Clear staff search"><X size={14} /></button>}
             </label>
