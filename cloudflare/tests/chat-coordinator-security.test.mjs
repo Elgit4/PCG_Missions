@@ -7,14 +7,19 @@ const secret = "pcg-chat-test-secret-with-at-least-32-characters";
 class MemoryKV {
   values = new Map();
   staleMessageReads = false;
+  staleMemberLists = false;
   async get(key) {
     if (this.staleMessageReads && key.includes(":message:")) return null;
     return this.values.get(key) ?? null;
   }
   async put(key, value) { this.values.set(key, value); }
   async list({ prefix = "", limit = 1000 } = {}) {
-    return { keys: [...this.values.keys()].filter((key) => key.startsWith(prefix))
-      .sort().slice(0, limit).map((name) => ({ name })), list_complete: true };
+    let names = [...this.values.keys()].filter((key) => key.startsWith(prefix));
+    // Simulate KV's eventual-consistency window for a just-added member.
+    if (this.staleMemberLists && prefix.includes(":member:")) {
+      names = names.filter((key) => !key.endsWith(":profile-0002"));
+    }
+    return { keys: names.sort().slice(0, limit).map((name) => ({ name })), list_complete: true };
   }
   async delete(key) { this.values.delete(key); }
 }
@@ -160,7 +165,7 @@ test("applies the per-staff message rate limit inside the serialized coordinator
 
 
 test("new members only read post-join messages, pins and unread counts", async () => {
-  const { command } = makeCoordinator();
+  const { command, kv } = makeCoordinator();
   await data(await command({ action: "put_conversation", conversation }));
   await data(await command({ action: "put_member", member }));
 
@@ -177,6 +182,15 @@ test("new members only read post-join messages, pins and unread counts", async (
   };
   const added = await data(await command({ action: "put_member", member: lateMember }));
   assert.equal(added.joined_sequence, beforeJoin.sequence + 1);
+
+  // Simulate a just-added KV member not yet appearing in list operations.
+  // The strongly ordered Durable Object membership snapshot must be used by
+  // list_members and unread fan-out until KV converges.
+  kv.staleMemberLists = true;
+  const immediateMembers = await data(await command({
+    action: "list_members", conversation_id: conversation.id,
+  }));
+  assert.ok(immediateMembers.some((item) => item.profile_id === lateMember.profile_id));
 
   const preJoinHistory = await data(await command({
     action: "list_messages", conversation_id: conversation.id,
@@ -213,4 +227,39 @@ test("new members only read post-join messages, pins and unread counts", async (
     action: "unread_count", conversation_id: conversation.id, profile_id: lateMember.profile_id,
   }));
   assert.equal(unread.unread_count, 1);
+});
+
+test("a rejoined member cannot replay an idempotency key from before their new history boundary", async () => {
+  const { command } = makeCoordinator();
+  await data(await command({ action: "put_conversation", conversation }));
+  await data(await command({ action: "put_member", member }));
+
+  const prior = (await data(await command(append("rejoin-history-key-0001", "Private before leaving")))).message;
+  const departed = await data(await command({
+    action: "put_member",
+    member: { ...member, left_at: "2026-12-13T10:00:00.000Z" },
+  }));
+  assert.equal(departed.left_at, "2026-12-13T10:00:00.000Z");
+
+  const rejoined = await data(await command({
+    action: "put_member",
+    member: { ...member, joined_at: "2026-12-13T10:01:00.000Z", left_at: null },
+  }));
+  assert.equal(rejoined.joined_sequence, prior.sequence + 1);
+
+  const replay = await command(append("rejoin-history-key-0001", "Attempted historical replay"));
+  assert.equal(replay.status, 409);
+
+  const hidden = await data(await command({
+    action: "list_messages", conversation_id: conversation.id,
+    profile_id: member.profile_id, limit: 20,
+  }));
+  assert.deepEqual(hidden.data, []);
+
+  const postRejoin = (await data(await command(append("rejoin-history-key-0002", "Visible after rejoining")))).message;
+  const visible = await data(await command({
+    action: "list_messages", conversation_id: conversation.id,
+    profile_id: member.profile_id, limit: 20,
+  }));
+  assert.deepEqual(visible.data.map((item) => item.id), [postRejoin.id]);
 });
