@@ -850,6 +850,23 @@ function authenticatedDirectoryRequest(path) {
   });
 }
 
+test("team membership mutations gate audit rows on successful writes and verify persisted state", () => {
+  const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  const start = source.indexOf("async function handleTeamMembershipMutation");
+  const end = source.indexOf("\nasync function ", start + 1);
+  assert.ok(start >= 0 && end > start, "team membership handler must remain discoverable");
+  const handler = source.slice(start, end);
+
+  assert.match(handler, /AND t\.is_active = 1 AND b\.is_active = 1/);
+  assert.match(handler, /'team\.member\.added'[\s\S]*?WHERE EXISTS \([\s\S]*?FROM staff_team_membership[\s\S]*?WHERE id = \?/);
+  assert.match(handler, /'team\.member\.role_changed'[\s\S]*?WHERE changes\(\) = 1/);
+  assert.match(handler, /'team\.member\.revoked'[\s\S]*?WHERE changes\(\) = 1/);
+  assert.match(handler, /updated\?\.membership_role === membershipRole && audit/);
+  assert.match(handler, /updated\?\.revoked_at && audit/);
+  assert.doesNotMatch(handler, /results\[0\]\?\.meta\?\.changes/);
+  assert.doesNotMatch(handler, /results\[1\]\?\.meta\?\.changes/);
+});
+
 test("team membership rejects a non-leader as a team leader before any D1 write", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
