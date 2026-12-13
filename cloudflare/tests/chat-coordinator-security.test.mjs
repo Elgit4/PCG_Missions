@@ -112,13 +112,14 @@ test("serializes concurrent messages, preserves idempotency and paginates ordere
   assert.equal(byId.body, "First");
 
   const history = await data(await command({
-    action: "list_messages", conversation_id: conversation.id, limit: 1,
+    action: "list_messages", conversation_id: conversation.id,
+    profile_id: "profile-0002", limit: 1,
   }));
   assert.equal(history.data.length, 1);
   assert.equal(history.has_more, true);
   const older = await data(await command({
-    action: "list_messages", conversation_id: conversation.id, limit: 1,
-    cursor_id: history.data[0].id,
+    action: "list_messages", conversation_id: conversation.id,
+    profile_id: "profile-0002", limit: 1, cursor_id: history.data[0].id,
   }));
   assert.equal(older.data.length, 1);
   assert.equal(older.has_more, false);
@@ -129,7 +130,8 @@ test("serializes concurrent messages, preserves idempotency and paginates ordere
   }));
   assert.equal(unread.unread_count, 2);
   const latest = await data(await command({
-    action: "list_messages", conversation_id: conversation.id, limit: 2,
+    action: "list_messages", conversation_id: conversation.id,
+    profile_id: "profile-0002", limit: 2,
   }));
   const read = await data(await command({
     action: "mark_read_through", conversation_id: conversation.id,
