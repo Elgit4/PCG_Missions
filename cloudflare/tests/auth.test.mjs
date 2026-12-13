@@ -66,7 +66,10 @@ test("Better Auth creates a D1 user and credential without an external Auth API"
   assert.match(statements[0].sql, /INSERT INTO "user"/);
   assert.equal(statements[0].values[2], "staff@example.test");
   assert.match(statements[1].sql, /INSERT INTO account/);
-  assert.match(statements[1].values[3], /^\$2[aby]\$12\$/);
+  assert.match(statements[1].values[3], /^pcg-bcrypt-hmac-sha256\$10\$\$2[aby]\$10\$/);
+  assert.equal(STAFF_PASSWORD_BCRYPT_COST, 10);
+  assert.equal(await verifyStaffPassword(password, statements[1].values[3], passwordSecret), true);
+  assert.equal(await verifyStaffPassword("wrong temporary password", statements[1].values[3], passwordSecret), false);
 });
 
 test("staff identity, profile, role assignment and audit are committed in one D1 batch", async () => {
