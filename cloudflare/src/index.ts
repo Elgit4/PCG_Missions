@@ -7110,7 +7110,22 @@ async function handleEventFlyer(request:Request,env:Env,eventId:string,branchId:
   const now=new Date().toISOString();
   const updated=await env.DB.prepare("UPDATE event SET flyer_key=?,flyer_content_type=?,flyer_size=?,flyer_updated_at=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status=? AND visibility=?")
     .bind(key,type,file.size,now,context.staff.userId,now,eventId,branchId,event.status,event.visibility).run();
-  if(!updated.success||(updated.meta?.changes??0)<1){
+  // D1's affected-row metadata can be zero even when the conditional update
+  // has committed. Confirm the exact persisted object and event visibility
+  // before either reporting a conflict or deleting the newly uploaded object.
+  let uploadPersisted = updated.success && (updated.meta?.changes ?? 0) === 1;
+  if (updated.success && !uploadPersisted) {
+    const persisted = await env.DB.prepare(
+      "SELECT status,visibility,flyer_key,flyer_content_type,flyer_size FROM event WHERE id=? AND branch_id=? LIMIT 1",
+    ).bind(eventId,branchId).first<{
+      status:string; visibility:string; flyer_key:string|null;
+      flyer_content_type:string|null; flyer_size:number|null;
+    }>();
+    uploadPersisted = !!persisted && persisted.status===event.status &&
+      persisted.visibility===event.visibility && persisted.flyer_key===key &&
+      persisted.flyer_content_type===type && persisted.flyer_size===file.size;
+  }
+  if(!uploadPersisted){
     await env.EVENT_MEDIA.delete(key).catch(()=>undefined);
     return json(409,{ok:false,error:{code:"EVENT_CHANGED"}},requestId,origin);
   }
@@ -7445,12 +7460,18 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     const result=await env.DB.prepare("UPDATE event SET flyer_key=NULL,flyer_content_type=NULL,flyer_size=NULL,flyer_updated_at=?,last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status=? AND visibility=? AND flyer_key=?")
       .bind(now,context.staff.userId,now,eventId,branchId,event.status,event.visibility,current.flyer_key).run();
     if(!result.success) return json(409,{ok:false,error:{code:"EVENT_CHANGED"}},requestId,origin);
-    // D1's affected-row metadata can be zero even when a conditional update has
-    // committed. Confirm the persisted state before reporting a conflict.
+    // A published public event is editable for flyer removal too. Validate
+    // against the lifecycle state read for this request, not a draft-only
+    // fallback, and never delete a concurrently replaced flyer.
     if((result.meta?.changes??0)!==1){
-      const persisted=await env.DB.prepare("SELECT flyer_key,flyer_content_type,flyer_size FROM event WHERE id=? AND branch_id=? AND status='draft'")
-        .bind(eventId,branchId).first<{flyer_key:string|null;flyer_content_type:string|null;flyer_size:number|null}>();
-      if(!persisted||persisted.flyer_key!==null||persisted.flyer_content_type!==null||persisted.flyer_size!==null){
+      const persisted=await env.DB.prepare(
+        "SELECT status,visibility,flyer_key,flyer_content_type,flyer_size FROM event WHERE id=? AND branch_id=? LIMIT 1",
+      ).bind(eventId,branchId).first<{
+        status:string; visibility:string; flyer_key:string|null;
+        flyer_content_type:string|null; flyer_size:number|null;
+      }>();
+      if(!persisted||persisted.status!==event.status||persisted.visibility!==event.visibility||
+         persisted.flyer_key!==null||persisted.flyer_content_type!==null||persisted.flyer_size!==null){
         return json(409,{ok:false,error:{code:"EVENT_CHANGED"}},requestId,origin);
       }
     }
@@ -7464,8 +7485,13 @@ async function handleEventWorkspaceOperations(request:Request,env:Env,requestId:
     if(Date.parse(String(event.ends_at))<=Date.parse(now)) return json(409,{ok:false,error:{code:"EVENT_ALREADY_ENDED"}},requestId,origin);
     const result=await env.DB.prepare("UPDATE event SET status='published',visibility='public',last_modified_by=?,updated_at=? WHERE id=? AND branch_id=? AND status='draft' AND visibility='private' AND ends_at>?")
       .bind(context.staff.userId,now,eventId,branchId,now).run();
-    if(!result.success||(result.meta?.changes??0)!==1) return json(409,{ok:false,error:{code:"EVENT_PUBLISH_CONFLICT"}},requestId,origin);
-    const published=await env.DB.prepare("SELECT "+EVENT_RESPONSE_COLUMNS+" FROM event WHERE id=? AND branch_id=?").bind(eventId,branchId).first();
+    if(!result.success) return json(409,{ok:false,error:{code:"EVENT_PUBLISH_CONFLICT"}},requestId,origin);
+    // Verify the persisted lifecycle state when D1 reports no changed rows;
+    // this also makes a concurrent identical publish safely idempotent.
+    const published=await env.DB.prepare(
+      "SELECT "+EVENT_RESPONSE_COLUMNS+" FROM event WHERE id=? AND branch_id=? AND status='published' AND visibility='public' AND ends_at>?",
+    ).bind(eventId,branchId,now).first<Record<string,unknown>>();
+    if(!published) return json(409,{ok:false,error:{code:"EVENT_PUBLISH_CONFLICT"}},requestId,origin);
     return json(200,{ok:true,data:published},requestId,origin);
   }
 
