@@ -162,6 +162,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const retryTimerRef = useRef<number | undefined>(undefined);
   const typingTimerRef = useRef<number | undefined>(undefined);
   const typingOffTimerRef = useRef<number | undefined>(undefined);
+  const messageLongPressTimerRef = useRef<number | null>(null);
 
   const availableLeaderTeams = useMemo(() => {
     const now = Date.now();
@@ -945,7 +946,34 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                 return <Fragment key={message.id}>
                   {startsNewDay && <div className="cmi-chat-day-divider"><span>{messageDayLabel(message.created_at)}</span></div>}
                   <article data-message-id={message.id}
-                    className={"cmi-chat-message-row" + (ownMessage ? " is-own" : "") + (grouped ? " is-grouped" : "")}>
+                    className={"cmi-chat-message-row" + (ownMessage ? " is-own" : "") + (grouped ? " is-grouped" : "")}
+                    onContextMenu={(event) => {
+                      if (ownMessage || message.deleted_at) return;
+                      event.preventDefault();
+                      setMessageMenuId(message.id);
+                      setReactionPickerId(null);
+                    }}
+                    onPointerDown={(event) => {
+                      if (ownMessage || message.deleted_at || event.pointerType === "mouse") return;
+                      if (messageLongPressTimerRef.current !== null) window.clearTimeout(messageLongPressTimerRef.current);
+                      messageLongPressTimerRef.current = window.setTimeout(() => {
+                        setMessageMenuId(message.id);
+                        setReactionPickerId(null);
+                        messageLongPressTimerRef.current = null;
+                      }, 500);
+                    }}
+                    onPointerUp={() => {
+                      if (messageLongPressTimerRef.current !== null) window.clearTimeout(messageLongPressTimerRef.current);
+                      messageLongPressTimerRef.current = null;
+                    }}
+                    onPointerLeave={() => {
+                      if (messageLongPressTimerRef.current !== null) window.clearTimeout(messageLongPressTimerRef.current);
+                      messageLongPressTimerRef.current = null;
+                    }}
+                    onPointerCancel={() => {
+                      if (messageLongPressTimerRef.current !== null) window.clearTimeout(messageLongPressTimerRef.current);
+                      messageLongPressTimerRef.current = null;
+                    }}>
                     {!ownMessage && !grouped && <span className="cmi-chat-message-avatar">{initials(senderName)}</span>}
                     <div className="cmi-chat-message-content">
                       {!ownMessage && !grouped && selectedConversation.conversation_type === "group" &&
@@ -999,7 +1027,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                           </button>
                         )}
                       </div>
-                      {!message.deleted_at && (
+                      {!message.deleted_at && !ownMessage && messageMenuId === message.id && (
                         <div className="cmi-chat-message-actions" role="toolbar" aria-label="Message actions">
                           <button type="button" onClick={() => { setReplyTarget(message); composerRef.current?.focus(); }}
                             aria-label="Reply to message" title="Reply"><Reply size={14} /></button>
