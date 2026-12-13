@@ -880,6 +880,18 @@ describe("PCG Chat staff-first landing experience", () => {
 });
 
 
+describe("staff workspace refresh reliability", () => {
+  it("updates successful sections even when an unrelated read fails", () => {
+    expect(workspace).toContain("Promise.allSettled(requests)");
+    expect(workspace).toContain("The sections that loaded have been updated");
+    expect(workspace).toContain("const failedReads = settled.filter");
+  });
+
+  it("keeps an action failure visible after refreshing server state", () => {
+    expect(workspace).toMatch(/await refresh\(\);\s*handleActionError\(error\);/);
+  });
+});
+
 describe("PCG Chat chronology and contextual message actions", () => {
   it("keeps initial, sent and live messages in authoritative sequence order", () => {
     const ordered = sortChatMessagesChronologically([
