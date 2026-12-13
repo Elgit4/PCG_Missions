@@ -139,6 +139,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const [messageCursor, setMessageCursor] = useState<{ before: string; cursor_id: string } | null>(null);
   const [sending, setSending] = useState(false);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [messageActionsId, setMessageActionsId] = useState<string | null>(null);
   const [messageMenuId, setMessageMenuId] = useState<string | null>(null);
   const [reactionPickerId, setReactionPickerId] = useState<string | null>(null);
   const [replyTarget, setReplyTarget] = useState<ChatMessageRecord | null>(null);
@@ -164,6 +165,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const typingTimerRef = useRef<number | undefined>(undefined);
   const typingOffTimerRef = useRef<number | undefined>(undefined);
   const messageLongPressTimerRef = useRef<number | null>(null);
+  const messageLongPressStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const availableLeaderTeams = useMemo(() => {
     const now = Date.now();
@@ -180,6 +182,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
 
   useEffect(() => {
     setEmojiPickerOpen(false);
+    setMessageActionsId(null);
     setMessageMenuId(null);
     setReactionPickerId(null);
     setReplyTarget(null);
@@ -915,11 +918,20 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
           <div className="cmi-chat-message-scroll" ref={messageScrollRef} aria-label="Messages"
             onClick={(event) => {
               const target = event.target;
-              if (target instanceof Element &&
-                  !target.closest(".cmi-chat-message-actions, .cmi-chat-message-menu, .cmi-chat-inline-reaction-picker")) {
-                setMessageMenuId(null);
-                setReactionPickerId(null);
+              if (!(target instanceof Element) ||
+                  target.closest(".cmi-chat-message-actions, .cmi-chat-message-menu, .cmi-chat-inline-reaction-picker")) {
+                return;
               }
+              const messageRow = target.closest<HTMLElement>(".cmi-chat-message-row");
+              const clickedMessageId = messageRow?.dataset.messageId ?? null;
+              // A long press ends with a synthetic click on the same bubble.
+              // Keep its newly opened action toolbar, but close another message's UI.
+              if (clickedMessageId && (
+                clickedMessageId === messageActionsId || clickedMessageId === messageMenuId
+              )) return;
+              setMessageActionsId(null);
+              setMessageMenuId(null);
+              setReactionPickerId(null);
             }}>
             {hasMoreMessages && !messagesLoading && (
               <button type="button" className="cmi-chat-load-older"
@@ -953,33 +965,58 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                 return <Fragment key={message.id}>
                   {startsNewDay && <div className="cmi-chat-day-divider"><span>{messageDayLabel(message.created_at)}</span></div>}
                   <article data-message-id={message.id}
+                    tabIndex={0}
+                    aria-label={`Message from ${senderName} at ${messageTime(message.created_at)}. Press Shift+F10 or the context-menu key for message actions.`}
                     className={"cmi-chat-message-row" + (ownMessage ? " is-own" : "") + (grouped ? " is-grouped" : "")}
+                    onKeyDown={(event) => {
+                      if ((event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) && !message.deleted_at) {
+                        event.preventDefault();
+                        setMessageActionsId(message.id);
+                        setMessageMenuId(null);
+                        setReactionPickerId(null);
+                      }
+                    }}
                     onContextMenu={(event) => {
-                      if (ownMessage || message.deleted_at) return;
+                      if (message.deleted_at) return;
                       event.preventDefault();
-                      setMessageMenuId(message.id);
+                      setMessageActionsId(message.id);
+                      setMessageMenuId(null);
                       setReactionPickerId(null);
                     }}
                     onPointerDown={(event) => {
-                      if (ownMessage || message.deleted_at || event.pointerType === "mouse") return;
+                      if (message.deleted_at || event.pointerType === "mouse" ||
+                          (event.target instanceof Element && event.target.closest("button, a, input, textarea, select"))) return;
                       if (messageLongPressTimerRef.current !== null) window.clearTimeout(messageLongPressTimerRef.current);
+                      messageLongPressStartRef.current = { x: event.clientX, y: event.clientY };
                       messageLongPressTimerRef.current = window.setTimeout(() => {
-                        setMessageMenuId(message.id);
+                        setMessageActionsId(message.id);
+                        setMessageMenuId(null);
                         setReactionPickerId(null);
                         messageLongPressTimerRef.current = null;
+                        messageLongPressStartRef.current = null;
                       }, 500);
+                    }}
+                    onPointerMove={(event) => {
+                      const start = messageLongPressStartRef.current;
+                      if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) < 10) return;
+                      if (messageLongPressTimerRef.current !== null) window.clearTimeout(messageLongPressTimerRef.current);
+                      messageLongPressTimerRef.current = null;
+                      messageLongPressStartRef.current = null;
                     }}
                     onPointerUp={() => {
                       if (messageLongPressTimerRef.current !== null) window.clearTimeout(messageLongPressTimerRef.current);
                       messageLongPressTimerRef.current = null;
+                      messageLongPressStartRef.current = null;
                     }}
                     onPointerLeave={() => {
                       if (messageLongPressTimerRef.current !== null) window.clearTimeout(messageLongPressTimerRef.current);
                       messageLongPressTimerRef.current = null;
+                      messageLongPressStartRef.current = null;
                     }}
                     onPointerCancel={() => {
                       if (messageLongPressTimerRef.current !== null) window.clearTimeout(messageLongPressTimerRef.current);
                       messageLongPressTimerRef.current = null;
+                      messageLongPressStartRef.current = null;
                     }}>
                     {!ownMessage && !grouped && <span className="cmi-chat-message-avatar">{initials(senderName)}</span>}
                     <div className="cmi-chat-message-content">
@@ -1034,14 +1071,23 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                           </button>
                         )}
                       </div>
-                      {!message.deleted_at && !ownMessage && messageMenuId === message.id && (
+                      {!message.deleted_at && messageActionsId === message.id && (
                         <div className="cmi-chat-message-actions" role="toolbar" aria-label="Message actions">
-                          <button type="button" onClick={() => { setReplyTarget(message); composerRef.current?.focus(); }}
-                            aria-label="Reply to message" title="Reply"><Reply size={14} /></button>
-                          <button type="button" onClick={() => setReactionPickerId((current) => current === message.id ? null : message.id)}
-                            aria-label="Add a reaction" aria-expanded={reactionPickerId === message.id} title="React"><Smile size={14} /></button>
-                          <button type="button" onClick={() => { setMessageMenuId((current) => current === message.id ? null : message.id); setReactionPickerId(null); }}
-                            aria-label="More message actions" aria-expanded={messageMenuId === message.id} title="More"><MoreHorizontal size={15} /></button>
+                          <button type="button" onClick={() => {
+                            setReplyTarget(message);
+                            setMessageActionsId(null);
+                            composerRef.current?.focus();
+                          }} aria-label="Reply to message" title="Reply"><Reply size={14} /></button>
+                          <button type="button" onClick={() => {
+                            setReactionPickerId((current) => current === message.id ? null : message.id);
+                            setMessageActionsId(null);
+                            setMessageMenuId(null);
+                          }} aria-label="Add a reaction" aria-expanded={reactionPickerId === message.id} title="React"><Smile size={14} /></button>
+                          <button type="button" onClick={() => {
+                            setMessageMenuId(message.id);
+                            setMessageActionsId(null);
+                            setReactionPickerId(null);
+                          }} aria-label="More message actions" aria-expanded={messageMenuId === message.id} title="More"><MoreHorizontal size={15} /></button>
                         </div>
                       )}
                       {reactionPickerId === message.id && !message.deleted_at && (
