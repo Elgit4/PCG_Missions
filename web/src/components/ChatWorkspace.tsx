@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowLeft, Bookmark, Check, Circle, Copy, Forward, MessageCircle, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, Reply, Search, Send, ShieldCheck, Smile, Trash2, Users, X } from "lucide-react";
 import { CmiApiClient, CmiApiError, type ChatConversationRecord, type ChatMessageRecord, type ChatPersonRecord, type ChatPinnedMessage, type ChatSavedMessage, type TeamRecord } from "../lib/cmi-api";
 
@@ -63,6 +63,19 @@ export function resolveChatSelection(
 ): string | null {
   if (preferredId && availableConversations.some((item) => item.id === preferredId)) return preferredId;
   return currentId && availableConversations.some((item) => item.id === currentId) ? currentId : null;
+}
+
+export function sortChatMessagesChronologically(messages: ChatMessageRecord[]): ChatMessageRecord[] {
+  return [...messages].sort((left, right) => {
+    const leftSequence = typeof left.sequence === "number" && Number.isFinite(left.sequence) ? left.sequence : null;
+    const rightSequence = typeof right.sequence === "number" && Number.isFinite(right.sequence) ? right.sequence : null;
+    if (leftSequence !== null && rightSequence !== null && leftSequence !== rightSequence) {
+      return leftSequence - rightSequence;
+    }
+    const timeDifference = Date.parse(left.created_at) - Date.parse(right.created_at);
+    if (Number.isFinite(timeDifference) && timeDifference !== 0) return timeDifference;
+    return left.id.localeCompare(right.id);
+  });
 }
 
 function chatError(error: unknown): string {
@@ -139,6 +152,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const [sending, setSending] = useState(false);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const [messageMenuId, setMessageMenuId] = useState<string | null>(null);
+  const [activeMessageActionId, setActiveMessageActionId] = useState<string | null>(null);
   const [reactionPickerId, setReactionPickerId] = useState<string | null>(null);
   const [replyTarget, setReplyTarget] = useState<ChatMessageRecord | null>(null);
   const [threadRootId, setThreadRootId] = useState<string | null>(null);
@@ -157,11 +171,17 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const [typingProfileId, setTypingProfileId] = useState<string | null>(null);
   const endOfMessagesRef = useRef<HTMLDivElement | null>(null);
   const messageScrollRef = useRef<HTMLDivElement | null>(null);
+  const messageActionTimerRef = useRef<number | undefined>(undefined);
+  const longPressTriggeredRef = useRef(false);
   const prependScrollRef = useRef<{ height: number; top: number } | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const retryTimerRef = useRef<number | undefined>(undefined);
   const typingTimerRef = useRef<number | undefined>(undefined);
   const typingOffTimerRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => {
+    if (messageActionTimerRef.current !== undefined) window.clearTimeout(messageActionTimerRef.current);
+  }, []);
 
   const availableLeaderTeams = useMemo(() => {
     const now = Date.now();
@@ -240,6 +260,9 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     }
     let active = true;
     setMessages([]);
+    setActiveMessageActionId(null);
+    setMessageMenuId(null);
+    setReactionPickerId(null);
     setHasMoreMessages(false);
     setMessageCursor(null);
     setMessagesLoading(true);
@@ -251,7 +274,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
         if (!active) return;
         setPinnedMessages(pins.data);
         setSavedMessages(saved.data);
-        setMessages(result.data);
+        setMessages(sortChatMessagesChronologically(result.data));
         setHasMoreMessages(result.has_more === true);
         setMessageCursor(result.next_cursor ?? null);
         const lastMessage = result.data[result.data.length - 1];
@@ -299,7 +322,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
               const incoming = payload.data as ChatMessageRecord;
               if (incoming.id && incoming.conversation_id === selectedId) {
                 setMessages((current) => current.some((item) => item.id === incoming.id)
-                  ? current : [...current, incoming].slice(-200));
+                  ? current : sortChatMessagesChronologically([...current, incoming]).slice(-200));
                 void api.markChatRead(branchId, selectedId, incoming.id)
                   .then(() => refreshConversationList(selectedId))
                   .catch((cause) => { if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired(); });
@@ -397,7 +420,10 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
       if (!result.data.length) prependScrollRef.current = null;
       setMessages((current) => {
         const existing = new Set(current.map((message) => message.id));
-        return [...result.data.filter((message) => !existing.has(message.id)), ...current];
+        return sortChatMessagesChronologically([
+          ...result.data.filter((message) => !existing.has(message.id)),
+          ...current,
+        ]);
       });
       setHasMoreMessages(result.has_more === true);
       setMessageCursor(result.next_cursor ?? null);
@@ -513,13 +539,32 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
       setReplyTarget(null);
       if (selectedIdRef.current === conversationId) {
         setMessages((current) => current.some((item) => item.id === result.data.id)
-          ? current : [...current, result.data]);
+          ? current : sortChatMessagesChronologically([...current, result.data]));
       }
     } catch (cause) { handleFailure(cause); }
     finally { setSending(false); }
     // The message is committed and rendered; refresh the inbox preview without blocking the composer.
     if (sent) void refreshConversationList().catch(handleFailure);
   };
+  const cancelMessageLongPress = () => {
+    if (messageActionTimerRef.current !== undefined) {
+      window.clearTimeout(messageActionTimerRef.current);
+      messageActionTimerRef.current = undefined;
+    }
+  };
+
+  const beginMessageLongPress = (message: ChatMessageRecord, event: ReactPointerEvent<HTMLElement>) => {
+    if (message.deleted_at || (event.pointerType === "mouse" && event.button !== 0)) return;
+    cancelMessageLongPress();
+    longPressTriggeredRef.current = false;
+    messageActionTimerRef.current = window.setTimeout(() => {
+      longPressTriggeredRef.current = true;
+      setActiveMessageActionId(message.id);
+      setMessageMenuId(null);
+      setReactionPickerId(null);
+    }, 520);
+  };
+
   const refreshSelectedMessages = async (conversationId: string) => {
     setRefreshingMessages(true);
     try {
@@ -529,7 +574,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
         api.listSavedChatMessages(branchId, conversationId),
       ]);
       if (selectedIdRef.current !== conversationId) return;
-      setMessages(result.data);
+      setMessages(sortChatMessagesChronologically(result.data));
       setPinnedMessages(pins.data);
       setSavedMessages(saved.data);
       setHasMoreMessages(result.has_more === true);
@@ -907,8 +952,15 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
           <div className="cmi-chat-message-scroll" ref={messageScrollRef} aria-label="Messages"
             onClick={(event) => {
               const target = event.target;
-              if (target instanceof Element &&
-                  !target.closest(".cmi-chat-message-actions, .cmi-chat-message-menu, .cmi-chat-inline-reaction-picker")) {
+              if (!(target instanceof Element)) return;
+              const messageRow = target.closest("[data-message-id]");
+              const clickedMessageId = messageRow?.getAttribute("data-message-id") ?? null;
+              if (longPressTriggeredRef.current) {
+                longPressTriggeredRef.current = false;
+                if (clickedMessageId === activeMessageActionId) return;
+              }
+              if (clickedMessageId !== activeMessageActionId) setActiveMessageActionId(null);
+              if (!target.closest(".cmi-chat-message-actions, .cmi-chat-message-menu, .cmi-chat-inline-reaction-picker")) {
                 setMessageMenuId(null);
                 setReactionPickerId(null);
               }
@@ -945,7 +997,19 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                 return <Fragment key={message.id}>
                   {startsNewDay && <div className="cmi-chat-day-divider"><span>{messageDayLabel(message.created_at)}</span></div>}
                   <article data-message-id={message.id}
-                    className={"cmi-chat-message-row" + (ownMessage ? " is-own" : "") + (grouped ? " is-grouped" : "")}>
+                    onPointerDown={(event) => beginMessageLongPress(message, event)}
+                    onPointerUp={cancelMessageLongPress}
+                    onPointerCancel={cancelMessageLongPress}
+                    onPointerLeave={cancelMessageLongPress}
+                    onContextMenu={(event) => {
+                      if (!message.deleted_at) {
+                        event.preventDefault();
+                        setActiveMessageActionId(message.id);
+                        setMessageMenuId(null);
+                        setReactionPickerId(null);
+                      }
+                    }}
+                    className={"cmi-chat-message-row" + (ownMessage ? " is-own" : "") + (grouped ? " is-grouped" : "") + (activeMessageActionId === message.id ? " has-message-actions" : "")}>
                     {!ownMessage && !grouped && <span className="cmi-chat-message-avatar">{initials(senderName)}</span>}
                     <div className="cmi-chat-message-content">
                       {!ownMessage && !grouped && selectedConversation.conversation_type === "group" &&
@@ -999,9 +1063,9 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                           </button>
                         )}
                       </div>
-                      {!message.deleted_at && (
+                      {!message.deleted_at && activeMessageActionId === message.id && (
                         <div className="cmi-chat-message-actions" role="toolbar" aria-label="Message actions">
-                          <button type="button" onClick={() => { setReplyTarget(message); composerRef.current?.focus(); }}
+                          <button type="button" onClick={() => { setReplyTarget(message); setActiveMessageActionId(null); composerRef.current?.focus(); }}
                             aria-label="Reply to message" title="Reply"><Reply size={14} /></button>
                           <button type="button" onClick={() => setReactionPickerId((current) => current === message.id ? null : message.id)}
                             aria-label="Add a reaction" aria-expanded={reactionPickerId === message.id} title="React"><Smile size={14} /></button>
