@@ -7,13 +7,13 @@ describe("team leader membership eligibility", () => {
       id: "leader-1",
       full_name: "Eligible Leader",
       account_status: "active",
-      roles: [{ code: "team_leader", name: "Team Leader" }],
+      roles: [{ assignment_id: "assignment-1", code: "team_leader", name: "Team Leader", starts_at: "2026-01-01T00:00:00.000Z", ends_at: null }],
     },
     {
       id: "worker-1",
       full_name: "Field Worker",
       account_status: "active",
-      roles: [{ code: "field_worker", name: "Field Worker" }],
+      roles: [{ assignment_id: "assignment-2", code: "field_worker", name: "Field Worker", starts_at: "2026-01-01T00:00:00.000Z", ends_at: null }],
     },
   ];
 
