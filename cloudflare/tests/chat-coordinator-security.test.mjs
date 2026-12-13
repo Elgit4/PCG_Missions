@@ -157,3 +157,60 @@ test("applies the per-staff message rate limit inside the serialized coordinator
   assert.equal(limited.status, 429);
   assert.equal((await limited.json()).error, "CHAT_RATE_LIMITED");
 });
+
+
+test("new members only read post-join messages, pins and unread counts", async () => {
+  const { command } = makeCoordinator();
+  await data(await command({ action: "put_conversation", conversation }));
+  await data(await command({ action: "put_member", member }));
+
+  const beforeJoin = (await data(await command(append("history-before-join-0001", "Before join")))).message;
+  await data(await command({
+    action: "toggle_pin", conversation_id: conversation.id,
+    message_id: beforeJoin.id, profile_id: member.profile_id, pinned: true,
+  }));
+
+  const lateMember = {
+    ...member, profile_id: "profile-0002", member_role: "member",
+    // The coordinator must calculate the boundary; it does not trust this value.
+    joined_sequence: 1,
+  };
+  const added = await data(await command({ action: "put_member", member: lateMember }));
+  assert.equal(added.joined_sequence, beforeJoin.sequence + 1);
+
+  const preJoinHistory = await data(await command({
+    action: "list_messages", conversation_id: conversation.id,
+    profile_id: lateMember.profile_id, limit: 20,
+  }));
+  assert.deepEqual(preJoinHistory.data, []);
+  assert.equal(preJoinHistory.has_more, false);
+
+  const preJoinPins = await data(await command({
+    action: "list_pins", conversation_id: conversation.id, profile_id: lateMember.profile_id,
+  }));
+  assert.deepEqual(preJoinPins, []);
+
+  const hiddenReaction = await command({
+    action: "toggle_reaction", conversation_id: conversation.id,
+    message_id: beforeJoin.id, profile_id: lateMember.profile_id, emoji: "🙏",
+  });
+  assert.equal(hiddenReaction.status, 409);
+
+  const hiddenSave = await command({
+    action: "toggle_saved", conversation_id: conversation.id,
+    message_id: beforeJoin.id, profile_id: lateMember.profile_id, saved: true,
+  });
+  assert.equal(hiddenSave.status, 409);
+
+  const afterJoin = (await data(await command(append("history-after-join-0002", "After join")))).message;
+  const visibleHistory = await data(await command({
+    action: "list_messages", conversation_id: conversation.id,
+    profile_id: lateMember.profile_id, limit: 20,
+  }));
+  assert.deepEqual(visibleHistory.data.map((item) => item.id), [afterJoin.id]);
+
+  const unread = await data(await command({
+    action: "unread_count", conversation_id: conversation.id, profile_id: lateMember.profile_id,
+  }));
+  assert.equal(unread.unread_count, 1);
+});
