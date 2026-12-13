@@ -571,4 +571,45 @@ describe("PCG Chat interaction API", () => {
     const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     expect(JSON.parse(String(init.body))).toEqual({ body: "Reply", reply_to_message_id: "message-root-001" });
   });
+  it("maps every rich Chat interaction to its Cloudflare Worker route", async () => {
+    const fetcher = vi.fn(async () => response([]));
+    const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
+
+    await api.toggleChatReaction("branch-1", "conversation-1", "message-1", "🙏");
+    await api.listChatPins("branch-1", "conversation-1");
+    await api.pinChatMessage("branch-1", "conversation-1", "message-1");
+    await api.unpinChatMessage("branch-1", "conversation-1", "message-1");
+    await api.listSavedChatMessages("branch-1", "conversation-1");
+    await api.saveChatMessage("branch-1", "conversation-1", "message-1");
+    await api.unsaveChatMessage("branch-1", "conversation-1", "message-1");
+    await api.editChatMessage("branch-1", "conversation-1", "message-1", "Edited message");
+    await api.deleteChatMessage("branch-1", "conversation-1", "message-1");
+    await api.forwardChatMessage(
+      "branch-1", "conversation-2", "conversation-1", "message-1", "forward-request-123456",
+    );
+
+    const calls = fetcher.mock.calls as unknown as Array<[string, RequestInit]>;
+    expect(calls.map(([url, init]) => ({
+      path: new URL(url).pathname,
+      method: init.method,
+    }))).toEqual([
+      { path: "/api/v1/chat/conversations/conversation-1/messages/message-1/reaction", method: "POST" },
+      { path: "/api/v1/chat/conversations/conversation-1/pins", method: "GET" },
+      { path: "/api/v1/chat/conversations/conversation-1/pins", method: "POST" },
+      { path: "/api/v1/chat/conversations/conversation-1/pins/message-1", method: "DELETE" },
+      { path: "/api/v1/chat/conversations/conversation-1/saved", method: "GET" },
+      { path: "/api/v1/chat/conversations/conversation-1/messages/message-1/save", method: "POST" },
+      { path: "/api/v1/chat/conversations/conversation-1/messages/message-1/save", method: "DELETE" },
+      { path: "/api/v1/chat/conversations/conversation-1/messages/message-1", method: "PATCH" },
+      { path: "/api/v1/chat/conversations/conversation-1/messages/message-1", method: "DELETE" },
+      { path: "/api/v1/chat/conversations/conversation-2/forward", method: "POST" },
+    ]);
+
+    for (const [, init] of calls) {
+      expect(new Headers(init.headers).get("X-Branch-Id")).toBe("branch-1");
+      expect(init.credentials).toBe("include");
+      expect(new Headers(init.headers).has("Authorization")).toBe(false);
+    }
+  });
+
 });
