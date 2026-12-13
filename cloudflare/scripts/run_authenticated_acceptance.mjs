@@ -523,7 +523,7 @@ if (chatForward.status !== 201 || !chatForward.payload?.data?.id) {
 const chatGroupHistory = await api(workerCookie,
   "/api/v1/chat/conversations/" + chatGroupId + "/messages");
 if (!chatGroupHistory.payload?.data?.some((item) => item.id === chatForward.payload.data.id &&
-    item.body.startsWith("↪ Forwarded message\\n"))) {
+    item.body.startsWith("↪ Forwarded message\n"))) {
   throw new Error("The forwarded message was not delivered with its forwarded marker.");
 }
 const chatMemberPinDenied = await api(workerCookie,
@@ -542,6 +542,15 @@ if (chatGroupPin.status !== 200 ||
   throw new Error("The group owner could not pin a message.");
 }
 
+const chatReactionBeforeDelete = await api(workerCookie, chatReactionPath, "POST", { emoji: "👏" });
+const chatPinBeforeDelete = await api(workerCookie,
+  "/api/v1/chat/conversations/" + chatDirectId + "/pins", "POST", { message_id: chatMessageId });
+if (chatReactionBeforeDelete.status !== 200 ||
+    !chatReactionBeforeDelete.payload?.data?.some((item) => item.profile_id === worker.profileId) ||
+    chatPinBeforeDelete.status !== 200 ||
+    !chatPinBeforeDelete.payload?.data?.some((item) => item.message_id === chatMessageId)) {
+  throw new Error("Could not re-establish reaction and pin fixtures before testing message deletion cleanup.");
+}
 const chatDelete = await api(adminCookie,
   "/api/v1/chat/conversations/" + chatDirectId + "/messages/" + chatMessageId, "DELETE");
 const chatDeleteVisible = await api(workerCookie,
@@ -550,7 +559,7 @@ const chatPinsAfterDelete = await api(adminCookie,
   "/api/v1/chat/conversations/" + chatDirectId + "/pins");
 if (chatDelete.status !== 200 || !chatDelete.payload?.data?.deleted_at ||
     chatDelete.payload?.data?.body !== "" ||
-    !chatDeleteVisible.payload?.data?.some((item) => item.id === chatMessageId && item.deleted_at && item.body === "") ||
+    !chatDeleteVisible.payload?.data?.some((item) => item.id === chatMessageId && item.deleted_at && item.body === "" && (item.reactions ?? []).length === 0) ||
     chatPinsAfterDelete.payload?.data?.some((item) => item.message_id === chatMessageId)) {
   throw new Error("Message deletion did not redact the body for both members and remove its pin.");
 }
