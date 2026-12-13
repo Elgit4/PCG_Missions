@@ -568,7 +568,7 @@ describe("PCG Chat interaction API", () => {
     }), { status: 201, headers: { "Content-Type": "application/json" } }));
     const api = new CmiApiClient({}, async () => null, fetcher as typeof fetch);
     await api.sendChatMessage("branch-1", "conversation-1", "Reply", "request-1234567890", "message-root-001");
-    const init = fetcher.mock.calls[0]?.[1] as RequestInit;
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     expect(JSON.parse(String(init.body))).toEqual({ body: "Reply", reply_to_message_id: "message-root-001" });
   });
 });
