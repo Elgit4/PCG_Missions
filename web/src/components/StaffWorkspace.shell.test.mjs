@@ -685,12 +685,62 @@ describe('PCG Chat thread privacy and asynchronous state', () => {
     const sendStart = chatWorkspace.indexOf('const sendMessage = async');
     const sendEnd = chatWorkspace.indexOf('const notifyTyping', sendStart);
     const sendHandler = chatWorkspace.slice(sendStart, sendEnd);
-    expect(sendHandler).toContain('await refreshConversations()');
-    expect(sendHandler).not.toContain('await refreshConversations(selectedId)');
+    expect(sendHandler).not.toContain('await refreshConversationList()');
+    expect(sendHandler).toContain('if (sent) void refreshConversationList().catch(handleFailure)');
   });
 
   it('rejects older-page responses after the user has switched conversations', () => {
     expect(chatWorkspace).toContain('if (selectedIdRef.current !== conversationId)');
     expect(chatWorkspace).toContain('prependScrollRef.current = null');
+  });
+});
+
+
+describe("PCG Chat standalone communications workspace", () => {
+  it("gives Chat a dedicated full-height shell rather than the ordinary page scroll frame", () => {
+    expect(workspace).toContain('page === "Chat" ? " is-chat-page" : ""');
+    expect(refinementStyles).toContain(".cmi-telegram-shell.is-chat-page");
+    expect(refinementStyles).toContain("overflow: hidden !important");
+    expect(refinementStyles).toContain("height: 100dvh !important");
+  });
+
+  it("keeps inbox controls visible while only the conversation list scrolls", () => {
+    expect(chatWorkspace).toContain('className="cmi-chat-inbox-summary"');
+    expect(chatWorkspace).toContain('placeholder="Search conversations"');
+    expect(chatWorkspace).toContain('className="cmi-chat-filter-row"');
+    expect(refinementStyles).toContain(".cmi-chat-conversation-list");
+    expect(refinementStyles).toContain("overscroll-behavior: contain");
+  });
+
+  it("keeps the message header and composer anchored without a large introduction panel", () => {
+    expect(chatWorkspace).toContain('className="cmi-chat-composer"');
+    expect(chatWorkspace).toContain('className="cmi-chat-message-scroll"');
+    expect(chatWorkspace).not.toContain("cmi-chat-thread-intro");
+    expect(chatWorkspace).toContain("No messages yet");
+    expect(refinementStyles).toContain(".cmi-chat-thread-header");
+    expect(refinementStyles).toContain(".cmi-chat-composer");
+  });
+
+  it("supports quick inbox search and does not wait for inbox refresh before releasing send", () => {
+    expect(chatWorkspace).toContain('event.key.toLowerCase() === "k"');
+    expect(chatWorkspace).toContain('void refreshConversationList().catch(handleFailure)');
+    const sendStart = chatWorkspace.indexOf("const sendMessage = async");
+    const sendEnd = chatWorkspace.indexOf("const refreshSelectedMessages", sendStart);
+    const sendHandler = chatWorkspace.slice(sendStart, sendEnd);
+    expect(sendHandler).not.toContain("await refreshConversationList");
+  });
+});
+
+
+describe("PCG Chat message chronology and grouping", () => {
+  it("separates message days and groups consecutive messages from the same sender", () => {
+    expect(chatWorkspace).toContain("function messageDayLabel(value: string)");
+    expect(chatWorkspace).toContain('className="cmi-chat-day-divider"');
+    expect(chatWorkspace).toContain('grouped ? " is-grouped" : ""');
+    expect(chatWorkspace).toContain("5 * 60 * 1000");
+  });
+
+  it("keeps the inbox count explicit about unread conversations", () => {
+    expect(chatWorkspace).toContain("unread chats");
   });
 });

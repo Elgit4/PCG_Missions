@@ -1206,7 +1206,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   );
 
   return (
-    <div className={"cmi-workspace cmi-telegram-shell" + (sidebarCollapsed ? " is-sidebar-collapsed" : "")}>
+    <div className={"cmi-workspace cmi-telegram-shell" + (sidebarCollapsed ? " is-sidebar-collapsed" : "") + (page === "Chat" ? " is-chat-page" : "")}>
       <a className="cmi-skip-link" href="#cmi-content">Skip to content</a>
       <aside
         id="cmi-workspace-sidebar"
@@ -1329,8 +1329,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
             <div className="cmi-topbar-brand-row">
               <div className="cmi-mobile-brand"><img src="/logo.svg" alt="" /><span><strong>PCG Missions</strong><small>STAFF WORKSPACE</small></span></div>
             </div>
-            <span className="cmi-breadcrumb">PCG MISSIONS / STAFF WORKSPACE</span>
-            <h1>{page === "Follow-up" ? "Follow-up tasks" : page}</h1>
+            <span className="cmi-breadcrumb">{page === "Chat" ? "PCG MISSIONS / MESSAGES" : "PCG MISSIONS / STAFF WORKSPACE"}</span>
+            <h1>{page === "Chat" ? "Messages" : page === "Follow-up" ? "Follow-up tasks" : page}</h1>
           </div>
           <div className="cmi-topbar-actions">
             <div className="cmi-topbar-action-group cmi-topbar-action-group-activity" role="group" aria-label="Notifications and workspace refresh">
