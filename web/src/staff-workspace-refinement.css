@@ -425,3 +425,43 @@ html[data-theme=dark] .cmi-telegram-shell .cmi-content .cmi-staff-detail-meta sp
   .cmi-chat-new-button,
   .cmi-chat-filter-row button { transition: none; }
 }
+
+
+/* Message chronology and grouped delivery — familiar, quiet chat conventions */
+.cmi-chat-day-divider {
+  align-self: center;
+  position: sticky;
+  z-index: 1;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 7px 0 4px;
+  color: var(--chat-quiet);
+}
+.cmi-chat-day-divider::before,
+.cmi-chat-day-divider::after {
+  content: "";
+  display: block;
+  width: clamp(24px, 6vw, 76px);
+  height: 1px;
+  background: var(--chat-line);
+}
+.cmi-chat-day-divider span {
+  padding: 5px 10px;
+  border: 1px solid var(--chat-line);
+  border-radius: 999px;
+  color: var(--chat-muted);
+  background: var(--chat-surface);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.cmi-chat-message-row.is-grouped { margin-top: -11px; }
+.cmi-chat-message-row.is-grouped .cmi-chat-bubble { border-top-left-radius: 7px; }
+.cmi-chat-message-row.is-own.is-grouped .cmi-chat-bubble { border-top-left-radius: 14px; border-top-right-radius: 7px; }
+@media (max-width: 820px) {
+  .cmi-chat-day-divider { margin-block: 5px 3px; }
+  .cmi-chat-day-divider span { font-size: 9px; padding: 4px 9px; }
+}
