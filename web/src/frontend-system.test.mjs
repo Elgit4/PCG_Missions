@@ -222,6 +222,13 @@ describe("PCG frontend system", () => {
     expect(designCss).not.toMatch(/purple|violet|#7c3aed|#8b5cf6|#6d28d9/i);
   });
 
+  it("keeps the login Kente backdrop visible while preserving monochrome dark-mode artwork", () => {
+    expect(designCss).toContain("opacity: 0.38 !important;");
+    expect(designCss).toContain("background-size: 220px 220px;");
+    expect(designCss).toContain("opacity: 0.32 !important;");
+    expect(designCss).toContain("filter: grayscale(1) contrast(1.15);");
+  });
+
   it("preserves compact phone notifications and accessible form controls", () => {
     expect(designCss).toContain("max-height: min(68svh, 560px)");
     expect(designCss).toContain("env(safe-area-inset-top, 0px)");
