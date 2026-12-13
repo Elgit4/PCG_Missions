@@ -730,3 +730,17 @@ describe("PCG Chat standalone communications workspace", () => {
     expect(sendHandler).not.toContain("await refreshConversationList");
   });
 });
+
+
+describe("PCG Chat message chronology and grouping", () => {
+  it("separates message days and groups consecutive messages from the same sender", () => {
+    expect(chatWorkspace).toContain("function messageDayLabel(value: string)");
+    expect(chatWorkspace).toContain('className="cmi-chat-day-divider"');
+    expect(chatWorkspace).toContain('grouped ? " is-grouped" : ""');
+    expect(chatWorkspace).toContain("5 * 60 * 1000");
+  });
+
+  it("keeps the inbox count explicit about unread conversations", () => {
+    expect(chatWorkspace).toContain("unread chats");
+  });
+});
