@@ -190,13 +190,23 @@ function EventActions({ event, churchName }: { event: PublicEvent; churchName: s
 function FeaturedEvent({ event, churchName }: { event: PublicEvent; churchName: string }) {
   const when = formatEventWhen(event);
   return (
-    <article className="visitor-featured-event" data-reveal>
+    <article className="visitor-featured-event" data-reveal data-public-event-id={event.id}>
       <div className="visitor-featured-event-top">
         <span className="visitor-card-eyebrow">NEXT GATHERING</span>
         <StatusBadge event={event} />
       </div>
       <h3>{event.title}</h3>
       <p>{excerpt(event.description, 250) || "Join us for this upcoming church gathering."}</p>
+      {event.flyer_url && (
+        <img
+          className="visitor-event-flyer"
+          src={event.flyer_url}
+          alt={"Flyer for " + event.title}
+          loading="lazy"
+          decoding="async"
+          onError={(event) => { event.currentTarget.hidden = true; }}
+        />
+      )}
       <ul className="visitor-event-meta">
         <li><CalendarDays size={16} aria-hidden="true" />{when.date}</li>
         {when.time && <li><Clock3 size={16} aria-hidden="true" />{when.time}</li>}
@@ -221,7 +231,7 @@ function EventRow({ event, churchName }: { event: PublicEvent; churchName: strin
   const month = parts.find((part) => part.type === "month")?.value ?? "TBA";
 
   return (
-    <article className="visitor-event-row" data-reveal>
+    <article className="visitor-event-row" data-reveal data-public-event-id={event.id}>
       <div className="visitor-event-date" aria-hidden="true">
         <strong>{day}</strong>
         <span>{month}</span>
@@ -235,6 +245,16 @@ function EventRow({ event, churchName }: { event: PublicEvent; churchName: strin
           <span><Clock3 size={14} aria-hidden="true" />{when.date}{when.time ? " · " + when.time : ""}</span>
           {event.location && <span><MapPin size={14} aria-hidden="true" />{event.location}</span>}
         </p>
+        {event.flyer_url && (
+          <img
+            className="visitor-event-flyer"
+            src={event.flyer_url}
+            alt={"Flyer for " + event.title}
+            loading="lazy"
+            decoding="async"
+            onError={(event) => { event.currentTarget.hidden = true; }}
+          />
+        )}
         {event.description && <p className="visitor-event-description">{excerpt(event.description, 150)}</p>}
         <EventActions event={event} churchName={churchName} />
       </div>
