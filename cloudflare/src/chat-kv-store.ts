@@ -59,6 +59,16 @@ export interface ChatStoredMessage {
   deleted_at: string | null;
 }
 
+/** Shared history boundary used by API responses, coordinator actions and live delivery. */
+export function canMemberReadChatMessage(
+  member: Pick<ChatMembershipRecord, "joined_sequence" | "joined_at">,
+  message: Pick<ChatStoredMessage, "sequence" | "created_at">,
+): boolean {
+  return Number.isInteger(member.joined_sequence) && (member.joined_sequence ?? 0) > 0
+    ? message.sequence >= (member.joined_sequence ?? 0)
+    : message.created_at >= member.joined_at;
+}
+
 export interface ChatReadReceipt {
   conversation_id: string;
   branch_id: string;
