@@ -863,6 +863,9 @@ test("team membership mutations gate audit rows on successful writes and verify 
   assert.match(handler, /'team\.member\.revoked'[\s\S]*?WHERE changes\(\) = 1/);
   assert.match(handler, /updated\?\.membership_role === membershipRole && audit/);
   assert.match(handler, /updated\?\.revoked_at && audit/);
+  assert.match(handler, /STAFF_TEAM_MEMBERSHIP_OVERLAP/);
+  assert.doesNotMatch(handler, /TEAM_MEMBER_UPDATE_AUDIT_INCONSISTENT/);
+  assert.doesNotMatch(handler, /TEAM_MEMBER_REVOKE_AUDIT_INCONSISTENT/);
   assert.doesNotMatch(handler, /results\[0\]\?\.meta\?\.changes/);
   assert.doesNotMatch(handler, /results\[1\]\?\.meta\?\.changes/);
 });
