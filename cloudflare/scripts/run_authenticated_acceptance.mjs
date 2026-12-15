@@ -3571,6 +3571,55 @@ if (process.env.PCG_SKIP_TEAM_SOFT_DELETE_ACCEPTANCE !== "1") {
   console.log("TEAM_SOFT_DELETE_ACCEPTANCE_COVERED_BY_DEDICATED_TEAMS_API_JOB");
 }
 
+// Exercise the authenticated team soft-delete endpoint end to end. The new team
+// has no active responsibilities, so deletion is expected to succeed only after
+// exact-name confirmation and a recorded reason.
+const softDeleteTeamName = "QA Soft Delete Team " + runId;
+const softDeleteReason = "Synthetic acceptance verifies audited team soft deletion.";
+const softDeleteTeamCreate = await api(adminCookie, "/api/v1/teams", "POST", {
+  branch_id: branchId,
+  name: softDeleteTeamName,
+  description: "Disposable team used by authenticated deletion acceptance.",
+});
+if (softDeleteTeamCreate.status !== 201 || !softDeleteTeamCreate.payload?.data?.id) {
+  throw new Error("The isolated acceptance team could not be created: " +
+    softDeleteTeamCreate.status + " " + JSON.stringify(softDeleteTeamCreate.payload?.error?.code));
+}
+const softDeleteTeamId = softDeleteTeamCreate.payload.data.id;
+const softDeleteWrongConfirmation = await api(
+  adminCookie,
+  "/api/v1/teams/" + softDeleteTeamId + "?branch_id=" + branchId,
+  "DELETE",
+  { reason: softDeleteReason, confirmation: "Wrong team name" },
+);
+const softDeleteResult = await api(
+  adminCookie,
+  "/api/v1/teams/" + softDeleteTeamId + "?branch_id=" + branchId,
+  "DELETE",
+  { reason: softDeleteReason, confirmation: softDeleteTeamName },
+);
+const softDeleteReplay = await api(
+  adminCookie,
+  "/api/v1/teams/" + softDeleteTeamId + "?branch_id=" + branchId,
+  "DELETE",
+  { reason: softDeleteReason, confirmation: softDeleteTeamName },
+);
+const softDeleteEditAfterRemoval = await api(
+  adminCookie,
+  "/api/v1/teams/" + softDeleteTeamId + "?branch_id=" + branchId,
+  "PATCH",
+  { name: "Must not be editable after deletion" },
+);
+const softDeleteDirectory = await api(adminCookie, "/api/v1/teams?branch_id=" + branchId);
+const softDeleteState = (await d1(
+  "SELECT is_active,deleted_at,deleted_by_profile_id FROM team WHERE id=? AND branch_id=?",
+  [softDeleteTeamId, branchId],
+))[0];
+const softDeleteAudit = await d1(
+  "SELECT action,metadata FROM team_management_audit WHERE branch_id=? AND target_type='team' AND target_id=? ORDER BY created_at",
+  [branchId, softDeleteTeamId],
+);
+
 // Exercise permanent staff deletion through the authenticated API using a fresh,
 // disposable identity with no open work or sensitive assignments.
 const deletionTarget = await insertUser("field_worker", "deletion-target", admin.profileId);
@@ -3743,6 +3792,23 @@ const checks = {
     handoverTaskEvents.length === 1,
   teamAndMembershipAdministration: membershipState?.revoked_at !== null &&
     ["team.member.added", "team.member.role_changed", "team.member.revoked"].every((action) => membershipAudit.some((item) => item.action === action)),
+  teamSoftDeleteAuditAndHistory: softDeleteWrongConfirmation.status === 422 &&
+    softDeleteWrongConfirmation.payload?.error?.code === "TEAM_DELETE_CONFIRMATION_MISMATCH" &&
+    softDeleteResult.status === 200 &&
+    softDeleteResult.payload?.data?.deleted === true &&
+    softDeleteResult.payload?.data?.historical_records_preserved === true &&
+    softDeleteReplay.status === 200 &&
+    softDeleteReplay.payload?.data?.already_deleted === true &&
+    softDeleteEditAfterRemoval.status === 409 &&
+    softDeleteEditAfterRemoval.payload?.error?.code === "TEAM_ALREADY_DELETED" &&
+    !(softDeleteDirectory.payload?.data?.teams ?? []).some((team) => team.id === softDeleteTeamId) &&
+    Number(softDeleteState?.is_active) === 0 &&
+    Boolean(softDeleteState?.deleted_at) &&
+    softDeleteState?.deleted_by_profile_id === admin.profileId &&
+    softDeleteAudit.some((entry) => entry.action === "team.created") &&
+    softDeleteAudit.some((entry) => entry.action === "team.deleted" &&
+      JSON.parse(entry.metadata ?? "{}").reason === softDeleteReason &&
+      JSON.parse(entry.metadata ?? "{}").historical_records_preserved === true),
   permanentStaffAccountDeletion: deletionResponse.status === 200 &&
     deletedProfile?.full_name === "Deleted staff member" &&
     Number(deletedCredentials[0]?.account_count) === 0 &&
