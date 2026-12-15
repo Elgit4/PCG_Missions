@@ -830,6 +830,7 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
     setFollowupTeamTargetEligible(value) { followupTeamTargetEligible = value; },
     setContactTargetEligible(value) { contactTargetEligible = value; },
     setContactTeamTargetEligible(value) { contactTeamTargetEligible = value; },
+    clearTeamMemberships() { membershipRows.length = 0; },
     noteRows,
     interactionRows,
     // Expose the fixture row so event publication/flyer tests can model
@@ -1074,6 +1075,7 @@ test("Admin/Pastor soft-deletes an unused team with typed confirmation and immut
     return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
   });
   const fixture = authorizedDirectoryEnv("admin_pastor");
+  fixture.clearTeamMemberships();
   const response = await worker.fetch(new Request(
     "https://worker.example/api/v1/teams/" + OWN_TEAM_ID + "?branch_id=" + BRANCH_ID,
     {
