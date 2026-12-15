@@ -7060,19 +7060,24 @@ async function handleTeamSoftDelete(
   requestId: string,
   origin: string | undefined,
 ): Promise<Response> {
+  let failureStage = "request_setup";
   const url = new URL(request.url);
+  try {
+  failureStage = "query_validation";
   const branchIds = url.searchParams.getAll("branch_id");
   const branchId = branchIds[0] ?? "";
   if (branchIds.length !== 1 || !isUuidValue(branchId) || !isUuidValue(teamId)) {
     return json(400, { ok: false, error: { code: "INVALID_QUERY" } }, requestId, origin);
   }
 
+  failureStage = "capability_authorization";
   const access = await authorizeRequestCapability(request, env, "team.manage");
   if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
   if (access.activeBranch.branchId !== branchId || access.decision.scopeMode !== "branch") {
     return json(403, { ok: false, error: { code: "BRANCH_SCOPE_MISMATCH" } }, requestId, origin);
   }
 
+  failureStage = "request_body_validation";
   const parsed = await readJsonBody(request);
   if (!parsed.ok) {
     return json(parsed.status, { ok: false, error: { code: parsed.status === 413 ? "PAYLOAD_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
@@ -7086,6 +7091,7 @@ async function handleTeamSoftDelete(
     return json(422, { ok: false, error: { code: "INVALID_DELETION_REASON" } }, requestId, origin);
   }
 
+  failureStage = "team_lookup";
   const current = await env.DB.prepare(
     "SELECT id, name, is_active, deleted_at FROM team WHERE id = ? AND branch_id = ? LIMIT 1",
   ).bind(teamId, branchId).first<{ id: string; name: string; is_active: number; deleted_at: string | null }>();
@@ -7097,6 +7103,7 @@ async function handleTeamSoftDelete(
     return json(422, { ok: false, error: { code: "TEAM_DELETE_CONFIRMATION_MISMATCH" } }, requestId, origin);
   }
 
+  failureStage = "team_soft_delete_batch";
   const now = new Date().toISOString();
   const actorProfileId = access.staff.profileId;
   const auditId = crypto.randomUUID();
@@ -7154,6 +7161,18 @@ async function handleTeamSoftDelete(
     ok: true,
     data: { id: teamId, deleted: true, deleted_at: now, historical_records_preserved: true },
   }, requestId, origin);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    const localAcceptanceRequest = ["127.0.0.1", "localhost"].includes(url.hostname);
+    console.error(JSON.stringify({
+      event: "TEAM_SOFT_DELETE_UNEXPECTED_FAILURE",
+      request_id: requestId,
+      failure_stage: failureStage,
+      error_type: error instanceof Error ? error.name : "unknown",
+      error_message: localAcceptanceRequest ? message.slice(0, 240) : undefined,
+    }));
+    return json(503, { ok: false, error: { code: "TEAM_DELETE_UNAVAILABLE" } }, requestId, origin);
+  }
 }
 
 async function handleTeamOperationsMutation(
