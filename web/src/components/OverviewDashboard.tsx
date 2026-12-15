@@ -6,7 +6,6 @@ import type { ContactAssignmentSummary, ContactRecord, FollowUpTask } from "../l
 
 interface OverviewDashboardProps {
   staffName: string;
-  branchName: string;
   branchTimeZone: string;
   contacts: ContactRecord[];
   recentContacts: ContactRecord[];
@@ -108,7 +107,7 @@ function todayInTimeZone(timeZone: string): string {
 }
 
 export function OverviewDashboard({
-  staffName, branchName, branchTimeZone, contacts, recentContacts, recentContactsTotal, lastCheckedAt, isRefreshing, tasks, assignmentProgress, canViewAssignmentProgress, tasksHasMore,
+  staffName, branchTimeZone, contacts, recentContacts, recentContactsTotal, lastCheckedAt, isRefreshing, tasks, assignmentProgress, canViewAssignmentProgress, tasksHasMore,
   canReadContacts, canCreateContacts, canReadTasks, canCreateTasks,
   canReadStaffDirectory, canManagePasswordResets, canAccessTeams,
   onOpenContacts, onCreateContact, onOpenFollowUp, onCreateTask,
@@ -140,7 +139,7 @@ export function OverviewDashboard({
         <div className="cmi-dashboard-hero-copy">
           <p className="cmi-dashboard-eyebrow">{todayInTimeZone(branchTimeZone)}</p>
           <h2 id="cmi-dashboard-title">Welcome back, {firstName}</h2>
-          <p>Your ministry workspace for <strong>{branchName}</strong>. Here is what needs your attention today.</p>
+          <p>Your ministry workspace is ready. Here is what needs your attention today.</p>
           <p className="cmi-dashboard-data-status" role="status" aria-live="polite" aria-atomic="true">
             <RefreshCw size={13} className={isRefreshing ? "is-spinning" : undefined} aria-hidden="true" />
             <span>{isRefreshing
@@ -152,7 +151,7 @@ export function OverviewDashboard({
         </div>
         <div className="cmi-dashboard-hero-meta">
           <span className="cmi-dashboard-branch-mark"><ShieldCheck size={19} /></span>
-          <span><small>PCG MISSIONS · ACTIVE BRANCH</small><strong>{branchName}</strong></span>
+          <span><small>ACTIVE WORKSPACE</small><strong>PCG Missions</strong></span>
         </div>
       </section>
 
@@ -293,15 +292,8 @@ export function OverviewDashboard({
                         <div className="cmi-dashboard-contact-activity-copy">
                           <strong>{contactName(contact)}</strong>
                           <div className="cmi-dashboard-contact-activity-assignments">
-                            {contact.current_assignment && (
-                              <small>Contact owner · {contact.current_assignment.label}</small>
-                            )}
-                            {contact.current_followup_assignment && (
-                              <small>Follow-up · {contact.current_followup_assignment.label}</small>
-                            )}
-                            {!contact.current_assignment && !contact.current_followup_assignment && (
-                              <small>No active assignment</small>
-                            )}
+                            <small>Contact owner · {contact.current_assignment?.label ?? "Unassigned"}</small>
+                            <small>Follow-up · {canReadTasks ? contact.current_followup_assignment?.label ?? "Not assigned" : "Not available to your role"}</small>
                           </div>
                         </div>
                         <time dateTime={contact.created_at ?? undefined}>
