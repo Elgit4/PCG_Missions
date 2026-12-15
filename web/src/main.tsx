@@ -27,6 +27,7 @@ import App from "./App";
 import { ThemeProvider } from "./lib/theme";
 import "./professional-design-system.css";
 import "./remaining-workspaces-polish.css";
+import "./teams-staff-events-polish.css";
 
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("The root application element was not found.");
