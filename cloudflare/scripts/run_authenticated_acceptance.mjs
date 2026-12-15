@@ -235,14 +235,20 @@ async function api(cookie, path, method = "GET", body = undefined, idempotencyKe
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
     } catch (error) {
-      // Only retry read-only requests. Never replay a mutation whose outcome may
-      // be unknown after a transport failure.
-      const retryableTransportFailure = verb === "GET" &&
+      // GET is read-only. Team soft delete is also idempotent: the Worker
+      // requires exact-name confirmation, records one audit row, and returns
+      // already_deleted on replay. Retrying this one mutation is safe when a
+      // local Wrangler keep-alive socket is closed before a response arrives.
+      const requestPath = new URL(path, workerUrl).pathname;
+      const idempotentTeamDelete = verb === "DELETE" &&
+        /^\/api\/v1\/teams\/[^/]+$/.test(requestPath);
+      const retryableTransportFailure = (verb === "GET" || idempotentTeamDelete) &&
         error instanceof Error &&
         ["TypeError", "TimeoutError", "AbortError"].includes(error.name);
       if (!retryableTransportFailure || attempt === 2) throw error;
       const delayMs = 300 * (attempt + 1);
-      console.warn("ACCEPTANCE_TRANSIENT_GET_RETRY", safePath, "attempt=" + (attempt + 1), "delay_ms=" + delayMs);
+      const retryLabel = idempotentTeamDelete ? "ACCEPTANCE_IDEMPOTENT_TEAM_DELETE_RETRY" : "ACCEPTANCE_TRANSIENT_GET_RETRY";
+      console.warn(retryLabel, safePath, "attempt=" + (attempt + 1), "delay_ms=" + delayMs);
       await new Promise((resolve) => setTimeout(resolve, delayMs));
       continue;
     }
