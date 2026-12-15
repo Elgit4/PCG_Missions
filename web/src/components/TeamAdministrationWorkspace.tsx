@@ -154,10 +154,13 @@ export function TeamAdministrationWorkspace({
       if (settled[0].status === "fulfilled") {
         if (teamResult) {
           setTeams(teamResult.data.teams);
+          const currentFilterTeams = teamResult.data.teams.filter((team) =>
+            showInactiveTeams ? !team.is_active : team.is_active
+          );
           setSelectedTeamId((current) =>
-            teamResult.data.teams.some((team) => team.id === current)
+            currentFilterTeams.some((team) => team.id === current)
               ? current
-              : teamResult.data.teams[0]?.id ?? null
+              : currentFilterTeams[0]?.id ?? null
           );
         } else {
           setTeams([]);
@@ -190,7 +193,7 @@ export function TeamAdministrationWorkspace({
     } finally {
       if (requestId === loadVersion.current) setLoading(false);
     }
-  }, [api, branchId, canManageTeams, canReadStaff, canViewTeams, onSessionExpired]);
+  }, [api, branchId, canManageTeams, canReadStaff, canViewTeams, onSessionExpired, showInactiveTeams]);
 
   useEffect(() => {
     void loadWorkspace();
