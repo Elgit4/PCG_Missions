@@ -1,34 +1,34 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240" fill="none">
-  <title>Subtle Kente-inspired geometric textile pattern</title>
+  <title>PCG Missions Ghanaian Kente-inspired woven geometry</title>
   <g stroke-linecap="square" stroke-linejoin="miter">
-    <g stroke="#967346" stroke-width="1" opacity=".26">
-      <path d="M0 24H240M0 216H240M24 0V240M216 0V240"/>
-      <path d="M0 72H240M0 168H240M72 0V240M168 0V240" opacity=".55"/>
-      <path d="M24 24 72 72 24 120 -24 72Z"/>
-      <path d="M216 24 264 72 216 120 168 72Z"/>
-      <path d="M24 120 72 168 24 216 -24 168Z"/>
-      <path d="M216 120 264 168 216 216 168 168Z"/>
-      <path d="M120 24 168 72 120 120 72 72Z" opacity=".7"/>
-      <path d="M120 120 168 168 120 216 72 168Z" opacity=".7"/>
+    <g stroke="#8F6B37" stroke-width="1.35" opacity=".52">
+      <path d="M0 20H240M0 220H240M20 0V240M220 0V240"/>
+      <path d="M0 60H240M0 180H240M60 0V240M180 0V240" opacity=".72"/>
+      <path d="M20 20 60 60 20 100 -20 60ZM220 20 260 60 220 100 180 60Z"/>
+      <path d="M20 140 60 180 20 220 -20 180ZM220 140 260 180 220 220 180 180Z"/>
+      <path d="M100 20 140 60 100 100 60 60ZM100 140 140 180 100 220 60 180Z" opacity=".82"/>
+      <path d="M140 20 180 60 140 100 100 60ZM140 140 180 180 140 220 100 180Z" opacity=".82"/>
     </g>
-    <g stroke="#4f7968" stroke-width="1.15" opacity=".23">
-      <path d="M24 24 48 48 24 72 0 48M216 24 240 48 216 72 192 48"/>
-      <path d="M24 168 48 192 24 216 0 192M216 168 240 192 216 216 192 192"/>
-      <path d="M96 0 120 24 144 0M96 240 120 216 144 240"/>
-      <path d="M0 96 24 120 0 144M240 96 216 120 240 144"/>
-      <path d="M84 84H156V156H84Z"/>
+    <g stroke="#4D7058" stroke-width="1.4" opacity=".48">
+      <path d="M20 20 40 40 20 60 0 40M220 20 240 40 220 60 200 40"/>
+      <path d="M20 180 40 200 20 220 0 200M220 180 240 200 220 220 200 200"/>
+      <path d="M80 0 120 40 160 0M80 240 120 200 160 240"/>
+      <path d="M0 80 40 120 0 160M240 80 200 120 240 160"/>
+      <path d="M80 80H160V160H80Z"/>
       <path d="M96 96H144V144H96Z"/>
+      <path d="M120 80V160M80 120H160" opacity=".76"/>
     </g>
-    <g stroke="#b46b62" stroke-width="1.1" opacity=".22">
-      <path d="M96 120 120 96 144 120 120 144Z"/>
-      <path d="M108 120 120 108 132 120 120 132Z"/>
+    <g stroke="#A65349" stroke-width="1.35" opacity=".44">
+      <path d="M88 120 120 88 152 120 120 152Z"/>
+      <path d="M104 120 120 104 136 120 120 136Z"/>
       <path d="M12 12H36V36H12ZM204 12H228V36H204Z"/>
       <path d="M12 204H36V228H12ZM204 204H228V228H204Z"/>
+      <path d="M108 108 132 132M132 108 108 132" opacity=".72"/>
     </g>
   </g>
-  <g opacity=".21">
-    <path fill="#967346" d="M44 8h8v8h-8zM60 8h8v8h-8zM76 8h8v8h-8zM156 8h8v8h-8zM172 8h8v8h-8zM188 8h8v8h-8z"/>
-    <path fill="#4f7968" d="M8 44h8v8H8zM8 60h8v8H8zM8 76h8v8H8zM224 44h8v8h-8zM224 60h8v8h-8zM224 76h8v8h-8z"/>
-    <path fill="#b46b62" d="M44 224h8v8h-8zM60 224h8v8h-8zM76 224h8v8h-8zM156 224h8v8h-8zM172 224h8v8h-8zM188 224h8v8h-8z"/>
+  <g opacity=".38">
+    <path fill="#8F6B37" d="M44 8h8v8h-8zM60 8h8v8h-8zM76 8h8v8h-8zM156 8h8v8h-8zM172 8h8v8h-8zM188 8h8v8h-8z"/>
+    <path fill="#4D7058" d="M8 44h8v8H8zM8 60h8v8H8zM8 76h8v8H8zM224 44h8v8h-8zM224 60h8v8h-8zM224 76h8v8h-8z"/>
+    <path fill="#A65349" d="M44 224h8v8h-8zM60 224h8v8h-8zM76 224h8v8h-8zM156 224h8v8h-8zM172 224h8v8h-8zM188 224h8v8h-8z"/>
   </g>
 </svg>

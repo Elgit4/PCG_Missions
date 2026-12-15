@@ -1,5 +1,5 @@
-const CACHE_NAME = "pcg-missions-shell-v10";
-const SHELL_URLS = ["/", "/offline.html", "/logo.svg", "/manifest.webmanifest", "/pwa-icon-192.svg", "/pwa-icon-maskable.svg", "/patterns/pcg-ghana-kente.svg?v=1", "/patterns/pcg-ghana-kente-dark.svg?v=1", "/patterns/pcg-overview-kente-banner.svg?v=1", "/patterns/pcg-overview-kente-banner-dark.svg?v=1"];
+const CACHE_NAME = "pcg-missions-shell-v11";
+const SHELL_URLS = ["/", "/offline.html", "/logo.svg", "/manifest.webmanifest", "/pwa-icon-192.svg", "/pwa-icon-maskable.svg", "/patterns/pcg-ghana-kente.svg?v=2", "/patterns/pcg-ghana-kente-dark.svg?v=2", "/patterns/pcg-overview-kente-banner.svg?v=1", "/patterns/pcg-overview-kente-banner-dark.svg?v=1"];
 const API_PREFIXES = ["/api/", "/functions/v1/", "/auth/v1/", "/rest/v1/", "/storage/v1/"];
 
 function hasExpectedAssetMimeType(request, response) {
