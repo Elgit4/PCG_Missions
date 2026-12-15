@@ -250,7 +250,7 @@ export function OperationsWorkspace({
             {canRead && <button className="cmi-button cmi-button-secondary" type="button" onClick={() => void loadRecords()} disabled={loading || saving}><RefreshCw size={15} />Refresh</button>}
             {canManage && <button className="cmi-button cmi-button-primary" type="button" onClick={beginCreate} disabled={saving}><Plus size={15} />New event</button>}
           </div>
-          {canManage && canRead && (
+          {canRead && (
             <div className="cmi-event-list-filter" role="group" aria-label="Event list filter">
               <button type="button" className={!showCancelled ? "active" : ""} aria-pressed={!showCancelled}
                 onClick={() => setShowCancelled(false)}>Active events <span>{events.length - cancelledEventCount}</span></button>
@@ -324,13 +324,13 @@ export function OperationsWorkspace({
                 <div className="cmi-task-symbol"><CalendarDays size={18} /></div>
                 <div className="cmi-task-copy"><strong>{item.title}</strong><p>{formatBranchDate(item.starts_at, timeZone)} – {formatBranchDate(item.ends_at, timeZone)}{item.location ? " · " + item.location : ""}</p><small>{shortText(item.description ?? "No description added.")}</small></div>
                 <span className="cmi-task-status status-open">{item.status === "draft" ? "Private draft" : item.status === "completed" ? "Completed" : item.status === "cancelled" ? "Cancelled" : "Published event"}</span>
-                {(canManage
+                {(canManage && item.status !== "cancelled"
                   || (canCheckIn && item.status === "published" && Date.parse(item.ends_at) > Date.now())
                   || ((canSubmitCloseout || canReviewCloseout)
                     && (item.status === "published" || item.status === "completed")
                     && Date.parse(item.ends_at) <= Date.now())) && (
                 <div className="cmi-operations-card-actions" role="group" aria-label={"Actions for " + item.title}>
-                {canManage && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setAssignmentEvent(item)} aria-label={"Manage assignments for " + item.title}><Users size={14} />Assignments</button>}
+                {canManage && item.status !== "cancelled" && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setAssignmentEvent(item)} aria-label={"Manage assignments for " + item.title}><Users size={14} />Assignments</button>}
                 {canCheckIn && item.status === "published" && Date.parse(item.ends_at) > Date.now() && (
                   <button type="button" className="cmi-button cmi-button-secondary" onClick={() => setAttendanceEvent(item)} aria-label={"Record attendance for " + item.title}><CalendarDays size={14} />Attendance</button>
                 )}
