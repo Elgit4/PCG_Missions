@@ -85,6 +85,88 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertIn("destination_team.is_active = 1", trigger)
         self.assertIn("destination_team.branch_id = OLD.branch_id", trigger)
 
+    def _seed_soft_delete_team(self, suffix, include_active_member=False):
+        now = "2026-12-15T00:00:00.000Z"
+        church_id = "soft-delete-church-" + suffix
+        branch_id = "soft-delete-branch-" + suffix
+        staff_id = "soft-delete-staff-" + suffix
+        auth_id = "soft-delete-user-" + suffix
+        team_id = "soft-delete-team-" + suffix
+        self.db.execute(
+            "INSERT INTO church(id,name,created_at,updated_at) VALUES(?,?,?,?)",
+            (church_id, "Soft Delete Church", now, now),
+        )
+        self.db.execute(
+            "INSERT INTO branch(id,church_id,name,created_at,updated_at) VALUES(?,?,?,?,?)",
+            (branch_id, church_id, "Soft Delete Branch", now, now),
+        )
+        self.db.execute(
+            'INSERT INTO "user"(id,name,email,emailVerified,createdAt,updatedAt) VALUES(?,?,?,?,?,?)',
+            (auth_id, "Deletion Admin", auth_id + "@example.test", 1, 1, 1),
+        )
+        self.db.execute(
+            """INSERT INTO staff_profile
+               (id,auth_user_id,full_name,account_status,created_at,updated_at,must_change_password)
+               VALUES(?,?,?,'active',?,?,0)""",
+            (staff_id, auth_id, "Deletion Admin", now, now),
+        )
+        self.db.execute(
+            """INSERT INTO team(id,branch_id,name,description,is_active,created_at,updated_at)
+               VALUES(?,?,?,NULL,1,?,?)""",
+            (team_id, branch_id, "Removable Team " + suffix, now, now),
+        )
+        if include_active_member:
+            self.db.execute(
+                """INSERT INTO staff_team_membership
+                   (id,staff_profile_id,team_id,branch_id,membership_role,starts_at,created_by,created_at)
+                   VALUES(?,?,?,?,'member',?,?,?)""",
+                ("soft-delete-membership-" + suffix, staff_id, team_id, branch_id, now, staff_id, now),
+            )
+        return team_id, branch_id, staff_id, now
+
+    def test_team_soft_delete_hides_directory_row_but_preserves_the_historical_record(self):
+        team_id, branch_id, staff_id, now = self._seed_soft_delete_team("empty")
+        self.db.execute(
+            """UPDATE team SET is_active=0,deleted_at=?,deleted_by_profile_id=?,updated_at=?
+               WHERE id=? AND branch_id=?""",
+            (now, staff_id, now, team_id, branch_id),
+        )
+        row = self.db.execute(
+            "SELECT is_active,deleted_at,deleted_by_profile_id FROM team WHERE id=? AND branch_id=?",
+            (team_id, branch_id),
+        ).fetchone()
+        self.assertEqual(row, (0, now, staff_id))
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM team WHERE id=? AND branch_id=? AND deleted_at IS NULL",
+                (team_id, branch_id),
+            ).fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM team WHERE id=? AND branch_id=?", (team_id, branch_id)).fetchone()[0],
+            1,
+        )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "TEAM_DELETED_RECORD_IMMUTABLE"):
+            self.db.execute("UPDATE team SET name='Restored Team' WHERE id=?", (team_id,))
+
+    def test_team_soft_delete_refuses_to_remove_active_memberships(self):
+        team_id, branch_id, staff_id, now = self._seed_soft_delete_team("with-member", include_active_member=True)
+        with self.assertRaises(sqlite3.IntegrityError) as raised:
+            self.db.execute(
+                """UPDATE team SET is_active=0,deleted_at=?,deleted_by_profile_id=?,updated_at=?
+                   WHERE id=? AND branch_id=?""",
+                (now, staff_id, now, team_id, branch_id),
+            )
+        self.assertRegex(
+            str(raised.exception),
+            r"TEAM_(DELETE_HAS_ACTIVE_MEMBERS|HAS_ACTIVE_MEMBERS)",
+        )
+        self.assertEqual(
+            self.db.execute("SELECT is_active,deleted_at FROM team WHERE id=?", (team_id,)).fetchone(),
+            (1, None),
+        )
+
     def test_manual_followup_task_creation_is_limited_to_supervisory_roles(self):
         create_capabilities = {"followup.task.create", "followup.create"}
         for role in ("admin_pastor", "coordinator"):
