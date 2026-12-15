@@ -5,6 +5,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   Users,
   UserRoundPlus,
   X,
@@ -84,6 +85,10 @@ export function TeamAdministrationWorkspace({
   const [pendingPlacementRejection, setPendingPlacementRejection] = useState<string | null>(null);
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
   const [pendingDeactivationTeam, setPendingDeactivationTeam] = useState<TeamRecord | null>(null);
+  const [pendingDeleteTeam, setPendingDeleteTeam] = useState<TeamRecord | null>(null);
+  const [deleteReason, setDeleteReason] = useState("");
+  const [deleteConfirmation, setDeleteConfirmation] = useState("");
+  const [showInactiveTeams, setShowInactiveTeams] = useState(false);
   const [showTeamForm, setShowTeamForm] = useState(false);
   const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
   const [showMemberForm, setShowMemberForm] = useState(false);
@@ -98,6 +103,12 @@ export function TeamAdministrationWorkspace({
   const mutationInFlight = useRef(false);
 
   const selectedTeam = teams.find((team) => team.id === selectedTeamId) ?? null;
+  const visibleTeams = useMemo(
+    () => teams.filter((team) => showInactiveTeams ? !team.is_active : team.is_active),
+    [teams, showInactiveTeams],
+  );
+  const activeTeamCount = teams.filter((team) => team.is_active).length;
+  const archivedTeamCount = teams.length - activeTeamCount;
   const activeStaff = useMemo(
     () => staff.filter((member) =>
       member.account_status === "active" && member.must_change_password === false
@@ -269,6 +280,30 @@ export function TeamAdministrationWorkspace({
     if (completed) setPendingDeactivationTeam(null);
   };
 
+  const deleteTeam = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const team = pendingDeleteTeam;
+    if (!canManageTeams || saving || !team) return;
+    const reason = deleteReason.trim();
+    if (reason.length < 10 || reason.length > 500) {
+      setError("Provide a deletion reason between 10 and 500 characters.");
+      return;
+    }
+    if (deleteConfirmation !== team.name) {
+      setError("Type the exact team name to confirm deletion.");
+      return;
+    }
+    const completed = await completeMutation(
+      "Team removed from the active directory. Its historical memberships, assignments and audit records have been retained.",
+      () => api.deleteTeam(branchId, team.id, { reason, confirmation: team.name }),
+    );
+    if (completed) {
+      setPendingDeleteTeam(null);
+      setDeleteReason("");
+      setDeleteConfirmation("");
+    }
+  };
+
   const reviewPlacement = async (placement: TeamPlacementReviewRecord, decision: "approve" | "reject") => {
     if (!canManageTeams || saving) return;
     if (decision === "reject") {
@@ -432,7 +467,7 @@ export function TeamAdministrationWorkspace({
           <div className="cmi-structure-grid">
             <div className="cmi-structure-index">
               <div className="cmi-structure-index-heading">
-                <div><strong>Teams</strong><small>{teams.length} team{teams.length === 1 ? "" : "s"}</small></div>
+                <div><strong>Teams</strong><small>{showInactiveTeams ? archivedTeamCount : activeTeamCount} {showInactiveTeams ? "inactive" : "active"} team{(showInactiveTeams ? archivedTeamCount : activeTeamCount) === 1 ? "" : "s"}</small></div>
                 {canManageTeams && (
                   <button
                     type="button"
@@ -444,7 +479,25 @@ export function TeamAdministrationWorkspace({
                   </button>
                 )}
               </div>
-              {teams.map((team) => (
+              <div className="cmi-team-list-filters" role="group" aria-label="Filter teams">
+                <button type="button" className={!showInactiveTeams ? "active" : ""} aria-pressed={!showInactiveTeams}
+                  onClick={() => {
+                    setShowInactiveTeams(false);
+                    setSelectedTeamId(teams.find((team) => team.is_active)?.id ?? null);
+                    setPendingDeleteTeam(null);
+                  }}>
+                  Active <span>{activeTeamCount}</span>
+                </button>
+                <button type="button" className={showInactiveTeams ? "active" : ""} aria-pressed={showInactiveTeams}
+                  onClick={() => {
+                    setShowInactiveTeams(true);
+                    setSelectedTeamId(teams.find((team) => !team.is_active)?.id ?? null);
+                    setPendingDeleteTeam(null);
+                  }}>
+                  Inactive <span>{archivedTeamCount}</span>
+                </button>
+              </div>
+              {visibleTeams.map((team) => (
                 <button
                   type="button"
                   key={team.id}
@@ -452,12 +505,12 @@ export function TeamAdministrationWorkspace({
                   onClick={() => { setSelectedTeamId(team.id); setShowTeamForm(false); setShowMemberForm(false); setMemberCandidateId(""); setMemberMembershipRole("member"); setConfirmMemberId(null); }}
                 >
                   <span className="cmi-structure-index-icon"><Users size={17} /></span>
-                  <span className="cmi-structure-index-copy"><strong>{team.name}</strong><small>{team.members.length} active member{team.members.length === 1 ? "" : "s"}</small></span>
+                  <span className="cmi-structure-index-copy"><strong>{team.name}</strong><small>{team.member_count ?? team.members.length} active member{(team.member_count ?? team.members.length) === 1 ? "" : "s"}</small></span>
                   <span className={"cmi-structure-dot" + (team.is_active ? " active" : "")} aria-label={team.is_active ? "Active" : "Inactive"} />
                   <ChevronRight size={15} />
                 </button>
               ))}
-              {!teams.length && !loading && <div className="cmi-structure-index-empty"><Users size={24} /><strong>No teams available</strong><span>{canManageTeams ? "Create your first team to begin assigning staff." : "No team is currently assigned to this workspace."}</span></div>}
+              {!visibleTeams.length && !loading && <div className="cmi-structure-index-empty"><Users size={24} /><strong>{showInactiveTeams ? "No inactive teams" : "No active teams"}</strong><span>{canManageTeams ? (showInactiveTeams ? "Inactive teams will appear here for review." : "Create your first team to begin assigning staff.") : "No team is currently available in this workspace."}</span></div>}
             </div>
 
             <div className="cmi-structure-detail">
@@ -486,27 +539,20 @@ export function TeamAdministrationWorkspace({
                     </div>
                     <span className={"cmi-structure-status" + (selectedTeam.is_active ? " active" : "")}>{selectedTeam.is_active ? "Active" : "Inactive"}</span>
                   </div>
-                  <div className="cmi-structure-metrics">
+                  <div className="cmi-structure-metrics cmi-team-summary-metrics" aria-label="Team summary">
                     <div><strong>{selectedTeam.member_count ?? selectedTeam.members.length}</strong><span>Active members</span></div>
-                    <div><strong>{canReadTeamMembers ? selectedTeam.members.filter((member) => member.membership_role === "leader").length : "—"}</strong><span>{canReadTeamMembers ? "Team leaders" : "Member identities restricted"}</span></div>
-                  </div>
-                  <div className="cmi-structure-metrics" aria-label="Team operational readiness">
-                    <div><strong>{selectedTeam.has_eligible_contact_leader ? "Ready" : "Needs setup"}</strong><span>Contact assignment</span></div>
-                    <div><strong>{selectedTeam.has_eligible_followup_leader ? "Ready" : "Needs setup"}</strong><span>Follow-up assignment</span></div>
-                  </div>
-                  <div className="cmi-structure-metrics" aria-label="Team follow-up workload">
-                    <div><strong>{selectedTeam.followup_workload?.active ?? 0}</strong><span>Active follow-up</span></div>
+                    <div><strong>{canReadTeamMembers ? selectedTeam.members.filter((member) => member.membership_role === "leader").length : "—"}</strong><span>Team leaders</span></div>
+                    <div><strong>{selectedTeam.followup_workload?.active ?? 0}</strong><span>Open follow-up</span></div>
                     <div><strong>{selectedTeam.followup_workload?.overdue ?? 0}</strong><span>Overdue</span></div>
-                    <div><strong>{selectedTeam.followup_workload?.in_progress ?? 0}</strong><span>In progress</span></div>
-                    <div><strong>{selectedTeam.followup_workload?.completed ?? 0}</strong><span>Completed</span></div>
                   </div>
-                  <div className="cmi-structure-metrics" aria-label="Team follow-up activity by reporting period">
-                    <div><strong>{selectedTeam.followup_workload?.created_last_7_days ?? 0}</strong><span>Created · 7 days</span></div>
-                    <div><strong>{selectedTeam.followup_workload?.created_last_30_days ?? 0}</strong><span>Created · 30 days</span></div>
-                    <div><strong>{selectedTeam.followup_workload?.completed_last_7_days ?? 0}</strong><span>Completed · 7 days</span></div>
-                    <div><strong>{selectedTeam.followup_workload?.completed_last_30_days ?? 0}</strong><span>Completed · 30 days</span></div>
+                  <div className="cmi-team-readiness" aria-label="Team assignment readiness">
+                    <span className={selectedTeam.has_eligible_contact_leader ? "ready" : "needs-setup"}>
+                      Contact assignment · {selectedTeam.has_eligible_contact_leader ? "Ready" : "Needs setup"}
+                    </span>
+                    <span className={selectedTeam.has_eligible_followup_leader ? "ready" : "needs-setup"}>
+                      Follow-up assignment · {selectedTeam.has_eligible_followup_leader ? "Ready" : "Needs setup"}
+                    </span>
                   </div>
-                  <p className="cmi-scope-note">Workload counts include only tasks explicitly assigned to this team in this branch. Individually assigned tasks are not counted as team work.</p>
                   {pendingDeactivationTeam?.id === selectedTeam.id && (
                     <form className="cmi-structure-assignment-form cmi-team-handover-form" role="alertdialog" aria-modal="false" aria-labelledby="cmi-team-deactivation-title" onSubmit={(event) => void confirmTeamDeactivation(event)}>
                       <div>
@@ -540,6 +586,26 @@ export function TeamAdministrationWorkspace({
                       </div>
                     </form>
                   )}
+                  {canManageTeams && pendingDeleteTeam?.id === selectedTeam.id && (
+                    <form className="cmi-team-delete-form" role="alert" onSubmit={(event) => void deleteTeam(event)}>
+                      <div>
+                        <strong>Remove {selectedTeam.name} from Teams?</strong>
+                        <p>This hides the team from the active directory. Historical memberships, event records, assignments and audit history are retained. Any active responsibility must be handed over first.</p>
+                      </div>
+                      <label>Reason for deletion
+                        <textarea value={deleteReason} onChange={(event) => setDeleteReason(event.target.value)} minLength={10} maxLength={500} rows={2} required placeholder="Record why this team is being removed (10–500 characters)." />
+                      </label>
+                      <label>Type the team name to confirm
+                        <input value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} autoComplete="off" spellCheck={false} required />
+                      </label>
+                      <div className="cmi-form-actions">
+                        <button type="button" className="cmi-button cmi-button-secondary" onClick={() => { setPendingDeleteTeam(null); setDeleteReason(""); setDeleteConfirmation(""); }} disabled={saving}>Keep team</button>
+                        <button type="submit" className="cmi-button cmi-button-danger" disabled={saving || deleteConfirmation !== selectedTeam.name || deleteReason.trim().length < 10}>
+                          <Trash2 size={14} />{saving ? "Removing…" : "Confirm delete"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
                   <div className="cmi-structure-action-row">
                     {canManageTeams && (
                       <>
@@ -548,6 +614,11 @@ export function TeamAdministrationWorkspace({
                           <Archive size={14} />{selectedTeam.is_active ? "Deactivate" : "Reactivate"}
                         </button>
                       </>
+                    )}
+                    {canManageTeams && !pendingDeleteTeam && (
+                      <button type="button" className="cmi-button cmi-button-danger" onClick={() => { setPendingDeleteTeam(selectedTeam); setDeleteReason(""); setDeleteConfirmation(""); setPendingDeactivationTeam(null); }} disabled={saving}>
+                        <Trash2 size={14} />Delete team
+                      </button>
                     )}
                     {canManageTeams && canReadStaff && selectedTeam.is_active && (
                       <button type="button" className="cmi-button cmi-button-primary" onClick={() => { setShowMemberForm((value) => !value); setMemberCandidateId(""); setMemberMembershipRole("member"); }} disabled={saving}>
