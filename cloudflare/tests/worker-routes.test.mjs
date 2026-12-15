@@ -464,10 +464,10 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
               this.sql.includes("target_read_capability.code = 'followup.read'")) {
             return followupTeamTargetEligible ? { id: this.values[0] } : null;
           }
-          if (this.sql.includes("SELECT t.id, t.is_active, b.is_active AS branch_is_active") &&
+          if (this.sql.includes("SELECT t.id, t.is_active, t.deleted_at, b.is_active AS branch_is_active") &&
               this.sql.includes("FROM team t") && this.sql.includes("JOIN branch b")) {
             return this.values[0] === OWN_TEAM_ID && this.values[1] === BRANCH_ID
-              ? { id: OWN_TEAM_ID, is_active: 1, branch_is_active: 1 }
+              ? { id: OWN_TEAM_ID, is_active: 1, deleted_at: null, branch_is_active: 1 }
               : null;
           }
           if (this.sql.includes("SELECT sp.id, sp.must_change_password") && this.sql.includes("FROM staff_profile sp")) {
@@ -1099,7 +1099,7 @@ test("Admin/Pastor soft-deletes an unused team with typed confirmation and immut
   assert.equal(fixture.batches[0].length, 2);
   assert.match(fixture.batches[0][0].sql, /SET is_active = 0, deleted_at = \?, deleted_by_profile_id = \?/);
   assert.match(fixture.batches[0][1].sql, /'team\.deleted'/);
-  assert.match(fixture.batches[0][1].sql, /historical_records_preserved/);
+  assert.equal(JSON.parse(fixture.batches[0][1].values[4]).historical_records_preserved, true);
 });
 
 test("Coordinator cannot soft-delete a team even with branch directory read", async (t) => {
