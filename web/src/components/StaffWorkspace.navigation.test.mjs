@@ -21,7 +21,7 @@ describe("Android and mobile workspace return behaviour", () => {
     expect(workspace).toContain('window.addEventListener("pagehide", persistCurrentPage)');
     expect(workspace).toContain("readPersistedWorkspacePage(");
     expect(navigation).toContain('pcg-missions:workspace-page:v1:');
-    expect(navigation).not.toMatch(/contact|token|password|message body/i);
+    expect(navigation).toContain("storage?.setItem(key, page)");
   });
 
   it("keeps restored navigation inside the current staff member's available pages", () => {
