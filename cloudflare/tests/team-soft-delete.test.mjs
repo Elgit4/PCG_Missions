@@ -1,16 +1,17 @@
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, it } from "node:test";
 
 const migration = readFileSync(new URL("../migrations/0063_team_soft_delete.sql", import.meta.url), "utf8");
 const worker = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
 
 describe("team soft-delete safety contract", () => {
   it("adds deletion metadata without destroying team rows or their foreign-key history", () => {
-    expect(migration).toContain("ALTER TABLE team ADD COLUMN deleted_at TEXT");
-    expect(migration).toContain("deleted_by_profile_id");
-    expect(migration).toContain("team_deleted_record_immutable");
-    expect(migration).toContain("TEAM_DELETED_RECORD_IMMUTABLE");
-    expect(migration).not.toMatch(/DELETE\s+FROM\s+team\b/i);
+    assert.match(migration, /ALTER TABLE team ADD COLUMN deleted_at TEXT/);
+    assert.match(migration, /deleted_by_profile_id/);
+    assert.match(migration, /team_deleted_record_immutable/);
+    assert.match(migration, /TEAM_DELETED_RECORD_IMMUTABLE/);
+    assert.doesNotMatch(migration, /DELETE\s+FROM\s+team\b/i);
   });
 
   it("blocks removal while any active ministry responsibility remains", () => {
@@ -19,22 +20,24 @@ describe("team soft-delete safety contract", () => {
       "TEAM_DELETE_HAS_ACTIVE_CONTACT_ASSIGNMENTS",
       "TEAM_DELETE_HAS_ACTIVE_FOLLOWUP_TASKS",
       "TEAM_DELETE_HAS_ACTIVE_EVENT_ASSIGNMENTS",
-    ]) expect(migration).toContain(code);
-    expect(migration).toContain("event.status NOT IN ('cancelled','completed')");
-    expect(migration).toContain("task.status IN ('open','in_progress')");
+    ]) assert.ok(migration.includes(code), `Missing deletion guard: ${code}`);
+    assert.ok(migration.includes("event.status NOT IN ('cancelled','completed')"));
+    assert.ok(migration.includes("task.status IN ('open','in_progress')"));
+    assert.ok(migration.includes("FROM staff_team_membership"));
+    assert.ok(migration.includes("FROM contact_assignment"));
   });
 
   it("requires branch-scoped team management, exact name confirmation and a recorded reason", () => {
-    expect(worker).toContain("async function handleTeamSoftDelete(");
-    expect(worker).toContain('authorizeRequestCapability(request, env, "team.manage")');
-    expect(worker).toContain("parsed.value.confirmation !== current.name");
-    expect(worker).toContain("reason.length < 10 || reason.length > 500");
-    expect(worker).toContain("'team.deleted'");
+    assert.ok(worker.includes("async function handleTeamSoftDelete("));
+    assert.ok(worker.includes('authorizeRequestCapability(request, env, "team.manage")'));
+    assert.ok(worker.includes("parsed.value.confirmation !== current.name"));
+    assert.ok(worker.includes("reason.length < 10 || reason.length > 500"));
+    assert.ok(worker.includes("'team.deleted'"));
   });
 
   it("removes deleted teams from the directory and rejects later membership or metadata changes", () => {
-    expect(worker).toContain("t.deleted_at IS NULL");
-    expect(worker).toContain("TEAM_ALREADY_DELETED");
-    expect(worker).toContain("teamDeleteMatch");
+    assert.ok(worker.includes("t.deleted_at IS NULL"));
+    assert.ok(worker.includes("TEAM_ALREADY_DELETED"));
+    assert.ok(worker.includes("teamDeleteMatch"));
   });
 });
