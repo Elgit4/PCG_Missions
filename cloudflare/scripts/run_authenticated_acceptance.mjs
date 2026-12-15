@@ -28,7 +28,18 @@ const fetchWithTimeout = async (url, init = {}) => {
   const startedAt = Date.now();
   console.log("ACCEPTANCE_FETCH_START", label);
   try {
-    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
+    const requestHeaders = new Headers(init.headers);
+    // Wrangler's local Worker closes idle keep-alive sockets between the D1
+    // CLI-backed acceptance steps. Force a fresh local connection per request
+    // so Node/Undici cannot reuse a socket the Worker has already closed.
+    if (["127.0.0.1", "localhost", "[::1]"].includes(target.hostname)) {
+      requestHeaders.set("connection", "close");
+    }
+    const response = await fetch(url, {
+      ...init,
+      headers: requestHeaders,
+      signal: AbortSignal.timeout(15_000),
+    });
     console.log("ACCEPTANCE_FETCH_END", label, "status=" + response.status, "ms=" + (Date.now() - startedAt));
     return response;
   } catch (error) {
@@ -235,20 +246,14 @@ async function api(cookie, path, method = "GET", body = undefined, idempotencyKe
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
     } catch (error) {
-      // GET is read-only. Team soft delete is also idempotent: the Worker
-      // requires exact-name confirmation, records one audit row, and returns
-      // already_deleted on replay. Retrying this one mutation is safe when a
-      // local Wrangler keep-alive socket is closed before a response arrives.
-      const requestPath = new URL(path, workerUrl).pathname;
-      const idempotentTeamDelete = verb === "DELETE" &&
-        /^\/api\/v1\/teams\/[^/]+$/.test(requestPath);
-      const retryableTransportFailure = (verb === "GET" || idempotentTeamDelete) &&
+      // Only retry read-only requests. Mutations keep their single-attempt
+      // semantics; local connection reuse is disabled in fetchWithTimeout.
+      const retryableTransportFailure = verb === "GET" &&
         error instanceof Error &&
         ["TypeError", "TimeoutError", "AbortError"].includes(error.name);
       if (!retryableTransportFailure || attempt === 2) throw error;
       const delayMs = 300 * (attempt + 1);
-      const retryLabel = idempotentTeamDelete ? "ACCEPTANCE_IDEMPOTENT_TEAM_DELETE_RETRY" : "ACCEPTANCE_TRANSIENT_GET_RETRY";
-      console.warn(retryLabel, safePath, "attempt=" + (attempt + 1), "delay_ms=" + delayMs);
+      console.warn("ACCEPTANCE_TRANSIENT_GET_RETRY", safePath, "attempt=" + (attempt + 1), "delay_ms=" + delayMs);
       await new Promise((resolve) => setTimeout(resolve, delayMs));
       continue;
     }
