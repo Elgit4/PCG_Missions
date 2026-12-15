@@ -7097,7 +7097,7 @@ async function handleTeamSoftDelete(
   ).bind(teamId, branchId).first<{ id: string; name: string; is_active: number; deleted_at: string | null }>();
   if (!current) return json(404, { ok: false, error: { code: "TEAM_NOT_FOUND" } }, requestId, origin);
   if (current.deleted_at) {
-    return json(200, { ok: true, data: { id: teamId, deleted: true, already_deleted: true, deleted_at: current.deleted_at } }, requestId, origin);
+    return json(200, { ok: true, data: { id: teamId, deleted: true, already_deleted: true, deleted_at: current.deleted_at, historical_records_preserved: true } }, requestId, origin);
   }
   if (parsed.value.confirmation !== current.name) {
     return json(422, { ok: false, error: { code: "TEAM_DELETE_CONFIRMATION_MISMATCH" } }, requestId, origin);
