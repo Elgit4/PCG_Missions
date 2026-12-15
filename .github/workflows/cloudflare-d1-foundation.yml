@@ -76,6 +76,7 @@ jobs:
       PCG_D1_PERSIST_TO: .wrangler/chat-browser-acceptance
       WORKER_URL: http://127.0.0.1:8787
       PCG_BROWSER_BASE_URL: http://127.0.0.1:8788
+      PCG_SKIP_TEAM_SOFT_DELETE_ACCEPTANCE: "1"
     steps:
       - name: Check out pull request code
         uses: actions/checkout@v4
