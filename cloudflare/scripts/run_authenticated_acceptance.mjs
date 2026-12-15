@@ -28,7 +28,18 @@ const fetchWithTimeout = async (url, init = {}) => {
   const startedAt = Date.now();
   console.log("ACCEPTANCE_FETCH_START", label);
   try {
-    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
+    const requestHeaders = new Headers(init.headers);
+    // Wrangler's local Worker closes idle keep-alive sockets between the D1
+    // CLI-backed acceptance steps. Force a fresh local connection per request
+    // so Node/Undici cannot reuse a socket the Worker has already closed.
+    if (["127.0.0.1", "localhost", "[::1]"].includes(target.hostname)) {
+      requestHeaders.set("connection", "close");
+    }
+    const response = await fetch(url, {
+      ...init,
+      headers: requestHeaders,
+      signal: AbortSignal.timeout(15_000),
+    });
     console.log("ACCEPTANCE_FETCH_END", label, "status=" + response.status, "ms=" + (Date.now() - startedAt));
     return response;
   } catch (error) {
@@ -235,8 +246,8 @@ async function api(cookie, path, method = "GET", body = undefined, idempotencyKe
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
     } catch (error) {
-      // Only retry read-only requests. Never replay a mutation whose outcome may
-      // be unknown after a transport failure.
+      // Only retry read-only requests. Mutations keep their single-attempt
+      // semantics; local connection reuse is disabled in fetchWithTimeout.
       const retryableTransportFailure = verb === "GET" &&
         error instanceof Error &&
         ["TypeError", "TimeoutError", "AbortError"].includes(error.name);
