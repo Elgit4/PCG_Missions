@@ -1525,6 +1525,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
           {page === "Overview" && (
             <OverviewDashboard
               staffName={session.staff.full_name}
+              branchName={activeBranch?.name ?? "Active branch"}
               branchTimeZone={branchTimeZone}
               contacts={contacts}
               recentContacts={recentContacts}
