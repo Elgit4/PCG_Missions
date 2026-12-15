@@ -6147,7 +6147,7 @@ async function handleTeamMembershipMutation(
       JOIN branch b ON b.id = t.branch_id
       WHERE t.id = ? AND t.branch_id = ?
       LIMIT 1
-    `).bind(parentId, branchId).first<{ id: string; is_active: number; branch_is_active: number }>();
+    `).bind(parentId, branchId).first<{ id: string; is_active: number; deleted_at: string | null; branch_is_active: number }>();
     if (!parent) return json(404, { ok: false, error: { code: "TEAM_NOT_FOUND" } }, requestId, origin);
     if (parent.deleted_at !== null) return json(409, { ok: false, error: { code: "TEAM_ALREADY_DELETED" } }, requestId, origin);
     if (Number(parent.is_active) !== 1 || Number(parent.branch_is_active) !== 1) {
