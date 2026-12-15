@@ -10,6 +10,14 @@ import { ThemeToggle } from "../lib/theme";
 import { formatApplicationError } from "../lib/error-messages";
 import { validateStaffAccountCreateInput } from "../lib/staff-account-validation";
 import { branchLocalInputToIso } from "../lib/branch-time";
+import {
+  persistWorkspacePage,
+  readPersistedWorkspacePage,
+  withWorkspacePageHistoryState,
+  workspacePageFromHistoryState,
+  workspacePageStorageKey,
+  type WorkspacePage,
+} from "../lib/workspace-navigation";
 
 const OperationsWorkspace = lazy(async () => ({
   default: (await import("./OperationsWorkspace")).OperationsWorkspace,
@@ -36,7 +44,7 @@ const ChatWorkspace = lazy(async () => ({
   default: (await import("./ChatWorkspace")).ChatWorkspace,
 }));
 
-type Page = "Overview" | "Contacts" | "Follow-up" | "Chat" | "Events" | "Teams" | "Prayer" | "Staff" | "Access requests" | "SMS sandbox" | "SMS";
+type Page = WorkspacePage;
 type TaskStatusFilter = "all" | "open" | "in_progress" | "completed" | "cancelled" | "overdue" | "today" | "upcoming" | "unscheduled";
 interface StaffWorkspaceProps { api: CmiApiClient; session: StaffSession; onSignOut: () => Promise<void>; installAction?: ReactNode }
 
@@ -189,7 +197,7 @@ function WorkspaceSkeleton({ page }: { page: Page }) {
 
 export function StaffWorkspace({ api, session, onSignOut, installAction }: StaffWorkspaceProps) {
   const branchId = session.branches[0]?.id ?? "";
-  const [page, setPage] = useState<Page>(() => {
+  const [page, setPageState] = useState<Page>(() => {
     if (typeof window !== "undefined") {
       const requestedView = new URLSearchParams(window.location.search).get("view");
       if (requestedView === "access-requests") return "Access requests";
@@ -198,6 +206,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     }
     return "Overview";
   });
+  const activePageRef = useRef<Page>(page);
+  const navigationStorageKey = workspacePageStorageKey(session.staff.id, branchId);
   const [contacts, setContacts] = useState<ContactRecord[]>([]);
   const [contactsTotal, setContactsTotal] = useState(0);
   const [recentContacts, setRecentContacts] = useState<ContactRecord[]>([]);
@@ -406,6 +416,91 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     ...availablePages.filter((item) => !preferredMobilePages.includes(item)),
   ].slice(0, 4);
   const mobileMorePages = availablePages.filter((item) => !mobilePrimaryPages.includes(item));
+
+  // Restore only a page this staff member can still open. A notification or
+  // explicit workspace URL takes precedence over the previous in-app view.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const hasDirectLaunchTarget = params.has("view") || params.has("contact_id");
+    if (!hasDirectLaunchTarget) {
+      const restoredPage = readPersistedWorkspacePage(
+        window.sessionStorage,
+        navigationStorageKey,
+        availablePages,
+      );
+      if (restoredPage) {
+        activePageRef.current = restoredPage;
+        setPageState(restoredPage);
+      }
+    }
+
+    if (!availablePages.includes(activePageRef.current)) {
+      activePageRef.current = "Overview";
+      setPageState("Overview");
+    }
+
+    window.history.replaceState(
+      withWorkspacePageHistoryState(window.history.state, activePageRef.current),
+      "",
+      window.location.href,
+    );
+    persistWorkspacePage(window.sessionStorage, navigationStorageKey, activePageRef.current);
+  }, [availablePages, navigationStorageKey]);
+
+  const setPage = useCallback((nextPage: Page) => {
+    if (!availablePages.includes(nextPage)) return;
+    if (nextPage === activePageRef.current) {
+      setPageState(nextPage);
+      return;
+    }
+
+    activePageRef.current = nextPage;
+    try {
+      // Keep the URL stable; each in-app workspace change becomes a real
+      // same-document history entry so Android/browser Back returns to the
+      // previous PCG screen instead of immediately leaving the PWA.
+      window.history.pushState(
+        withWorkspacePageHistoryState(window.history.state, nextPage),
+        "",
+        window.location.href,
+      );
+    } catch {
+      // The workspace remains usable when a browser restricts history writes.
+    }
+    persistWorkspacePage(window.sessionStorage, navigationStorageKey, nextPage);
+    setPageState(nextPage);
+  }, [availablePages, navigationStorageKey]);
+
+  useEffect(() => {
+    const handleWorkspacePopState = (event: PopStateEvent) => {
+      const restoredPage = workspacePageFromHistoryState(event.state, availablePages);
+      if (!restoredPage) return;
+      activePageRef.current = restoredPage;
+      persistWorkspacePage(window.sessionStorage, navigationStorageKey, restoredPage);
+      setPageState(restoredPage);
+      setShowMobileMore(false);
+    };
+
+    window.addEventListener("popstate", handleWorkspacePopState);
+    return () => window.removeEventListener("popstate", handleWorkspacePopState);
+  }, [availablePages, navigationStorageKey]);
+
+  useEffect(() => {
+    const persistCurrentPage = () => {
+      persistWorkspacePage(window.sessionStorage, navigationStorageKey, activePageRef.current);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") persistCurrentPage();
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("pagehide", persistCurrentPage);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("pagehide", persistCurrentPage);
+    };
+  }, [navigationStorageKey]);
+
   const canCaptureIdentity = hasIdentityCapture(session, branchId);
   const canReadIdentity = hasIdentityRead(session, branchId);
   const activeBranch = session.branches.find((branch) => branch.id === branchId);
