@@ -1,6 +1,6 @@
 import {
   ArrowRight, ArrowUpRight, CalendarClock, CheckCircle2, ChevronDown, Clock3,
-  ClipboardList, LockKeyhole, Plus, ShieldCheck, Users,
+  ClipboardList, LockKeyhole, Plus, RefreshCw, ShieldCheck, Users,
 } from "lucide-react";
 import type { ContactAssignmentSummary, ContactRecord, FollowUpTask } from "../lib/cmi-api";
 
@@ -10,6 +10,8 @@ interface OverviewDashboardProps {
   contacts: ContactRecord[];
   recentContacts: ContactRecord[];
   recentContactsTotal: number;
+  lastCheckedAt: number | null;
+  isRefreshing: boolean;
   tasks: FollowUpTask[];
   assignmentProgress: ContactAssignmentSummary[];
   canViewAssignmentProgress: boolean;
@@ -79,6 +81,19 @@ function taskPriorityLabel(priority: number): string {
   } as Record<number, string>)[priority] ?? "Unspecified";
 }
 
+function formatCheckTime(value: number, timeZone: string): string {
+  const date = new Date(value);
+  try {
+    return new Intl.DateTimeFormat("en-GH", {
+      hour: "numeric", minute: "2-digit", timeZone,
+    }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat("en-GH", {
+      hour: "numeric", minute: "2-digit",
+    }).format(date);
+  }
+}
+
 function todayInTimeZone(timeZone: string): string {
   try {
     return new Intl.DateTimeFormat("en-GH", {
@@ -92,7 +107,7 @@ function todayInTimeZone(timeZone: string): string {
 }
 
 export function OverviewDashboard({
-  staffName, branchTimeZone, contacts, recentContacts, recentContactsTotal, tasks, assignmentProgress, canViewAssignmentProgress, tasksHasMore,
+  staffName, branchTimeZone, contacts, recentContacts, recentContactsTotal, lastCheckedAt, isRefreshing, tasks, assignmentProgress, canViewAssignmentProgress, tasksHasMore,
   canReadContacts, canCreateContacts, canReadTasks, canCreateTasks,
   canReadStaffDirectory, canManagePasswordResets, canAccessTeams,
   onOpenContacts, onCreateContact, onOpenFollowUp, onCreateTask,
@@ -125,6 +140,14 @@ export function OverviewDashboard({
           <p className="cmi-dashboard-eyebrow">{todayInTimeZone(branchTimeZone)}</p>
           <h2 id="cmi-dashboard-title">Welcome back, {firstName}</h2>
           <p>Your ministry workspace is ready. Here is what needs your attention today.</p>
+          <p className="cmi-dashboard-data-status" role="status" aria-live="polite" aria-atomic="true">
+            <RefreshCw size={13} className={isRefreshing ? "is-spinning" : undefined} aria-hidden="true" />
+            <span>{isRefreshing
+              ? "Refreshing workspace data…"
+              : lastCheckedAt !== null
+                ? `Last checked ${formatCheckTime(lastCheckedAt, branchTimeZone)}`
+                : "Waiting for the first workspace check"}</span>
+          </p>
         </div>
         <div className="cmi-dashboard-hero-meta">
           <span className="cmi-dashboard-branch-mark"><ShieldCheck size={19} /></span>
@@ -160,52 +183,6 @@ export function OverviewDashboard({
           </>
         )}
       </section>
-
-      {canReadContacts && (
-        <section className="cmi-dashboard-contact-activity" aria-labelledby="cmi-dashboard-contact-activity-title">
-          <div className="cmi-dashboard-section-heading">
-            <div>
-              <p className="cmi-dashboard-eyebrow">CONTACT ACTIVITY</p>
-              <h3 id="cmi-dashboard-contact-activity-title">Recently added contacts</h3>
-              <p>The newest contact records available in your current access scope.</p>
-            </div>
-            <button type="button" className="cmi-dashboard-link" onClick={onOpenContacts}>
-              View all contacts <ArrowRight size={15} />
-            </button>
-          </div>
-          {recentContacts.length > 0 ? (
-            <>
-              <div className="cmi-dashboard-contact-activity-list">
-                {recentContacts.slice(0, 5).map((contact) => (
-                  <article className="cmi-dashboard-contact-activity-item" key={contact.id}>
-                    <span className="cmi-dashboard-contact-activity-icon"><Users size={16} /></span>
-                    <div className="cmi-dashboard-contact-activity-copy">
-                      <strong>{contactName(contact)}</strong>
-                      <small>{contact.current_assignment?.label ?? (contact.current_followup_assignment ? "Follow-up: " + contact.current_followup_assignment.label : "Unassigned")}</small>
-                    </div>
-                    <time dateTime={contact.created_at ?? undefined}>
-                      {formatContactCreatedAt(contact.created_at, branchTimeZone)}
-                    </time>
-                  </article>
-                ))}
-              </div>
-              <p className="cmi-dashboard-contact-activity-note">
-                Showing the five newest records visible within your current role and assignment scope.
-              </p>
-            </>
-          ) : (
-            <div className="cmi-dashboard-empty">
-              <strong>No contacts are visible yet</strong>
-              <p>New contacts will appear here when they are captured within your authorised scope.</p>
-              {canCreateContacts && (
-                <button type="button" className="cmi-dashboard-secondary-action" onClick={onCreateContact}>
-                  <Plus size={15} /> Add contact
-                </button>
-              )}
-            </div>
-          )}
-        </section>
-      )}
 
       <div className="cmi-dashboard-columns">
         <section className="cmi-dashboard-queue" aria-labelledby="cmi-dashboard-queue-title">
@@ -294,6 +271,55 @@ export function OverviewDashboard({
             {canCreateTasks && !canCreateTaskFromOverview && <p className="cmi-dashboard-action-hint">To create a follow-up, you need an accessible contact record first.</p>}
           </section>
 
+          {canReadContacts && (
+            <section className="cmi-dashboard-contact-activity" aria-labelledby="cmi-dashboard-contact-activity-title">
+              <div className="cmi-dashboard-section-heading">
+                <div>
+                  <p className="cmi-dashboard-eyebrow">VISITOR ACTIVITY</p>
+                  <h3 id="cmi-dashboard-contact-activity-title">Recent contacts</h3>
+                  <p>Latest captures in your permitted scope.</p>
+                </div>
+                <button type="button" className="cmi-dashboard-link" onClick={onOpenContacts}>
+                  All contacts <ArrowRight size={15} />
+                </button>
+              </div>
+              {recentContacts.length > 0 ? (
+                <>
+                  <div className="cmi-dashboard-contact-activity-list">
+                    {recentContacts.slice(0, 4).map((contact) => (
+                      <article className="cmi-dashboard-contact-activity-item" key={contact.id}>
+                        <span className="cmi-dashboard-contact-activity-icon"><Users size={15} /></span>
+                        <div className="cmi-dashboard-contact-activity-copy">
+                          <strong>{contactName(contact)}</strong>
+                          <div className="cmi-dashboard-contact-activity-assignments">
+                            <small>Contact owner · {contact.current_assignment?.label ?? "Unassigned"}</small>
+                            <small>Follow-up · {canReadTasks ? contact.current_followup_assignment?.label ?? "Not assigned" : "Not available to your role"}</small>
+                          </div>
+                        </div>
+                        <time dateTime={contact.created_at ?? undefined}>
+                          {formatContactCreatedAt(contact.created_at, branchTimeZone)}
+                        </time>
+                      </article>
+                    ))}
+                  </div>
+                  <p className="cmi-dashboard-contact-activity-note">
+                    Showing the four newest records available to your role.
+                  </p>
+                </>
+              ) : (
+                <div className="cmi-dashboard-empty">
+                  <strong>No contacts are visible yet</strong>
+                  <p>New captures in your access scope will appear here.</p>
+                  {canCreateContacts && (
+                    <button type="button" className="cmi-dashboard-secondary-action" onClick={onCreateContact}>
+                      <Plus size={15} /> Add contact
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
           <details className="cmi-dashboard-access">
             <summary>
               <span className="cmi-dashboard-access-icon"><ShieldCheck size={17} /></span>
@@ -309,7 +335,6 @@ export function OverviewDashboard({
               <p><LockKeyhole size={13} /> Data access is enforced by your active role grants and branch assignment.</p>
             </div>
           </details>
-          <div className="cmi-dashboard-trust-note"><span><ShieldCheck size={16} /></span><p>Your workspace only shows records and actions permitted by your current role.</p></div>
         </aside>
       </div>
 

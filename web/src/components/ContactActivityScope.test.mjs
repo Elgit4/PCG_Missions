@@ -22,8 +22,9 @@ describe("role-scoped contact activity", () => {
   it("shows exact totals, names, assignment labels and capture timestamps only to contact readers", () => {
     expect(overview).toContain("{canReadContacts && (");
     expect(overview).toContain("CONTACTS IN YOUR SCOPE");
-    expect(overview).toContain("recentContacts.slice(0, 5)");
+    expect(overview).toContain("recentContacts.slice(0, 4)");
     expect(overview).toContain("contact.current_assignment?.label");
+    expect(overview).toContain("contact.current_followup_assignment?.label");
     expect(overview).toContain("formatContactCreatedAt(contact.created_at, branchTimeZone)");
   });
 

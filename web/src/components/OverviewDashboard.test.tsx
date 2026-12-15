@@ -9,6 +9,8 @@ const baseProps = {
   contacts: [],
   recentContacts: [],
   recentContactsTotal: 0,
+  lastCheckedAt: Date.parse("2026-12-15T12:30:00.000Z"),
+  isRefreshing: false,
   tasks: [],
   assignmentProgress: [],
   canViewAssignmentProgress: false,
@@ -42,6 +44,26 @@ describe("OverviewDashboard", () => {
     expect(html).toContain("Quick actions");
     expect(html).not.toContain("GETTING STARTED");
     expect(html).not.toContain("Build your branch contact workflow");
+  });
+
+  it("shows a branch-local last-check time and an accessible live refresh state", () => {
+    const checked = renderToStaticMarkup(createElement(OverviewDashboard, baseProps));
+    expect(checked).toContain("Last checked");
+    expect(checked).toContain("12:30");
+    expect(checked).toContain('aria-live="polite"');
+
+    const refreshing = renderToStaticMarkup(createElement(OverviewDashboard, {
+      ...baseProps,
+      isRefreshing: true,
+    }));
+    expect(refreshing).toContain("Refreshing workspace data");
+    expect(refreshing).toContain("lucide-refresh-cw is-spinning");
+
+    const waiting = renderToStaticMarkup(createElement(OverviewDashboard, {
+      ...baseProps,
+      lastCheckedAt: null,
+    }));
+    expect(waiting).toContain("Waiting for the first workspace check");
   });
 
   it("does not expose create actions without the matching capabilities", () => {
@@ -95,13 +117,38 @@ describe("OverviewDashboard", () => {
       ],
     }));
     expect(html).toContain("CONTACTS IN YOUR SCOPE");
-    expect(html).toContain("Recently added contacts");
+    expect(html).toContain("Recent contacts");
     expect(html).toContain("New Visitor");
     expect(html).toContain("Earlier Visitor");
-    expect(html).toContain("Unassigned");
+    expect(html).toContain("Contact owner · Unassigned");
+    expect(html).toContain("Follow-up · Not assigned");
     expect(html).toContain('dateTime="2026-12-04T10:30:00.000Z"');
     expect(html).toContain("Exact total permitted by your current role");
-    expect(html).toContain("current role and assignment scope");
+    expect(html).toContain("four newest records available to your role");
+  });
+
+  it("places priority follow-up work before supporting visitor activity", () => {
+    const html = renderToStaticMarkup(createElement(OverviewDashboard, {
+      ...baseProps,
+      recentContacts: [{ id: "recent", branch_id: "branch-1", first_name: "Recent", last_name: "Visitor", contact_status: "active" }],
+    }));
+    expect(html.indexOf("Your follow-up queue")).toBeLessThan(html.indexOf("Recent contacts"));
+    expect(html).toContain("Quick actions");
+    expect(html).not.toContain("cmi-dashboard-trust-note");
+  });
+
+  it("shows contact ownership and follow-up responsibility as separate facts", () => {
+    const html = renderToStaticMarkup(createElement(OverviewDashboard, {
+      ...baseProps,
+      recentContacts: [{
+        id: "contact-dual-assignment", branch_id: "branch-1", first_name: "Assigned", last_name: "Visitor", contact_status: "active",
+        current_assignment: { assignee_type: "staff", label: "Nana Sei", starts_at: "2026-12-01T09:00:00.000Z", assigned_to_me: false },
+        current_followup_assignment: { assignee_type: "team", label: "Welcome Team", status: "open", due_at: null, created_at: "2026-12-01T10:00:00.000Z", assigned_to_me: false },
+      }],
+    }));
+    expect(html).toContain("Contact owner · Nana Sei");
+    expect(html).toContain("Follow-up · Welcome Team");
+    expect(html).not.toContain("No active assignment");
   });
 
   it("distinguishes unavailable access from an accessible but empty task queue", () => {
@@ -157,7 +204,7 @@ describe("OverviewDashboard", () => {
       }],
     }));
     expect(html).not.toContain("Private Contact");
-    expect(html).not.toContain("Recently added contacts");
+    expect(html).not.toContain("Recent contacts");
     expect(html).not.toContain("CONTACTS IN YOUR SCOPE");
     expect(html).not.toContain("Sensitive note");
     expect(html).toContain("Contact details are restricted");

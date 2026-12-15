@@ -263,6 +263,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [lastWorkspaceCheckAt, setLastWorkspaceCheckAt] = useState<number | null>(null);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [query, setQuery] = useState("");
@@ -593,7 +594,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       setContacts([]); setContactsTotal(0); setRecentContacts([]); setRecentContactsTotal(0); setAssignmentProgress([]);
       setTasks([]); setResetRequests([]); setStaffMembers([]); setResetReasons({});
       setContactsHasMore(false); setTasksHasMore(false);
-      setLoading(false); setLoadError("");
+      setLoading(false); setLoadError(""); setLastWorkspaceCheckAt(null);
       return () => {
         current = false;
         paginationVersion.current += 1;
@@ -722,7 +723,12 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       setTeams([]);
     }
 
-    void Promise.all(requests).finally(() => { if (current) setLoading(false); });
+    void Promise.all(requests).finally(() => {
+      if (current) {
+        setLastWorkspaceCheckAt(Date.now());
+        setLoading(false);
+      }
+    });
     return () => {
       current = false;
       paginationVersion.current += 1;
@@ -819,7 +825,10 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       } else if (failedReads.length > 0) {
         setActionError("Some workspace sections could not be refreshed. The sections that loaded have been updated; verify the affected section before repeating a change.");
       }
-    } finally { setRefreshing(false); }
+    } finally {
+      setLastWorkspaceCheckAt(Date.now());
+      setRefreshing(false);
+    }
   };
 
   const createStaffAccount = async (event: FormEvent<HTMLFormElement>) => {
@@ -1520,6 +1529,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               contacts={contacts}
               recentContacts={recentContacts}
               recentContactsTotal={recentContactsTotal}
+              lastCheckedAt={lastWorkspaceCheckAt}
+              isRefreshing={loading || refreshing}
               tasks={tasks}
               assignmentProgress={assignmentProgress}
               canViewAssignmentProgress={canViewAssignmentProgress && canReadContacts && canReadTasks && canReadStaffDirectory}
