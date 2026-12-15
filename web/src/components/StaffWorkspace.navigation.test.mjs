@@ -16,10 +16,11 @@ describe("Android and mobile workspace return behaviour", () => {
     expect(workspace).toContain('window.location.href');
   });
 
-  it("remembers only the current page across backgrounding and a restored PWA session", () => {
+  it("remembers only the current page across backgrounding and a restarted PWA", () => {
     expect(workspace).toContain('document.addEventListener("visibilitychange", handleVisibilityChange)');
     expect(workspace).toContain('window.addEventListener("pagehide", persistCurrentPage)');
     expect(workspace).toContain("readPersistedWorkspacePage(");
+    expect(navigation).toContain("window.localStorage");
     expect(navigation).toContain('pcg-missions:workspace-page:v1:');
     expect(navigation).toContain("storage?.setItem(key, page)");
   });
