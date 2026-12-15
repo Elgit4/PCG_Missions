@@ -9,6 +9,8 @@ const baseProps = {
   contacts: [],
   recentContacts: [],
   recentContactsTotal: 0,
+  lastCheckedAt: Date.parse("2026-12-15T12:30:00.000Z"),
+  isRefreshing: false,
   tasks: [],
   assignmentProgress: [],
   canViewAssignmentProgress: false,
@@ -42,6 +44,26 @@ describe("OverviewDashboard", () => {
     expect(html).toContain("Quick actions");
     expect(html).not.toContain("GETTING STARTED");
     expect(html).not.toContain("Build your branch contact workflow");
+  });
+
+  it("shows a branch-local last-check time and an accessible live refresh state", () => {
+    const checked = renderToStaticMarkup(createElement(OverviewDashboard, baseProps));
+    expect(checked).toContain("Last checked");
+    expect(checked).toContain("12:30");
+    expect(checked).toContain('aria-live="polite"');
+
+    const refreshing = renderToStaticMarkup(createElement(OverviewDashboard, {
+      ...baseProps,
+      isRefreshing: true,
+    }));
+    expect(refreshing).toContain("Refreshing workspace data");
+    expect(refreshing).toContain('class="is-spinning"');
+
+    const waiting = renderToStaticMarkup(createElement(OverviewDashboard, {
+      ...baseProps,
+      lastCheckedAt: null,
+    }));
+    expect(waiting).toContain("Waiting for the first workspace check");
   });
 
   it("does not expose create actions without the matching capabilities", () => {
