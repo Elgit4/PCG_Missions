@@ -31,12 +31,12 @@ describe("PCG Missions workspace navigation history", () => {
     )).toBeNull();
   });
 
-  it("handles environments where session storage cannot be accessed", async () => {
+  it("handles environments where browser storage cannot be accessed", async () => {
     const originalWindow = globalThis.window;
     try {
       Object.defineProperty(globalThis, "window", {
         configurable: true,
-        value: Object.defineProperty({}, "sessionStorage", {
+        value: Object.defineProperty({}, "localStorage", {
           get() { throw new Error("storage unavailable"); },
         }),
       });
