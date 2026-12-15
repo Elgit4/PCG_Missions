@@ -168,8 +168,8 @@ html[data-theme="dark"] .cmi-dashboard-assignment-card {
   .cmi-dashboard { gap: 11px; }
   .cmi-dashboard .cmi-dashboard-hero { padding: 66px 15px 15px !important; }
   .cmi-dashboard .cmi-dashboard-hero h2 { font-size: 27px; }
-  .cmi-dashboard .cmi-dashboard-metric {
-    min-height: 108px;
+  .cmi-telegram-shell .cmi-dashboard .cmi-dashboard-metric {
+    min-height: 108px !important;
     padding: 11px !important;
   }
   .cmi-dashboard .cmi-dashboard-metric > div > small {
