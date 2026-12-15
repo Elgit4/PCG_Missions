@@ -5,6 +5,7 @@ import { OverviewDashboard } from "./OverviewDashboard";
 
 const baseProps = {
   staffName: "Ama Mensah",
+  branchName: "Tema Central",
   branchTimeZone: "Africa/Accra",
   contacts: [],
   recentContacts: [],
@@ -38,7 +39,8 @@ describe("OverviewDashboard", () => {
     const heroStart = html.indexOf('<section class="cmi-dashboard-hero"');
     const heroEnd = html.indexOf("</section>", heroStart);
     const hero = html.slice(heroStart, heroEnd + "</section>".length);
-    expect(hero).toContain("PCG Missions");
+    expect(hero).toContain("Tema Central");
+    expect(hero).toContain("PCG MISSIONS · ACTIVE BRANCH");
     expect(hero).not.toContain("<img");
     expect(html).toContain("Your follow-up queue");
     expect(html).toContain("Quick actions");
@@ -120,10 +122,34 @@ describe("OverviewDashboard", () => {
     expect(html).toContain("Recently added contacts");
     expect(html).toContain("New Visitor");
     expect(html).toContain("Earlier Visitor");
-    expect(html).toContain("Unassigned");
+    expect(html).toContain("No active assignment");
     expect(html).toContain('dateTime="2026-12-04T10:30:00.000Z"');
     expect(html).toContain("Exact total permitted by your current role");
-    expect(html).toContain("current role and assignment scope");
+    expect(html).toContain("four newest records available to your role");
+  });
+
+  it("places priority follow-up work before supporting visitor activity", () => {
+    const html = renderToStaticMarkup(createElement(OverviewDashboard, {
+      ...baseProps,
+      recentContacts: [{ id: "recent", branch_id: "branch-1", first_name: "Recent", last_name: "Visitor", contact_status: "active" }],
+    }));
+    expect(html.indexOf("Your follow-up queue")).toBeLessThan(html.indexOf("Recent contacts"));
+    expect(html).toContain("Quick actions");
+    expect(html).not.toContain("cmi-dashboard-trust-note");
+  });
+
+  it("shows contact ownership and follow-up responsibility as separate facts", () => {
+    const html = renderToStaticMarkup(createElement(OverviewDashboard, {
+      ...baseProps,
+      recentContacts: [{
+        id: "contact-dual-assignment", branch_id: "branch-1", first_name: "Assigned", last_name: "Visitor", contact_status: "active",
+        current_assignment: { assignee_type: "staff", label: "Nana Sei", starts_at: "2026-12-01T09:00:00.000Z", assigned_to_me: false },
+        current_followup_assignment: { assignee_type: "team", label: "Welcome Team", status: "open", due_at: null, created_at: "2026-12-01T10:00:00.000Z", assigned_to_me: false },
+      }],
+    }));
+    expect(html).toContain("Contact owner · Nana Sei");
+    expect(html).toContain("Follow-up · Welcome Team");
+    expect(html).not.toContain("No active assignment");
   });
 
   it("distinguishes unavailable access from an accessible but empty task queue", () => {
