@@ -149,6 +149,28 @@ async function people(request: Request, env: ChatKvEnvironment, requestId: strin
   `).bind(auth.access.profileId, auth.access.branchId, now(), now()).all<{ id: string; full_name: string }>();
   return json(200, { ok: true, data: rows.results ?? [] }, requestId);
 }
+/**
+ * The newest message this member may read, trimmed for the inbox. The
+ * coordinator applies the member's history boundary. A preview is optional, so
+ * a failure here never takes down the conversation list.
+ */
+export async function latestMessagePreview(
+  env: ChatKvEnvironment, branchId: string, conversation: ChatConversationRecord, member: ChatMembershipRecord,
+): Promise<{ body: string; sender_profile_id: string; deleted: boolean } | null> {
+  try {
+    const page = await coordinator(env, branchId, {
+      action: "list_messages", conversation_id: conversation.id, limit: 1, profile_id: member.profile_id,
+    }) as { data: ChatStoredMessage[] };
+    const message = page.data[0];
+    if (!message || !canMemberReadChatMessage(member, message)) return null;
+    const deleted = Boolean(message.deleted_at);
+    return {
+      body: deleted ? "" : Array.from(message.body).slice(0, 140).join(""),
+      sender_profile_id: message.sender_profile_id,
+      deleted,
+    };
+  } catch { return null; }
+}
 async function listConversations(request: Request, env: ChatKvEnvironment, requestId: string): Promise<Response> {
   const auth = await accessFor(request, env, requestId);
   if ("response" in auth) return auth.response;
@@ -172,7 +194,9 @@ async function listConversations(request: Request, env: ChatKvEnvironment, reque
       action: "unread_count", conversation_id: conversation.id, profile_id: auth.access.profileId,
     }) as { unread_count: number };
     const unreadCount = unread.unread_count;
+    const lastMessage = await latestMessagePreview(env, auth.access.branchId, conversation, member);
     return {
+      last_message: lastMessage,
       ...conversation, member_role: member.member_role, joined_at: member.joined_at,
       unread_count: unreadCount, member_count: members.filter((item) => item.left_at === null).length,
       participant_names: names.results?.map((item) => item.full_name).join(" · ") ?? null,
