@@ -1,0 +1,503 @@
+/* Compact, action-led refinements for Teams, Staff and Events.
+   Scoped to the authenticated workspace; Overview and Chat are intentionally untouched. */
+
+.cmi-telegram-shell .cmi-content .cmi-structure-workspace > .cmi-panel {
+  padding: clamp(14px, 2.2vw, 22px);
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-heading {
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 15px;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-heading h3 {
+  margin: 2px 0 4px;
+  font-size: clamp(18px, 2vw, 22px);
+  letter-spacing: -.025em;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-heading p:last-child {
+  max-width: 620px;
+  margin: 0;
+  line-height: 1.55;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-grid {
+  gap: 14px;
+  align-items: start;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-index,
+.cmi-telegram-shell .cmi-content .cmi-structure-detail {
+  min-width: 0;
+  border: 1px solid var(--cmi-stroke);
+  border-radius: 14px;
+  background: var(--cmi-panel);
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-index {
+  padding: 12px;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-index-heading {
+  gap: 10px;
+  padding: 2px 1px 11px;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-index-heading > div {
+  display: grid;
+  gap: 3px;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-index-heading > div > strong {
+  color: var(--cmi-ink);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-index-heading > div > small {
+  color: var(--cmi-copy-soft);
+  font-size: 11px;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-list-filters,
+.cmi-telegram-shell .cmi-content .cmi-staff-directory-filters,
+.cmi-telegram-shell .cmi-content .cmi-event-list-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+  margin: 0 0 10px;
+  padding: 4px;
+  border: 1px solid var(--cmi-stroke);
+  border-radius: 11px;
+  background: var(--cmi-panel-soft);
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-list-filters > button,
+.cmi-telegram-shell .cmi-content .cmi-staff-directory-filters > button,
+.cmi-telegram-shell .cmi-content .cmi-event-list-filter > button {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 36px;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cmi-copy);
+  font: 650 11px/1.3 var(--cmi-font-ui);
+  cursor: pointer;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-list-filters > button > span,
+.cmi-telegram-shell .cmi-content .cmi-staff-directory-filters > button > span,
+.cmi-telegram-shell .cmi-content .cmi-event-list-filter > button > span {
+  color: var(--cmi-copy-soft);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-list-filters > button.active,
+.cmi-telegram-shell .cmi-content .cmi-staff-directory-filters > button.active,
+.cmi-telegram-shell .cmi-content .cmi-event-list-filter > button.active {
+  border-color: var(--cmi-stroke);
+  background: var(--cmi-panel);
+  color: var(--cmi-ink);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .06);
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-index-card {
+  min-height: 58px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  transition: border-color .16s ease, background .16s ease, transform .16s ease;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-index-card:hover {
+  transform: translateY(-1px);
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-index-card.active {
+  border-color: var(--cmi-primary);
+  background: var(--cmi-primary-soft);
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-index-copy {
+  gap: 3px;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-index-copy > strong {
+  color: var(--cmi-ink);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-index-copy > small {
+  color: var(--cmi-copy-soft);
+  font-size: 10px;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-detail {
+  display: grid;
+  gap: 14px;
+  padding: clamp(14px, 2vw, 19px);
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-detail-heading {
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-detail-heading h4 {
+  margin: 2px 0 5px;
+  color: var(--cmi-ink);
+  font-size: clamp(17px, 2vw, 21px);
+  letter-spacing: -.025em;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-detail-heading p:last-child {
+  max-width: 620px;
+  margin: 0;
+  color: var(--cmi-copy-soft);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-summary-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-summary-metrics > div {
+  display: grid;
+  min-width: 0;
+  min-height: 72px;
+  align-content: center;
+  gap: 5px;
+  padding: 10px 11px;
+  border: 1px solid var(--cmi-stroke);
+  border-radius: 11px;
+  background: var(--cmi-panel-soft);
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-summary-metrics > div > strong {
+  color: var(--cmi-ink);
+  font-size: 20px;
+  font-weight: 760;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-summary-metrics > div > span {
+  color: var(--cmi-copy-soft);
+  font-size: 10px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-readiness {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: -4px 0 0;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-readiness > span {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  padding: 5px 9px;
+  border: 1px solid var(--cmi-stroke);
+  border-radius: 999px;
+  background: var(--cmi-panel-soft);
+  color: var(--cmi-copy-soft);
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-readiness > span.ready {
+  border-color: rgba(59, 130, 246, .28);
+  color: var(--cmi-primary);
+}
+
+.cmi-telegram-shell .cmi-content .cmi-structure-action-row {
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding-top: 2px;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-delete-form {
+  display: grid;
+  gap: 11px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid rgba(239, 68, 68, .3);
+  border-radius: 12px;
+  background: rgba(239, 68, 68, .045);
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-delete-form > div:first-child {
+  display: grid;
+  gap: 4px;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-delete-form > div:first-child > strong {
+  color: var(--cmi-ink);
+  font-size: 13px;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-delete-form p {
+  margin: 0;
+  color: var(--cmi-copy-soft);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-delete-form label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--cmi-copy);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-delete-form input,
+.cmi-telegram-shell .cmi-content .cmi-team-delete-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-delete-form .cmi-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-team-delete-form .cmi-button {
+  min-height: 42px;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-staff-directory-toolbar {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) auto;
+  gap: 9px 12px;
+  align-items: center;
+  margin: 0 0 12px;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-staff-directory-search {
+  display: flex;
+  min-width: 0;
+  min-height: 42px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 11px;
+  border: 1px solid var(--cmi-stroke);
+  border-radius: 10px;
+  background: var(--cmi-panel);
+  color: var(--cmi-copy-soft);
+}
+
+.cmi-telegram-shell .cmi-content .cmi-staff-directory-search input {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--cmi-ink);
+  font: 450 12px/1.4 var(--cmi-font-ui);
+}
+
+.cmi-telegram-shell .cmi-content .cmi-staff-directory-search button {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cmi-copy-soft);
+}
+
+.cmi-telegram-shell .cmi-content .cmi-staff-directory-filters {
+  margin: 0;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-staff-directory-result-count {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--cmi-copy-soft);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-staff-name-trigger {
+  min-height: 64px;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-staff-name-identity {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-staff-name-identity > strong {
+  min-width: 0;
+  color: var(--cmi-ink);
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-staff-name-identity > small {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  color: var(--cmi-copy-soft);
+  font-size: 10px;
+  font-weight: 550;
+  line-height: 1.35;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-staff-name-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid var(--cmi-stroke);
+  border-radius: 999px;
+  background: var(--cmi-panel-soft);
+  color: var(--cmi-copy-soft);
+  font-size: 9px;
+  font-weight: 750;
+  text-transform: capitalize;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-staff-name-status.is-active {
+  border-color: rgba(59, 130, 246, .3);
+  color: var(--cmi-primary);
+}
+
+.cmi-telegram-shell .cmi-content .cmi-staff-name-status.is-inactive {
+  border-color: rgba(239, 68, 68, .25);
+  color: #B42332;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-operations-heading {
+  align-items: center;
+  gap: 12px;
+}
+
+.cmi-telegram-shell .cmi-content .cmi-event-list-filter {
+  width: min(100%, 360px);
+  margin: 0 0 12px auto;
+}
+
+@media (max-width: 820px) {
+  .cmi-telegram-shell .cmi-content .cmi-structure-workspace > .cmi-panel {
+    padding: 13px;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-structure-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-team-summary-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-structure-action-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-structure-action-row > .cmi-button {
+    min-width: 0;
+    min-height: 44px;
+    padding-inline: 9px;
+    white-space: normal;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-team-delete-form .cmi-form-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-team-delete-form .cmi-button {
+    width: 100%;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-staff-directory-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-staff-directory-filters {
+    width: 100%;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-staff-directory-filters > button {
+    min-width: 0;
+    padding-inline: 6px;
+    font-size: 10px;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-staff-directory-result-count {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 420px) {
+  .cmi-telegram-shell .cmi-content .cmi-team-summary-metrics {
+    gap: 7px;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-team-summary-metrics > div {
+    min-height: 66px;
+    padding: 9px;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-team-summary-metrics > div > strong {
+    font-size: 18px;
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-structure-action-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cmi-telegram-shell .cmi-content .cmi-team-list-filters > button {
+    min-height: 40px;
+    padding-inline: 7px;
+    font-size: 10px;
+  }
+}
+
+html[data-theme="dark"] .cmi-telegram-shell .cmi-content .cmi-team-summary-metrics > div,
+html[data-theme="dark"] .cmi-telegram-shell .cmi-content .cmi-team-delete-form,
+html[data-theme="dark"] .cmi-telegram-shell .cmi-content .cmi-staff-directory-search {
+  background: #121212;
+}
+
+html[data-theme="dark"] .cmi-telegram-shell .cmi-content .cmi-team-summary-metrics > div > strong,
+html[data-theme="dark"] .cmi-telegram-shell .cmi-content .cmi-team-delete-form > div:first-child > strong,
+html[data-theme="dark"] .cmi-telegram-shell .cmi-content .cmi-staff-name-identity > strong {
+  color: #F8FAFC;
+}
+
+html[data-theme="dark"] .cmi-telegram-shell .cmi-content .cmi-staff-name-status.is-inactive {
+  color: #FCA5A5;
+}

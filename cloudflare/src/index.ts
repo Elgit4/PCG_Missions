@@ -5923,6 +5923,7 @@ async function listTeamOperationsCollection(
                CASE WHEN ${followupTeamTargetEligibilitySql("t", "t.branch_id")} THEN 1 ELSE 0 END AS has_eligible_followup_leader
         FROM team t
         WHERE t.branch_id = ?
+          AND t.deleted_at IS NULL
           AND (? = 1 OR t.is_active = 1)
           AND (
             ? = 1
@@ -6141,13 +6142,14 @@ async function handleTeamMembershipMutation(
 
   try {
     const parent = await env.DB.prepare(`
-      SELECT t.id, t.is_active, b.is_active AS branch_is_active
+      SELECT t.id, t.is_active, t.deleted_at, b.is_active AS branch_is_active
       FROM team t
       JOIN branch b ON b.id = t.branch_id
       WHERE t.id = ? AND t.branch_id = ?
       LIMIT 1
-    `).bind(parentId, branchId).first<{ id: string; is_active: number; branch_is_active: number }>();
+    `).bind(parentId, branchId).first<{ id: string; is_active: number; deleted_at: string | null; branch_is_active: number }>();
     if (!parent) return json(404, { ok: false, error: { code: "TEAM_NOT_FOUND" } }, requestId, origin);
+    if (parent.deleted_at !== null) return json(409, { ok: false, error: { code: "TEAM_ALREADY_DELETED" } }, requestId, origin);
     if (Number(parent.is_active) !== 1 || Number(parent.branch_is_active) !== 1) {
       return json(409, { ok: false, error: { code: "TEAM_NOT_ACTIVE" } }, requestId, origin);
     }
@@ -7051,6 +7053,109 @@ async function handleTeamHandover(
   }, requestId, origin);
 }
 
+async function handleTeamSoftDelete(
+  request: Request,
+  env: Env,
+  teamId: string,
+  requestId: string,
+  origin: string | undefined,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const branchIds = url.searchParams.getAll("branch_id");
+  const branchId = branchIds[0] ?? "";
+  if (branchIds.length !== 1 || !isUuidValue(branchId) || !isUuidValue(teamId)) {
+    return json(400, { ok: false, error: { code: "INVALID_QUERY" } }, requestId, origin);
+  }
+
+  const access = await authorizeRequestCapability(request, env, "team.manage");
+  if (access.state !== "authorized") return mapCapabilityFailure(access.state, requestId, origin);
+  if (access.activeBranch.branchId !== branchId || access.decision.scopeMode !== "branch") {
+    return json(403, { ok: false, error: { code: "BRANCH_SCOPE_MISMATCH" } }, requestId, origin);
+  }
+
+  const parsed = await readJsonBody(request);
+  if (!parsed.ok) {
+    return json(parsed.status, { ok: false, error: { code: parsed.status === 413 ? "PAYLOAD_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
+  }
+  if (!isPlainObject(parsed.value) ||
+      Object.keys(parsed.value).some((key) => !["reason", "confirmation"].includes(key))) {
+    return json(422, { ok: false, error: { code: "VALIDATION_ERROR" } }, requestId, origin);
+  }
+  const reason = typeof parsed.value.reason === "string" ? parsed.value.reason.trim() : "";
+  if (reason.length < 10 || reason.length > 500) {
+    return json(422, { ok: false, error: { code: "INVALID_DELETION_REASON" } }, requestId, origin);
+  }
+
+  const current = await env.DB.prepare(
+    "SELECT id, name, is_active, deleted_at FROM team WHERE id = ? AND branch_id = ? LIMIT 1",
+  ).bind(teamId, branchId).first<{ id: string; name: string; is_active: number; deleted_at: string | null }>();
+  if (!current) return json(404, { ok: false, error: { code: "TEAM_NOT_FOUND" } }, requestId, origin);
+  if (current.deleted_at) {
+    return json(200, { ok: true, data: { id: teamId, deleted: true, already_deleted: true, deleted_at: current.deleted_at } }, requestId, origin);
+  }
+  if (parsed.value.confirmation !== current.name) {
+    return json(422, { ok: false, error: { code: "TEAM_DELETE_CONFIRMATION_MISMATCH" } }, requestId, origin);
+  }
+
+  const now = new Date().toISOString();
+  const actorProfileId = access.staff.profileId;
+  const auditId = crypto.randomUUID();
+  try {
+    const results = await env.DB.batch([
+      env.DB.prepare(`
+        UPDATE team
+        SET is_active = 0, deleted_at = ?, deleted_by_profile_id = ?, updated_at = ?
+        WHERE id = ? AND branch_id = ? AND deleted_at IS NULL
+      `).bind(now, actorProfileId, now, teamId, branchId),
+      env.DB.prepare(`
+        INSERT INTO team_management_audit
+          (id, branch_id, actor_profile_id, target_type, target_id, action, metadata, created_at)
+        SELECT ?, ?, ?, 'team', ?, 'team.deleted', ?, ?
+        WHERE EXISTS (
+          SELECT 1 FROM team
+          WHERE id = ? AND branch_id = ? AND deleted_at = ? AND deleted_by_profile_id = ?
+        )
+      `).bind(
+        auditId, branchId, actorProfileId, teamId,
+        JSON.stringify({ reason, deletion_mode: "soft_delete", historical_records_preserved: true }),
+        now, teamId, branchId, now, actorProfileId,
+      ),
+    ]);
+    if (results.some((item) => !item.success) ||
+        (results[0]?.meta?.changes ?? 0) !== 1 ||
+        (results[1]?.meta?.changes ?? 0) !== 1) {
+      return json(409, { ok: false, error: { code: "TEAM_DELETE_CONFLICT" } }, requestId, origin);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("TEAM_DELETE_HAS_ACTIVE_MEMBERS") || message.includes("TEAM_HAS_ACTIVE_MEMBERS")) {
+      return json(409, { ok: false, error: { code: "TEAM_DELETE_HAS_ACTIVE_MEMBERS" } }, requestId, origin);
+    }
+    if (message.includes("TEAM_DELETE_HAS_ACTIVE_CONTACT_ASSIGNMENTS") || message.includes("TEAM_HAS_ACTIVE_CONTACT_ASSIGNMENTS")) {
+      return json(409, { ok: false, error: { code: "TEAM_DELETE_HAS_ACTIVE_CONTACT_ASSIGNMENTS" } }, requestId, origin);
+    }
+    if (message.includes("TEAM_DELETE_HAS_ACTIVE_FOLLOWUP_TASKS") || message.includes("TEAM_HAS_ACTIVE_FOLLOWUP_TASKS")) {
+      return json(409, { ok: false, error: { code: "TEAM_DELETE_HAS_ACTIVE_FOLLOWUP_TASKS" } }, requestId, origin);
+    }
+    if (message.includes("TEAM_DELETE_HAS_ACTIVE_EVENT_ASSIGNMENTS") || message.includes("TEAM_HAS_ACTIVE_EVENT_ASSIGNMENTS")) {
+      return json(409, { ok: false, error: { code: "TEAM_DELETE_HAS_ACTIVE_EVENT_ASSIGNMENTS" } }, requestId, origin);
+    }
+    const localAcceptanceRequest = ["127.0.0.1", "localhost"].includes(url.hostname);
+    console.error(JSON.stringify({
+      event: "TEAM_SOFT_DELETE_FAILED",
+      request_id: requestId,
+      error_type: error instanceof Error ? error.name : "unknown",
+      error_message: localAcceptanceRequest ? message.slice(0, 240) : undefined,
+    }));
+    return json(409, { ok: false, error: { code: "TEAM_DELETE_CONFLICT" } }, requestId, origin);
+  }
+
+  return json(200, {
+    ok: true,
+    data: { id: teamId, deleted: true, deleted_at: now, historical_records_preserved: true },
+  }, requestId, origin);
+}
+
 async function handleTeamOperationsMutation(
   request: Request,
   env: Env,
@@ -7128,9 +7233,10 @@ async function handleTeamOperationsMutation(
     }
 
     const table = "team";
-    const current = await env.DB.prepare(`SELECT id FROM ${table} WHERE id = ? AND branch_id = ? LIMIT 1`)
-      .bind(recordId, branchId).first<{ id: string }>();
+    const current = await env.DB.prepare(`SELECT id, deleted_at FROM ${table} WHERE id = ? AND branch_id = ? LIMIT 1`)
+      .bind(recordId, branchId).first<{ id: string; deleted_at: string | null }>();
     if (!current) return json(404, { ok: false, error: { code: "TEAM_NOT_FOUND" } }, requestId, origin);
+    if (current.deleted_at) return json(409, { ok: false, error: { code: "TEAM_ALREADY_DELETED" } }, requestId, origin);
 
     const updates: Array<{ column: string; value: unknown }> = [];
     if (Object.hasOwn(body, "name")) {
@@ -9732,6 +9838,13 @@ async function readSensitiveCareRecord(request: Request, env: Env, careRecordId:
       (request.method === "POST" || request.method === "PATCH")
     ) {
       return handleTeamOperationsMutation(request, env, requestId, origin);
+    }
+    const teamDeleteMatch = url.pathname.match(/^\/api\/v1\/teams\/([^/]+)$/);
+    if (teamDeleteMatch && request.method === "DELETE") {
+      let teamId: string;
+      try { teamId = decodeURIComponent(teamDeleteMatch[1]); }
+      catch { return json(400, { ok: false, error: { code: "INVALID_RESOURCE_ID" } }, requestId, origin); }
+      return handleTeamSoftDelete(request, env, teamId, requestId, origin);
     }
     if (
       url.pathname.startsWith("/api/v1/teams/") &&

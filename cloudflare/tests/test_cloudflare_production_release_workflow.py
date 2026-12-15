@@ -44,25 +44,25 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("uses: ./.github/workflows/cloudflare-d1-restore-rehearsal.yml", self.production)
         self.assertIn("needs: [production-roster-preflight, restore-rehearsal]", self.production)
 
-    def test_preview_and_production_health_gates_require_schema_62(self):
-        self.assertIn("schema_version!==62", self.preview)
-        self.assertIn("schema_version!==62", self.production)
-        self.assertIn("Number(row.schema_version) !== 62", self.production)
-        self.assertIn("Number(row.migration_count) !== 62", self.production)
+    def test_preview_and_production_health_gates_require_schema_63(self):
+        self.assertIn("schema_version!==63", self.preview)
+        self.assertIn("schema_version!==63", self.production)
+        self.assertIn("Number(row.schema_version) !== 63", self.production)
+        self.assertIn("Number(row.migration_count) !== 63", self.production)
 
-    def test_restore_rehearsal_verifies_schema_62_bookmark_and_migration_ledger(self):
-        self.assertIn('if [ "$SCHEMA" = "62" ]', self.restore)
+    def test_restore_rehearsal_verifies_schema_63_bookmark_and_migration_ledger(self):
+        self.assertIn('if [ "$SCHEMA" = "63" ]', self.restore)
         self.assertIn('[ "$MIGRATIONS" = "$EXPECTED_MIGRATIONS" ]', self.restore)
-        self.assertIn("schema_version=62", self.restore)
+        self.assertIn("schema_version=63", self.restore)
 
 
     def test_production_data_clone_rehearses_all_migrations_and_staff_deletion_before_restore(self):
         workflow = self.production_data_restore
         self.assertIn("d1 migrations apply", workflow)
-        self.assertIn("Number(row.schema_version)!==62", workflow)
-        self.assertIn("Number(r.schema_version)!==62", workflow)
-        self.assertIn("Number(r.migration_count)!==62", workflow)
-        self.assertIn("Number(row.migration_id_sum)!==1953", workflow)
+        self.assertIn("Number(row.schema_version)!==63", workflow)
+        self.assertIn("Number(r.schema_version)!==63", workflow)
+        self.assertIn("Number(r.migration_count)!==63", workflow)
+        self.assertIn("Number(row.migration_id_sum)!==2016", workflow)
         self.assertIn("Preflight owner-directed deletion on the migrated production-data clone", workflow)
         self.assertIn("Rehearse the exact owner-directed permanent-deletion SQL on the clone", workflow)
         self.assertIn("--file scripts/reconcile_owner_directed_staff_cleanup.sql", workflow)
@@ -275,13 +275,13 @@ class CloudflareProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertNotIn("  push:", workflow)
 
 
-    def test_preview_runtime_smoke_tracks_schema_62_on_worker_and_pages(self):
+    def test_preview_runtime_smoke_tracks_schema_63_on_worker_and_pages(self):
         workflow = self.preview_runtime_smoke
-        self.assertEqual(workflow.count("p.schema_version!==62"), 2)
-        self.assertIn("Apply forward-only schema 62 to the isolated EU preview D1", self.preview)
-        self.assertIn("schema_version!==62", self.preview)
+        self.assertEqual(workflow.count("p.schema_version!==63"), 2)
+        self.assertIn("Apply forward-only schema 63 to the isolated EU preview D1", self.preview)
+        self.assertIn("schema_version!==63", self.preview)
         self.assertIn("cloudflare-preview-runtime-smoke.yml", self.preview)
-        self.assertIn("schema 62 health", workflow)
+        self.assertIn("schema 63 health", workflow)
         self.assertNotIn("schema_version!==54", workflow)
         self.assertNotIn("schema 54 health", workflow)
 

@@ -540,7 +540,7 @@ describe('staff account directory responsive alignment', () => {
   const staffView = workspace.slice(staffStart, staffEnd);
 
   it('shows only staff names in the collapsed directory and opens profile actions on selection', () => {
-    const cardStart = staffView.indexOf('{staffMembers.map((member)');
+    const cardStart = staffView.indexOf('{visibleStaffMembers.map((member)');
     const cardEnd = staffView.indexOf('{!staffMembers.length', cardStart);
     const staffCards = staffView.slice(cardStart, cardEnd);
 

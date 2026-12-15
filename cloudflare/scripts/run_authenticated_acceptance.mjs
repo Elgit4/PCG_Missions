@@ -3505,6 +3505,72 @@ if (Number(handoverSourceState?.is_active) !== 0 ||
 }
 console.log("TEAM_HANDOVER_TRANSFER_AND_DEACTIVATION_PASSED");
 
+if (process.env.PCG_SKIP_TEAM_SOFT_DELETE_ACCEPTANCE !== "1") {
+  // Exercise the guarded team soft-delete endpoint after handover has ended
+  // every live responsibility. The confirmation must be exact and all history
+  // must remain available after the team disappears from the active directory.
+  const sourceTeamBeforeDelete = (await d1(
+    "SELECT name FROM team WHERE id=? AND branch_id=?",
+    [handoverSourceTeamId, branchId],
+  ))[0];
+  if (!sourceTeamBeforeDelete?.name) {
+    throw new Error("The handed-over source team could not be located for soft-delete acceptance.");
+  }
+  const sourceTeamDeletePath = "/api/v1/teams/" + handoverSourceTeamId + "?branch_id=" + branchId;
+  const wrongTeamDeleteConfirmation = await api(adminCookie, sourceTeamDeletePath, "DELETE", {
+    reason: "Acceptance verifies exact team-name confirmation.",
+    confirmation: "Incorrect team confirmation",
+  });
+  if (wrongTeamDeleteConfirmation.status !== 422 ||
+      wrongTeamDeleteConfirmation.payload?.error?.code !== "TEAM_DELETE_CONFIRMATION_MISMATCH") {
+    throw new Error("Team soft deletion did not reject a mismatched typed confirmation.");
+  }
+  const sourceTeamDelete = await api(adminCookie, sourceTeamDeletePath, "DELETE", {
+    reason: "Authenticated acceptance verifies audited team deletion after full handover.",
+    confirmation: sourceTeamBeforeDelete.name,
+  });
+  const deletedTeamState = (await d1(
+    "SELECT name,is_active,deleted_at,deleted_by_profile_id FROM team WHERE id=? AND branch_id=?",
+    [handoverSourceTeamId, branchId],
+  ))[0];
+  const teamDeleteAudit = await d1(
+    "SELECT action,metadata FROM team_management_audit WHERE target_type='team' AND target_id=? AND action='team.deleted'",
+    [handoverSourceTeamId],
+  );
+  const retainedTeamHistory = (await d1(
+    "SELECT " +
+      "(SELECT COUNT(*) FROM staff_team_membership WHERE team_id=?) AS membership_history, " +
+      "(SELECT COUNT(*) FROM contact_assignment WHERE team_id=?) AS contact_assignment_history, " +
+      "(SELECT COUNT(*) FROM event_team_assignment WHERE team_id=?) AS event_assignment_history, " +
+      "(SELECT COUNT(*) FROM team_management_audit WHERE target_type='team' AND target_id=?) AS team_audit_history",
+    [handoverSourceTeamId, handoverSourceTeamId, handoverSourceTeamId, handoverSourceTeamId],
+  ))[0];
+  const teamsAfterSoftDelete = await api(adminCookie, "/api/v1/teams?branch_id=" + branchId);
+  if (sourceTeamDelete.status !== 200 ||
+      sourceTeamDelete.payload?.data?.deleted !== true ||
+      sourceTeamDelete.payload?.data?.historical_records_preserved !== true ||
+      deletedTeamState?.name !== sourceTeamBeforeDelete.name ||
+      Number(deletedTeamState?.is_active) !== 0 ||
+      !deletedTeamState?.deleted_at ||
+      deletedTeamState?.deleted_by_profile_id !== admin.profileId ||
+      teamDeleteAudit.length !== 1 ||
+      teamDeleteAudit[0]?.action !== "team.deleted" ||
+      JSON.parse(teamDeleteAudit[0]?.metadata ?? "{}")?.historical_records_preserved !== true ||
+      Number(retainedTeamHistory?.membership_history) < 1 ||
+      Number(retainedTeamHistory?.contact_assignment_history) < 1 ||
+      Number(retainedTeamHistory?.event_assignment_history) < 1 ||
+      Number(retainedTeamHistory?.team_audit_history) < 2 ||
+      teamsAfterSoftDelete.status !== 200 ||
+      (teamsAfterSoftDelete.payload?.data?.teams ?? []).some((team) => team.id === handoverSourceTeamId)) {
+    throw new Error("Authenticated team soft deletion failed, stayed visible, or removed retained membership/assignment/audit history: " +
+      JSON.stringify({ status: sourceTeamDelete.status, code: sourceTeamDelete.payload?.error?.code }));
+  }
+  console.log("AUTHENTICATED_TEAM_SOFT_DELETE_AND_HISTORY_PASSED");
+  
+  } else {
+  console.log("TEAM_SOFT_DELETE_ACCEPTANCE_COVERED_BY_DEDICATED_TEAMS_API_JOB");
+}
+
 // Exercise permanent staff deletion through the authenticated API using a fresh,
 // disposable identity with no open work or sensitive assignments.
 const deletionTarget = await insertUser("field_worker", "deletion-target", admin.profileId);

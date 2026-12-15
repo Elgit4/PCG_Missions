@@ -798,7 +798,7 @@ function workerApiPath(functionName: string, suffix: string, method: string): st
     if (suffix === "/team-placement-requests" && verb === "GET") return "/api/v1/team-placement-requests";
     if (/^\/team-placement-requests\/[^/]+\/(approve|reject)$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     if (suffix === "/teams" && (verb === "GET" || verb === "POST")) return "/api/v1/teams";
-    if (/^\/teams\/[^/]+$/.test(suffix) && verb === "PATCH") return "/api/v1" + suffix;
+    if (/^\/teams\/[^/]+$/.test(suffix) && (verb === "PATCH" || verb === "DELETE")) return "/api/v1" + suffix;
     if (/^\/teams\/[^/]+\/members$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
     if (/^\/teams\/[^/]+\/members\/[^/]+$/.test(suffix) && verb === "PATCH") return "/api/v1" + suffix;
     if (/^\/teams\/[^/]+\/members\/[^/]+\/revoke$/.test(suffix) && verb === "POST") return "/api/v1" + suffix;
@@ -1658,6 +1658,15 @@ export class CmiApiClient {
       query: { branch_id: branchId },
       body: input,
     });
+  }
+  deleteTeam(branchId: string, teamId: string, input: { reason: string; confirmation: string }) {
+    return this.request<{ id: string; deleted: true; deleted_at: string; historical_records_preserved: true }>(
+      "team-operations", "/teams/" + encodeURIComponent(teamId), {
+        method: "DELETE",
+        query: { branch_id: branchId },
+        body: input,
+      },
+    );
   }
   addTeamMember(branchId: string, teamId: string, input: TeamMemberCreateInput) {
     return this.request<TeamMembershipMutationResult>("team-operations", "/teams/" + encodeURIComponent(teamId) + "/members", {

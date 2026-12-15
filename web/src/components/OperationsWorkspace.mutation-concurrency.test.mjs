@@ -24,3 +24,19 @@ describe("operations mutation concurrency", () => {
     expect(source.match(/finally \{\n\s+mutationInFlight\.current = false;\n(?:\s+setDeletingId\(null\);\n)?\s+setSaving\(false\);\n\s+\}/g)).toHaveLength(4);
   });
 });
+
+describe("event removal and retained history", () => {
+  it("allows authorised managers to remove private drafts and cancel published events", () => {
+    expect(source).toContain('item.status === "draft" || item.status === "published"');
+    expect(source).toContain('deleteRecord(item.id, item.title, item.status)');
+    expect(source).toContain('status === "draft" ? "Delete draft" : "Cancel event"');
+    expect(source).toContain("api.cancelEventDraft(branchId, id)");
+    expect(source).toContain("registrations, attendance and audit history remain retained");
+  });
+
+  it("keeps cancelled records separate from active events and never deletes completed events", () => {
+    expect(source).toContain('item.status === "cancelled"');
+    expect(source).toContain("setShowCancelled(true)");
+    expect(source).toContain('item.status === "draft" || item.status === "published"');
+  });
+});

@@ -50,12 +50,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
 
-    def test_full_migration_chain_reaches_schema_62(self):
+    def test_full_migration_chain_reaches_schema_63(self):
         self.assertEqual(
             self.db.execute(
                 "SELECT schema_version, environment FROM app_meta WHERE id = 1"
             ).fetchone(),
-            (62, "non-production"),
+            (63, "non-production"),
         )
         self.assertEqual(
             self.role_codes(),
@@ -84,6 +84,80 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertIn("TEAM_HANDOVER_TARGET_NOT_ACTIVE", trigger)
         self.assertIn("destination_team.is_active = 1", trigger)
         self.assertIn("destination_team.branch_id = OLD.branch_id", trigger)
+
+    def _seed_soft_delete_team(self, suffix):
+        now = "2026-12-15T00:00:00.000Z"
+        church_id = "soft-delete-church-" + suffix
+        branch_id = "soft-delete-branch-" + suffix
+        staff_id = "soft-delete-staff-" + suffix
+        auth_id = "soft-delete-user-" + suffix
+        team_id = "soft-delete-team-" + suffix
+        self.db.execute(
+            "INSERT INTO church(id,name,created_at,updated_at) VALUES(?,?,?,?)",
+            (church_id, "Soft Delete Church", now, now),
+        )
+        self.db.execute(
+            "INSERT INTO branch(id,church_id,name,created_at,updated_at) VALUES(?,?,?,?,?)",
+            (branch_id, church_id, "Soft Delete Branch", now, now),
+        )
+        self.db.execute(
+            'INSERT INTO "user"(id,name,email,emailVerified,createdAt,updatedAt) VALUES(?,?,?,?,?,?)',
+            (auth_id, "Deletion Admin", auth_id + "@example.test", 1, 1, 1),
+        )
+        self.db.execute(
+            """INSERT INTO staff_profile
+               (id,auth_user_id,full_name,account_status,created_at,updated_at,must_change_password)
+               VALUES(?,?,?,'active',?,?,0)""",
+            (staff_id, auth_id, "Deletion Admin", now, now),
+        )
+        self.db.execute(
+            """INSERT INTO team(id,branch_id,name,description,is_active,created_at,updated_at)
+               VALUES(?,?,?,NULL,1,?,?)""",
+            (team_id, branch_id, "Removable Team " + suffix, now, now),
+        )
+        return team_id, branch_id, staff_id, now
+
+    def test_team_soft_delete_hides_directory_row_but_preserves_the_historical_record(self):
+        team_id, branch_id, staff_id, now = self._seed_soft_delete_team("empty")
+        self.db.execute(
+            """UPDATE team SET is_active=0,deleted_at=?,deleted_by_profile_id=?,updated_at=?
+               WHERE id=? AND branch_id=?""",
+            (now, staff_id, now, team_id, branch_id),
+        )
+        row = self.db.execute(
+            "SELECT is_active,deleted_at,deleted_by_profile_id FROM team WHERE id=? AND branch_id=?",
+            (team_id, branch_id),
+        ).fetchone()
+        self.assertEqual(row, (0, now, staff_id))
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM team WHERE id=? AND branch_id=? AND deleted_at IS NULL",
+                (team_id, branch_id),
+            ).fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM team WHERE id=? AND branch_id=?", (team_id, branch_id)).fetchone()[0],
+            1,
+        )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "TEAM_DELETED_RECORD_IMMUTABLE"):
+            self.db.execute("UPDATE team SET name='Restored Team' WHERE id=?", (team_id,))
+
+    def test_team_soft_delete_contains_guards_for_active_members_and_open_responsibilities(self):
+        trigger = self.db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='team_soft_delete_guard'"
+        ).fetchone()[0]
+        for code in (
+            "TEAM_DELETE_HAS_ACTIVE_MEMBERS",
+            "TEAM_DELETE_HAS_ACTIVE_CONTACT_ASSIGNMENTS",
+            "TEAM_DELETE_HAS_ACTIVE_FOLLOWUP_TASKS",
+            "TEAM_DELETE_HAS_ACTIVE_EVENT_ASSIGNMENTS",
+        ):
+            self.assertIn(code, trigger)
+        self.assertIn("FROM staff_team_membership", trigger)
+        self.assertIn("FROM contact_assignment", trigger)
+        self.assertIn("FROM followup_task", trigger)
+        self.assertIn("FROM event_team_assignment", trigger)
 
     def test_manual_followup_task_creation_is_limited_to_supervisory_roles(self):
         create_capabilities = {"followup.task.create", "followup.create"}
@@ -146,7 +220,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
     def test_permanent_assignment_deletion_keeps_history_and_allows_unassigned_tasks(self):
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id=1").fetchone()[0],
-            62,
+            63,
         )
 
         for table in ("contact_assignment_audit", "contact_followup_report"):
@@ -1486,7 +1560,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            62,
+            63,
         )
 
     def test_worker_authorization_query_enforces_team_leader_membership_for_directory_read(self):
@@ -1595,7 +1669,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            62,
+            63,
         )
 
     
@@ -1679,7 +1753,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         isolated.execute("PRAGMA foreign_keys = ON")
         try:
             for migration_file in sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql")):
-                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql", "0050_arkesel_sandbox_sms_test.sql", "0051_arkesel_signed_delivery_callbacks.sql", "0052_retire_removed_module_capabilities.sql", "0054_contact_followup_reports.sql", "0056_permanent_contact_assignment_deletion.sql", "0057_contact_activity_idempotency.sql", "0058_restrict_manual_followup_task_creation.sql", "0059_align_contact_details_and_note_permissions.sql", "0060_pcg_chat_foundation.sql", "0061_guided_team_placement_onboarding.sql", "0062_guard_team_deactivation_from_unhanded_work.sql"}:
+                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql", "0050_arkesel_sandbox_sms_test.sql", "0051_arkesel_signed_delivery_callbacks.sql", "0052_retire_removed_module_capabilities.sql", "0054_contact_followup_reports.sql", "0056_permanent_contact_assignment_deletion.sql", "0057_contact_activity_idempotency.sql", "0058_restrict_manual_followup_task_creation.sql", "0059_align_contact_details_and_note_permissions.sql", "0060_pcg_chat_foundation.sql", "0061_guided_team_placement_onboarding.sql", "0062_guard_team_deactivation_from_unhanded_work.sql", "0063_team_soft_delete.sql"}:
                     continue
                 isolated.executescript(migration_file.read_text(encoding="utf-8"))
             isolated.execute("UPDATE app_meta SET schema_version = 38 WHERE id = 1")
