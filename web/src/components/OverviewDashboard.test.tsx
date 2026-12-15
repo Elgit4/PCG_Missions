@@ -5,7 +5,6 @@ import { OverviewDashboard } from "./OverviewDashboard";
 
 const baseProps = {
   staffName: "Ama Mensah",
-  branchName: "Tema Central",
   branchTimeZone: "Africa/Accra",
   contacts: [],
   recentContacts: [],
@@ -39,8 +38,7 @@ describe("OverviewDashboard", () => {
     const heroStart = html.indexOf('<section class="cmi-dashboard-hero"');
     const heroEnd = html.indexOf("</section>", heroStart);
     const hero = html.slice(heroStart, heroEnd + "</section>".length);
-    expect(hero).toContain("Tema Central");
-    expect(hero).toContain("PCG MISSIONS · ACTIVE BRANCH");
+    expect(hero).toContain("PCG Missions");
     expect(hero).not.toContain("<img");
     expect(html).toContain("Your follow-up queue");
     expect(html).toContain("Quick actions");
@@ -119,10 +117,11 @@ describe("OverviewDashboard", () => {
       ],
     }));
     expect(html).toContain("CONTACTS IN YOUR SCOPE");
-    expect(html).toContain("Recently added contacts");
+    expect(html).toContain("Recent contacts");
     expect(html).toContain("New Visitor");
     expect(html).toContain("Earlier Visitor");
-    expect(html).toContain("No active assignment");
+    expect(html).toContain("Contact owner · Unassigned");
+    expect(html).toContain("Follow-up · Not assigned");
     expect(html).toContain('dateTime="2026-12-04T10:30:00.000Z"');
     expect(html).toContain("Exact total permitted by your current role");
     expect(html).toContain("four newest records available to your role");
@@ -205,7 +204,7 @@ describe("OverviewDashboard", () => {
       }],
     }));
     expect(html).not.toContain("Private Contact");
-    expect(html).not.toContain("Recently added contacts");
+    expect(html).not.toContain("Recent contacts");
     expect(html).not.toContain("CONTACTS IN YOUR SCOPE");
     expect(html).not.toContain("Sensitive note");
     expect(html).toContain("Contact details are restricted");
