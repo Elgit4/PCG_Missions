@@ -513,7 +513,6 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       if (!query) return true;
       const searchable = [
         member.full_name,
-        member.email ?? "",
         ...member.roles.map((role) => role.name),
         ...member.roles.map((role) => role.code),
       ].join(" ").toLocaleLowerCase();
