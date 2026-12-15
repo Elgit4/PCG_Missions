@@ -225,6 +225,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const [savingReassignmentId, setSavingReassignmentId] = useState<string | null>(null);
   const [resetRequests, setResetRequests] = useState<StaffPasswordResetRequest[]>([]);
   const [staffMembers, setStaffMembers] = useState<StaffDirectoryEntry[]>([]);
+  const [staffDirectoryQuery, setStaffDirectoryQuery] = useState("");
+  const [staffDirectoryStatus, setStaffDirectoryStatus] = useState<"all" | "active" | "other">("all");
   const [expandedStaffId, setExpandedStaffId] = useState<string | null>(null);
   const [teams, setTeams] = useState<TeamRecord[]>([]);
   const [showStaffForm, setShowStaffForm] = useState(false);
@@ -502,6 +504,23 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     };
   }, [navigationStorageKey]);
 
+  const visibleStaffMembers = useMemo(() => {
+    const query = staffDirectoryQuery.trim().toLocaleLowerCase();
+    return staffMembers.filter((member) => {
+      const matchesStatus = staffDirectoryStatus === "all" ||
+        (staffDirectoryStatus === "active" ? member.account_status === "active" : member.account_status !== "active");
+      if (!matchesStatus) return false;
+      if (!query) return true;
+      const searchable = [
+        member.full_name,
+        member.email ?? "",
+        ...member.roles.map((role) => role.name),
+        ...member.roles.map((role) => role.code),
+      ].join(" ").toLocaleLowerCase();
+      return searchable.includes(query);
+    });
+  }, [staffMembers, staffDirectoryQuery, staffDirectoryStatus]);
+  const activeLoadedStaffCount = staffMembers.filter((member) => member.account_status === "active").length;
   const canCaptureIdentity = hasIdentityCapture(session, branchId);
   const canReadIdentity = hasIdentityRead(session, branchId);
   const activeBranch = session.branches.find((branch) => branch.id === branchId);
@@ -1528,8 +1547,25 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                   <h3>Staff accounts</h3>
                   {canCreateStaffAccounts && <button className="cmi-button cmi-button-primary" type="button" onClick={() => setShowStaffForm((value) => !value)}><Plus size={16} />Create staff account</button>}
                 </div>
-                <p>Select a staff name to review account status and manage access. Account creation is restricted to authorised administrators.</p>
+                <p>Review accounts, role access and controlled removal. Historical ministry records are retained when an account is deleted.</p>
               </div>
+            </div>
+            <div className="cmi-staff-directory-toolbar">
+              <label className="cmi-staff-directory-search">
+                <Search size={16} aria-hidden="true" />
+                <input type="search" value={staffDirectoryQuery} onChange={(event) => setStaffDirectoryQuery(event.target.value)}
+                  placeholder="Find a staff member" aria-label="Search loaded staff accounts" />
+                {staffDirectoryQuery && <button type="button" onClick={() => setStaffDirectoryQuery("")} aria-label="Clear staff search"><X size={15} /></button>}
+              </label>
+              <div className="cmi-staff-directory-filters" role="group" aria-label="Filter staff by account status">
+                <button type="button" className={staffDirectoryStatus === "all" ? "active" : ""} aria-pressed={staffDirectoryStatus === "all"}
+                  onClick={() => setStaffDirectoryStatus("all")}>All <span>{staffMembers.length}</span></button>
+                <button type="button" className={staffDirectoryStatus === "active" ? "active" : ""} aria-pressed={staffDirectoryStatus === "active"}
+                  onClick={() => setStaffDirectoryStatus("active")}>Active <span>{activeLoadedStaffCount}</span></button>
+                <button type="button" className={staffDirectoryStatus === "other" ? "active" : ""} aria-pressed={staffDirectoryStatus === "other"}
+                  onClick={() => setStaffDirectoryStatus("other")}>Needs attention <span>{staffMembers.length - activeLoadedStaffCount}</span></button>
+              </div>
+              <p className="cmi-staff-directory-result-count">Showing {visibleStaffMembers.length} of {staffMembers.length} loaded staff accounts.</p>
             </div>
             {showStaffForm && canCreateStaffAccounts && <form className="cmi-form-grid" onSubmit={createStaffAccount}>
               <label>Full name<input name="full_name" required minLength={2} maxLength={180} autoComplete="name" /></label>
@@ -1542,7 +1578,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               <p className="cmi-field-wide cmi-scope-note">No email is sent. The administrator receives a one-time temporary password to share privately with the staff member. It expires after 24 hours and must be replaced at first sign-in. The administrator never sees or chooses the permanent password. Admin/Pastor access is granted separately through the two-person approval process.</p>
             </form>}
             <div className="cmi-staff-name-list">
-              {staffMembers.map((member) => {
+              {visibleStaffMembers.map((member) => {
                 const isExpanded = expandedStaffId === member.id;
                 return (
                   <article className="cmi-staff-directory-entry" key={member.id}>
@@ -1571,7 +1607,14 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                         }
                       }}
                     >
-                      <span>{member.full_name}</span>
+                      <span className="cmi-staff-name-identity">
+                        <strong>{member.full_name}</strong>
+                        <small>
+                          <span className={"cmi-staff-name-status " + (member.account_status === "active" ? "is-active" : "is-inactive")}>{member.account_status}</span>
+                          <span>{member.roles.length} {member.roles.length === 1 ? "role" : "roles"}</span>
+                          {member.must_change_password && <span>First login pending</span>}
+                        </small>
+                      </span>
                       <span className="cmi-staff-name-toggle" aria-hidden="true">{isExpanded ? "−" : "+"}</span>
                     </button>
 
@@ -1713,6 +1756,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                 );
               })}
               {!staffMembers.length && !loading && <p className="cmi-empty-row">No staff accounts are available in this workspace yet.</p>}
+              {staffMembers.length > 0 && !visibleStaffMembers.length && <p className="cmi-empty-row">No loaded staff accounts match these filters.</p>}
             </div>
             {canApproveStaffRoles && (elevationRequests.length > 0 || revocationRequests.length > 0) && <section className="cmi-panel cmi-staff-role-approvals">
               <div className="cmi-panel-heading"><div><p className="cmi-eyebrow">DUAL-CONTROL ACCESS</p><h3>Admin/Pastor role requests</h3><p>Every approval or rejection requires an independent reviewer and a recorded reason.</p></div></div>
