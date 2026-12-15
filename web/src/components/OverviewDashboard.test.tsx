@@ -57,7 +57,7 @@ describe("OverviewDashboard", () => {
       isRefreshing: true,
     }));
     expect(refreshing).toContain("Refreshing workspace data");
-    expect(refreshing).toContain('class="is-spinning"');
+    expect(refreshing).toContain("lucide-refresh-cw is-spinning");
 
     const waiting = renderToStaticMarkup(createElement(OverviewDashboard, {
       ...baseProps,
