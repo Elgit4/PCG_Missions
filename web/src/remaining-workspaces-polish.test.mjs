@@ -9,9 +9,9 @@ describe("remaining workspace refinement", () => {
     const designSystem = entry.indexOf('import "./professional-design-system.css";');
     const refinement = entry.indexOf('import "./remaining-workspaces-polish.css";');
     const app = entry.indexOf('import App from "./App";');
-    expect(designSystem).toBeGreaterThanOrEqual(0);
+    expect(app).toBeGreaterThanOrEqual(0);
+    expect(designSystem).toBeGreaterThan(app);
     expect(refinement).toBeGreaterThan(designSystem);
-    expect(app).toBeGreaterThan(refinement);
   });
 
   it("covers the retained non-Chat, non-Overview workspaces", () => {
