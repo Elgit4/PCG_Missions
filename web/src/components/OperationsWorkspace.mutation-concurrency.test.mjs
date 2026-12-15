@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 const source = readFileSync(
   new URL("./OperationsWorkspace.tsx", import.meta.url),
   "utf8",
-);
+).replace(/\r\n/g, "\n");
 
 describe("operations mutation concurrency", () => {
   it("synchronously serializes retained event draft, flyer and attendance transitions", () => {

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const source = readFileSync(new URL("./StaffWorkspace.tsx", import.meta.url), "utf8");
+const source = readFileSync(new URL("./StaffWorkspace.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 describe("staff account and password-reset mutation concurrency", () => {
   it("serializes staff account, role assignment and dual-control mutations synchronously", () => {
