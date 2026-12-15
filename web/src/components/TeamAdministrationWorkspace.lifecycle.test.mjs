@@ -39,3 +39,20 @@ describe("team deactivation lifecycle safeguards", () => {
     expect(onboardingSource).toContain("Feedback on your previous request");
   });
 });
+
+describe("team removal and compact directory contract", () => {
+  it("uses an audited soft-delete API with a reason and exact team-name confirmation", () => {
+    expect(source).toContain("api.deleteTeam(branchId, team.id, { reason, confirmation: team.name })");
+    expect(source).toContain("Type the team name to confirm");
+    expect(source).toContain("historical memberships, event records, assignments and audit history are retained");
+    expect(source).toContain("pendingDeleteTeam");
+  });
+
+  it("filters active and inactive teams and keeps the team detail summary compact", () => {
+    expect(source).toContain("visibleTeams.map((team) =>");
+    expect(source).toContain("setShowInactiveTeams(true)");
+    expect(source).toContain("cmi-team-summary-metrics");
+    expect(source).not.toContain("created_last_7_days");
+    expect(source).not.toContain("completed_last_30_days");
+  });
+});
