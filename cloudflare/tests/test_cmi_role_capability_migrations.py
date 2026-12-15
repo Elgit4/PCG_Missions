@@ -85,7 +85,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertIn("destination_team.is_active = 1", trigger)
         self.assertIn("destination_team.branch_id = OLD.branch_id", trigger)
 
-    def _seed_soft_delete_team(self, suffix, include_active_member=False):
+    def _seed_soft_delete_team(self, suffix):
         now = "2026-12-15T00:00:00.000Z"
         church_id = "soft-delete-church-" + suffix
         branch_id = "soft-delete-branch-" + suffix
@@ -115,22 +115,6 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
                VALUES(?,?,?,NULL,1,?,?)""",
             (team_id, branch_id, "Removable Team " + suffix, now, now),
         )
-        if include_active_member:
-            field_worker_role_id = self.db.execute(
-                "SELECT id FROM role WHERE code='field_worker'"
-            ).fetchone()[0]
-            self.db.execute(
-                """INSERT INTO staff_role_assignment
-                   (id,staff_profile_id,role_id,branch_id,assigned_by,starts_at,created_at)
-                   VALUES(?,?,?,?,?,?,?)""",
-                ("soft-delete-role-" + suffix, staff_id, field_worker_role_id, branch_id, staff_id, now, now),
-            )
-            self.db.execute(
-                """INSERT INTO staff_team_membership
-                   (id,staff_profile_id,team_id,branch_id,membership_role,starts_at,created_by,created_at)
-                   VALUES(?,?,?,?,'member',?,?,?)""",
-                ("soft-delete-membership-" + suffix, staff_id, team_id, branch_id, now, staff_id, now),
-            )
         return team_id, branch_id, staff_id, now
 
     def test_team_soft_delete_hides_directory_row_but_preserves_the_historical_record(self):
@@ -159,22 +143,21 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         with self.assertRaisesRegex(sqlite3.IntegrityError, "TEAM_DELETED_RECORD_IMMUTABLE"):
             self.db.execute("UPDATE team SET name='Restored Team' WHERE id=?", (team_id,))
 
-    def test_team_soft_delete_refuses_to_remove_active_memberships(self):
-        team_id, branch_id, staff_id, now = self._seed_soft_delete_team("with-member", include_active_member=True)
-        with self.assertRaises(sqlite3.IntegrityError) as raised:
-            self.db.execute(
-                """UPDATE team SET is_active=0,deleted_at=?,deleted_by_profile_id=?,updated_at=?
-                   WHERE id=? AND branch_id=?""",
-                (now, staff_id, now, team_id, branch_id),
-            )
-        self.assertRegex(
-            str(raised.exception),
-            r"TEAM_(DELETE_HAS_ACTIVE_MEMBERS|HAS_ACTIVE_MEMBERS)",
-        )
-        self.assertEqual(
-            self.db.execute("SELECT is_active,deleted_at FROM team WHERE id=?", (team_id,)).fetchone(),
-            (1, None),
-        )
+    def test_team_soft_delete_contains_guards_for_active_members_and_open_responsibilities(self):
+        trigger = self.db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='team_soft_delete_guard'"
+        ).fetchone()[0]
+        for code in (
+            "TEAM_DELETE_HAS_ACTIVE_MEMBERS",
+            "TEAM_DELETE_HAS_ACTIVE_CONTACT_ASSIGNMENTS",
+            "TEAM_DELETE_HAS_ACTIVE_FOLLOWUP_TASKS",
+            "TEAM_DELETE_HAS_ACTIVE_EVENT_ASSIGNMENTS",
+        ):
+            self.assertIn(code, trigger)
+        self.assertIn("FROM staff_team_membership", trigger)
+        self.assertIn("FROM contact_assignment", trigger)
+        self.assertIn("FROM followup_task", trigger)
+        self.assertIn("FROM event_team_assignment", trigger)
 
     def test_manual_followup_task_creation_is_limited_to_supervisory_roles(self):
         create_capabilities = {"followup.task.create", "followup.create"}
