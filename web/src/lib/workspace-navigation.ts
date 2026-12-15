@@ -30,6 +30,14 @@ export function isWorkspacePage(
     availablePages.includes(value as WorkspacePage);
 }
 
+export function getWorkspacePageStorage(): WorkspacePageStorage | null {
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
 export function workspacePageStorageKey(staffId: string, branchId: string): string {
   return `pcg-missions:workspace-page:v1:${staffId}:${branchId}`;
 }

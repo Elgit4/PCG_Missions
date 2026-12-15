@@ -31,6 +31,23 @@ describe("PCG Missions workspace navigation history", () => {
     )).toBeNull();
   });
 
+  it("handles environments where session storage cannot be accessed", async () => {
+    const originalWindow = globalThis.window;
+    try {
+      Object.defineProperty(globalThis, "window", {
+        configurable: true,
+        value: Object.defineProperty({}, "sessionStorage", {
+          get() { throw new Error("storage unavailable"); },
+        }),
+      });
+      const { getWorkspacePageStorage } = await import("./workspace-navigation");
+      expect(getWorkspacePageStorage()).toBeNull();
+    } finally {
+      if (originalWindow === undefined) delete (globalThis as { window?: Window }).window;
+      else Object.defineProperty(globalThis, "window", { configurable: true, value: originalWindow });
+    }
+  });
+
   it("scopes the remembered page to the signed-in staff member and branch", () => {
     expect(workspacePageStorageKey("staff-1", "branch-a"))
       .not.toBe(workspacePageStorageKey("staff-2", "branch-a"));

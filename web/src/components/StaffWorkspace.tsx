@@ -11,6 +11,7 @@ import { formatApplicationError } from "../lib/error-messages";
 import { validateStaffAccountCreateInput } from "../lib/staff-account-validation";
 import { branchLocalInputToIso } from "../lib/branch-time";
 import {
+  getWorkspacePageStorage,
   persistWorkspacePage,
   readPersistedWorkspacePage,
   withWorkspacePageHistoryState,
@@ -424,7 +425,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     const hasDirectLaunchTarget = params.has("view") || params.has("contact_id");
     if (!hasDirectLaunchTarget) {
       const restoredPage = readPersistedWorkspacePage(
-        window.sessionStorage,
+        getWorkspacePageStorage(),
         navigationStorageKey,
         availablePages,
       );
@@ -444,7 +445,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       "",
       window.location.href,
     );
-    persistWorkspacePage(window.sessionStorage, navigationStorageKey, activePageRef.current);
+    persistWorkspacePage(getWorkspacePageStorage(), navigationStorageKey, activePageRef.current);
   }, [availablePages, navigationStorageKey]);
 
   const setPage = useCallback((nextPage: Page) => {
@@ -467,7 +468,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     } catch {
       // The workspace remains usable when a browser restricts history writes.
     }
-    persistWorkspacePage(window.sessionStorage, navigationStorageKey, nextPage);
+    persistWorkspacePage(getWorkspacePageStorage(), navigationStorageKey, nextPage);
     setPageState(nextPage);
   }, [availablePages, navigationStorageKey]);
 
@@ -476,7 +477,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       const restoredPage = workspacePageFromHistoryState(event.state, availablePages);
       if (!restoredPage) return;
       activePageRef.current = restoredPage;
-      persistWorkspacePage(window.sessionStorage, navigationStorageKey, restoredPage);
+      persistWorkspacePage(getWorkspacePageStorage(), navigationStorageKey, restoredPage);
       setPageState(restoredPage);
       setShowMobileMore(false);
     };
@@ -487,7 +488,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
 
   useEffect(() => {
     const persistCurrentPage = () => {
-      persistWorkspacePage(window.sessionStorage, navigationStorageKey, activePageRef.current);
+      persistWorkspacePage(getWorkspacePageStorage(), navigationStorageKey, activePageRef.current);
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === "hidden") persistCurrentPage();
