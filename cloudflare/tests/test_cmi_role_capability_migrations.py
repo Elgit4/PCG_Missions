@@ -116,6 +116,15 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             (team_id, branch_id, "Removable Team " + suffix, now, now),
         )
         if include_active_member:
+            field_worker_role_id = self.db.execute(
+                "SELECT id FROM role WHERE code='field_worker'"
+            ).fetchone()[0]
+            self.db.execute(
+                """INSERT INTO staff_role_assignment
+                   (id,staff_profile_id,role_id,branch_id,assigned_by,starts_at,created_at)
+                   VALUES(?,?,?,?,?,?,?)""",
+                ("soft-delete-role-" + suffix, staff_id, field_worker_role_id, branch_id, staff_id, now, now),
+            )
             self.db.execute(
                 """INSERT INTO staff_team_membership
                    (id,staff_profile_id,team_id,branch_id,membership_role,starts_at,created_by,created_at)
