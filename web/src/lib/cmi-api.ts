@@ -51,6 +51,9 @@ export interface ChatConversationRecord {
   unread_count: number;
   member_count: number;
   participant_names: string | null;
+  participant_profile_ids?: string[];
+  /** Latest message visible to the signed-in member, for the inbox preview. */
+  last_message?: { body: string; sender_profile_id: string; deleted: boolean } | null;
 }
 export interface ChatPersonRecord {
   id: string;
@@ -87,6 +90,8 @@ export interface ChatMessageRecord {
   sequence?: number;
   body: string;
   reply_to_message_id: string | null;
+  /** The sender's idempotency key, used to reconcile a pending message with its saved copy. */
+  client_request_id?: string;
   created_at: string;
   edited_at: string | null;
   deleted_at: string | null;

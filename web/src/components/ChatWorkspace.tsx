@@ -1,6 +1,10 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowLeft, Bookmark, Check, Circle, Copy, Forward, MessageCircle, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, Reply, Search, Send, ShieldCheck, Smile, Trash2, Users, X } from "lucide-react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { ArrowDown, ArrowLeft, Bookmark, Check, Clock3, Copy, Forward, Info, MessageCircle, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, Reply, Search, Send, ShieldCheck, Smile, Trash2, Users, X } from "lucide-react";
 import { CmiApiClient, CmiApiError, type ChatConversationRecord, type ChatMessageRecord, type ChatPersonRecord, type ChatPinnedMessage, type ChatSavedMessage, type TeamRecord } from "../lib/cmi-api";
+import { ChatAvatar } from "./chat/ChatAvatar";
+import { ChatText } from "./chat/ChatText";
+import { conversationPreview, firstUnreadMessageId, isEmojiOnly, mergeLatestPage, sortConversationsByActivity } from "./chat/chat-format";
+import "./chat/chat.css";
 
 interface ChatWorkspaceProps {
   branchId: string;
@@ -14,6 +18,19 @@ interface ChatWorkspaceProps {
 type SocketStatus = "connecting" | "connected" | "reconnecting" | "offline";
 type ConversationFilter = "all" | "unread" | "groups";
 type SidebarMode = "staff" | "chats";
+type Inspector = "thread" | "pins" | "saved" | "forward" | "search" | "details";
+interface PendingMessage {
+  key: string;
+  conversationId: string;
+  body: string;
+  replyToId: string | null;
+  createdAt: string;
+  failure: string | null;
+}
+const INSPECTOR_TITLES: Record<Inspector, string> = {
+  thread: "Thread", pins: "Pinned messages", saved: "Saved messages", forward: "Forward message",
+  search: "Search this conversation", details: "Conversation details",
+};
 
 const CHAT_EMOJI_OPTIONS = [
   { emoji: "👋", label: "Wave" },
@@ -92,9 +109,6 @@ function conversationName(conversation: ChatConversationRecord): string {
     ? conversation.title?.trim() || "Untitled group"
     : conversation.participant_names?.trim() || "Private conversation";
 }
-function initials(value: string): string {
-  return value.trim().split(/\s+/).slice(0, 2).map((part) => part[0] || "").join("").toUpperCase() || "PC";
-}
 function messageTime(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "Time unavailable" :
@@ -149,7 +163,12 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [messageCursor, setMessageCursor] = useState<{ before: string; cursor_id: string } | null>(null);
-  const [sending, setSending] = useState(false);
+  const [pending, setPending] = useState<PendingMessage[]>([]);
+  const sendQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const [threadSearch, setThreadSearch] = useState("");
+  const [unreadStartId, setUnreadStartId] = useState<string | null>(null);
+  const [newBelow, setNewBelow] = useState(0);
+  const [atBottom, setAtBottom] = useState(true);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const [messageMenuId, setMessageMenuId] = useState<string | null>(null);
   const [activeMessageActionId, setActiveMessageActionId] = useState<string | null>(null);
@@ -160,7 +179,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const [editDraft, setEditDraft] = useState("");
   const [deleteConfirmationId, setDeleteConfirmationId] = useState<string | null>(null);
   const [forwardingMessageId, setForwardingMessageId] = useState<string | null>(null);
-  const [inspector, setInspector] = useState<"thread" | "pins" | "saved" | "forward" | null>(null);
+  const [inspector, setInspector] = useState<Inspector | null>(null);
   const [pinnedMessages, setPinnedMessages] = useState<ChatPinnedMessage[]>([]);
   const [savedMessages, setSavedMessages] = useState<ChatSavedMessage[]>([]);
   const [interactionBusy, setInteractionBusy] = useState<string | null>(null);
@@ -169,7 +188,14 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const [error, setError] = useState("");
   const [socketStatus, setSocketStatus] = useState<SocketStatus>("connecting");
   const [typingProfileId, setTypingProfileId] = useState<string | null>(null);
-  const endOfMessagesRef = useRef<HTMLDivElement | null>(null);
+  const atBottomRef = useRef(true);
+  const openedRef = useRef<string | null>(null);
+  const lastSeenIdRef = useRef<string | null>(null);
+  const messagesRef = useRef<ChatMessageRecord[]>([]);
+  messagesRef.current = messages;
+  const conversationsRef = useRef<ChatConversationRecord[]>([]);
+  conversationsRef.current = conversations;
+  const typingSentAtRef = useRef(0);
   const messageScrollRef = useRef<HTMLDivElement | null>(null);
   const messageActionTimerRef = useRef<number | undefined>(undefined);
   const longPressTriggeredRef = useRef(false);
@@ -207,6 +233,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     setDeleteConfirmationId(null);
     setForwardingMessageId(null);
     setInspector(null);
+    setThreadSearch("");
   }, [selectedId]);
 
   const selectedConversation = useMemo(
@@ -259,6 +286,15 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
       return;
     }
     let active = true;
+    const unreadAtOpen = conversationsRef.current.find((item) => item.id === selectedId)?.unread_count ?? 0;
+    openedRef.current = null;
+    lastSeenIdRef.current = null;
+    atBottomRef.current = true;
+    setAtBottom(true);
+    setNewBelow(0);
+    setUnreadStartId(null);
+    setPinnedMessages([]);
+    setSavedMessages([]);
     setMessages([]);
     setActiveMessageActionId(null);
     setMessageMenuId(null);
@@ -274,7 +310,9 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
         if (!active) return;
         setPinnedMessages(pins.data);
         setSavedMessages(saved.data);
-        setMessages(sortChatMessagesChronologically(result.data));
+        const history = sortChatMessagesChronologically(result.data);
+        setUnreadStartId(firstUnreadMessageId(history, unreadAtOpen, currentProfileId));
+        setMessages(history);
         setHasMoreMessages(result.has_more === true);
         setMessageCursor(result.next_cursor ?? null);
         const lastMessage = result.data[result.data.length - 1];
@@ -287,7 +325,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
       .catch((cause) => { if (active) handleFailure(cause); })
       .finally(() => { if (active) setMessagesLoading(false); });
     return () => { active = false; };
-  }, [api, branchId, selectedId, handleFailure, onSessionExpired, refreshConversationList]);
+  }, [api, branchId, selectedId, currentProfileId, handleFailure, onSessionExpired, refreshConversationList]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -311,6 +349,16 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
           if (!active) return;
           retryCount = 0;
           setSocketStatus("connected");
+          // Anything sent while the socket was down is only in history.
+          void api.listChatMessages(branchId, selectedId, { limit: 60 }).then((result) => {
+            if (!active || openedRef.current !== selectedId) return;
+            const merged = mergeLatestPage(messagesRef.current, result.data, result.has_more === true);
+            if (!merged) {
+              setHasMoreMessages(result.has_more === true);
+              setMessageCursor(result.next_cursor ?? null);
+            }
+            setMessages(sortChatMessagesChronologically(merged ?? result.data));
+          }).catch((cause) => { if (active && cause instanceof CmiApiError && cause.status === 401) onSessionExpired(); });
         };
         socket.onmessage = (event) => {
           if (!active || typeof event.data !== "string") return;
@@ -322,8 +370,12 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
               const incoming = payload.data as ChatMessageRecord;
               if (incoming.id && incoming.conversation_id === selectedId) {
                 setMessages((current) => current.some((item) => item.id === incoming.id)
-                  ? current : sortChatMessagesChronologically([...current, incoming]).slice(-200));
-                void api.markChatRead(branchId, selectedId, incoming.id)
+                  ? current : sortChatMessagesChronologically([...current, incoming]));
+                if (incoming.client_request_id) {
+                  setPending((current) => current.filter((item) => item.key !== incoming.client_request_id));
+                }
+                setTypingProfileId((current) => current === incoming.sender_profile_id ? null : current);
+                if (document.visibilityState === "visible") void api.markChatRead(branchId, selectedId, incoming.id)
                   .then(() => refreshConversationList(selectedId))
                   .catch((cause) => { if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired(); });
               }
@@ -391,16 +443,77 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     };
   }, [api, branchId, selectedId, refreshConversationList, onSessionExpired]);
 
-  useEffect(() => {
+  const scrollToLatest = useCallback((behavior: ScrollBehavior = "smooth") => {
+    const container = messageScrollRef.current;
+    if (!container) return;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    container.scrollTo({ top: container.scrollHeight, behavior: reduced ? "auto" : behavior });
+    setNewBelow(0);
+  }, []);
+
+  const pendingHere = useMemo(() => pending.filter((item) => item.conversationId === selectedId), [pending, selectedId]);
+
+  useLayoutEffect(() => {
     const container = messageScrollRef.current;
     const previous = prependScrollRef.current;
-    if (container && previous) {
+    if (!container || messagesLoading) return;
+    if (previous) {
       container.scrollTop = previous.top + (container.scrollHeight - previous.height);
       prependScrollRef.current = null;
-    } else {
-      endOfMessagesRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+      return;
     }
-  }, [messages, selectedId]);
+    const last = messages[messages.length - 1];
+    if (openedRef.current !== selectedId) {
+      if (!last || last.conversation_id !== selectedId) return;
+      openedRef.current = selectedId;
+      lastSeenIdRef.current = last.id;
+      const divider = container.querySelector<HTMLElement>(".cmi-chat-unread-divider");
+      container.scrollTop = divider ? divider.offsetTop - 12 : container.scrollHeight;
+      return;
+    }
+    const arrived = Boolean(last && last.id !== lastSeenIdRef.current);
+    lastSeenIdRef.current = last?.id ?? null;
+    // Follow the conversation only for readers who are already at the end.
+    if (atBottomRef.current) scrollToLatest();
+    else if (arrived && last.sender_profile_id !== currentProfileId) setNewBelow((count) => count + 1);
+  }, [messages, messagesLoading, selectedId, currentProfileId, scrollToLatest]);
+
+  const failedCount = pendingHere.filter((item) => item.failure).length;
+  useEffect(() => {
+    if (pendingHere.length) scrollToLatest();
+  }, [pendingHere.length, failedCount, scrollToLatest]);
+
+  // Keep whatever a message opens (actions, reactions, menu) inside the view.
+  useEffect(() => {
+    if (!activeMessageActionId) return;
+    const view = messageScrollRef.current;
+    const opened = view?.querySelector(".cmi-chat-message-menu") ?? view?.querySelector(".cmi-chat-inline-reaction-picker")
+      ?? view?.querySelector(".cmi-chat-message-actions");
+    opened?.scrollIntoView({ block: "nearest" });
+  }, [activeMessageActionId, messageMenuId, reactionPickerId]);
+
+  // Read state follows attention: mark when the reader returns to the tab.
+  useEffect(() => {
+    const onVisible = () => {
+      const latest = messagesRef.current[messagesRef.current.length - 1];
+      const conversationId = selectedIdRef.current;
+      if (document.visibilityState !== "visible" || !latest || latest.conversation_id !== conversationId) return;
+      void api.markChatRead(branchId, conversationId, latest.id).catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [api, branchId]);
+
+  // The live socket covers the open thread; this keeps the rest of the inbox current.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void refreshConversationList().catch((cause) => {
+        if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired();
+      });
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [refreshConversationList, onSessionExpired]);
 
   const loadOlderMessages = async () => {
     const conversationId = selectedId;
@@ -437,7 +550,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
 
   const filteredConversations = useMemo(() => {
     const query = conversationSearch.trim().toLocaleLowerCase();
-    return conversations.filter((item) => {
+    return sortConversationsByActivity(conversations).filter((item) => {
       const matchesQuery = !query || conversationName(item).toLocaleLowerCase().includes(query);
       const matchesFilter = conversationFilter === "all" ||
         (conversationFilter === "unread" && item.unread_count > 0) ||
@@ -526,25 +639,50 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     event?.preventDefault();
     const conversationId = selectedId;
     const content = draft.trim();
-    if (!conversationId || !content || sending) return;
-    setSending(true);
+    if (!conversationId || !content) return;
+    const item: PendingMessage = {
+      key: crypto.randomUUID(), conversationId, body: content,
+      replyToId: replyTarget?.id ?? null, createdAt: new Date().toISOString(), failure: null,
+    };
+    // The bubble appears at once and the composer stays ready for the next line.
+    setDrafts((current) => ({ ...current, [conversationId]: "" }));
+    setReplyTarget(null);
+    setUnreadStartId(null);
     setError("");
-    let sent = false;
-    try {
-      const result = await api.sendChatMessage(
-        branchId, conversationId, content, crypto.randomUUID(), replyTarget?.id ?? null,
-      );
-      sent = true;
-      setDrafts((current) => ({ ...current, [conversationId]: "" }));
-      setReplyTarget(null);
-      if (selectedIdRef.current === conversationId) {
-        setMessages((current) => current.some((item) => item.id === result.data.id)
-          ? current : sortChatMessagesChronologically([...current, result.data]));
+    atBottomRef.current = true;
+    typingSentAtRef.current = 0;
+    setPending((current) => [...current, item]);
+    composerRef.current?.focus();
+    await deliver(item);
+  };
+  // Sends run one at a time to keep their order. A retry reuses the item's key,
+  // so a write that already succeeded is returned instead of duplicated.
+  const deliver = (item: PendingMessage) => {
+    const { conversationId } = item;
+    const attempt = sendQueueRef.current.then(async () => {
+      let sent = false;
+      try {
+        const result = await api.sendChatMessage(branchId, conversationId, item.body, item.key, item.replyToId);
+        sent = true;
+        setPending((current) => current.filter((entry) => entry.key !== item.key));
+        if (selectedIdRef.current === conversationId) {
+          setMessages((current) => current.some((entry) => entry.id === result.data.id)
+            ? current : sortChatMessagesChronologically([...current, result.data]));
+        }
+      } catch (cause) {
+        if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired();
+        else setPending((current) => current.map((entry) => entry.key === item.key ? { ...entry, failure: chatError(cause) } : entry));
       }
-    } catch (cause) { handleFailure(cause); }
-    finally { setSending(false); }
-    // The message is committed and rendered; refresh the inbox preview without blocking the composer.
-    if (sent) void refreshConversationList().catch(handleFailure);
+      // The message is committed and rendered; refresh the inbox preview without blocking the queue.
+      if (sent) void refreshConversationList().catch(handleFailure);
+    });
+    sendQueueRef.current = attempt;
+    return attempt;
+  };
+  const retryMessage = (item: PendingMessage) => {
+    const next = { ...item, failure: null };
+    setPending((current) => current.map((entry) => entry.key === item.key ? next : entry));
+    void deliver(next);
   };
   const cancelMessageLongPress = () => {
     if (messageActionTimerRef.current !== undefined) {
@@ -678,7 +816,8 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
 
   const notifyTyping = () => {
     const socket = socketRef.current;
-    if (socket?.readyState === WebSocket.OPEN) {
+    if (socket?.readyState === WebSocket.OPEN && Date.now() - typingSentAtRef.current > 1200) {
+      typingSentAtRef.current = Date.now();
       try { socket.send(JSON.stringify({ type: "typing", active: true })); } catch { /* best-effort ephemeral event */ }
     }
     if (typingOffTimerRef.current !== undefined) window.clearTimeout(typingOffTimerRef.current);
@@ -708,7 +847,14 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     });
   };
   const onDraftKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && !event.shiftKey) {
+    if (event.key === "ArrowUp" && !draft) {
+      const own = [...messages].reverse().find((item) => item.sender_profile_id === currentProfileId && !item.deleted_at);
+      if (own) { event.preventDefault(); setEditingMessageId(own.id); setEditDraft(own.body); }
+      return;
+    }
+    // On touch keyboards Enter is a new line; the Send button sends.
+    const touch = window.matchMedia?.("(pointer: coarse)").matches;
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !touch) {
       event.preventDefault();
       void sendMessage();
     }
@@ -720,8 +866,8 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     const textarea = composerRef.current;
     if (!textarea) return;
     textarea.style.height = "0px";
-    textarea.style.height = `${Math.min(textarea.scrollHeight, 120)}px`;
-    textarea.style.overflowY = textarea.scrollHeight > 120 ? "auto" : "hidden";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 140)}px`;
+    textarea.style.overflowY = textarea.scrollHeight > 140 ? "auto" : "hidden";
   }, [draft, selectedId]);
 
   useEffect(() => {
@@ -734,9 +880,11 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
         setEmojiPickerOpen(false);
         setMessageMenuId(null);
         setReactionPickerId(null);
+        setActiveMessageActionId(null);
         setDeleteConfirmationId(null);
         setInspector(null);
         setReplyTarget(null);
+        setEditingMessageId(null);
       }
       if (event.key === "Escape" && newChatOpen) setNewChatOpen(false);
     };
@@ -744,12 +892,51 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     return () => window.removeEventListener("keydown", handleShortcut);
   }, [newChatOpen, emojiPickerOpen]);
 
+  const nameFor = (profileId: string) => profileId === currentProfileId
+    ? "You" : people.find((person) => person.id === profileId)?.full_name ?? "Staff member";
+  const avatarSeed = (conversation: ChatConversationRecord) => conversation.conversation_type === "direct"
+    ? conversation.participant_profile_ids?.find((id) => id !== currentProfileId) ?? conversation.id
+    : conversation.id;
+  const directPartnerIds = new Set(conversations.filter((item) => item.conversation_type === "direct")
+    .flatMap((item) => item.participant_profile_ids ?? []));
+  const jumpToMessage = (messageId: string) => {
+    const row = messageScrollRef.current?.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
+    if (!row) {
+      if (hasMoreMessages && !loadingOlderMessages) void loadOlderMessages();
+      return;
+    }
+    // Side panels cover the thread on smaller screens, so get out of the way.
+    if (window.matchMedia?.("(max-width: 1180px)").matches) setInspector(null);
+    row.scrollIntoView({ behavior: "smooth", block: "center" });
+    row.classList.remove("is-highlighted");
+    void row.offsetWidth;
+    row.classList.add("is-highlighted");
+  };
+  const toggleInspector = (next: Inspector) => setInspector((current) => current === next ? null : next);
+  const latestPin = [...pinnedMessages].sort((left, right) => right.pinned_at.localeCompare(left.pinned_at))[0];
+  const latestPinMessage = latestPin ? messages.find((item) => item.id === latestPin.message_id) : undefined;
+  const searchTerm = threadSearch.trim().toLocaleLowerCase();
+  const searchHits = searchTerm
+    ? messages.filter((item) => !item.deleted_at && item.body.toLocaleLowerCase().includes(searchTerm)).reverse() : [];
+  const referenceList = (entries: Array<{ message_id: string; at: string }>, emptyText: string) => entries.length
+    ? entries.map((entry) => {
+      const found = messages.find((item) => item.id === entry.message_id);
+      return <button type="button" key={entry.message_id} className="cmi-chat-inspector-message is-clickable"
+        onClick={() => jumpToMessage(entry.message_id)}>
+        <small>{found ? nameFor(found.sender_profile_id) : "Earlier message"}</small>
+        <p>{found?.deleted_at ? "This message was removed." : found?.body ?? (hasMoreMessages ? "Tap to load earlier history" : "Message is outside the retained history")}</p>
+        <time>{new Date(entry.at).toLocaleString()}</time>
+      </button>;
+    }) : <p className="cmi-chat-empty-small">{emptyText}</p>;
+
   return (
-    <section className={"cmi-chat-workspace" + (selectedId ? " has-selected-thread" : "")} aria-label="PCG Chat">
+    <section className={"cmi-chat-workspace" + (selectedId ? " has-selected-thread" : "") + (inspector ? " has-inspector" : "")} aria-label="PCG Chat">
       <aside className="cmi-chat-sidebar">
         <div className="cmi-chat-sidebar-heading">
-          <div className="cmi-chat-brand-lockup"><span className="cmi-chat-brand-mark"><MessageCircle size={18} /></span><span><p className="cmi-chat-eyebrow">PCG MISSIONS</p><h2>Messages</h2></span></div>
-          <span className="cmi-chat-sidebar-subtitle">{sidebarMode === "staff" ? "Staff directory" : "Your conversations"}</span>
+          <div>
+            <h2>Messages</h2>
+            <span className="cmi-chat-sidebar-subtitle">{unreadConversationCount ? `${unreadConversationCount} waiting for you` : "PCG Missions staff"}</span>
+          </div>
           {canCreateGroup && <button type="button" className="cmi-chat-new-button" onClick={() => {
             setNewChatOpen((value) => !value); setError(""); setSelectedPeople([]);
             if (!newChatOpen && groupCreateScope === "team") setSelectedTeamId(availableLeaderTeams[0]?.id ?? "");
@@ -770,9 +957,6 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
             {unreadConversationCount > 0 && <em>{unreadConversationCount > 99 ? "99+" : unreadConversationCount}</em>}
           </button>
         </div>
-        {sidebarMode === "chats" && !newChatOpen && (
-          <div className="cmi-chat-inbox-summary"><span>{conversations.length} {conversations.length === 1 ? "conversation" : "conversations"}</span><span>{unreadConversationCount} unread chats</span></div>
-        )}
         {newChatOpen ? (
           <div className="cmi-chat-create-panel">
             <div className="cmi-chat-create-title"><strong>New conversation</strong><span>Select one person or several for a group.</span></div>
@@ -780,6 +964,12 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
               <input ref={conversationSearchRef} value={peopleSearch} onChange={(event) => setPeopleSearch(event.target.value)}
                 placeholder="Find a staff member" aria-label="Find a staff member" />
             </label>
+            {selectedPeople.length > 0 && (
+              <div className="cmi-chat-chips">
+                {selectedPeople.map((id) => <button type="button" key={id} onClick={() => togglePerson(id)}
+                  aria-label={"Remove " + nameFor(id)}>{nameFor(id)}<X size={12} /></button>)}
+              </div>
+            )}
             {selectedPeople.length > 1 && canCreateGroup && (
               <>
                 {groupCreateScope === "team" && (
@@ -802,7 +992,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                 return <button type="button" key={person.id}
                   className={"cmi-chat-person-option" + (checked ? " is-selected" : "")}
                   onClick={() => togglePerson(person.id)} aria-pressed={checked}>
-                  <span className="cmi-chat-avatar">{initials(person.full_name)}</span>
+                  <ChatAvatar name={person.full_name} seed={person.id} size="sm" />
                   <span className="cmi-chat-person-name">{person.full_name}</span>
                   <span className="cmi-chat-check">{checked ? <Check size={14} /> : null}</span>
                 </button>;
@@ -827,28 +1017,28 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                 placeholder="Find a staff member" aria-label="Search staff directory" />
               {directorySearch && <button type="button" onClick={() => setDirectorySearch("")} aria-label="Clear staff search"><X size={14} /></button>}
             </label>
-            <div className="cmi-chat-list-caption"><span>AVAILABLE STAFF</span><span>{filteredDirectoryPeople.length} shown</span></div>
             <div className="cmi-chat-staff-list">
               {workspaceLoading ? (
                 <div className="cmi-chat-loading-list">
                   {[1, 2, 3, 4, 5].map((item) => <div key={item}><i /><span><b /><em /></span></div>)}
                 </div>
-              ) : filteredDirectoryPeople.map((person) => (
-                <button type="button" key={person.id}
-                  className="cmi-chat-staff-person"
-                  onClick={() => void openDirectConversation(person.id)}
-                  disabled={openingPersonId !== null}
-                  aria-label={"Open conversation with " + person.full_name}>
-                  <span className="cmi-chat-avatar">{initials(person.full_name)}</span>
-                  <span className="cmi-chat-staff-person-copy">
-                    <strong>{person.full_name}</strong>
-                    <small>Available on Chat</small>
-                  </span>
-                  <span className="cmi-chat-staff-person-action">
-                    {openingPersonId === person.id ? "Opening…" : <MessageCircle size={16} />}
-                  </span>
-                </button>
-              ))}
+              ) : filteredDirectoryPeople.map((person, index) => {
+                const letter = person.full_name.charAt(0).toLocaleUpperCase();
+                const startsLetter = letter !== filteredDirectoryPeople[index - 1]?.full_name.charAt(0).toLocaleUpperCase();
+                return <Fragment key={person.id}>
+                  {startsLetter && <div className="cmi-chat-letter" aria-hidden="true">{letter}</div>}
+                  <button type="button" className="cmi-chat-staff-person"
+                    onClick={() => void openDirectConversation(person.id)}
+                    disabled={openingPersonId !== null}
+                    aria-label={"Open conversation with " + person.full_name}>
+                    <ChatAvatar name={person.full_name} seed={person.id} />
+                    <span className="cmi-chat-staff-person-copy">
+                      <strong>{person.full_name}</strong>
+                      <small>{openingPersonId === person.id ? "Opening…" : directPartnerIds.has(person.id) ? "Continue your conversation" : "Start a conversation"}</small>
+                    </span>
+                  </button>
+                </Fragment>;
+              })}
               {!workspaceLoading && filteredDirectoryPeople.length === 0 && (
                 <div className="cmi-chat-empty-list"><Users size={22} />
                   <strong>{directorySearch ? "No matching staff" : "No other staff available"}</strong>
@@ -868,7 +1058,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
             <div className="cmi-chat-filter-row" role="group" aria-label="Filter conversations">
               {([
                 ["all", "All", conversations.length],
-                ["unread", "Unread", conversations.filter((item) => item.unread_count > 0).length],
+                ["unread", "Unread", unreadConversationCount],
                 ["groups", "Groups", conversations.filter((item) => item.conversation_type === "group").length],
               ] as const).map(([value, label, count]) => (
                 <button type="button" key={value} className={conversationFilter === value ? "is-active" : ""}
@@ -877,79 +1067,99 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                 </button>
               ))}
             </div>
-            <div className="cmi-chat-list-caption"><span>INBOX</span><span>{filteredConversations.length} shown</span></div>
+            <p className="cmi-chat-inbox-summary">{conversations.length} {conversations.length === 1 ? "conversation" : "conversations"}, {unreadConversationCount} unread chats</p>
             <div className="cmi-chat-conversation-list">
               {workspaceLoading ? <div className="cmi-chat-loading-list">
                 {[1, 2, 3, 4].map((item) => <div key={item}><i /><span><b /><em /></span></div>)}
-              </div> : filteredConversations.map((conversation) => (
-                <button type="button" key={conversation.id} data-conversation-id={conversation.id}
-                  className={"cmi-chat-conversation" + (selectedId === conversation.id ? " is-active" : "")}
+              </div> : filteredConversations.map((conversation) => {
+                const waiting = pending.filter((item) => item.conversationId === conversation.id);
+                const unsent = selectedId === conversation.id ? "" : drafts[conversation.id]?.trim();
+                return <button type="button" key={conversation.id} data-conversation-id={conversation.id}
+                  className={"cmi-chat-conversation" + (selectedId === conversation.id ? " is-active" : "") + (conversation.unread_count > 0 ? " is-unread" : "")}
                   onClick={() => { setSidebarMode("chats"); setSelectedId(conversation.id); setError(""); }}>
-                  <span className={"cmi-chat-avatar" + (conversation.conversation_type === "group" ? " is-group" : "")}>
-                    {conversation.conversation_type === "group" ? <Users size={18} /> : initials(conversationName(conversation))}
-                  </span>
+                  <ChatAvatar name={conversationName(conversation)} seed={avatarSeed(conversation)} group={conversation.conversation_type === "group"} />
                   <span className="cmi-chat-conversation-copy">
                     <span className="cmi-chat-conversation-top"><strong>{conversationName(conversation)}</strong>
                       <time>{conversationTime(conversation.last_message_at || conversation.created_at)}</time></span>
                     <span className="cmi-chat-conversation-bottom">
-                      <span>{conversation.conversation_type === "group" ? "Group · " + conversation.member_count + " members" : "Direct message"}</span>
-                      {conversation.unread_count > 0 && <em>{conversation.unread_count > 99 ? "99+" : conversation.unread_count}</em>}
+                      {waiting.some((item) => item.failure) ? <span className="is-alert">Message not sent</span>
+                        : unsent ? <span><b>Draft:</b> {unsent}</span>
+                        : <span>{conversationPreview(conversation, currentProfileId, nameFor)}</span>}
+                      {conversation.unread_count > 0 && <em aria-label={conversation.unread_count + " unread"}>{conversation.unread_count > 99 ? "99+" : conversation.unread_count}</em>}
                     </span>
                   </span>
-                </button>
-              ))}
+                </button>;
+              })}
               {!workspaceLoading && filteredConversations.length === 0 && (
                 <div className="cmi-chat-empty-list"><MessageCircle size={22} />
                   <strong>{conversationSearch ? "No matches" : conversationFilter === "unread" ? "You're all caught up" : conversationFilter === "groups" ? "No group conversations" : "No conversations yet"}</strong>
                   <p>{conversationSearch ? "Try another name." : conversationFilter === "unread" ? "New messages will appear here when someone reaches out." : conversationFilter === "groups" ? "Group conversations you belong to will appear here." : "Start a private conversation with a member of staff."}</p>
-                  {!conversationSearch && conversationFilter === "all" && <button type="button" onClick={() => setNewChatOpen(true)}>Start a conversation</button>}
+                  {!conversationSearch && conversationFilter === "all" && <button type="button" onClick={() => setSidebarMode("staff")}>Choose a colleague</button>}
                 </div>
               )}
             </div>
           </>
         )}
-        <div className="cmi-chat-sidebar-footer"><ShieldCheck size={15} /><span>Staff-only · Access follows active branch and role permissions</span></div>
+        <div className="cmi-chat-sidebar-footer"><ShieldCheck size={14} /><span>Staff only, within your branch and role</span></div>
       </aside>
 
       <main className="cmi-chat-thread">
         {selectedConversation ? <>
           <header className="cmi-chat-thread-header">
             <button type="button" className="cmi-chat-back" onClick={() => setSelectedId(null)}
-              aria-label="Back to conversations" title="Back to inbox"><ArrowLeft size={18} /></button>
-            <span className={"cmi-chat-avatar" + (selectedConversation.conversation_type === "group" ? " is-group" : "")}>
-              {selectedConversation.conversation_type === "group" ? <Users size={18} /> : initials(conversationName(selectedConversation))}
-            </span>
-            <div className="cmi-chat-thread-heading">
-              <strong>{conversationName(selectedConversation)}</strong>
-              <span className="cmi-chat-thread-meta">
-                <span className="cmi-chat-thread-kind">{selectedConversation.conversation_type === "group" ? "Group conversation" : "Direct message"}</span>
-                <span className="cmi-chat-thread-meta-separator" aria-hidden="true">·</span>
-                <span>{selectedConversation.conversation_type === "group" ? selectedConversation.member_count + " members" : "Staff-only"}</span>
+              aria-label="Back to conversations" title="Back to inbox"><ArrowLeft size={20} /></button>
+            <button type="button" className="cmi-chat-thread-identity" onClick={() => toggleInspector("details")}
+              aria-label={"Details for " + conversationName(selectedConversation)}>
+              <ChatAvatar name={conversationName(selectedConversation)} seed={avatarSeed(selectedConversation)}
+                group={selectedConversation.conversation_type === "group"} />
+              <span className="cmi-chat-thread-heading">
+                <strong>{conversationName(selectedConversation)}</strong>
+                <span className="cmi-chat-thread-meta">
+                  {typingName ? <span className="cmi-chat-thread-typing">{selectedConversation.conversation_type === "group" ? typingName.split(" ")[0] + " is typing…" : "typing…"}</span> : <>
+                    <span className="cmi-chat-thread-kind">{selectedConversation.conversation_type === "group" ? "Group conversation" : "Direct message"}</span>
+                    <span className="cmi-chat-thread-scope">{selectedConversation.conversation_type === "group" ? selectedConversation.member_count + " members" : "Staff-only"}</span>
+                  </>}
+                </span>
               </span>
+            </button>
+            <div className={"cmi-chat-connection is-" + socketStatus} title={"Live connection: " + socketStatus}
+              aria-label={"Live connection: " + socketStatus} aria-live="polite">
+              <i /><span>{socketStatus === "connected" ? "Live" : socketStatus === "connecting" ? "Connecting" : socketStatus === "reconnecting" ? "Reconnecting" : "Offline"}</span>
             </div>
             <div className="cmi-chat-thread-tools">
-              <div className={"cmi-chat-connection is-" + socketStatus}
-                title={"Live connection: " + socketStatus}
-                aria-label={"Live connection: " + socketStatus} aria-live="polite">
-                <Circle size={8} fill="currentColor" /><span>{socketStatus === "connected" ? "Live" : socketStatus === "connecting" ? "Connecting" : socketStatus === "reconnecting" ? "Reconnecting" : "Offline"}</span>
-              </div>
-              <button type="button" className={"cmi-chat-icon-action" + (inspector === "pins" ? " is-active" : "")}
-                onClick={() => setInspector((current) => current === "pins" ? null : "pins")}
-                aria-label="Pinned messages" aria-expanded={inspector === "pins"} title="Pinned messages">
-                <Pin size={16} /><span className="cmi-chat-tool-count">{pinnedMessages.length}</span>
+              <button type="button" className={"cmi-chat-icon-action" + (inspector === "search" ? " is-active" : "")}
+                onClick={() => toggleInspector("search")} aria-label="Search this conversation"
+                aria-expanded={inspector === "search"} title="Search"><Search size={18} /></button>
+              <button type="button" className={"cmi-chat-icon-action cmi-chat-wide-action" + (inspector === "pins" ? " is-active" : "")}
+                onClick={() => toggleInspector("pins")} aria-label="Pinned messages" aria-expanded={inspector === "pins"} title="Pinned messages">
+                <Pin size={18} />{pinnedMessages.length > 0 && <span className="cmi-chat-tool-count">{pinnedMessages.length}</span>}
               </button>
-              <button type="button" className={"cmi-chat-icon-action" + (inspector === "saved" ? " is-active" : "")}
-                onClick={() => setInspector((current) => current === "saved" ? null : "saved")}
-                aria-label="Saved messages" aria-expanded={inspector === "saved"} title="Saved messages">
-                <Bookmark size={16} />
+              <button type="button" className={"cmi-chat-icon-action cmi-chat-wide-action" + (inspector === "saved" ? " is-active" : "")}
+                onClick={() => toggleInspector("saved")} aria-label="Saved messages" aria-expanded={inspector === "saved"} title="Saved messages">
+                <Bookmark size={18} />
               </button>
-              <button type="button" className="cmi-chat-icon-action" onClick={() => void refreshSelectedMessages(selectedConversation.id)}
-                disabled={refreshingMessages} aria-label={refreshingMessages ? "Refreshing messages" : "Refresh messages"} title="Refresh messages">
-                <RefreshCw size={16} className={refreshingMessages ? "is-spinning" : undefined} />
+              <button type="button" className={"cmi-chat-icon-action cmi-chat-details-action" + (inspector === "details" ? " is-active" : "")}
+                onClick={() => toggleInspector("details")} aria-label="Conversation details" aria-expanded={inspector === "details"} title="Details">
+                <Info size={18} />
               </button>
             </div>
           </header>
-          <div className="cmi-chat-message-scroll" ref={messageScrollRef} aria-label="Messages"
+          {socketStatus !== "connected" && socketStatus !== "connecting" &&
+            <div className="cmi-chat-offline" role="status">Live updates are paused. Missed messages will load when the connection returns.</div>}
+          {latestPin && !messagesLoading && (
+            <button type="button" className="cmi-chat-pinned-strip" onClick={() => latestPinMessage ? jumpToMessage(latestPin.message_id) : setInspector("pins")}>
+              <Pin size={14} />
+              <span>{latestPinMessage?.body ?? "A pinned message from earlier in this conversation"}</span>
+            </button>
+          )}
+          <div className="cmi-chat-message-scroll" ref={messageScrollRef} aria-label="Messages" role="log"
+            onScroll={(event) => {
+              const view = event.currentTarget;
+              const near = view.scrollHeight - view.scrollTop - view.clientHeight < 90;
+              atBottomRef.current = near;
+              setAtBottom(near);
+              if (near) setNewBelow(0);
+            }}
             onClick={(event) => {
               const target = event.target;
               if (!(target instanceof Element)) return;
@@ -965,26 +1175,35 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                 setReactionPickerId(null);
               }
             }}>
-            {hasMoreMessages && !messagesLoading && (
-              <button type="button" className="cmi-chat-load-older"
-                onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages}>
-                {loadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}
-              </button>
-            )}
-            {messagesLoading ? <div className="cmi-chat-message-loading"><i /><i /><i /></div> : messages.length === 0 ? (
-              <div className="cmi-chat-no-messages"><MessageCircle size={24} /><strong>No messages yet</strong><span>Send the first message to start the conversation.</span></div>
-            ) : messages.map((message, index) => {
+            <div className="cmi-chat-message-column">
+              {hasMoreMessages && !messagesLoading && (
+                <button type="button" className="cmi-chat-load-older"
+                  onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages}>
+                  {loadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}
+                </button>
+              )}
+              {messagesLoading ? <div className="cmi-chat-message-loading" aria-label="Loading messages"><i /><i /><i /></div> : messages.length === 0 && !pendingHere.length ? (
+                <div className="cmi-chat-no-messages">
+                  <ChatAvatar name={conversationName(selectedConversation)} seed={avatarSeed(selectedConversation)}
+                    group={selectedConversation.conversation_type === "group"} size="lg" />
+                  <strong>No messages yet</strong>
+                  <span>Say hello to start the conversation.</span>
+                  <button type="button" onClick={() => { setDraft("Hello 👋"); composerRef.current?.focus(); }}>Write “Hello 👋”</button>
+                </div>
+              ) : messages.map((message, index) => {
                 const ownMessage = message.sender_profile_id === currentProfileId;
-                const senderName = ownMessage ? "You" : people.find((person) => person.id === message.sender_profile_id)?.full_name || "Staff member";
+                const senderName = nameFor(message.sender_profile_id);
                 const previous = messages[index - 1];
                 const startsNewDay = !previous ||
                   new Date(previous.created_at).toDateString() !== new Date(message.created_at).toDateString();
-                const elapsed = previous
-                  ? Date.parse(message.created_at) - Date.parse(previous.created_at)
-                  : Number.NaN;
-                const grouped = Boolean(previous && !startsNewDay &&
+                const elapsed = previous ? Date.parse(message.created_at) - Date.parse(previous.created_at) : Number.NaN;
+                const grouped = Boolean(previous && !startsNewDay && message.id !== unreadStartId &&
                   previous.sender_profile_id === message.sender_profile_id &&
                   Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= 5 * 60 * 1000);
+                const next = messages[index + 1];
+                const endsGroup = !next || next.sender_profile_id !== message.sender_profile_id || next.id === unreadStartId ||
+                  Date.parse(next.created_at) - Date.parse(message.created_at) > 5 * 60 * 1000 ||
+                  new Date(next.created_at).toDateString() !== new Date(message.created_at).toDateString();
                 const replyMessage = message.reply_to_message_id
                   ? messages.find((item) => item.id === message.reply_to_message_id) : null;
                 const reactionGroups = Array.from(new Set((message.reactions ?? []).map((item) => item.emoji)))
@@ -994,8 +1213,11 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                 const replyCount = messages.filter((item) => item.reply_to_message_id === message.id).length;
                 const canPin = selectedConversation.conversation_type === "direct" ||
                   selectedConversation.member_role === "owner" || selectedConversation.member_role === "admin";
+                const jumbo = !message.deleted_at && !message.reply_to_message_id && isEmojiOnly(message.body);
+                const showAuthor = !ownMessage && selectedConversation.conversation_type === "group";
                 return <Fragment key={message.id}>
                   {startsNewDay && <div className="cmi-chat-day-divider"><span>{messageDayLabel(message.created_at)}</span></div>}
+                  {message.id === unreadStartId && <div className="cmi-chat-unread-divider"><span>New messages</span></div>}
                   <article data-message-id={message.id}
                     tabIndex={0}
                     aria-label={`Message from ${senderName} at ${messageTime(message.created_at)}. Press Shift+F10 or the context-menu key for message actions.`}
@@ -1019,18 +1241,12 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                         setReactionPickerId(null);
                       }
                     }}
-                    className={"cmi-chat-message-row" + (ownMessage ? " is-own" : "") + (grouped ? " is-grouped" : "") + (activeMessageActionId === message.id ? " has-message-actions" : "")}>
-                    {!ownMessage && !grouped && <span className="cmi-chat-message-avatar">{initials(senderName)}</span>}
+                    className={"cmi-chat-message-row" + (ownMessage ? " is-own" : "") + (grouped ? " is-grouped" : "") +
+                      (endsGroup ? " ends-group" : "") + (showAuthor ? " has-author" : "") + (activeMessageActionId === message.id ? " has-message-actions" : "")}>
+                    {showAuthor && (endsGroup
+                      ? <ChatAvatar name={senderName} seed={message.sender_profile_id} size="sm" />
+                      : <span className="cmi-chat-avatar-space" />)}
                     <div className="cmi-chat-message-content">
-                      {!ownMessage && !grouped && selectedConversation.conversation_type === "group" &&
-                        <span className="cmi-chat-message-sender">{senderName}</span>}
-                      {message.reply_to_message_id && (
-                        <button type="button" className="cmi-chat-reply-reference"
-                          onClick={() => { setThreadRootId(message.reply_to_message_id); setInspector("thread"); }}
-                          aria-label="Open the original message thread">
-                          <Reply size={12} /><span>{replyMessage?.deleted_at ? "Original message was removed" : replyMessage?.body?.slice(0, 110) ?? "Reply to an earlier message"}</span>
-                        </button>
-                      )}
                       {editingMessageId === message.id ? (
                         <div className="cmi-chat-edit-form">
                           <textarea aria-label="Edit message" value={editDraft}
@@ -1042,45 +1258,53 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                           </div>
                         </div>
                       ) : (
-                        <div className={"cmi-chat-bubble" + (message.deleted_at ? " is-deleted" : "")}>
-                          <p>{message.deleted_at ? "This message was removed." : message.body}</p>
+                        <div className={"cmi-chat-bubble" + (message.deleted_at ? " is-deleted" : "") + (jumbo ? " is-jumbo" : "")}>
+                          {showAuthor && !grouped && <span className="cmi-chat-message-sender">{senderName}</span>}
+                          {message.reply_to_message_id && (
+                            <button type="button" className="cmi-chat-reply-reference"
+                              onClick={() => jumpToMessage(message.reply_to_message_id as string)}
+                              aria-label="Show the original message">
+                              <b>{replyMessage ? nameFor(replyMessage.sender_profile_id) : "Earlier message"}</b>
+                              <span>{replyMessage?.deleted_at ? "Original message was removed" : replyMessage?.body?.slice(0, 110) ?? "Load it from history"}</span>
+                            </button>
+                          )}
+                          <p>{message.deleted_at ? "This message was removed." : <ChatText body={message.body} />}</p>
+                          <span className="cmi-chat-message-meta">
+                            {pinned && !message.deleted_at && <Pin size={11} aria-label="Pinned" />}
+                            {saved && !message.deleted_at && <Bookmark size={11} aria-label="Saved" />}
+                            {message.edited_at && !message.deleted_at && <span>edited</span>}
+                            <time dateTime={message.created_at}>{messageTime(message.created_at)}</time>
+                            {ownMessage && !message.deleted_at && <Check size={13} aria-label="Sent" />}
+                          </span>
                         </div>
                       )}
-                      {reactionGroups.length > 0 && !message.deleted_at && (
-                        <div className="cmi-chat-reaction-list" aria-label="Message reactions">
+                      {!message.deleted_at && (reactionGroups.length > 0 || replyCount > 0) && (
+                        <div className="cmi-chat-reaction-list">
                           {reactionGroups.map(({ emoji, records }) => (
                             <button type="button" key={emoji}
                               className={"cmi-chat-reaction-chip" + (records.some((item) => item.profile_id === currentProfileId) ? " is-own" : "")}
+                              aria-pressed={records.some((item) => item.profile_id === currentProfileId)}
                               onClick={() => void toggleReaction(message, emoji)}
-                              title={records.map((item) => people.find((person) => person.id === item.profile_id)?.full_name ?? "Staff member").join(", ")}>
+                              title={records.map((item) => nameFor(item.profile_id)).join(", ")}>
                               <span>{emoji}</span><small>{records.length}</small>
                             </button>
                           ))}
+                          {replyCount > 0 && (
+                            <button type="button" className="cmi-chat-thread-count"
+                              onClick={() => { setThreadRootId(message.id); setInspector("thread"); }}>
+                              <Reply size={12} /> {replyCount} {replyCount === 1 ? "reply" : "replies"}
+                            </button>
+                          )}
                         </div>
                       )}
-                      <div className="cmi-chat-message-meta">
-                        <time>{messageTime(message.created_at)}{message.edited_at ? " · edited" : ""}</time>
-                        {!message.deleted_at && (
-                          <span className="cmi-chat-message-markers">
-                            {pinned && <Pin size={11} aria-label="Pinned" />}
-                            {saved && <Bookmark size={11} aria-label="Saved" />}
-                          </span>
-                        )}
-                        {replyCount > 0 && (
-                          <button type="button" className="cmi-chat-thread-count"
-                            onClick={() => { setThreadRootId(message.id); setInspector("thread"); }}>
-                            <Reply size={12} /> {replyCount} {replyCount === 1 ? "reply" : "replies"}
-                          </button>
-                        )}
-                      </div>
                       {!message.deleted_at && activeMessageActionId === message.id && (
                         <div className="cmi-chat-message-actions" role="toolbar" aria-label="Message actions">
                           <button type="button" onClick={() => { setReplyTarget(message); setActiveMessageActionId(null); composerRef.current?.focus(); }}
-                            aria-label="Reply to message" title="Reply"><Reply size={14} /></button>
-                          <button type="button" onClick={() => setReactionPickerId((current) => current === message.id ? null : message.id)}
-                            aria-label="Add a reaction" aria-expanded={reactionPickerId === message.id} title="React"><Smile size={14} /></button>
+                            aria-label="Reply to message" title="Reply"><Reply size={16} /></button>
+                          <button type="button" onClick={() => { setReactionPickerId((current) => current === message.id ? null : message.id); setMessageMenuId(null); }}
+                            aria-label="Add a reaction" aria-expanded={reactionPickerId === message.id} title="React"><Smile size={16} /></button>
                           <button type="button" onClick={() => { setMessageMenuId((current) => current === message.id ? null : message.id); setReactionPickerId(null); }}
-                            aria-label="More message actions" aria-expanded={messageMenuId === message.id} title="More"><MoreHorizontal size={15} /></button>
+                            aria-label="More message actions" aria-expanded={messageMenuId === message.id} title="More"><MoreHorizontal size={17} /></button>
                         </div>
                       )}
                       {reactionPickerId === message.id && !message.deleted_at && (
@@ -1093,11 +1317,11 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                       )}
                       {messageMenuId === message.id && !message.deleted_at && (
                         <div className="cmi-chat-message-menu" role="group" aria-label="More message actions">
-                          <button type="button" onClick={() => void copyMessage(message)}><Copy size={14} />Copy message</button>
-                          <button type="button" onClick={() => void toggleSaved(message)}><Bookmark size={14} />{saved ? "Remove saved message" : "Save message"}</button>
-                          {canPin && <button type="button" onClick={() => void togglePin(message)}><Pin size={14} />{pinned ? "Unpin message" : "Pin message"}</button>}
-                          <button type="button" onClick={() => { setForwardingMessageId(message.id); setInspector("forward"); setMessageMenuId(null); }}><Forward size={14} />Forward message</button>
-                          {ownMessage && <button type="button" onClick={() => { setEditingMessageId(message.id); setEditDraft(message.body); setMessageMenuId(null); }}><Pencil size={14} />Edit message</button>}
+                          <button type="button" onClick={() => void copyMessage(message)}><Copy size={15} />Copy message</button>
+                          <button type="button" onClick={() => void toggleSaved(message)}><Bookmark size={15} />{saved ? "Remove saved message" : "Save message"}</button>
+                          {canPin && <button type="button" onClick={() => void togglePin(message)}><Pin size={15} />{pinned ? "Unpin message" : "Pin message"}</button>}
+                          <button type="button" onClick={() => { setForwardingMessageId(message.id); setInspector("forward"); setMessageMenuId(null); }}><Forward size={15} />Forward message</button>
+                          {ownMessage && <button type="button" onClick={() => { setEditingMessageId(message.id); setEditDraft(message.body); setMessageMenuId(null); }}><Pencil size={15} />Edit message</button>}
                           {ownMessage && (deleteConfirmationId === message.id ? (
                             <div className="cmi-chat-delete-confirm">
                               <span>Delete this message for everyone?</span>
@@ -1105,31 +1329,42 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                               <button type="button" className="is-danger" disabled={interactionBusy === message.id}
                                 onClick={() => void confirmDeleteMessage(message)}>{interactionBusy === message.id ? "Deleting…" : "Delete"}</button>
                             </div>
-                          ) : <button type="button" className="is-danger" onClick={() => setDeleteConfirmationId(message.id)}><Trash2 size={14} />Delete message</button>)}
+                          ) : <button type="button" className="is-danger" onClick={() => setDeleteConfirmationId(message.id)}><Trash2 size={15} />Delete message</button>)}
                         </div>
                       )}
                     </div>
                   </article>
                 </Fragment>;
               })}
-            {typingName && <div className="cmi-chat-typing"><span /><span /><span /> {typingName} is typing</div>}
-            <div ref={endOfMessagesRef} />
+              {pendingHere.map((item) => (
+                <div key={item.key} className={"cmi-chat-message-row is-own ends-group is-pending" + (item.failure ? " is-failed" : "")}>
+                  <div className="cmi-chat-message-content">
+                    <div className="cmi-chat-bubble">
+                      <p><ChatText body={item.body} /></p>
+                      <span className="cmi-chat-message-meta">
+                        <time>{messageTime(item.createdAt)}</time>
+                        {!item.failure && <Clock3 size={12} aria-label="Sending" />}
+                      </span>
+                    </div>
+                    {item.failure && (
+                      <div className="cmi-chat-send-failure" role="alert">
+                        <span>Not sent. {item.failure}</span>
+                        <button type="button" onClick={() => retryMessage(item)}>Try again</button>
+                        <button type="button" onClick={() => setPending((current) => current.filter((entry) => entry.key !== item.key))}>Discard</button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {typingName && <div className="cmi-chat-typing" aria-label={typingName + " is typing"}><span /><span /><span /></div>}
+            </div>
           </div>
           {inspector && (
-            <aside className="cmi-chat-inspector" aria-label={
-              inspector === "thread" ? "Message thread" : inspector === "pins" ? "Pinned messages" :
-              inspector === "saved" ? "Saved messages" : "Forward message"
-            }>
+            <aside className="cmi-chat-inspector" aria-label={INSPECTOR_TITLES[inspector]}>
               <header>
-                <div>
-                  <strong>{inspector === "thread" ? "Thread" : inspector === "pins" ? "Pinned messages" :
-                    inspector === "saved" ? "Saved messages" : "Forward to"}</strong>
-                  <span>{inspector === "thread" ? "Replies stay connected to the original message" :
-                    inspector === "pins" ? pinnedMessages.length + " pinned" :
-                    inspector === "saved" ? savedMessages.length + " saved in this conversation" : "Choose a conversation you can access"}</span>
-                </div>
+                <strong>{INSPECTOR_TITLES[inspector]}</strong>
                 <button type="button" onClick={() => { setInspector(null); setForwardingMessageId(null); }}
-                  aria-label="Close panel"><X size={17} /></button>
+                  aria-label="Close panel"><X size={18} /></button>
               </header>
               <div className="cmi-chat-inspector-content">
                 {inspector === "thread" && (() => {
@@ -1137,15 +1372,14 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                   const replies = messages.filter((item) => item.reply_to_message_id === threadRootId);
                   return root ? <>
                     <div className="cmi-chat-inspector-message is-root">
-                      <small>ORIGINAL MESSAGE</small>
+                      <small>{nameFor(root.sender_profile_id)}</small>
                       <p>{root.deleted_at ? "This message was removed." : root.body}</p>
                       <time>{messageTime(root.created_at)}</time>
                     </div>
-                    <div className="cmi-chat-inspector-subheading">{replies.length} replies loaded</div>
+                    <div className="cmi-chat-inspector-subheading">{replies.length} {replies.length === 1 ? "reply" : "replies"} loaded</div>
                     {replies.map((reply) => (
                       <div key={reply.id} className="cmi-chat-inspector-message">
-                        <small>{reply.sender_profile_id === currentProfileId ? "You" :
-                          people.find((person) => person.id === reply.sender_profile_id)?.full_name ?? "Staff member"}</small>
+                        <small>{nameFor(reply.sender_profile_id)}</small>
                         <p>{reply.deleted_at ? "This message was removed." : reply.body}</p>
                         <time>{messageTime(reply.created_at)}</time>
                       </div>
@@ -1162,52 +1396,51 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                     </button>
                   </>;
                 })()}
-                {inspector === "pins" && (
-                  pinnedMessages.length ? pinnedMessages.map((pin) => {
-                    const pinnedMessage = messages.find((item) => item.id === pin.message_id);
-                    return <button type="button" key={pin.message_id} className="cmi-chat-inspector-message is-clickable"
-                      onClick={() => {
-                        const target = document.querySelector('[data-message-id="' + pin.message_id + '"]');
-                        if (target) {
-                          setInspector(null);
-                          target.scrollIntoView({ behavior: "smooth", block: "center" });
-                        } else if (hasMoreMessages && !loadingOlderMessages) {
-                          void loadOlderMessages();
-                        }
-                      }}>
-                      <small><Pin size={11} /> PINNED MESSAGE</small>
-                      <p>{pinnedMessage?.deleted_at ? "This message was removed." : pinnedMessage?.body ?? (hasMoreMessages ? "Tap to load earlier history" : "Message is outside the retained history")}</p>
-                      <time>{new Date(pin.pinned_at).toLocaleString()}</time>
-                    </button>;
-                  }) : <p className="cmi-chat-empty-small">No pinned messages yet.</p>
-                )}
-                {inspector === "saved" && (
-                  savedMessages.length ? savedMessages.map((saved) => {
-                    const savedMessage = messages.find((item) => item.id === saved.message_id);
-                    return <button type="button" key={saved.message_id} className="cmi-chat-inspector-message is-clickable"
-                      onClick={() => {
-                        const target = document.querySelector('[data-message-id="' + saved.message_id + '"]');
-                        if (target) {
-                          setInspector(null);
-                          target.scrollIntoView({ behavior: "smooth", block: "center" });
-                        } else if (hasMoreMessages && !loadingOlderMessages) {
-                          void loadOlderMessages();
-                        }
-                      }}>
-                      <small><Bookmark size={11} /> SAVED MESSAGE</small>
-                      <p>{savedMessage?.deleted_at ? "This message was removed." : savedMessage?.body ?? (hasMoreMessages ? "Tap to load earlier history" : "Message is outside the retained history")}</p>
-                      <time>{new Date(saved.saved_at).toLocaleString()}</time>
-                    </button>;
-                  }) : <p className="cmi-chat-empty-small">Save a message to keep it easy to find later.</p>
-                )}
+                {inspector === "pins" && referenceList(pinnedMessages.map((pin) => ({ message_id: pin.message_id, at: pin.pinned_at })), "No pinned messages yet. Pin one to keep it in view for everyone here.")}
+                {inspector === "saved" && referenceList(savedMessages.map((entry) => ({ message_id: entry.message_id, at: entry.saved_at })), "Save a message to keep it easy to find later.")}
+                {inspector === "search" && <>
+                  <label className="cmi-chat-search"><Search size={16} />
+                    <input autoFocus value={threadSearch} onChange={(event) => setThreadSearch(event.target.value)}
+                      placeholder="Find words" aria-label="Find words in this conversation" />
+                  </label>
+                  {searchTerm && <p className="cmi-chat-inspector-subheading">{searchHits.length} {searchHits.length === 1 ? "match" : "matches"} in loaded messages</p>}
+                  {searchTerm && referenceList(searchHits.map((item) => ({ message_id: item.id, at: item.created_at })), "Nothing in the loaded messages.")}
+                  {hasMoreMessages && <button type="button" className="cmi-chat-inspector-primary"
+                    onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages}>
+                    {loadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}</button>}
+                </>}
+                {inspector === "details" && <>
+                  <div className="cmi-chat-details-identity">
+                    <ChatAvatar name={conversationName(selectedConversation)} seed={avatarSeed(selectedConversation)}
+                      group={selectedConversation.conversation_type === "group"} size="lg" />
+                    <strong>{conversationName(selectedConversation)}</strong>
+                    {selectedConversation.description && <p>{selectedConversation.description}</p>}
+                  </div>
+                  <div className="cmi-chat-details-links">
+                    <button type="button" onClick={() => setInspector("pins")}><Pin size={16} />Pinned messages<span>{pinnedMessages.length}</span></button>
+                    <button type="button" onClick={() => setInspector("saved")}><Bookmark size={16} />Saved messages<span>{savedMessages.length}</span></button>
+                  </div>
+                  <p className="cmi-chat-inspector-subheading">{selectedConversation.member_count} members</p>
+                  <ul className="cmi-chat-member-list">
+                    {(selectedConversation.participant_profile_ids ?? []).map((id) => (
+                      <li key={id}><ChatAvatar name={id === currentProfileId ? "You" : nameFor(id)} seed={id} size="sm" /><span>{nameFor(id)}</span></li>
+                    ))}
+                  </ul>
+                  <button type="button" className="cmi-chat-inspector-primary" onClick={() => void refreshSelectedMessages(selectedConversation.id)}
+                    disabled={refreshingMessages}>
+                    <RefreshCw size={15} className={refreshingMessages ? "is-spinning" : undefined} />
+                    {refreshingMessages ? "Refreshing…" : "Refresh messages"}
+                  </button>
+                </>}
                 {inspector === "forward" && (
                   <>
-                    <p className="cmi-chat-forward-note">Forward this message to a conversation you already belong to. Access is checked again before it is sent.</p>
+                    <p className="cmi-chat-forward-note">Choose a conversation you belong to. Access is checked again before it is sent.</p>
                     {conversations.filter((item) => item.id !== selectedId).map((conversation) => (
                       <button key={conversation.id} type="button" className="cmi-chat-forward-target"
                         disabled={interactionBusy === forwardingMessageId}
                         onClick={() => void forwardMessageTo(conversation.id)}>
-                        <span className="cmi-chat-avatar">{conversation.conversation_type === "group" ? <Users size={16} /> : initials(conversationName(conversation))}</span>
+                        <ChatAvatar name={conversationName(conversation)} seed={avatarSeed(conversation)}
+                          group={conversation.conversation_type === "group"} size="sm" />
                         <span>{conversationName(conversation)}</span><Forward size={14} />
                       </button>
                     ))}
@@ -1217,54 +1450,52 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
             </aside>
           )}
           <form className="cmi-chat-composer" onSubmit={(event) => void sendMessage(event)} aria-label="Send a message">
+            {!atBottom && !activeMessageActionId && (
+              <button type="button" className="cmi-chat-jump" onClick={() => scrollToLatest()}>
+                <ArrowDown size={16} />{newBelow > 0 ? `${newBelow} new` : "Latest"}
+              </button>
+            )}
             {replyTarget && (
               <div className="cmi-chat-reply-composer">
-                <Reply size={15} />
-                <span><strong>Replying to {replyTarget.sender_profile_id === currentProfileId ? "your message" :
-                  people.find((person) => person.id === replyTarget.sender_profile_id)?.full_name ?? "staff member"}</strong>
+                <Reply size={16} />
+                <span><strong>Replying to {replyTarget.sender_profile_id === currentProfileId ? "your message" : nameFor(replyTarget.sender_profile_id)}</strong>
                   <small>{replyTarget.body.slice(0, 100)}</small></span>
-                <button type="button" onClick={() => setReplyTarget(null)} aria-label="Cancel reply"><X size={15} /></button>
+                <button type="button" onClick={() => setReplyTarget(null)} aria-label="Cancel reply"><X size={16} /></button>
               </div>
             )}
-            <textarea ref={composerRef} value={draft} onChange={(event) => { setDraft(event.target.value); notifyTyping(); }}
-              onKeyDown={onDraftKeyDown} maxLength={4000} rows={1} placeholder="Write a message…"
-              aria-label="Write a message" disabled={sending} />
-            <div className="cmi-chat-composer-footer">
-              <span>Enter to send · Shift + Enter for a new line</span>
-              <div className="cmi-chat-compose-actions"><small>{draft.length}/4000</small>
-                <div className="cmi-chat-emoji-anchor">
-                  <button type="button" className="cmi-chat-emoji-trigger"
-                    onClick={() => setEmojiPickerOpen((open) => !open)}
-                    aria-label="Insert emoji" aria-expanded={emojiPickerOpen}
-                    aria-controls="cmi-chat-emoji-picker" title="Insert emoji">
-                    <Smile size={19} />
-                  </button>
-                  {emojiPickerOpen && (
-                    <div className="cmi-chat-emoji-picker" id="cmi-chat-emoji-picker"
-                      role="group" aria-label="Choose an emoji">
-                      <div className="cmi-chat-emoji-picker-heading">
-                        <strong>Emoji</strong><span>For your message</span>
-                      </div>
-                      <div className="cmi-chat-emoji-grid">
-                        {CHAT_EMOJI_OPTIONS.map(({ emoji, label }) => (
-                          <button type="button" key={label}
-                            onClick={() => insertEmoji(emoji)}
-                            aria-label={`Insert ${label} emoji`} title={label}>
-                            {emoji}
-                          </button>
-                        ))}
-                      </div>
+            <div className="cmi-chat-composer-bar">
+              <div className="cmi-chat-emoji-anchor">
+                <button type="button" className="cmi-chat-emoji-trigger"
+                  onClick={() => setEmojiPickerOpen((open) => !open)}
+                  aria-label="Insert emoji" aria-expanded={emojiPickerOpen}
+                  aria-controls="cmi-chat-emoji-picker" title="Insert emoji">
+                  <Smile size={21} />
+                </button>
+                {emojiPickerOpen && (
+                  <div className="cmi-chat-emoji-picker" id="cmi-chat-emoji-picker" role="group" aria-label="Choose an emoji">
+                    <div className="cmi-chat-emoji-grid">
+                      {CHAT_EMOJI_OPTIONS.map(({ emoji, label }) => (
+                        <button type="button" key={label} onClick={() => insertEmoji(emoji)}
+                          aria-label={`Insert ${label} emoji`} title={label}>{emoji}</button>
+                      ))}
                     </div>
-                  )}
-                </div>
-                <button type="button" onClick={() => void sendMessage()} disabled={!draft.trim() || sending}><Send size={17} /><span>{sending ? "Sending…" : "Send"}</span></button>
+                  </div>
+                )}
               </div>
+              <textarea ref={composerRef} value={draft} onChange={(event) => { setDraft(event.target.value); notifyTyping(); }}
+                onKeyDown={onDraftKeyDown} maxLength={4000} rows={1} placeholder="Write a message…"
+                aria-label="Write a message" />
+              <button type="submit" className="cmi-chat-send" disabled={!draft.trim()}><Send size={18} /><span>Send</span></button>
+            </div>
+            <div className="cmi-chat-composer-hint">
+              <span>Enter to send, Shift + Enter for a new line. Right-click a message for actions.</span>
+              {draft.length > 3500 && <small>{draft.length}/4000</small>}
             </div>
           </form>
         </> : <div className="cmi-chat-welcome">
-          <span className="cmi-chat-welcome-icon"><Users size={27} /></span>
+          <div className="cmi-chat-welcome-weave" aria-hidden="true" />
           <h2>Select a colleague to start</h2>
-          <p>The staff directory is open. Choose a colleague from the Staff list, or switch to Chats to return to an existing conversation.</p>
+          <p>Choose someone from the Staff list, or open Chats to pick up where you left off.</p>
           {canCreateGroup && <button type="button" onClick={() => {
             setSidebarMode("staff");
             setNewChatOpen(true);

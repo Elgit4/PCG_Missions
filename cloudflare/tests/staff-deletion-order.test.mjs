@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 
-const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 test("staff deletion creates its profile tombstone before anonymizing accepted invitation PII", () => {
   const start = source.indexOf("const tombstoneEmail =");

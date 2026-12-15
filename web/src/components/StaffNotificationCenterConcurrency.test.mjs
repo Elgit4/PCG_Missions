@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const source = readFileSync(new URL('./StaffNotificationCenter.tsx', import.meta.url), 'utf8');
+const source = readFileSync(new URL('./StaffNotificationCenter.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 describe('notification mutation branch isolation', () => {
   it('tracks the current branch independently from in-flight mutations', () => {

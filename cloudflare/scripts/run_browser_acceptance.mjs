@@ -850,7 +850,7 @@ try {
     const adminSendPayload = await adminSendResponse.json();
     assert([200, 201].includes(adminSendResponse.status()) && typeof adminSendPayload?.data?.id === "string",
       "Admin-to-worker Chat message was not committed before notification verification.");
-    await workerPage.getByText(adminToWorker, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+    await workerPage.locator(".cmi-chat-bubble").getByText(adminToWorker, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
     const workerInboxNotification = await d1(
       "SELECT id,title,body FROM staff_notification WHERE recipient_user_id=? AND idempotency_key=?",
       [credentials.secondStaff.userId, "chat-message:" + adminSendPayload.data.id + ":" + credentials.secondStaff.userId],
@@ -874,7 +874,7 @@ try {
     const workerSendPayload = await workerSendResponse.json();
     assert([200, 201].includes(workerSendResponse.status()) && typeof workerSendPayload?.data?.id === "string",
       "Worker-to-admin Chat message was not committed before notification verification.");
-    await page.getByText(workerToAdmin, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+    await page.locator(".cmi-chat-bubble").getByText(workerToAdmin, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
  
     // Verify phone-sized Chat layout and contextual message actions using the
     // existing merged coordinator-sequence and long-press implementation.

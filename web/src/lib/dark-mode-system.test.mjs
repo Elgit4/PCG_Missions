@@ -1,15 +1,17 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const dark = readFileSync(new URL("../dark-mode-black.css", import.meta.url), "utf8");
-const staffLogin = readFileSync(new URL("../components/StaffLogin.css", import.meta.url), "utf8");
-const frontend = readFileSync(new URL("../frontend-system.css", import.meta.url), "utf8");
-const layout = readFileSync(new URL("../workspace-layout-polish.css", import.meta.url), "utf8");
-const visitor = readFileSync(new URL("../components/PublicVisitorSite.css", import.meta.url), "utf8");
-const production = readFileSync(new URL("../../production.css", import.meta.url), "utf8");
-const productionPolish = readFileSync(new URL("../production-polish.css", import.meta.url), "utf8");
-const loginSimplification = readFileSync(new URL("../login-simplification.css", import.meta.url), "utf8");
-const mobileStability = readFileSync(new URL("../mobile-workspace-stability.css", import.meta.url), "utf8");
+const readText = (url) => readFileSync(url, "utf8").replace(/\r\n/g, "\n");
+
+const dark = readText(new URL("../dark-mode-black.css", import.meta.url), "utf8");
+const staffLogin = readText(new URL("../components/StaffLogin.css", import.meta.url), "utf8");
+const frontend = readText(new URL("../frontend-system.css", import.meta.url), "utf8");
+const layout = readText(new URL("../workspace-layout-polish.css", import.meta.url), "utf8");
+const visitor = readText(new URL("../components/PublicVisitorSite.css", import.meta.url), "utf8");
+const production = readText(new URL("../../production.css", import.meta.url), "utf8");
+const productionPolish = readText(new URL("../production-polish.css", import.meta.url), "utf8");
+const loginSimplification = readText(new URL("../login-simplification.css", import.meta.url), "utf8");
+const mobileStability = readText(new URL("../mobile-workspace-stability.css", import.meta.url), "utf8");
 
 function rootTokens(css) {
   return css.match(/html\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
