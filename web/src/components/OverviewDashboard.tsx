@@ -1,6 +1,6 @@
 import {
   ArrowRight, ArrowUpRight, CalendarClock, CheckCircle2, ChevronDown, Clock3,
-  ClipboardList, LockKeyhole, Plus, ShieldCheck, Users,
+  ClipboardList, LockKeyhole, Plus, RefreshCw, ShieldCheck, Users,
 } from "lucide-react";
 import type { ContactAssignmentSummary, ContactRecord, FollowUpTask } from "../lib/cmi-api";
 
@@ -10,6 +10,8 @@ interface OverviewDashboardProps {
   contacts: ContactRecord[];
   recentContacts: ContactRecord[];
   recentContactsTotal: number;
+  lastCheckedAt: number | null;
+  isRefreshing: boolean;
   tasks: FollowUpTask[];
   assignmentProgress: ContactAssignmentSummary[];
   canViewAssignmentProgress: boolean;
@@ -79,6 +81,19 @@ function taskPriorityLabel(priority: number): string {
   } as Record<number, string>)[priority] ?? "Unspecified";
 }
 
+function formatCheckTime(value: number, timeZone: string): string {
+  const date = new Date(value);
+  try {
+    return new Intl.DateTimeFormat("en-GH", {
+      hour: "numeric", minute: "2-digit", timeZone,
+    }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat("en-GH", {
+      hour: "numeric", minute: "2-digit",
+    }).format(date);
+  }
+}
+
 function todayInTimeZone(timeZone: string): string {
   try {
     return new Intl.DateTimeFormat("en-GH", {
@@ -92,7 +107,7 @@ function todayInTimeZone(timeZone: string): string {
 }
 
 export function OverviewDashboard({
-  staffName, branchTimeZone, contacts, recentContacts, recentContactsTotal, tasks, assignmentProgress, canViewAssignmentProgress, tasksHasMore,
+  staffName, branchTimeZone, contacts, recentContacts, recentContactsTotal, lastCheckedAt, isRefreshing, tasks, assignmentProgress, canViewAssignmentProgress, tasksHasMore,
   canReadContacts, canCreateContacts, canReadTasks, canCreateTasks,
   canReadStaffDirectory, canManagePasswordResets, canAccessTeams,
   onOpenContacts, onCreateContact, onOpenFollowUp, onCreateTask,
@@ -125,6 +140,14 @@ export function OverviewDashboard({
           <p className="cmi-dashboard-eyebrow">{todayInTimeZone(branchTimeZone)}</p>
           <h2 id="cmi-dashboard-title">Welcome back, {firstName}</h2>
           <p>Your ministry workspace is ready. Here is what needs your attention today.</p>
+          <p className="cmi-dashboard-data-status" role="status" aria-live="polite" aria-atomic="true">
+            <RefreshCw size={13} className={isRefreshing ? "is-spinning" : undefined} aria-hidden="true" />
+            <span>{isRefreshing
+              ? "Refreshing workspace data…"
+              : lastCheckedAt !== null
+                ? `Last checked ${formatCheckTime(lastCheckedAt, branchTimeZone)}`
+                : "Waiting for the first workspace check"}</span>
+          </p>
         </div>
         <div className="cmi-dashboard-hero-meta">
           <span className="cmi-dashboard-branch-mark"><ShieldCheck size={19} /></span>
