@@ -74,3 +74,40 @@ html[data-theme="dark"] {
     scroll-behavior: auto;
   }
 }
+
+
+/* Show the Overview data-check state without competing with the Kente header. */
+.cmi-dashboard .cmi-dashboard-data-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin: 9px 0 0;
+  color: var(--cmi-copy-soft, #64748b);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.cmi-dashboard .cmi-dashboard-data-status svg {
+  flex: 0 0 auto;
+}
+.cmi-dashboard .cmi-dashboard-data-status .is-spinning {
+  animation: cmi-overview-refresh-spin .85s linear infinite;
+}
+@keyframes cmi-overview-refresh-spin {
+  to { transform: rotate(360deg); }
+}
+html[data-theme="dark"] .cmi-dashboard .cmi-dashboard-data-status {
+  color: rgba(248, 250, 252, .68);
+}
+@media (max-width: 480px) {
+  .cmi-dashboard .cmi-dashboard-data-status {
+    margin-top: 8px;
+    font-size: 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cmi-dashboard .cmi-dashboard-data-status .is-spinning {
+    animation: none;
+  }
+}
