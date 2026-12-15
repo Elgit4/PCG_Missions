@@ -53,6 +53,7 @@ export function OperationsWorkspace({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [showCancelled, setShowCancelled] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [flyerFile, setFlyerFile] = useState<File | null>(null);
@@ -148,9 +149,10 @@ export function OperationsWorkspace({
     setShowForm(false);
   };
 
-  const deleteRecord = async (id: string, title: string) => {
+  const deleteRecord = async (id: string, title: string, status: EventDraftRecord["status"]) => {
     if (!canManage || mutationInFlight.current || saving || deletingId) return;
-    if (!window.confirm(`Cancel “${title}”? The record and its audit history will be preserved.`)) return;
+    const actionLabel = status === "draft" ? "Delete this private draft" : "Cancel this published event";
+    if (!window.confirm(`${actionLabel}: “${title}”? The event will leave the active list, while registrations, attendance and audit history remain retained.`)) return;
     mutationInFlight.current = true;
     setDeletingId(id);
     setSaving(true);
@@ -158,7 +160,9 @@ export function OperationsWorkspace({
     setNotice("");
     try {
       await api.cancelEventDraft(branchId, id);
-      setNotice("Event cancelled and removed from active drafts.");
+      setNotice(status === "draft"
+        ? "Event draft deleted from the active list. Its record and audit history were retained."
+        : "Published event cancelled and removed from the active list. Its attendance and audit history were retained.");
       await loadRecords();
     } catch (cause) {
       if (cause instanceof CmiApiError && cause.status === 401) onSessionExpired();
@@ -227,6 +231,10 @@ export function OperationsWorkspace({
   };
 
   const editingEvent = events.find((item) => item.id === editingId);
+  const cancelledEventCount = events.filter((item) => item.status === "cancelled").length;
+  const visibleEvents = events.filter((item) => showCancelled
+    ? item.status === "cancelled"
+    : item.status !== "cancelled");
 
   return (
     <div className="cmi-operations-workspace">
@@ -242,6 +250,14 @@ export function OperationsWorkspace({
             {canRead && <button className="cmi-button cmi-button-secondary" type="button" onClick={() => void loadRecords()} disabled={loading || saving}><RefreshCw size={15} />Refresh</button>}
             {canManage && <button className="cmi-button cmi-button-primary" type="button" onClick={beginCreate} disabled={saving}><Plus size={15} />New event</button>}
           </div>
+          {canManage && canRead && (
+            <div className="cmi-event-list-filter" role="group" aria-label="Event list filter">
+              <button type="button" className={!showCancelled ? "active" : ""} aria-pressed={!showCancelled}
+                onClick={() => setShowCancelled(false)}>Active events <span>{events.length - cancelledEventCount}</span></button>
+              <button type="button" className={showCancelled ? "active" : ""} aria-pressed={showCancelled}
+                onClick={() => setShowCancelled(true)}>Cancelled <span>{cancelledEventCount}</span></button>
+            </div>
+          )}
         </div>
 
         {!canRead && (
@@ -303,7 +319,7 @@ export function OperationsWorkspace({
 
         {canRead && !loading && (
           <div className="cmi-task-list cmi-operations-list">
-            {events.map((item) => (
+            {visibleEvents.map((item) => (
               <article className="cmi-task-row cmi-operations-event-row" key={item.id}>
                 <div className="cmi-task-symbol"><CalendarDays size={18} /></div>
                 <div className="cmi-task-copy"><strong>{item.title}</strong><p>{formatBranchDate(item.starts_at, timeZone)} – {formatBranchDate(item.ends_at, timeZone)}{item.location ? " · " + item.location : ""}</p><small>{shortText(item.description ?? "No description added.")}</small></div>
@@ -340,12 +356,19 @@ export function OperationsWorkspace({
                   })()}><Globe size={14} />Publish publicly</button>
                 )}
                 {canManage && (item.status === "draft" || item.status === "published") && Date.parse(item.ends_at) > Date.now() && <button type="button" className="cmi-button cmi-button-secondary" onClick={() => beginEdit(item.id)} aria-label={"Edit " + item.title}><Pencil size={14} />Edit</button>}
-                {canManage && item.status === "draft" && <button type="button" className="cmi-button cmi-button-danger" onClick={() => void deleteRecord(item.id,item.title)} disabled={deletingId!==null} aria-label={"Delete " + item.title}>{deletingId===item.id ? "Deleting…" : <><Trash2 size={14} />Delete</>}</button>}
+                {canManage && (item.status === "draft" || item.status === "published") && (
+                  <button type="button" className="cmi-button cmi-button-danger"
+                    onClick={() => void deleteRecord(item.id, item.title, item.status)}
+                    disabled={deletingId !== null}
+                    aria-label={item.status === "draft" ? "Delete draft " + item.title : "Cancel event " + item.title}>
+                    {deletingId === item.id ? "Removing…" : <><Trash2 size={14} />{item.status === "draft" ? "Delete draft" : "Cancel event"}</>}
+                  </button>
+                )}
                 </div>
                 )}
               </article>
             ))}
-            {!events.length && <p className="cmi-detail-muted">No event drafts are available yet.</p>}
+            {!visibleEvents.length && <p className="cmi-detail-muted">{showCancelled ? "No cancelled events are available." : "No active events are available yet."}</p>}
           </div>
         )}
 
