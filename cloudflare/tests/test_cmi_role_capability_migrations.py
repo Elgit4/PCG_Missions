@@ -50,12 +50,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
 
-    def test_full_migration_chain_reaches_schema_62(self):
+    def test_full_migration_chain_reaches_schema_63(self):
         self.assertEqual(
             self.db.execute(
                 "SELECT schema_version, environment FROM app_meta WHERE id = 1"
             ).fetchone(),
-            (62, "non-production"),
+            (63, "non-production"),
         )
         self.assertEqual(
             self.role_codes(),
@@ -146,7 +146,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
     def test_permanent_assignment_deletion_keeps_history_and_allows_unassigned_tasks(self):
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id=1").fetchone()[0],
-            62,
+            63,
         )
 
         for table in ("contact_assignment_audit", "contact_followup_report"):
