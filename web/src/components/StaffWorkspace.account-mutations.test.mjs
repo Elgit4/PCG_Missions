@@ -56,3 +56,19 @@ describe("staff account and password-reset mutation concurrency", () => {
   });
 
 });
+
+describe("staff directory workflow polish", () => {
+  it("searches and filters the loaded staff directory without bypassing account permissions", () => {
+    expect(source).toContain("visibleStaffMembers");
+    expect(source).toContain("staffDirectoryQuery");
+    expect(source).toContain("staffDirectoryStatus");
+    expect(source).toContain("member.account_status === \"active\"");
+    expect(source).toContain("Search loaded staff accounts");
+  });
+
+  it("retains the existing audited permanent account deletion confirmation", () => {
+    expect(source).toContain("api.deleteStaffAccount(target.profileId, branchId, reason)");
+    expect(source).toContain('staffDeleteConfirmation !== "DELETE"');
+    expect(source).toContain("Historical ministry and audit records remain under an anonymized staff reference.");
+  });
+});
