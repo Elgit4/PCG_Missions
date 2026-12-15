@@ -480,6 +480,11 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
           if (this.sql.includes("SELECT id FROM staff_team_membership") && this.sql.includes("team_id = ?")) {
             return null;
           }
+          if (this.sql.includes("SELECT id, name, is_active, deleted_at FROM team WHERE id")) {
+            return this.values[0] === OWN_TEAM_ID && this.values[1] === BRANCH_ID
+              ? { id: OWN_TEAM_ID, name: "Welcome Team", is_active: 1, deleted_at: null }
+              : null;
+          }
           if (this.sql.includes("FROM team WHERE id")) return [OWN_TEAM_ID, OTHER_TEAM_ID].includes(this.values[0]) ? { id: this.values[0] } : null;
           if (this.sql.includes("SELECT id,event_id,branch_id,starts_at,ends_at,revoked_at FROM event_staff_assignment")) return eventStaffAssignment;
           if (this.sql.includes("SELECT id,event_id,branch_id,starts_at,ends_at,revoked_at FROM event_team_assignment")) return eventTeamAssignment;
@@ -1060,6 +1065,68 @@ test("Admin/Pastor with branch management grant can create a team and writes aud
   assert.equal(response.status, 201);
   assert.equal(payload.data.name, "New Team");
   assert.equal(fixture.writes, 2);
+});
+
+test("Admin/Pastor soft-deletes an unused team with typed confirmation and immutable audit", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("admin_pastor");
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/teams/" + OWN_TEAM_ID + "?branch_id=" + BRANCH_ID,
+    {
+      method: "DELETE",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        reason: "Team closed after its work and active memberships were transferred.",
+        confirmation: "Welcome Team",
+      }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(payload.data.deleted, true);
+  assert.equal(payload.data.historical_records_preserved, true);
+  assert.equal(fixture.batches.length, 1);
+  assert.equal(fixture.batches[0].length, 2);
+  assert.match(fixture.batches[0][0].sql, /SET is_active = 0, deleted_at = \?, deleted_by_profile_id = \?/);
+  assert.match(fixture.batches[0][1].sql, /'team\.deleted'/);
+  assert.match(fixture.batches[0][1].sql, /historical_records_preserved/);
+});
+
+test("Coordinator cannot soft-delete a team even with branch directory read", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator");
+  const response = await worker.fetch(new Request(
+    "https://worker.example/api/v1/teams/" + OWN_TEAM_ID + "?branch_id=" + BRANCH_ID,
+    {
+      method: "DELETE",
+      headers: {
+        Cookie: "better-auth.session_token=verified-test-token",
+        "X-Branch-Id": BRANCH_ID,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        reason: "This role does not have team management rights.",
+        confirmation: "Welcome Team",
+      }),
+    },
+  ), fixture.env);
+  const payload = await response.json();
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "CAPABILITY_DENIED");
+  assert.equal(fixture.writes, 0);
+  assert.equal(fixture.batches.length, 0);
 });
 
 test("Coordinator updates a scoped contact and receives the redacted D1 projection", async (t) => {
