@@ -256,7 +256,7 @@ jobs:
 
   authenticated-teams-api-acceptance:
     name: Authenticated Teams API acceptance (local D1)
-    if: (github.event_name == 'pull_request' && (github.head_ref == 'feat/teams-operational-completion' || github.head_ref == 'fix/reliable-team-membership-and-chat-interactions' || github.head_ref == 'fix/reconciled-mobile-workspace-release')) || (github.event_name == 'push' && (github.ref == 'refs/heads/feat/teams-operational-completion' || github.ref == 'refs/heads/fix/reliable-team-membership-and-chat-interactions' || github.ref == 'refs/heads/fix/reconciled-mobile-workspace-release'))
+    if: (github.event_name == 'pull_request' && (github.head_ref == 'feat/teams-operational-completion' || github.head_ref == 'fix/reliable-team-membership-and-chat-interactions' || github.head_ref == 'fix/reconciled-mobile-workspace-release' || github.head_ref == 'fix/overview-android-back-navigation')) || (github.event_name == 'push' && (github.ref == 'refs/heads/feat/teams-operational-completion' || github.ref == 'refs/heads/fix/reliable-team-membership-and-chat-interactions' || github.ref == 'refs/heads/fix/reconciled-mobile-workspace-release' || github.ref == 'refs/heads/fix/overview-android-back-navigation'))
     needs:
       - sqlite-foundation
       - worker-typecheck

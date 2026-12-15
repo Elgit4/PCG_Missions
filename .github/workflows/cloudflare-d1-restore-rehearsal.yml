@@ -78,7 +78,7 @@ jobs:
           echo "id=$DB_ID" >> "$GITHUB_OUTPUT"
           echo "Created isolated EU D1 database: $DB_NAME"
 
-      - name: Apply the complete schema 62 migration chain
+      - name: Apply the complete schema 63 migration chain
         env:
           DB_NAME: ${{ steps.database.outputs.name }}
           DB_ID: ${{ steps.database.outputs.id }}
@@ -156,9 +156,9 @@ jobs:
           elif [[ "$migration_status" -ne 0 ]]; then
             exit "$migration_status"
           fi
-          schema_status="$(npx wrangler d1 execute "$DB_NAME" --remote --config wrangler.restore-rehearsal.toml --command "SELECT CASE WHEN schema_version=62 AND environment='non-production' THEN 'SCHEMA_62_READY' ELSE 'SCHEMA_INVALID' END AS status FROM app_meta WHERE id=1;" 2>&1)"
+          schema_status="$(npx wrangler d1 execute "$DB_NAME" --remote --config wrangler.restore-rehearsal.toml --command "SELECT CASE WHEN schema_version=63 AND environment='non-production' THEN 'SCHEMA_63_READY' ELSE 'SCHEMA_INVALID' END AS status FROM app_meta WHERE id=1;" 2>&1)"
           printf '%s\\n' "$schema_status"
-          grep -q "SCHEMA_62_READY" <<<"$schema_status" || {
+          grep -q "SCHEMA_63_READY" <<<"$schema_status" || {
             echo "::error title=D1 schema verification failed::The restored database did not report the expected schema version and environment."
             exit 1
           }
@@ -240,7 +240,7 @@ jobs:
           BOOKMARK="$(echo "$RESPONSE" | jq -r '.result.bookmark')"
           test -n "$BOOKMARK" && test "$BOOKMARK" != "null"
           echo "value=$BOOKMARK" >> "$GITHUB_OUTPUT"
-          echo "Captured schema 62 pre-acceptance bookmark."
+          echo "Captured schema 63 pre-acceptance bookmark."
 
       - name: Run authenticated API and browser acceptance through temporary Pages proxy
         timeout-minutes: 45
@@ -382,13 +382,13 @@ jobs:
             REPORTS="$(echo "$VERIFY" | jq -r '.[0].results[0].qa_report_count // empty')"
             EVENTS="$(echo "$VERIFY" | jq -r '.[0].results[0].qa_event_count // empty')"
             BUSINESS_ROWS="$(echo "$VERIFY" | jq -r '.[0].results[0].qa_business_rows // empty')"
-            if [ "$SCHEMA" = "62" ] && [ "$ENVIRONMENT" = "non-production" ] && [ "$MIGRATIONS" = "$EXPECTED_MIGRATIONS" ] && [ "$PROBE" = "0" ] && [ "$PROFILES" = "0" ] && [ "$REPORTS" = "0" ] && [ "$EVENTS" = "0" ] && [ "$BUSINESS_ROWS" = "0" ]; then
-              echo "RESTORE_REHEARSAL_PASSED: schema 62 and all $EXPECTED_MIGRATIONS migration records preserved; all synthetic business/audit rows and the post-bookmark probe removed."
+            if [ "$SCHEMA" = "63" ] && [ "$ENVIRONMENT" = "non-production" ] && [ "$MIGRATIONS" = "$EXPECTED_MIGRATIONS" ] && [ "$PROBE" = "0" ] && [ "$PROFILES" = "0" ] && [ "$REPORTS" = "0" ] && [ "$EVENTS" = "0" ] && [ "$BUSINESS_ROWS" = "0" ]; then
+              echo "RESTORE_REHEARSAL_PASSED: schema 63 and all $EXPECTED_MIGRATIONS migration records preserved; all synthetic business/audit rows and the post-bookmark probe removed."
               exit 0
             fi
             sleep 5
           done
-          echo "D1 restore verification did not return to the pre-acceptance schema 62 bookmark." >&2
+          echo "D1 restore verification did not return to the pre-acceptance schema 63 bookmark." >&2
           exit 1
 
       - name: Delete isolated rehearsal database
