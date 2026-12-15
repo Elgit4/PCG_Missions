@@ -44,7 +44,7 @@ describe("team removal and compact directory contract", () => {
   it("uses an audited soft-delete API with a reason and exact team-name confirmation", () => {
     expect(source).toContain("api.deleteTeam(branchId, team.id, { reason, confirmation: team.name })");
     expect(source).toContain("Type the team name to confirm");
-    expect(source).toContain("historical memberships, event records, assignments and audit history are retained");
+    expect(source).toContain("Historical memberships, event records, assignments and audit history are retained");
     expect(source).toContain("pendingDeleteTeam");
   });
 
