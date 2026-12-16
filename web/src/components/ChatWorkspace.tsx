@@ -1208,7 +1208,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                     group={selectedConversation.conversation_type === "group"} size="lg" />
                   <strong>{messagesLoadFailed ? "Messages are temporarily unavailable" : "No messages yet"}</strong>
                   <span>{messagesLoadFailed ? "Your conversation has not been cleared. Check your connection and try again." : "Say hello to start the conversation."}</span>
-                  {messagesLoadFailed ? <button type="button" onClick={() => void refreshSelectedMessages(selectedId)} disabled={refreshingMessages}>{refreshingMessages ? "Reconnecting…" : "Try again"}</button> : <button type="button" onClick={() => { setDraft("Hello 👋"); composerRef.current?.focus(); }}>Write “Hello 👋”</button>}
+                  {messagesLoadFailed ? <button type="button" onClick={() => { if (selectedId) void refreshSelectedMessages(selectedId); }} disabled={refreshingMessages}>{refreshingMessages ? "Reconnecting…" : "Try again"}</button> : <button type="button" onClick={() => { setDraft("Hello 👋"); composerRef.current?.focus(); }}>Write “Hello 👋”</button>}
                 </div>
               ) : messages.map((message, index) => {
                 const ownMessage = message.sender_profile_id === currentProfileId;
