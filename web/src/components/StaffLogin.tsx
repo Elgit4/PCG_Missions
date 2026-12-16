@@ -189,7 +189,7 @@ export function StaffLogin({
         <section className="pcg-auth-main" aria-label="Staff sign in">
           <div className="pcg-auth-toolbar">{installAction}{themeToggle}</div>
           <div className="pcg-auth-center">
-            <section className="pcg-auth-card" aria-labelledby="staff-login-title">
+            <section className="pcg-auth-content" aria-labelledby="staff-login-title">
               <header className="pcg-auth-header">
                 <span className="pcg-auth-crest"><img src="/logo.svg" alt="" width="60" height="68" /></span>
                 <p className="pcg-auth-brand" data-testid="staff-login-simple-brand">PCG Missions</p>
@@ -314,48 +314,6 @@ export function StaffLogin({
           </footer>
         </section>
 
-        <aside className="pcg-auth-visual" aria-label="PCG Missions global ministry network">
-          <div className="pcg-auth-visual-glow" aria-hidden="true" />
-          <svg className="pcg-auth-globe" viewBox="0 0 760 760" role="img" aria-label="Abstract globe with connected ministry network">
-            <defs>
-              <radialGradient id="pcg-globe-fill" cx="38%" cy="30%" r="72%">
-                <stop offset="0%" stopColor="#24466a" stopOpacity=".72" />
-                <stop offset="72%" stopColor="#0b1c32" stopOpacity=".34" />
-                <stop offset="100%" stopColor="#07111f" stopOpacity=".12" />
-              </radialGradient>
-              <linearGradient id="pcg-globe-line" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#e6c98c" stopOpacity=".12" />
-                <stop offset="48%" stopColor="#e6c98c" stopOpacity=".78" />
-                <stop offset="100%" stopColor="#78b5e8" stopOpacity=".18" />
-              </linearGradient>
-              <clipPath id="pcg-globe-clip"><circle cx="380" cy="380" r="285" /></clipPath>
-            </defs>
-            <circle cx="380" cy="380" r="300" fill="none" stroke="#d7b979" strokeOpacity=".12" strokeWidth="1" />
-            <circle cx="380" cy="380" r="285" fill="url(#pcg-globe-fill)" stroke="#d7b979" strokeOpacity=".55" strokeWidth="1.5" />
-            <g clipPath="url(#pcg-globe-clip)" fill="none" stroke="url(#pcg-globe-line)" strokeWidth="1.15">
-              <ellipse cx="380" cy="380" rx="118" ry="285" />
-              <ellipse cx="380" cy="380" rx="220" ry="285" />
-              <ellipse cx="380" cy="380" rx="285" ry="112" />
-              <ellipse cx="380" cy="380" rx="285" ry="205" />
-              <path d="M95 380H665M118 278H642M118 482H642M380 95V665" />
-              <path d="M178 192L285 268L380 212L485 300L592 235M130 410L245 350L335 430L450 390L610 475M205 570L300 500L410 555L520 500L635 570" />
-              <path d="M245 155L285 268L245 350L300 500L205 570M485 150L485 300L450 390L520 500L520 620M592 235L610 475L635 570" />
-            </g>
-            <g fill="#e7cb91" stroke="#08182b" strokeWidth="5">
-              <circle cx="285" cy="268" r="8" /><circle cx="380" cy="212" r="7" /><circle cx="485" cy="300" r="9" />
-              <circle cx="245" cy="350" r="7" /><circle cx="335" cy="430" r="9" /><circle cx="450" cy="390" r="7" />
-              <circle cx="300" cy="500" r="8" /><circle cx="410" cy="555" r="7" /><circle cx="520" cy="500" r="9" />
-              <circle cx="178" cy="192" r="6" /><circle cx="592" cy="235" r="6" /><circle cx="635" cy="570" r="6" />
-            </g>
-            <circle cx="380" cy="380" r="322" fill="none" stroke="#d7b979" strokeOpacity=".22" strokeDasharray="2 12" />
-          </svg>
-          <div className="pcg-auth-visual-copy">
-            <span className="pcg-auth-visual-kicker">ONE MISSION · MANY HANDS</span>
-            <h2>Reaching people.<br /><em>Strengthening</em> communities.</h2>
-            <p>One trusted workspace for follow-up, pastoral care and ministry coordination.</p>
-          </div>
-          <div className="pcg-auth-visual-footer"><span>PCG MISSIONS</span><span>THAT THEY ALL MAY BE ONE</span></div>
-        </aside>
       </div>
     </main>
   );

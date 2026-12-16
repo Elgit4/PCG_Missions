@@ -128,22 +128,24 @@ describe("PCG Missions production asset contract", () => {
 });
 
 describe("PCG Missions desktop and mobile login layout", () => {
-  it("uses a balanced split composition with the form on the left and globe on the right", () => {
+  it("uses the uploaded photograph as a full-viewport background with no enclosing card", () => {
+    expect(loginStyles).toContain('url("/login-background.webp.jpg")');
+    expect(loginStyles).toContain("background-size: cover");
     expect(loginStyles).toContain(".pcg-auth-layout");
-    expect(loginStyles).toContain("grid-template-columns: minmax(410px, .82fr) minmax(0, 1.18fr)");
-    expect(loginStyles).toContain(".pcg-auth-main");
-    expect(loginStyles).toContain(".pcg-auth-visual");
-    expect(loginStyles).toContain(".pcg-auth-globe");
+    expect(loginStyles).toContain(".pcg-auth-content");
+    expect(loginStyles).not.toContain(".pcg-auth-card");
+    expect(loginStyles).not.toContain(".pcg-auth-visual");
+    expect(loginStyles).not.toContain(".pcg-auth-globe");
   });
 
-  it("moves the globe above the form on mobile and preserves safe-area spacing", () => {
+  it("keeps the overlay form and toolbar within mobile safe areas", () => {
     expect(loginStyles).toContain("@media (max-width: 700px)");
-    expect(loginStyles).toContain("height: 330px");
-    expect(loginStyles).toContain("padding: clamp(185px, 34vh, 270px) 0 20px");
+    expect(loginStyles).toContain(".pcg-auth-center { align-items: center; padding: 24px 0 30px; }");
     expect(loginStyles).toContain("env(safe-area-inset-bottom)");
+    expect(loginStyles).toContain(".pcg-auth-content { width: min(100%, 440px); }");
   });
 
-  it("adapts the form for shorter desktop viewports without removing mobile rules", () => {
+  it("adapts the standalone form for shorter desktop viewports", () => {
     expect(loginStyles).toContain("@media (max-height: 720px) and (min-width: 701px)");
     expect(loginStyles).toContain("@media (max-width: 390px)");
   });
