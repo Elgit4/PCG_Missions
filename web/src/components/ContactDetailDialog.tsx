@@ -211,6 +211,17 @@ export function ContactDetailDialog({
     setActionError("");
     setNotice("");
 
+    // Clear the previous record's private history before requesting this contact.
+    setNotes([]);
+    setInteractions([]);
+    setAssignmentHistory([]);
+    setFollowUpReports([]);
+    setShowFollowUpReportForm(false);
+    setShowInteractionForm(false);
+    setDeletingAssignmentId(null);
+    setAssignmentDeletionReason("");
+    setNoteBody("");
+
     const noteRequest = canReadNotes
       ? api.listContactNotes(branchId, initialContact.id)
       : Promise.resolve({ data: [] as ContactNote[], request_id: "" });
