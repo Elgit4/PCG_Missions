@@ -210,7 +210,7 @@ export function StaffLogin({
                 </div>
               )}
 
-              <form className="pcg-auth-form" noValidate aria-busy={busy} onSubmit={(event) => void submit(event)}>
+              <form className="pcg-auth-form staff-login-auth-form" noValidate aria-busy={busy} onSubmit={(event) => void submit(event)}>
                 {view !== "change-password" && view !== "recovery" && (
                   <div className="pcg-auth-field">
                     <div className="pcg-auth-label-row"><label htmlFor="email">Email address</label></div>
@@ -269,7 +269,7 @@ export function StaffLogin({
 
                 {capsLock && view !== "forgot-password" && <p className="pcg-auth-caps" role="status">Caps Lock is on.</p>}
 
-                <button type="submit" className="pcg-auth-submit" disabled={busy}>
+                <button type="submit" className="pcg-auth-submit staff-login-submit" disabled={busy}>
                   {busy && <LoaderCircle className="pcg-auth-spinner" size={18} aria-hidden="true" />}
                   {busy ? "Please wait…" : view === "sign-in" ? "Sign in" : view === "forgot-password" ? "Send reset request" : "Save new password"}
                 </button>
