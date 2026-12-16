@@ -141,6 +141,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
   const [messages, setMessages] = useState<ChatMessageRecord[]>([]);
+  const [messagesLoadFailed, setMessagesLoadFailed] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const draft = selectedId ? drafts[selectedId] ?? "" : "";
   const setDraft = useCallback((value: string) => {
@@ -192,7 +193,13 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const openedRef = useRef<string | null>(null);
   const lastSeenIdRef = useRef<string | null>(null);
   const messagesRef = useRef<ChatMessageRecord[]>([]);
+  const messageCacheRef = useRef(new Map<string, ChatMessageRecord[]>());
   messagesRef.current = messages;
+  useEffect(() => {
+    if (selectedId && messages.length && messages.every((message) => message.conversation_id === selectedId)) {
+      messageCacheRef.current.set(selectedId, messages);
+    }
+  }, [messages, selectedId]);
   const conversationsRef = useRef<ChatConversationRecord[]>([]);
   conversationsRef.current = conversations;
   const typingSentAtRef = useRef(0);
@@ -295,24 +302,29 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     setUnreadStartId(null);
     setPinnedMessages([]);
     setSavedMessages([]);
-    setMessages([]);
+    setMessages(messageCacheRef.current.get(selectedId) ?? []);
+    setMessagesLoadFailed(false);
     setActiveMessageActionId(null);
     setMessageMenuId(null);
     setReactionPickerId(null);
     setHasMoreMessages(false);
     setMessageCursor(null);
     setMessagesLoading(true);
-    Promise.all([
+    Promise.allSettled([
       api.listChatMessages(branchId, selectedId, { limit: 60 }),
       api.listChatPins(branchId, selectedId),
       api.listSavedChatMessages(branchId, selectedId),
-    ]).then(async ([result, pins, saved]) => {
+    ]).then(async ([messageResult, pinResult, savedResult]) => {
         if (!active) return;
-        setPinnedMessages(pins.data);
-        setSavedMessages(saved.data);
+        if (messageResult.status !== "fulfilled") throw messageResult.reason;
+        const result = messageResult.value;
+        if (pinResult.status === "fulfilled") setPinnedMessages(pinResult.value.data);
+        if (savedResult.status === "fulfilled") setSavedMessages(savedResult.value.data);
         const history = sortChatMessagesChronologically(result.data);
         setUnreadStartId(firstUnreadMessageId(history, unreadAtOpen, currentProfileId));
         setMessages(history);
+        messageCacheRef.current.set(selectedId, history);
+        setMessagesLoadFailed(false);
         setHasMoreMessages(result.has_more === true);
         setMessageCursor(result.next_cursor ?? null);
         const lastMessage = result.data[result.data.length - 1];
@@ -322,7 +334,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
             .catch((cause) => { if (active && cause instanceof CmiApiError && cause.status === 401) onSessionExpired(); });
         }
       })
-      .catch((cause) => { if (active) handleFailure(cause); })
+      .catch((cause) => { if (active) { setMessagesLoadFailed(true); handleFailure(cause); } })
       .finally(() => { if (active) setMessagesLoading(false); });
     return () => { active = false; };
   }, [api, branchId, selectedId, currentProfileId, handleFailure, onSessionExpired, refreshConversationList]);
@@ -705,20 +717,28 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
 
   const refreshSelectedMessages = async (conversationId: string) => {
     setRefreshingMessages(true);
+    setMessagesLoadFailed(false);
     try {
-      const [result, pins, saved] = await Promise.all([
+      const [messageResult, pinResult, savedResult] = await Promise.allSettled([
         api.listChatMessages(branchId, conversationId, { limit: 60 }),
         api.listChatPins(branchId, conversationId),
         api.listSavedChatMessages(branchId, conversationId),
       ]);
       if (selectedIdRef.current !== conversationId) return;
-      setMessages(sortChatMessagesChronologically(result.data));
-      setPinnedMessages(pins.data);
-      setSavedMessages(saved.data);
+      if (messageResult.status !== "fulfilled") throw messageResult.reason;
+      const result = messageResult.value;
+      const history = sortChatMessagesChronologically(result.data);
+      setMessages(history);
+      messageCacheRef.current.set(conversationId, history);
+      if (pinResult.status === "fulfilled") setPinnedMessages(pinResult.value.data);
+      if (savedResult.status === "fulfilled") setSavedMessages(savedResult.value.data);
       setHasMoreMessages(result.has_more === true);
       setMessageCursor(result.next_cursor ?? null);
-    } catch (cause) { handleFailure(cause); }
-    finally { setRefreshingMessages(false); }
+      setMessagesLoadFailed(false);
+    } catch (cause) {
+      if (selectedIdRef.current === conversationId) setMessagesLoadFailed(true);
+      handleFailure(cause);
+    } finally { setRefreshingMessages(false); }
   };
   const toggleReaction = async (message: ChatMessageRecord, emoji: string) => {
     const conversationId = selectedId;
@@ -1182,13 +1202,13 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                   {loadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}
                 </button>
               )}
-              {messagesLoading ? <div className="cmi-chat-message-loading" aria-label="Loading messages"><i /><i /><i /></div> : messages.length === 0 && !pendingHere.length ? (
+              {messagesLoading && messages.length === 0 ? <div className="cmi-chat-message-loading" aria-label="Loading messages"><i /><i /><i /></div> : messages.length === 0 && !pendingHere.length ? (
                 <div className="cmi-chat-no-messages">
                   <ChatAvatar name={conversationName(selectedConversation)} seed={avatarSeed(selectedConversation)}
                     group={selectedConversation.conversation_type === "group"} size="lg" />
-                  <strong>No messages yet</strong>
-                  <span>Say hello to start the conversation.</span>
-                  <button type="button" onClick={() => { setDraft("Hello 👋"); composerRef.current?.focus(); }}>Write “Hello 👋”</button>
+                  <strong>{messagesLoadFailed ? "Messages are temporarily unavailable" : "No messages yet"}</strong>
+                  <span>{messagesLoadFailed ? "Your conversation has not been cleared. Check your connection and try again." : "Say hello to start the conversation."}</span>
+                  {messagesLoadFailed ? <button type="button" onClick={() => void refreshSelectedMessages(selectedId)} disabled={refreshingMessages}>{refreshingMessages ? "Reconnecting…" : "Try again"}</button> : <button type="button" onClick={() => { setDraft("Hello 👋"); composerRef.current?.focus(); }}>Write “Hello 👋”</button>}
                 </div>
               ) : messages.map((message, index) => {
                 const ownMessage = message.sender_profile_id === currentProfileId;
