@@ -974,4 +974,12 @@ describe("PCG chat weak-network history retention", () => {
     expect(chatWorkspace).toContain("if (pinResult.status === \"fulfilled\") setPinnedMessages");
     expect(chatWorkspace).toContain("if (savedResult.status === \"fulfilled\") setSavedMessages");
   });
+
+  it("does not mistake a failed staff-directory request for an empty chat inbox", () => {
+    expect(chatWorkspace).toContain("Promise.allSettled([api.listChatConversations(branchId), api.listChatPeople(branchId)])");
+    expect(chatWorkspace).toContain("if (peopleResult.status === \"fulfilled\") setPeople");
+    expect(chatWorkspace).toContain("conversationsLoadFailed ? \"Conversations temporarily unavailable\"");
+    expect(chatWorkspace).toContain("This does not mean your conversations or unread messages were deleted.");
+    expect(chatWorkspace).toContain("setConversationsLoadFailed(true)");
+  });
 });
