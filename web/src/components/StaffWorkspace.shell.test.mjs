@@ -951,3 +951,27 @@ it("keeps the phone notification inbox a compact, scrollable dropdown", () => {
   expect(notificationStyles).toContain("overflow-y: auto !important");
   expect(notificationStyles).toContain("min-height: 44px !important");
 });
+
+
+describe("PCG chat weak-network history retention", () => {
+  const chatWorkspace = readFileSync(new URL("./ChatWorkspace.tsx", import.meta.url), "utf8");
+
+  it("keeps a per-conversation in-memory copy of loaded messages", () => {
+    expect(chatWorkspace).toContain("const messageCacheRef = useRef(new Map<string, ChatMessageRecord[]>());");
+    expect(chatWorkspace).toContain("messageCacheRef.current.set(selectedId, messages);");
+    expect(chatWorkspace).toContain("setMessages(messageCacheRef.current.get(selectedId) ?? []);");
+  });
+
+  it("does not clear visible message history while a refresh is in progress", () => {
+    expect(chatWorkspace).toContain("messagesLoading && messages.length === 0");
+    expect(chatWorkspace).toContain("Messages are temporarily unavailable");
+    expect(chatWorkspace).toContain("Your conversation has not been cleared");
+  });
+
+  it("loads the message history independently of optional pins and saved-message requests", () => {
+    expect(chatWorkspace).toContain("Promise.allSettled([");
+    expect(chatWorkspace).toContain("if (messageResult.status !== \"fulfilled\") throw messageResult.reason;");
+    expect(chatWorkspace).toContain("if (pinResult.status === \"fulfilled\") setPinnedMessages");
+    expect(chatWorkspace).toContain("if (savedResult.status === \"fulfilled\") setSavedMessages");
+  });
+});
