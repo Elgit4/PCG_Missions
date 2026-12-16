@@ -890,7 +890,7 @@ describe("PCG Chat staff-first landing experience", () => {
   it("returns to the Staff directory after closing a selected conversation", () => {
     expect(chatWorkspace).toContain('onClick={() => setSelectedId(null)}');
     expect(chatWorkspace).toContain('setSidebarMode("staff")');
-    expect(chatWorkspace).toContain('setSelectedId((current) => resolveChatSelection(undefined, current, conversationResult.data))');
+    expect(chatWorkspace).toContain('setSelectedId((current) => resolveChatSelection(undefined, current, conversationResult.value.data))');
   });
 });
 
@@ -961,4 +961,36 @@ it("keeps the phone notification inbox a compact, scrollable dropdown", () => {
   expect(notificationStyles).toContain("width: min(380px, calc(100vw - 24px)) !important");
   expect(notificationStyles).toContain("overflow-y: auto !important");
   expect(notificationStyles).toContain("min-height: 44px !important");
+});
+
+
+describe("PCG chat weak-network history retention", () => {
+  const chatWorkspace = readFileSync(new URL("./ChatWorkspace.tsx", import.meta.url), "utf8");
+
+  it("keeps a per-conversation in-memory copy of loaded messages", () => {
+    expect(chatWorkspace).toContain("const messageCacheRef = useRef(new Map<string, ChatMessageRecord[]>());");
+    expect(chatWorkspace).toContain("messageCacheRef.current.set(selectedId, messages);");
+    expect(chatWorkspace).toContain("setMessages(messageCacheRef.current.get(selectedId) ?? []);");
+  });
+
+  it("does not clear visible message history while a refresh is in progress", () => {
+    expect(chatWorkspace).toContain("messagesLoading && messages.length === 0");
+    expect(chatWorkspace).toContain("Messages are temporarily unavailable");
+    expect(chatWorkspace).toContain("Your conversation has not been cleared");
+  });
+
+  it("loads the message history independently of optional pins and saved-message requests", () => {
+    expect(chatWorkspace).toContain("Promise.allSettled([");
+    expect(chatWorkspace).toContain("if (messageResult.status !== \"fulfilled\") throw messageResult.reason;");
+    expect(chatWorkspace).toContain("if (pinResult.status === \"fulfilled\") setPinnedMessages");
+    expect(chatWorkspace).toContain("if (savedResult.status === \"fulfilled\") setSavedMessages");
+  });
+
+  it("does not mistake a failed staff-directory request for an empty chat inbox", () => {
+    expect(chatWorkspace).toContain("Promise.allSettled([api.listChatConversations(branchId), api.listChatPeople(branchId)])");
+    expect(chatWorkspace).toContain("if (peopleResult.status === \"fulfilled\") setPeople");
+    expect(chatWorkspace).toContain("conversationsLoadFailed ? \"Conversations temporarily unavailable\"");
+    expect(chatWorkspace).toContain("This does not mean your conversations or unread messages were deleted.");
+    expect(chatWorkspace).toContain("setConversationsLoadFailed(true)");
+  });
 });

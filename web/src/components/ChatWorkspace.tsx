@@ -135,12 +135,14 @@ function conversationTime(value: string | null): string {
 
 export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup, groupCreateScope, teams, onSessionExpired }: ChatWorkspaceProps) {
   const [conversations, setConversations] = useState<ChatConversationRecord[]>([]);
+  const [conversationsLoadFailed, setConversationsLoadFailed] = useState(false);
   const [people, setPeople] = useState<ChatPersonRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>("staff");
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
   const [messages, setMessages] = useState<ChatMessageRecord[]>([]);
+  const [messagesLoadFailed, setMessagesLoadFailed] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const draft = selectedId ? drafts[selectedId] ?? "" : "";
   const setDraft = useCallback((value: string) => {
@@ -192,7 +194,13 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   const openedRef = useRef<string | null>(null);
   const lastSeenIdRef = useRef<string | null>(null);
   const messagesRef = useRef<ChatMessageRecord[]>([]);
+  const messageCacheRef = useRef(new Map<string, ChatMessageRecord[]>());
   messagesRef.current = messages;
+  useEffect(() => {
+    if (selectedId && messages.length && messages.every((message) => message.conversation_id === selectedId)) {
+      messageCacheRef.current.set(selectedId, messages);
+    }
+  }, [messages, selectedId]);
   const conversationsRef = useRef<ChatConversationRecord[]>([]);
   conversationsRef.current = conversations;
   const typingSentAtRef = useRef(0);
@@ -249,12 +257,18 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   }, [onSessionExpired]);
 
   const refreshConversations = useCallback(async (preferId?: string) => {
-    const [conversationResult, peopleResult] = await Promise.all([
+    const [conversationResult, peopleResult] = await Promise.allSettled([
       api.listChatConversations(branchId), api.listChatPeople(branchId),
     ]);
-    setConversations(conversationResult.data);
-    setPeople(peopleResult.data);
-    setSelectedId((current) => resolveChatSelection(preferId, current, conversationResult.data));
+    if (conversationResult.status !== "fulfilled") {
+      setConversationsLoadFailed(true);
+      throw conversationResult.reason;
+    }
+    setConversations(conversationResult.value.data);
+    setConversationsLoadFailed(false);
+    setSelectedId((current) => resolveChatSelection(preferId, current, conversationResult.value.data));
+    // The staff directory is optional metadata; its failure must not hide chat history.
+    if (peopleResult.status === "fulfilled") setPeople(peopleResult.value.data);
   }, [api, branchId]);
 
   const refreshConversationList = useCallback(async (preferId?: string) => {
@@ -267,14 +281,20 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     let active = true;
     setWorkspaceLoading(true);
     setError("");
-    Promise.all([api.listChatConversations(branchId), api.listChatPeople(branchId)])
+    Promise.allSettled([api.listChatConversations(branchId), api.listChatPeople(branchId)])
       .then(([conversationResult, peopleResult]) => {
         if (!active) return;
-        setConversations(conversationResult.data);
-        setPeople(peopleResult.data);
-        setSelectedId((current) => resolveChatSelection(undefined, current, conversationResult.data));
+        if (conversationResult.status === "fulfilled") {
+          setConversations(conversationResult.value.data);
+          setConversationsLoadFailed(false);
+          setSelectedId((current) => resolveChatSelection(undefined, current, conversationResult.value.data));
+        } else {
+          // Keep any already-rendered inbox rows and unread counts; a failed fetch is not an empty inbox.
+          setConversationsLoadFailed(true);
+          handleFailure(conversationResult.reason);
+        }
+        if (peopleResult.status === "fulfilled") setPeople(peopleResult.value.data);
       })
-      .catch((cause) => { if (active) handleFailure(cause); })
       .finally(() => { if (active) setWorkspaceLoading(false); });
     return () => { active = false; };
   }, [api, branchId, handleFailure]);
@@ -295,24 +315,29 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     setUnreadStartId(null);
     setPinnedMessages([]);
     setSavedMessages([]);
-    setMessages([]);
+    setMessages(messageCacheRef.current.get(selectedId) ?? []);
+    setMessagesLoadFailed(false);
     setActiveMessageActionId(null);
     setMessageMenuId(null);
     setReactionPickerId(null);
     setHasMoreMessages(false);
     setMessageCursor(null);
     setMessagesLoading(true);
-    Promise.all([
+    Promise.allSettled([
       api.listChatMessages(branchId, selectedId, { limit: 60 }),
       api.listChatPins(branchId, selectedId),
       api.listSavedChatMessages(branchId, selectedId),
-    ]).then(async ([result, pins, saved]) => {
+    ]).then(async ([messageResult, pinResult, savedResult]) => {
         if (!active) return;
-        setPinnedMessages(pins.data);
-        setSavedMessages(saved.data);
+        if (messageResult.status !== "fulfilled") throw messageResult.reason;
+        const result = messageResult.value;
+        if (pinResult.status === "fulfilled") setPinnedMessages(pinResult.value.data);
+        if (savedResult.status === "fulfilled") setSavedMessages(savedResult.value.data);
         const history = sortChatMessagesChronologically(result.data);
         setUnreadStartId(firstUnreadMessageId(history, unreadAtOpen, currentProfileId));
         setMessages(history);
+        messageCacheRef.current.set(selectedId, history);
+        setMessagesLoadFailed(false);
         setHasMoreMessages(result.has_more === true);
         setMessageCursor(result.next_cursor ?? null);
         const lastMessage = result.data[result.data.length - 1];
@@ -322,7 +347,7 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
             .catch((cause) => { if (active && cause instanceof CmiApiError && cause.status === 401) onSessionExpired(); });
         }
       })
-      .catch((cause) => { if (active) handleFailure(cause); })
+      .catch((cause) => { if (active) { setMessagesLoadFailed(true); handleFailure(cause); } })
       .finally(() => { if (active) setMessagesLoading(false); });
     return () => { active = false; };
   }, [api, branchId, selectedId, currentProfileId, handleFailure, onSessionExpired, refreshConversationList]);
@@ -705,20 +730,28 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
 
   const refreshSelectedMessages = async (conversationId: string) => {
     setRefreshingMessages(true);
+    setMessagesLoadFailed(false);
     try {
-      const [result, pins, saved] = await Promise.all([
+      const [messageResult, pinResult, savedResult] = await Promise.allSettled([
         api.listChatMessages(branchId, conversationId, { limit: 60 }),
         api.listChatPins(branchId, conversationId),
         api.listSavedChatMessages(branchId, conversationId),
       ]);
       if (selectedIdRef.current !== conversationId) return;
-      setMessages(sortChatMessagesChronologically(result.data));
-      setPinnedMessages(pins.data);
-      setSavedMessages(saved.data);
+      if (messageResult.status !== "fulfilled") throw messageResult.reason;
+      const result = messageResult.value;
+      const history = sortChatMessagesChronologically(result.data);
+      setMessages(history);
+      messageCacheRef.current.set(conversationId, history);
+      if (pinResult.status === "fulfilled") setPinnedMessages(pinResult.value.data);
+      if (savedResult.status === "fulfilled") setSavedMessages(savedResult.value.data);
       setHasMoreMessages(result.has_more === true);
       setMessageCursor(result.next_cursor ?? null);
-    } catch (cause) { handleFailure(cause); }
-    finally { setRefreshingMessages(false); }
+      setMessagesLoadFailed(false);
+    } catch (cause) {
+      if (selectedIdRef.current === conversationId) setMessagesLoadFailed(true);
+      handleFailure(cause);
+    } finally { setRefreshingMessages(false); }
   };
   const toggleReaction = async (message: ChatMessageRecord, emoji: string) => {
     const conversationId = selectedId;
@@ -1092,9 +1125,9 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
               })}
               {!workspaceLoading && filteredConversations.length === 0 && (
                 <div className="cmi-chat-empty-list"><MessageCircle size={22} />
-                  <strong>{conversationSearch ? "No matches" : conversationFilter === "unread" ? "You're all caught up" : conversationFilter === "groups" ? "No group conversations" : "No conversations yet"}</strong>
-                  <p>{conversationSearch ? "Try another name." : conversationFilter === "unread" ? "New messages will appear here when someone reaches out." : conversationFilter === "groups" ? "Group conversations you belong to will appear here." : "Start a private conversation with a member of staff."}</p>
-                  {!conversationSearch && conversationFilter === "all" && <button type="button" onClick={() => setSidebarMode("staff")}>Choose a colleague</button>}
+                  <strong>{conversationsLoadFailed ? "Conversations temporarily unavailable" : conversationSearch ? "No matches" : conversationFilter === "unread" ? "You're all caught up" : conversationFilter === "groups" ? "No group conversations" : "No conversations yet"}</strong>
+                  <p>{conversationsLoadFailed ? "Your chat inbox could not be refreshed. This does not mean your conversations or unread messages were deleted." : conversationSearch ? "Try another name." : conversationFilter === "unread" ? "New messages will appear here when someone reaches out." : conversationFilter === "groups" ? "Group conversations you belong to will appear here." : "Start a private conversation with a member of staff."}</p>
+                  {conversationsLoadFailed ? <button type="button" onClick={() => { setWorkspaceLoading(true); void refreshConversations().catch(handleFailure).finally(() => setWorkspaceLoading(false)); }}>Try again</button> : !conversationSearch && conversationFilter === "all" && <button type="button" onClick={() => setSidebarMode("staff")}>Choose a colleague</button>}
                 </div>
               )}
             </div>
@@ -1182,13 +1215,13 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
                   {loadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}
                 </button>
               )}
-              {messagesLoading ? <div className="cmi-chat-message-loading" aria-label="Loading messages"><i /><i /><i /></div> : messages.length === 0 && !pendingHere.length ? (
+              {messagesLoading && messages.length === 0 ? <div className="cmi-chat-message-loading" aria-label="Loading messages"><i /><i /><i /></div> : messages.length === 0 && !pendingHere.length ? (
                 <div className="cmi-chat-no-messages">
                   <ChatAvatar name={conversationName(selectedConversation)} seed={avatarSeed(selectedConversation)}
                     group={selectedConversation.conversation_type === "group"} size="lg" />
-                  <strong>No messages yet</strong>
-                  <span>Say hello to start the conversation.</span>
-                  <button type="button" onClick={() => { setDraft("Hello 👋"); composerRef.current?.focus(); }}>Write “Hello 👋”</button>
+                  <strong>{messagesLoadFailed ? "Messages are temporarily unavailable" : "No messages yet"}</strong>
+                  <span>{messagesLoadFailed ? "Your conversation has not been cleared. Check your connection and try again." : "Say hello to start the conversation."}</span>
+                  {messagesLoadFailed ? <button type="button" onClick={() => { if (selectedId) void refreshSelectedMessages(selectedId); }} disabled={refreshingMessages}>{refreshingMessages ? "Reconnecting…" : "Try again"}</button> : <button type="button" onClick={() => { setDraft("Hello 👋"); composerRef.current?.focus(); }}>Write “Hello 👋”</button>}
                 </div>
               ) : messages.map((message, index) => {
                 const ownMessage = message.sender_profile_id === currentProfileId;
