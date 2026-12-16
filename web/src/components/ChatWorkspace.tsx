@@ -135,6 +135,7 @@ function conversationTime(value: string | null): string {
 
 export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup, groupCreateScope, teams, onSessionExpired }: ChatWorkspaceProps) {
   const [conversations, setConversations] = useState<ChatConversationRecord[]>([]);
+  const [conversationsLoadFailed, setConversationsLoadFailed] = useState(false);
   const [people, setPeople] = useState<ChatPersonRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>("staff");
@@ -256,12 +257,18 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
   }, [onSessionExpired]);
 
   const refreshConversations = useCallback(async (preferId?: string) => {
-    const [conversationResult, peopleResult] = await Promise.all([
+    const [conversationResult, peopleResult] = await Promise.allSettled([
       api.listChatConversations(branchId), api.listChatPeople(branchId),
     ]);
-    setConversations(conversationResult.data);
-    setPeople(peopleResult.data);
-    setSelectedId((current) => resolveChatSelection(preferId, current, conversationResult.data));
+    if (conversationResult.status !== "fulfilled") {
+      setConversationsLoadFailed(true);
+      throw conversationResult.reason;
+    }
+    setConversations(conversationResult.value.data);
+    setConversationsLoadFailed(false);
+    setSelectedId((current) => resolveChatSelection(preferId, current, conversationResult.value.data));
+    // The staff directory is optional metadata; its failure must not hide chat history.
+    if (peopleResult.status === "fulfilled") setPeople(peopleResult.value.data);
   }, [api, branchId]);
 
   const refreshConversationList = useCallback(async (preferId?: string) => {
@@ -274,14 +281,20 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
     let active = true;
     setWorkspaceLoading(true);
     setError("");
-    Promise.all([api.listChatConversations(branchId), api.listChatPeople(branchId)])
+    Promise.allSettled([api.listChatConversations(branchId), api.listChatPeople(branchId)])
       .then(([conversationResult, peopleResult]) => {
         if (!active) return;
-        setConversations(conversationResult.data);
-        setPeople(peopleResult.data);
-        setSelectedId((current) => resolveChatSelection(undefined, current, conversationResult.data));
+        if (conversationResult.status === "fulfilled") {
+          setConversations(conversationResult.value.data);
+          setConversationsLoadFailed(false);
+          setSelectedId((current) => resolveChatSelection(undefined, current, conversationResult.value.data));
+        } else {
+          // Keep any already-rendered inbox rows and unread counts; a failed fetch is not an empty inbox.
+          setConversationsLoadFailed(true);
+          handleFailure(conversationResult.reason);
+        }
+        if (peopleResult.status === "fulfilled") setPeople(peopleResult.value.data);
       })
-      .catch((cause) => { if (active) handleFailure(cause); })
       .finally(() => { if (active) setWorkspaceLoading(false); });
     return () => { active = false; };
   }, [api, branchId, handleFailure]);
@@ -1112,9 +1125,9 @@ export function ChatWorkspace({ branchId, api, currentProfileId, canCreateGroup,
               })}
               {!workspaceLoading && filteredConversations.length === 0 && (
                 <div className="cmi-chat-empty-list"><MessageCircle size={22} />
-                  <strong>{conversationSearch ? "No matches" : conversationFilter === "unread" ? "You're all caught up" : conversationFilter === "groups" ? "No group conversations" : "No conversations yet"}</strong>
-                  <p>{conversationSearch ? "Try another name." : conversationFilter === "unread" ? "New messages will appear here when someone reaches out." : conversationFilter === "groups" ? "Group conversations you belong to will appear here." : "Start a private conversation with a member of staff."}</p>
-                  {!conversationSearch && conversationFilter === "all" && <button type="button" onClick={() => setSidebarMode("staff")}>Choose a colleague</button>}
+                  <strong>{conversationsLoadFailed ? "Conversations temporarily unavailable" : conversationSearch ? "No matches" : conversationFilter === "unread" ? "You're all caught up" : conversationFilter === "groups" ? "No group conversations" : "No conversations yet"}</strong>
+                  <p>{conversationsLoadFailed ? "Your chat inbox could not be refreshed. This does not mean your conversations or unread messages were deleted." : conversationSearch ? "Try another name." : conversationFilter === "unread" ? "New messages will appear here when someone reaches out." : conversationFilter === "groups" ? "Group conversations you belong to will appear here." : "Start a private conversation with a member of staff."}</p>
+                  {conversationsLoadFailed ? <button type="button" onClick={() => { setWorkspaceLoading(true); void refreshConversations().catch(handleFailure).finally(() => setWorkspaceLoading(false)); }}>Try again</button> : !conversationSearch && conversationFilter === "all" && <button type="button" onClick={() => setSidebarMode("staff")}>Choose a colleague</button>}
                 </div>
               )}
             </div>
