@@ -78,9 +78,11 @@ describe('staff workspace mobile refinements', () => {
     expect(refinementStyles).toMatch(/font-size:13px/);
   });
 
-  it('keeps live SMS visibly unavailable and exposes no sending control', () => {
-    expect(smsLiveWorkspace).toContain('SMS messaging is not available now');
-    expect(smsLiveWorkspace).toContain('Not available now');
+  it('explains device-based contact messaging while keeping central SMS dispatch disabled', () => {
+    expect(smsLiveWorkspace).toContain('Central SMS sending is disabled');
+    expect(smsLiveWorkspace).toContain('Device messaging only');
+    expect(smsLiveWorkspace).toContain('open the contact record and use Open messages');
+    expect(smsLiveWorkspace).toContain('uses your SIM');
     expect(smsLiveWorkspace).not.toContain('api.sendSmsLive');
     expect(smsLiveWorkspace).not.toContain('Send SMS');
   });
@@ -170,6 +172,15 @@ it('shows the Arkesel sandbox workspace only when the branch capability is prese
 });
 
 describe('contact history attribution and assignment provenance', () => {
+  it('clears all private history before loading a different contact record', () => {
+    const loadStart = contactDetail.indexOf('setLoading(true);');
+    const requestsStart = contactDetail.indexOf('const noteRequest = canReadNotes', loadStart);
+    const resetBlock = contactDetail.slice(loadStart, requestsStart);
+    for (const reset of ['setNotes([])', 'setInteractions([])', 'setAssignmentHistory([])', 'setFollowUpReports([])']) {
+      expect(resetBlock).toContain(reset);
+    }
+  });
+
   it('loads and presents the contact assignment audit trail', () => {
     expect(contactDetail).toContain('api.listContactAssignmentHistory(branchId, initialContact.id)');
     expect(contactDetail).toContain('RESPONSIBILITY HISTORY');
