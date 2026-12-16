@@ -879,7 +879,7 @@ describe("PCG Chat staff-first landing experience", () => {
   it("returns to the Staff directory after closing a selected conversation", () => {
     expect(chatWorkspace).toContain('onClick={() => setSelectedId(null)}');
     expect(chatWorkspace).toContain('setSidebarMode("staff")');
-    expect(chatWorkspace).toContain('setSelectedId((current) => resolveChatSelection(undefined, current, conversationResult.data))');
+    expect(chatWorkspace).toContain('setSelectedId((current) => resolveChatSelection(undefined, current, conversationResult.value.data))');
   });
 });
 
