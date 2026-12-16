@@ -81,38 +81,51 @@ async function d1(sql, params = []) {
   const statement = bindSql(sql, params);
   if (localD1Mode) {
     let output;
-    try {
-      output = execFileSync(
-        "npx",
-        [
-          "wrangler",
-          "d1",
-          "execute",
-          databaseName,
-          "--local",
-          "--json",
-          "--yes",
-          "--persist-to",
-          localPersistTo,
-          "--config",
-          "wrangler.restore-rehearsal.toml",
-          "--command",
-          statement,
-        ],
-        {
-          encoding: "utf8",
-          maxBuffer: 16 * 1024 * 1024,
-          stdio: ["ignore", "pipe", "pipe"],
-          shell: process.platform === "win32",
-        },
-      );
-    } catch (error) {
-      const details = [
-        error?.stderr?.toString?.(),
-        error?.stdout?.toString?.(),
-        error instanceof Error ? error.message : "Unknown error",
-      ].filter(Boolean).join("\n").slice(0, 1200);
-      throw new Error(`Local D1 acceptance query failed: ${details}`);
+    for (let attempt = 0; attempt < 7; attempt += 1) {
+      try {
+        output = execFileSync(
+          "npx",
+          [
+            "wrangler",
+            "d1",
+            "execute",
+            databaseName,
+            "--local",
+            "--json",
+            "--yes",
+            "--persist-to",
+            localPersistTo,
+            "--config",
+            "wrangler.restore-rehearsal.toml",
+            "--command",
+            statement,
+          ],
+          {
+            encoding: "utf8",
+            maxBuffer: 16 * 1024 * 1024,
+            stdio: ["ignore", "pipe", "pipe"],
+            shell: process.platform === "win32",
+          },
+        );
+        break;
+      } catch (error) {
+        const details = [
+          error?.stderr?.toString?.(),
+          error?.stdout?.toString?.(),
+          error instanceof Error ? error.message : "Unknown error",
+        ].filter(Boolean).join("\n").slice(0, 1200);
+        const transientLock = /SQLITE_BUSY|SQLITE_LOCKED|database is locked/i.test(details);
+        if (!transientLock || attempt === 6) {
+          throw new Error(`Local D1 acceptance query failed: ${details}`);
+        }
+        const delayMs = Math.min(200 * (2 ** attempt), 1600);
+        console.warn(
+          "LOCAL_D1_BUSY_RETRY",
+          "attempt=" + (attempt + 1),
+          "delay_ms=" + delayMs,
+        );
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
+      }
     }
 
     let payload;
