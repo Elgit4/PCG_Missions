@@ -18,6 +18,7 @@ describe('PCG Missions staff login identity and composition', () => {
     expect(login).toContain('className="pcg-auth-visual"');
     expect(login).toContain('className="pcg-auth-globe"');
     expect(login).toContain('ONE MISSION · MANY HANDS');
+    expect(stylesheet).toContain('url("/login-background.webp.jpg") center center / cover no-repeat');
     expect(stylesheet).toContain('grid-template-columns: minmax(410px, .82fr) minmax(0, 1.18fr)');
   });
 
