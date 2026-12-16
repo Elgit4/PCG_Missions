@@ -29,6 +29,7 @@ import "./professional-design-system.css";
 import "./remaining-workspaces-polish.css";
 import "./teams-staff-events-polish.css";
 import "./overview-dashboard-redesign.css";
+import "./mobile-notification-dropdown.css";
 
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("The root application element was not found.");

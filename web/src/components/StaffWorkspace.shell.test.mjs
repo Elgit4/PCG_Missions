@@ -938,3 +938,16 @@ describe('phone-first notification and first-login team placement safeguards', (
     expect(mobileFirstStyles).toContain('min-height: 44px');
   });
 });
+
+it("keeps the phone notification inbox a compact, scrollable dropdown", () => {
+  const notificationStyles = readFileSync(
+    new URL("../mobile-notification-dropdown.css", import.meta.url),
+    "utf8",
+  );
+  expect(appEntry).toContain('import "./mobile-notification-dropdown.css"');
+  expect(notificationStyles).toContain("bottom: auto !important");
+  expect(notificationStyles).toContain("max-height: min(52dvh, 420px) !important");
+  expect(notificationStyles).toContain("width: min(380px, calc(100vw - 24px)) !important");
+  expect(notificationStyles).toContain("overflow-y: auto !important");
+  expect(notificationStyles).toContain("min-height: 44px !important");
+});
