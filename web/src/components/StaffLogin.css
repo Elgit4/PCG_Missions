@@ -1,5 +1,9 @@
 /* PCG Missions — globe/network staff sign-in. All rules are scoped to the auth page. */
-.pcg-auth {
+.pcg-auth,
+.pcg-auth.staff-login-page-simple {
+  display: block;
+  padding: 0;
+  place-items: unset;
   --auth-bg: #f4f6f9;
   --auth-surface: #ffffff;
   --auth-text: #142033;
@@ -419,4 +423,21 @@ html[data-theme="dark"] .pcg-auth-card {
   .pcg-auth button.pcg-auth-submit { border: 1px solid ButtonText; }
   .pcg-auth-visual { background: Canvas; }
   .pcg-auth-globe { display: none; }
+}
+
+/* Keep the shared dark-mode contract aligned with the workspace palette. */
+html[data-theme="dark"] .pcg-auth{
+  --auth-primary: #3B82F6;
+  --auth-primary-hover: #60A5FA;
+  --auth-on-primary: #000000;
+}
+html[data-theme="dark"] .staff-login-page-simple .staff-login-submit,
+html[data-theme="dark"] .staff-login-page-simple .staff-login-auth-form button[type="submit"] {
+  background: var(--cmi-primary);
+  border-color: var(--cmi-primary);
+  color: #000000;
+}
+html[data-theme="dark"] .staff-login-page-simple .staff-login-submit svg,
+html[data-theme="dark"] .staff-login-page-simple .staff-login-auth-form button[type="submit"] svg {
+  color: #000000;
 }
