@@ -21,7 +21,7 @@ describe('PCG Missions standalone staff login composition', () => {
     expect(stylesheet).toContain('url("/login-background.webp.jpg")');
     expect(stylesheet).toContain('background-position: center center');
     expect(stylesheet).toContain('background-size: cover');
-    expect(stylesheet).toContain('.pcg-auth {');
+    expect(stylesheet).toContain('.pcg-auth,');
     expect(stylesheet).toContain('.pcg-auth-layout');
     expect(stylesheet).not.toContain('.pcg-auth-card');
     expect(stylesheet).not.toContain('.pcg-auth-visual');
