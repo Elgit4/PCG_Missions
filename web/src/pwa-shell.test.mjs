@@ -10,7 +10,7 @@ const serviceWorker = readFileSync(
   "utf8",
 );
 const entry = readFileSync(new URL("./main.tsx", import.meta.url), "utf8");
-const loginStyles = readFileSync(new URL("./login-simplification.css", import.meta.url), "utf8");
+const loginStyles = readFileSync(new URL("./components/StaffLogin.css", import.meta.url), "utf8");
 const mobileNavigation = readFileSync(new URL("./mobile-navigation-restoration.css", import.meta.url), "utf8");
 const mobileUsability = readFileSync(new URL("./mobile-usability-final.css", import.meta.url), "utf8");
 const mobileStability = readFileSync(new URL("./mobile-workspace-stability.css", import.meta.url), "utf8");
@@ -127,17 +127,25 @@ describe("PCG Missions production asset contract", () => {
   });
 });
 
-describe("PCG Missions desktop login layout", () => {
-  it("keeps a single aligned login column with a balanced card on desktop", () => {
-    expect(loginStyles).toContain("@media (min-width: 900px)");
-    expect(loginStyles).toContain("width: min(100%, 500px)");
-    expect(loginStyles).toContain("justify-content: flex-start");
-    expect(loginStyles).toContain("padding: 32px 38px 30px");
+describe("PCG Missions desktop and mobile login layout", () => {
+  it("uses a balanced split composition with the form on the left and globe on the right", () => {
+    expect(loginStyles).toContain(".pcg-auth-layout");
+    expect(loginStyles).toContain("grid-template-columns: minmax(410px, .82fr) minmax(0, 1.18fr)");
+    expect(loginStyles).toContain(".pcg-auth-main");
+    expect(loginStyles).toContain(".pcg-auth-visual");
+    expect(loginStyles).toContain(".pcg-auth-globe");
   });
 
-  it("adapts the login card to shorter desktop viewports without changing mobile rules", () => {
-    expect(loginStyles).toContain("@media (min-width: 900px) and (max-height: 760px)");
-    expect(loginStyles).toContain("@media (max-width: 560px)");
+  it("moves the globe above the form on mobile and preserves safe-area spacing", () => {
+    expect(loginStyles).toContain("@media (max-width: 700px)");
+    expect(loginStyles).toContain("height: 330px");
+    expect(loginStyles).toContain("padding: clamp(185px, 34vh, 270px) 0 20px");
+    expect(loginStyles).toContain("env(safe-area-inset-bottom)");
+  });
+
+  it("adapts the form for shorter desktop viewports without removing mobile rules", () => {
+    expect(loginStyles).toContain("@media (max-height: 720px) and (min-width: 701px)");
+    expect(loginStyles).toContain("@media (max-width: 390px)");
   });
 });
 

@@ -1,46 +1,46 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+const login = readFileSync(new URL("./components/StaffLogin.tsx", import.meta.url), "utf8");
 const stylesheet = readFileSync(new URL("./components/StaffLogin.css", import.meta.url), "utf8");
-const lightPattern = readFileSync(new URL("../public/patterns/pcg-ghana-kente.svg", import.meta.url), "utf8");
-const darkPattern = readFileSync(new URL("../public/patterns/pcg-ghana-kente-dark.svg", import.meta.url), "utf8");
 
-describe("PCG Missions African-inspired staff login background", () => {
-  it("uses the Kente-inspired repeat as a decorative layer behind the login content", () => {
-    expect(stylesheet).toContain(".pcg-auth::before");
-    expect(stylesheet).toContain('background-image: url("/patterns/pcg-ghana-kente.svg?v=1")');
-    expect(stylesheet).toMatch(/\.pcg-auth\s*\{[^}]*isolation:\s*isolate/s);
-    expect(stylesheet).toMatch(/\.pcg-auth::before\s*\{[^}]*z-index:\s*-1/s);
-    expect(stylesheet).toMatch(/\.pcg-auth::before\s*\{[^}]*pointer-events:\s*none/s);
+describe("PCG Missions globe-network staff login redesign", () => {
+  it("replaces the repeating textile background with the ministry globe visual", () => {
+    expect(login).toContain('className="pcg-auth-visual"');
+    expect(login).toContain('className="pcg-auth-globe"');
+    expect(login).toContain("ONE MISSION · MANY HANDS");
+    expect(stylesheet).toContain(".pcg-auth-visual");
+    expect(stylesheet).toContain(".pcg-auth-globe");
+    expect(stylesheet).not.toContain("pcg-ghana-kente");
+    expect(stylesheet).not.toContain(".pcg-auth::before");
   });
 
-  it("keeps the pattern restrained and repeatable", () => {
-    expect(stylesheet).toContain("background-repeat: repeat");
-    expect(stylesheet).toContain("background-size: 240px 240px");
-    expect(stylesheet).toMatch(/opacity:\s*\.84/);
-    expect(lightPattern).toContain("Kente-inspired geometric textile pattern");
-    expect(lightPattern).toContain("#967346");
-    expect(lightPattern).toContain("#4f7968");
-    expect(lightPattern).toContain("#b46b62");
-    expect(lightPattern).toContain('opacity=".26"');
-    expect(lightPattern).toContain('opacity=".23"');
+  it("keeps the sign-in form and account recovery controls in the left panel", () => {
+    expect(login).toContain('aria-label="Staff sign in"');
+    expect(login).toContain('className="pcg-auth-form staff-login-auth-form"');
+    expect(login).toContain("Forgot password?");
+    expect(login).toContain("Run connection diagnostics");
+    expect(login).toContain("Visit public site");
   });
 
-  it("provides a separate low-contrast pattern for the black dark-mode canvas", () => {
-    expect(stylesheet).toContain('background-image: url("/patterns/pcg-ghana-kente-dark.svg?v=1")');
-    expect(stylesheet).toMatch(/html\[data-theme="dark"\] \.pcg-auth::before\s*\{[^}]*opacity:\s*\.76/s);
-    expect(darkPattern).toContain("Kente-inspired geometric textile pattern");
-    expect(darkPattern).toContain("#d0b47c");
-    expect(darkPattern).toContain("#83aa96");
-    expect(darkPattern).toContain("#d58d83");
-    expect(darkPattern).toContain('opacity=".24"');
-    expect(darkPattern).toContain('opacity=".21"');
+  it("preserves the dark workspace palette and readable blue primary action", () => {
+    expect(stylesheet).toContain('html[data-theme="dark"] .pcg-auth{');
+    expect(stylesheet).toContain("--auth-bg: #000000");
+    expect(stylesheet).toContain("--auth-surface: #101010");
+    expect(stylesheet).toContain("--auth-primary: #3B82F6");
+    expect(stylesheet).toContain("--auth-on-primary: #000000");
   });
 
-  it("respects reduced-transparency and forced-colors preferences", () => {
-    expect(stylesheet).toContain("@media (prefers-reduced-transparency: reduce)");
-    expect(stylesheet).toMatch(/prefers-reduced-transparency: reduce\)[\s\S]*?opacity:\s*\.96/);
+  it("keeps the globe visible above the form on mobile without covering controls", () => {
+    expect(stylesheet).toMatch(/@media\s*\(max-width:\s*700px\)/);
+    expect(stylesheet).toMatch(/\.pcg-auth-visual\s*\{[^}]*position:\s*absolute/s);
+    expect(stylesheet).toMatch(/\.pcg-auth-globe\s*\{[^}]*width:\s*390px/s);
+    expect(stylesheet).toMatch(/\.pcg-auth-center\s*\{[^}]*padding:\s*clamp\(185px/s);
+  });
+
+  it("respects reduced-motion and high-contrast preferences", () => {
+    expect(stylesheet).toContain("@media (prefers-reduced-motion: reduce)");
     expect(stylesheet).toContain("@media (forced-colors: active)");
-    expect(stylesheet).toContain("background-image: none");
+    expect(stylesheet).toContain(".pcg-auth-globe { display: none; }");
   });
 });

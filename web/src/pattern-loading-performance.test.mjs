@@ -15,18 +15,13 @@ const versionedPatterns = [
 ];
 
 describe("PCG Missions decorative pattern loading", () => {
-  it("preloads only the login pattern matching the theme selected before app startup", () => {
-    expect(html).toContain('patternPreload.rel = "preload"');
-    expect(html).toContain('patternPreload.as = "image"');
-    expect(html).toContain('patternPreload.fetchPriority = "high"');
-    expect(html).toContain('theme === "dark"');
-    expect(html).toContain(versionedPatterns[0]);
-    expect(html).toContain(versionedPatterns[1]);
+  it("does not preload retired login textures while keeping overview assets versioned", () => {
+    expect(html).not.toContain("patternPreload");
+    expect(loginStyles).not.toContain("pcg-ghana-kente");
+    expect(overviewStyles).toContain('url("/patterns/pcg-overview-kente-banner.svg?v=1")');
   });
 
   it("uses versioned URLs consistently in login and overview styles", () => {
-    expect(loginStyles).toContain('url("/patterns/pcg-ghana-kente.svg?v=1")');
-    expect(loginStyles).toContain('url("/patterns/pcg-ghana-kente-dark.svg?v=1")');
     expect(overviewStyles).toContain('url("/patterns/pcg-overview-kente-banner.svg?v=1")');
     expect(overviewStyles).toContain('url("/patterns/pcg-overview-kente-banner-dark.svg?v=1")');
   });

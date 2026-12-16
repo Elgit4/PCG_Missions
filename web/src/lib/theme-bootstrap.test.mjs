@@ -68,26 +68,11 @@ describe("pre-paint theme bootstrap", () => {
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
 
-  it("preloads the login pattern selected by the saved theme before app startup", () => {
+  it("does not preload the retired login texture before app startup", () => {
     const dark = runBootstrap({ saved: "dark" });
-    expect(dark.preloadedLinks).toHaveLength(1);
-    expect(dark.preloadedLinks[0]).toMatchObject({
-      tagName: "link",
-      rel: "preload",
-      as: "image",
-      href: "/patterns/pcg-ghana-kente-dark.svg?v=1",
-      fetchPriority: "high",
-    });
-
     const light = runBootstrap({ saved: "light", systemDark: true });
-    expect(light.preloadedLinks).toHaveLength(1);
-    expect(light.preloadedLinks[0]).toMatchObject({
-      tagName: "link",
-      rel: "preload",
-      as: "image",
-      href: "/patterns/pcg-ghana-kente.svg?v=1",
-      fetchPriority: "high",
-    });
+    expect(dark.preloadedLinks).toHaveLength(0);
+    expect(light.preloadedLinks).toHaveLength(0);
   });
 
   it("setsInitialThemeColorMetadata", () => {
