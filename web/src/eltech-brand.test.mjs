@@ -31,14 +31,13 @@ describe("ElTech partner wordmark", () => {
     expect(workspace).not.toContain("Powered by ElTech");
   });
 
-  it("forces a visible dark mark on light surfaces and white on dark surfaces", () => {
+  it("keeps the ElTech login wordmark white in both light and dark modes", () => {
     expect(styles).toContain(".pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark path");
-    expect(styles).toContain("fill: #111827 !important;");
+    expect(styles).toContain('html[data-theme="light"] .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark path');
     expect(styles).toContain('html[data-theme="dark"] .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark path');
     expect(styles).toContain("fill: #FFFFFF !important;");
     expect(styles).toContain(".cmi-sidebar-attribution-powered .eltech-wordmark path");
-    expect(styles).toContain("html[data-theme=\"dark\"] .cmi-sidebar-attribution-powered .eltech-wordmark path");
-    expect(styles).toContain(".eltech-wordmark--on-dark path");
+    expect(styles).toContain('html[data-theme="dark"] .cmi-sidebar-attribution-powered .eltech-wordmark path');
   });
 
   it("uses compact dimensions across desktop, mobile and narrow phones", () => {
