@@ -42,15 +42,12 @@
   height: 16px;
 }
 
-/* The sign-in footer follows the document theme. Set both the SVG text color
-   and its path fill explicitly; this remains reliable if global SVG rules exist. */
+/* ElTech is a white partner mark on the login artwork in every theme.
+   Keep the SVG path fill explicit so global SVG and theme rules cannot recolor it. */
 .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark,
-.pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark path {
-  color: #111827 !important;
-  fill: #111827 !important;
-  opacity: 1 !important;
-}
-
+.pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark path,
+html[data-theme="light"] .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark,
+html[data-theme="light"] .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark path,
 html[data-theme="dark"] .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark,
 html[data-theme="dark"] .pcg-auth .pcg-auth-footer .pcg-auth-footer-wordmark path {
   color: #FFFFFF !important;
