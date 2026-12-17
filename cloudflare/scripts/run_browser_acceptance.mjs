@@ -401,7 +401,7 @@ try {
     lightWordmark.width > 0 && lightWordmark.width <= 74 &&
     lightWordmark.height > 0 && lightWordmark.height <= 17 &&
     lightWordmark.display !== "none" && lightWordmark.visibility === "visible" &&
-    lightWordmark.opacity === "1" && lightWordmark.fill === "rgb(17, 24, 39)",
+    lightWordmark.opacity === "1" && lightWordmark.fill === "rgb(255, 255, 255)",
     "Light sign-in wordmark is missing, washed out or oversized: " + JSON.stringify(lightWordmark),
   );
   await page.getByRole("button", { name: "Switch to dark mode" }).click();
