@@ -35,13 +35,19 @@
         if (colorScheme) colorScheme.content = theme;
       })();
     </script>
+    <style>
+      .pcg-startup-loader{position:fixed;inset:0;display:grid;place-items:center;background:#f1f2f3;color:#9ca3aa;z-index:9999}
+      .pcg-startup-loader::before{content:"";width:22px;height:22px;border:2px solid #d5d8dc;border-top-color:#8b9299;border-radius:50%;animation:pcg-startup-spin .7s linear infinite}
+      @keyframes pcg-startup-spin{to{transform:rotate(360deg)}}
+      @media(prefers-reduced-motion:reduce){.pcg-startup-loader::before{animation:none}}
+    </style>
     <meta name="description" content="PCG Missions — church ministry coordination and follow-up." />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
     <title>PCG Missions | Church Community & Staff Workspace</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><main class="pcg-startup-loader" role="status" aria-label="Loading PCG Missions"></main></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
