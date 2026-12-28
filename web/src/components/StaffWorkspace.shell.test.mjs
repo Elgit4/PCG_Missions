@@ -311,7 +311,8 @@ describe('Telegram-inspired workspace navigation', () => {
   });
 
   it('uses a shared pull-to-refresh gesture rather than a header refresh button', () => {
-    expect(workspace).toContain('onTouchStart={(event) => { pullStartY.current');
+    expect(workspace).toContain('onTouchStart={(event) => {');
+    expect(workspace).toContain('startedInField');
     expect(workspace).toContain('setWorkspaceRefreshVersion((version) => version + 1)');
     expect(workspace).toContain('void refresh()');
     expect(workspace).not.toContain('aria-label="Refresh workspace"');
