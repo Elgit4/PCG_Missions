@@ -312,6 +312,14 @@ describe('Telegram-inspired workspace navigation', () => {
     expect(workspace).toContain('className="cmi-contact-more-details"');
   });
 
+  it('uses a shared pull-to-refresh gesture rather than a header refresh button', () => {
+    expect(workspace).toContain('onTouchStart={(event) => { pullStartY.current');
+    expect(workspace).toContain('setWorkspaceRefreshVersion((version) => version + 1)');
+    expect(workspace).toContain('void refresh()');
+    expect(workspace).not.toContain('aria-label="Refresh workspace"');
+    expect(workspace).toContain('key={branchId + ":events:" + workspaceRefreshVersion}');
+  });
+
   it('opens More as a full workspace page instead of stacking a navigation sheet', () => {
     expect(workspace).toContain('className="cmi-mobile-nav"');
     expect(workspace).toContain('page === "More"');

@@ -1496,7 +1496,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
             )}
           </div>
           <div className="cmi-topbar-actions">
-            <div className="cmi-topbar-action-group cmi-topbar-action-group-activity" role="group" aria-label="Notifications and workspace refresh">
+            <div className="cmi-topbar-action-group cmi-topbar-action-group-activity" role="group" aria-label="Notifications">
               <StaffNotificationCenter key={`${page}:${workspaceRefreshVersion}`} api={api} branchId={branchId} onSessionExpired={expireSession}
                 onOpenChat={() => { if (availablePages.includes("Chat")) setPage("Chat"); }}
                 onOpenContacts={(contactId) => {
