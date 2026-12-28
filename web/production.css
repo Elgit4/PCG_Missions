@@ -3342,10 +3342,12 @@ html[data-theme="dark"] .cmi-loading, html[data-theme="dark"] .cmi-no-branch { b
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 
-/* Startup: paint a compact ash-grey loader immediately, without a branded delay. */
+/* Startup: retain the crest loader, scaled down with a restrained ash-grey treatment. */
 .cmi-auth-loading.cmi-outline-loading {
   display: grid;
-  place-items: center;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
   width: 100%;
   min-height: 100vh;
   min-height: 100svh;
@@ -3355,18 +3357,27 @@ html[data-theme="dark"] .cmi-loading, html[data-theme="dark"] .cmi-no-branch { b
   color: #8b9299 !important;
   color-scheme: light;
 }
-.cmi-startup-spinner {
-  display: block;
-  width: 22px;
-  height: 22px;
-  border: 2px solid #d5d8dc;
-  border-top-color: #8b9299;
-  border-radius: 50%;
-  animation: cmi-startup-spin .7s linear infinite;
+.cmi-outline-loading .cmi-crest-outline { display: block; width: min(19vw, 76px); height: auto; overflow: visible; }
+.cmi-outline-loading .cmi-crest-outline-path {
+  fill: none;
+  stroke: #8b9299;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: .995;
+  animation: cmi-crest-draw 1.15s ease-out forwards;
 }
-@keyframes cmi-startup-spin { to { transform: rotate(360deg); } }
+.cmi-outline-loading .cmi-loading-name {
+  margin: 0;
+  color: #8b9299 !important;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .18em;
+}
+@keyframes cmi-crest-draw { to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .cmi-startup-spinner { animation: none; }
+  .cmi-outline-loading .cmi-crest-outline-path { animation: none; stroke-dashoffset: 0; }
 }
 
 /* Operational Overview — purposeful hierarchy, honest data labels, compact work queue. */
