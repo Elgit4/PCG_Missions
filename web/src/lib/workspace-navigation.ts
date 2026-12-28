@@ -10,6 +10,7 @@ export const WORKSPACE_PAGES = [
   "Access requests",
   "SMS sandbox",
   "SMS",
+  "More",
 ] as const;
 
 export type WorkspacePage = (typeof WORKSPACE_PAGES)[number];

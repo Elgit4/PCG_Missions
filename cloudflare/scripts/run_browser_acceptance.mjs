@@ -535,6 +535,9 @@ try {
     .evaluate((element) => getComputedStyle(element).backgroundColor);
   assert(mobileNavigationSurface === "rgb(18, 18, 18)", "Mobile navigation is not using the shared charcoal surface.");
 
+  const mobileNav = page.getByRole("navigation", { name: "Primary navigation" });
+  const homeButton = mobileNav.getByRole("button", { name: "Home", exact: true });
+
   // Cover common compact phone widths; scrollWidth alone is insufficient because
   // overflow-x:hidden/clip can conceal descendants that still render outside cards.
   for (const width of [320, 360, 375, 390, 414]) {
@@ -544,21 +547,13 @@ try {
     const moreButton = page.getByRole("navigation", { name: "Primary navigation" })
       .getByRole("button", { name: "More", exact: true });
     await moreButton.click();
-    await page.locator("#cmi-mobile-more-list").waitFor({ state: "visible", timeout: 5_000 });
-    await assertMobileViewportGeometry(page, "Mobile More menu");
-    const moreAlignment = await page.locator("#cmi-mobile-more-list").evaluate((element) => {
-      const menu = element.getBoundingClientRect();
-      const navigation = element.parentElement.getBoundingClientRect();
-      return {
-        menuCenter: menu.left + menu.width / 2,
-        navigationCenter: navigation.left + navigation.width / 2,
-      };
-    });
-    assert(
-      Math.abs(moreAlignment.menuCenter - moreAlignment.navigationCenter) <= 2,
-      "The mobile More menu is not horizontally centred in the navigation rail.",
-    );
-    await moreButton.click();
+    await page.locator(".cmi-more-page").waitFor({ state: "visible", timeout: 5_000 });
+    await page.getByRole("heading", { name: "More", exact: true }).waitFor({ state: "visible", timeout: 5_000 });
+    await assertMobileViewportGeometry(page, "Mobile More workspace page");
+    // More is a full destination now; returning Home proves the page is not a
+    // floating panel that can remain stacked over the next workspace.
+    await homeButton.click();
+    await page.getByRole("heading", { name: "Overview", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
 
     if (width === 320) {
       const installButton = page.getByRole("button", { name: "Install PCG Missions", exact: true });
@@ -587,8 +582,6 @@ try {
   // Exercise every navigation destination this test account is authorised to see.
   // Layout checks do not depend on whether each page currently has records.
   await page.setViewportSize({ width: 360, height: 780 });
-  const mobileNav = page.getByRole("navigation", { name: "Primary navigation" });
-  const homeButton = mobileNav.getByRole("button", { name: "Home", exact: true });
   const primaryRoutes = [
     ["People", "Contacts"],
     ["Tasks", "Follow-up tasks"],
@@ -643,25 +636,17 @@ try {
   for (const [navigationLabel, heading] of moreRoutes) {
     const moreButton = mobileNav.getByRole("button", { name: "More", exact: true });
     await moreButton.click();
-    await page.locator("#cmi-mobile-more-list").waitFor({ state: "visible", timeout: 5_000 });
-    const destination = page.locator("#cmi-mobile-more-list").getByRole("button", { name: navigationLabel, exact: true });
+    const morePage = page.locator(".cmi-more-page");
+    await morePage.waitFor({ state: "visible", timeout: 5_000 });
+    const destination = morePage.getByRole("button", { name: navigationLabel, exact: true });
     if (await destination.count() === 0) {
-      await moreButton.click();
+      await homeButton.click();
       continue;
     }
     await destination.click();
-    // Workspace titles are intentionally not duplicated in the top bar.
-    // Confirm navigation state, then wait for the destination content to settle.
-    await page.waitForFunction((label) => {
-      const navigation = document.querySelector('nav[aria-label="Primary navigation"]');
-      const moreList = document.querySelector("#cmi-mobile-more-list");
-      const buttons = [
-        ...Array.from(navigation?.querySelectorAll("button") ?? []),
-        ...Array.from(moreList?.querySelectorAll("button") ?? []),
-      ];
-      const button = buttons.find((item) => item.textContent?.trim() === label);
-      return button?.getAttribute("aria-current") === "page" || button?.classList.contains("active");
-    }, navigationLabel, { timeout: 15_000 });
+    // More is a full page. A successful destination selection closes it and
+    // mounts the selected workspace rather than leaving a panel over the page.
+    await morePage.waitFor({ state: "detached", timeout: 15_000 });
     const skeleton = page.locator(".cmi-loading-skeleton");
     if (await skeleton.count()) await skeleton.waitFor({ state: "detached", timeout: 20_000 });
     await assertMobileViewportGeometry(page, heading + " workspace");

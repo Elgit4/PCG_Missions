@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import {
   Archive,
   ChevronRight,
+  MoreHorizontal,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -619,9 +620,14 @@ export function TeamAdministrationWorkspace({
                       </>
                     )}
                     {canManageTeams && !pendingDeleteTeam && (
-                      <button type="button" className="cmi-button cmi-button-danger" onClick={() => { setPendingDeleteTeam(selectedTeam); setDeleteReason(""); setDeleteConfirmation(""); setPendingDeactivationTeam(null); }} disabled={saving}>
-                        <Trash2 size={14} />Delete team
-                      </button>
+                      <details className="cmi-team-actions-menu">
+                        <summary aria-label={`More actions for ${selectedTeam.name}`} title="More team actions"><MoreHorizontal size={19} /></summary>
+                        <div className="cmi-team-actions-menu-list">
+                          <button type="button" className="cmi-team-actions-menu-delete" disabled={saving} onClick={() => { setPendingDeleteTeam(selectedTeam); setDeleteReason(""); setDeleteConfirmation(""); setPendingDeactivationTeam(null); }}>
+                            <Trash2 size={15} />Delete team
+                          </button>
+                        </div>
+                      </details>
                     )}
                     {canManageTeams && canReadStaff && selectedTeam.is_active && (
                       <button type="button" className="cmi-button cmi-button-primary" onClick={() => { setShowMemberForm((value) => !value); setMemberCandidateId(""); setMemberMembershipRole("member"); }} disabled={saving}>

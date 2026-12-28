@@ -17,6 +17,7 @@ interface OverviewDashboardProps {
   canViewAssignmentProgress: boolean;
   tasksHasMore: boolean;
   canReadContacts: boolean;
+  canAssignContact: boolean;
   canCreateContacts: boolean;
   canReadTasks: boolean;
   canCreateTasks: boolean;
@@ -24,6 +25,7 @@ interface OverviewDashboardProps {
   canManagePasswordResets: boolean;
   canAccessTeams: boolean;
   onOpenContacts: () => void;
+  onOpenContact: (contact: ContactRecord) => void;
   onCreateContact: () => void;
   onOpenFollowUp: () => void;
   onCreateTask: () => void;
@@ -108,9 +110,9 @@ function todayInTimeZone(timeZone: string): string {
 
 export function OverviewDashboard({
   staffName, branchTimeZone, contacts, recentContacts, recentContactsTotal, lastCheckedAt, isRefreshing, tasks, assignmentProgress, canViewAssignmentProgress, tasksHasMore,
-  canReadContacts, canCreateContacts, canReadTasks, canCreateTasks,
+  canReadContacts, canAssignContact, canCreateContacts, canReadTasks, canCreateTasks,
   canReadStaffDirectory, canManagePasswordResets, canAccessTeams,
-  onOpenContacts, onCreateContact, onOpenFollowUp, onCreateTask,
+  onOpenContacts, onOpenContact, onCreateContact, onOpenFollowUp, onCreateTask,
 }: OverviewDashboardProps) {
   const firstName = staffName.trim().split(/\s+/)[0] || "there";
   const now = Date.now();
@@ -118,6 +120,7 @@ export function OverviewDashboard({
   const overdueTasks = openTasks.filter((task) => isTaskOverdue(task, now));
   const completedTasks = tasks.filter((task) => task.status === "completed");
   const contactMap = new Map(contacts.map((contact) => [contact.id, contact]));
+  const unassignedContact = canReadContacts && canAssignContact ? recentContacts.find((contact) => !contact.current_assignment) ?? null : null;
   const priorityQueue = [...openTasks].sort((a, b) => {
     const overdueDifference = Number(isTaskOverdue(b, now)) - Number(isTaskOverdue(a, now));
     if (overdueDifference !== 0) return overdueDifference;
@@ -155,6 +158,17 @@ export function OverviewDashboard({
         </div>
       </section>
 
+      {unassignedContact && (
+        <section className="cmi-dashboard-unassigned" aria-label="Contact waiting for an owner">
+          <div>
+            <p className="cmi-dashboard-eyebrow">NEEDS AN OWNER</p>
+            <strong>{contactName(unassignedContact)}</strong>
+            <span>Waiting for someone to take responsibility for follow-up.</span>
+          </div>
+          <button type="button" onClick={() => onOpenContact(unassignedContact)}>Assign someone</button>
+        </section>
+      )}
+
       <section className="cmi-dashboard-metrics" aria-label="Workspace summary">
         {canReadContacts && (
           <article className="cmi-dashboard-metric">
@@ -167,7 +181,7 @@ export function OverviewDashboard({
           <>
             <article className="cmi-dashboard-metric">
               <span className="cmi-dashboard-metric-icon"><ClipboardList size={18} /></span>
-              <div><small>OPEN FOLLOW-UPS</small><strong>{openTasks.length}</strong><span>{tasksHasMore ? "From the first 50 loaded tasks" : "In loaded task records"}</span></div>
+              <div><small>OPEN FOLLOW-UPS</small><strong>{openTasks.length}</strong><span>{tasksHasMore ? "From the first 50 follow-up tasks" : "Across current follow-up tasks"}</span></div>
               <button type="button" aria-label="Open follow-up tasks" onClick={onOpenFollowUp}><ArrowUpRight size={16} /></button>
             </article>
             <article className={"cmi-dashboard-metric" + (overdueTasks.length ? " is-alert" : "")}>
@@ -177,7 +191,7 @@ export function OverviewDashboard({
             </article>
             <article className="cmi-dashboard-metric">
               <span className="cmi-dashboard-metric-icon"><CheckCircle2 size={18} /></span>
-              <div><small>COMPLETED</small><strong>{completedTasks.length}</strong><span>In loaded task records</span></div>
+              <div><small>COMPLETED</small><strong>{completedTasks.length}</strong><span>Across current follow-up tasks</span></div>
               <button type="button" aria-label="View follow-up history" onClick={onOpenFollowUp}><ArrowUpRight size={16} /></button>
             </article>
           </>
@@ -204,7 +218,7 @@ export function OverviewDashboard({
           ) : priorityQueue.length === 0 ? (
             <div className="cmi-dashboard-empty">
               <span className="cmi-dashboard-empty-icon is-positive"><CheckCircle2 size={20} /></span>
-              <strong>You have no open follow-up tasks in the loaded records</strong>
+              <strong>You have no open follow-up tasks in the current list</strong>
               <p>When a follow-up is assigned to your workspace, it will appear here.</p>
               {canCreateTaskFromOverview && <button type="button" className="cmi-dashboard-secondary-action" onClick={onCreateTask}><Plus size={15} /> New follow-up</button>}
             </div>
@@ -229,7 +243,7 @@ export function OverviewDashboard({
               })}
             </div>
           )}
-          {canReadTasks && tasksHasMore && <p className="cmi-dashboard-preview-note">This queue is based on the first 50 loaded task records, not a complete branch-wide total.</p>}
+          {canReadTasks && tasksHasMore && <p className="cmi-dashboard-preview-note">This queue shows the first 50 follow-up tasks. Open Follow-up to review the full list.</p>}
         </section>
 
         <aside className="cmi-dashboard-side">

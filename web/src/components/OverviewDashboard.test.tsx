@@ -16,6 +16,7 @@ const baseProps = {
   canViewAssignmentProgress: false,
   tasksHasMore: false,
   canReadContacts: true,
+  canAssignContact: true,
   canCreateContacts: true,
   canReadTasks: true,
   canCreateTasks: true,
@@ -23,6 +24,7 @@ const baseProps = {
   canManagePasswordResets: false,
   canAccessTeams: false,
   onOpenContacts: vi.fn(),
+  onOpenContact: vi.fn(),
   onCreateContact: vi.fn(),
   onOpenFollowUp: vi.fn(),
   onCreateTask: vi.fn(),
@@ -89,7 +91,7 @@ describe("OverviewDashboard", () => {
       })) as never[],
     }));
     expect(html).toContain("CONTACTS IN YOUR SCOPE");
-    expect(html).toContain("first 50 loaded task records");
+    expect(html).toContain("first 50 follow-up tasks");
     expect(html).not.toContain("Branch total");
   });
 
@@ -163,7 +165,7 @@ describe("OverviewDashboard", () => {
       tasks: [],
     }));
     expect(noAccess).toContain("Follow-up access is not granted");
-    expect(empty).toContain("You have no open follow-up tasks in the loaded records");
+    expect(empty).toContain("You have no open follow-up tasks in the current list");
   });
 
   it("ranks urgent follow-up work ahead of lower-priority items and labels priority clearly", () => {
@@ -271,6 +273,15 @@ describe("OverviewDashboard", () => {
     expect(html).not.toContain("Contact assignments &amp; follow-up progress");
     expect(html).not.toContain("Restricted assignment");
     expect(html).not.toContain("Branch-wide ownership");
+  });
+
+  it("puts an unassigned contact before the count strip with an assignment entry point", () => {
+    const contact = { id: "waiting", branch_id: "branch-1", first_name: "Nana", last_name: "Yaw", contact_status: "active", current_assignment: null };
+    const html = renderToStaticMarkup(createElement(OverviewDashboard, { ...baseProps, recentContacts: [contact] }));
+    expect(html).toContain("NEEDS AN OWNER");
+    expect(html).toContain("Nana Yaw");
+    expect(html).toContain("Assign someone");
+    expect(html.indexOf("cmi-dashboard-unassigned")).toBeLessThan(html.indexOf("cmi-dashboard-metrics"));
   });
 
 });

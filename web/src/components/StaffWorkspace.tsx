@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Activity, AlertTriangle, CalendarClock, CalendarDays, CheckCircle2, ClipboardList, HandHeart, KeyRound, LogOut, MessageCircle, MessageSquareText, MoreHorizontal, Network, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, ShieldCheck, Users, X, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, CalendarClock, CalendarDays, CheckCircle2, ClipboardList, HandHeart, KeyRound, LogOut, MessageCircle, MessageSquareText, MoreHorizontal, Network, PanelLeftClose, PanelLeftOpen, Phone, Plus, Search, ShieldCheck, Users, X, XCircle } from "lucide-react";
 import { StaffNotificationCenter } from "./StaffNotificationCenter";
 import { ElTechWordmark } from "./ElTechWordmark";
 import { canOpenStaffPage, getAvailableStaffPages, hasCapability, hasIdentityCapture, hasIdentityRead } from "../lib/capabilities";
@@ -208,6 +208,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     return "Overview";
   });
   const activePageRef = useRef<Page>(page);
+  const pullStartY = useRef<number | null>(null);
   const navigationStorageKey = workspacePageStorageKey(session.staff.id, branchId);
   const [contacts, setContacts] = useState<ContactRecord[]>([]);
   const [contactsTotal, setContactsTotal] = useState(0);
@@ -237,7 +238,6 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   } | null>(null);
   const [credentialCopied, setCredentialCopied] = useState(false);
   const [credentialCopyError, setCredentialCopyError] = useState("");
-  const [showMobileMore, setShowMobileMore] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [navigationQuery, setNavigationQuery] = useState("");
   const [staffDeleteEdit, setStaffDeleteEdit] = useState<{ profileId: string; fullName: string } | null>(null);
@@ -263,10 +263,12 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [workspaceRefreshVersion, setWorkspaceRefreshVersion] = useState(0);
   const [lastWorkspaceCheckAt, setLastWorkspaceCheckAt] = useState<number | null>(null);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [query, setQuery] = useState("");
+  const [contactOwnerFilter, setContactOwnerFilter] = useState<"all" | "unassigned" | "mine">("all");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [showContactForm, setShowContactForm] = useState(false);
   const [showTaskForm, setShowTaskForm] = useState(false);
@@ -398,6 +400,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     if (canManagePasswordResets) pages.push("Access requests");
     if (canTestSmsSandbox) pages.push("SMS sandbox");
     if (canUseSmsLive) pages.push("SMS");
+    pages.push("More");
     return pages;
   }, [session, branchId, canCreateContacts, canManagePasswordResets, canReadStaffDirectory, canTestSmsSandbox, canUseSmsLive]);
   const navigationSections = [
@@ -417,9 +420,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const preferredMobilePages: Page[] = ["Overview", "Contacts", "Follow-up", "Chat", "Events"];
   const mobilePrimaryPages = [
     ...preferredMobilePages.filter((item) => availablePages.includes(item)),
-    ...availablePages.filter((item) => !preferredMobilePages.includes(item)),
+    ...availablePages.filter((item) => item !== "More" && !preferredMobilePages.includes(item)),
   ].slice(0, 4);
-  const mobileMorePages = availablePages.filter((item) => !mobilePrimaryPages.includes(item));
 
   // Restore only a page this staff member can still open. A notification or
   // explicit workspace URL takes precedence over the previous in-app view.
@@ -453,6 +455,23 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
 
   const setPage = useCallback((nextPage: Page) => {
     if (!availablePages.includes(nextPage)) return;
+
+    // Navigation is a page transition: close contact/task/staff overlays before
+    // the next destination renders so sheets cannot stack across workspaces.
+    setSelectedContact(null);
+    setShowContactForm(false);
+    setShowTaskForm(false);
+    setTaskContactId("");
+    setShowStaffForm(false);
+    setExpandedStaffId(null);
+    setStaffDeleteEdit(null);
+    setStaffDeleteReason("");
+    setStaffDeleteConfirmation("");
+    setRoleAction(null);
+    setCredentialHandoff(null);
+    setCredentialCopied(false);
+    setCredentialCopyError("");
+
     if (nextPage === activePageRef.current) {
       setPageState(nextPage);
       return;
@@ -482,7 +501,6 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       activePageRef.current = restoredPage;
       persistWorkspacePage(getWorkspacePageStorage(), navigationStorageKey, restoredPage);
       setPageState(restoredPage);
-      setShowMobileMore(false);
     };
 
     window.addEventListener("popstate", handleWorkspacePopState);
@@ -735,7 +753,13 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     };
   }, [api, branchId, canReadContacts, canReadTasks, canManagePasswordResets, canReadStaffDirectory, canReadTeams, canApproveStaffRoles, debouncedQuery, canViewAssignmentProgress, expireSession]);
 
-  const visibleContacts = contacts;
+  const unassignedContactsCount = contacts.filter((contact) => !contact.current_assignment).length;
+  const mineContactsCount = contacts.filter((contact) => contact.current_assignment?.assigned_to_me).length;
+  const visibleContacts = contacts.filter((contact) => {
+    if (contactOwnerFilter === "unassigned") return !contact.current_assignment;
+    if (contactOwnerFilter === "mine") return contact.current_assignment?.assigned_to_me === true;
+    return true;
+  });
   const contactById = useMemo(() => new Map(contacts.map((contact) => [contact.id, contact])), [contacts]);
   const openTasks = tasks.filter((task) => task.status === "open" || task.status === "in_progress");
   const todayKey = new Intl.DateTimeFormat("en-CA", { timeZone: branchTimeZone }).format(new Date());
@@ -750,7 +774,6 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const upcomingTaskCount = openTasks.filter((task) =>
     !!task.due_at && new Date(task.due_at).getTime() > nowTimestamp && localTaskDay(task) !== todayKey
   ).length;
-  const inProgressTaskCount = tasks.filter((task) => task.status === "in_progress").length;
   const unscheduledTaskCount = openTasks.filter((task) => !task.due_at).length;
   const completedTaskCount = tasks.filter((task) => task.status === "completed").length;
   const cancelledTaskCount = tasks.filter((task) => task.status === "cancelled").length;
@@ -760,7 +783,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     if (taskStatusFilter === "today") return active && !!task.due_at && !isOverdue(task) && localTaskDay(task) === todayKey;
     if (taskStatusFilter === "upcoming") return active && !!task.due_at && new Date(task.due_at).getTime() > nowTimestamp && localTaskDay(task) !== todayKey;
     if (taskStatusFilter === "unscheduled") return active && !task.due_at;
-    return taskStatusFilter === "all" || task.status === taskStatusFilter;
+    if (taskStatusFilter === "all") return active;
+    return task.status === taskStatusFilter;
   }).sort((a, b) => {
     const overdueOrder = Number(isOverdue(b)) - Number(isOverdue(a));
     if (overdueOrder) return overdueOrder;
@@ -1411,7 +1435,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                     aria-current={page === item ? "page" : undefined}
                     aria-label={navigationLabel(item)}
                     title={navigationLabel(item)}
-                    onClick={() => { setPage(item); setNavigationQuery(""); setShowMobileMore(false); }}
+                    onClick={() => { setPage(item); setNavigationQuery(""); }}
                   >
                     {navigationIcon(item)}
                     <span className="cmi-nav-desktop-label">{navigationLabel(item)}</span>
@@ -1442,31 +1466,18 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         </div>
       </aside>
 
-      <nav className="cmi-mobile-nav" aria-label="Primary navigation" onKeyDown={(event) => { if (event.key === "Escape") setShowMobileMore(false); }}>
-        <div id="cmi-mobile-more-list" className="cmi-mobile-more" role="group" aria-label="More workspace pages and account actions" hidden={!showMobileMore}>
-            {mobileMorePages.map((item) => (
-              <button key={item} type="button" className={page === item ? "active" : ""}
-                onClick={() => { setPage(item); setNavigationQuery(""); setShowMobileMore(false); }}>
-                {navigationIcon(item, 17)}<span>{navigationLabel(item)}</span>
-                {item === "Follow-up" && openTasks.length > 0 ? <em>{openTasks.length}</em> : null}
-              </button>
-            ))}
-            <div className="cmi-mobile-more-divider" />
-            <button type="button" className="cmi-mobile-more-signout" onClick={() => void signOut()} disabled={signingOut}>
-              <LogOut size={17} /><span>{signingOut ? "Signing out…" : "Sign out"}</span>
-            </button>
-        </div>
+      <nav className="cmi-mobile-nav" aria-label="Primary navigation">
         <div className="cmi-mobile-nav-items" style={{ gridTemplateColumns: `repeat(${mobilePrimaryPages.length + 1}, minmax(0, 1fr))` }}>
           {mobilePrimaryPages.map((item) => (
             <button key={item} type="button" className={page === item ? "active" : ""}
               aria-current={page === item ? "page" : undefined}
-              onClick={() => { setPage(item); setShowMobileMore(false); }}>
+              onClick={() => setPage(item)}>
               {navigationIcon(item, 19)}<span>{item === "Overview" ? "Home" : item === "Contacts" ? "People" : item === "Follow-up" ? "Tasks" : item}</span>
             </button>
           ))}
-          <button type="button" className={showMobileMore || mobileMorePages.includes(page) ? "active" : ""}
-              aria-expanded={showMobileMore} aria-controls="cmi-mobile-more-list"
-              onClick={() => setShowMobileMore((value) => !value)}>
+          <button type="button" className={page === "More" ? "active" : ""}
+            aria-current={page === "More" ? "page" : undefined}
+            onClick={() => setPage("More")}>
             <MoreHorizontal size={20} strokeWidth={1.9} /><span>More</span>
           </button>
         </div>
@@ -1485,8 +1496,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
             )}
           </div>
           <div className="cmi-topbar-actions">
-            <div className="cmi-topbar-action-group cmi-topbar-action-group-activity" role="group" aria-label="Notifications and workspace refresh">
-              <StaffNotificationCenter api={api} branchId={branchId} onSessionExpired={expireSession}
+            <div className="cmi-topbar-action-group cmi-topbar-action-group-activity" role="group" aria-label="Notifications">
+              <StaffNotificationCenter key={`${page}:${workspaceRefreshVersion}`} api={api} branchId={branchId} onSessionExpired={expireSession}
                 onOpenChat={() => { if (availablePages.includes("Chat")) setPage("Chat"); }}
                 onOpenContacts={(contactId) => {
                   if (!availablePages.includes("Contacts")) return;
@@ -1504,9 +1515,6 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                   const destination = target === "followup_task" ? "Follow-up" : target === "event" ? "Events" : null;
                   if (destination && availablePages.includes(destination)) setPage(destination);
                 }} />
-              <button type="button" className="cmi-icon-action" onClick={() => void refresh()} disabled={refreshing || loading} aria-label={refreshing ? "Refreshing workspace" : "Refresh workspace"} title={refreshing ? "Refreshing" : "Refresh"}>
-                <RefreshCw size={17} className={refreshing ? "is-spinning" : undefined} />
-              </button>
             </div>
             <div className="cmi-topbar-action-group cmi-topbar-action-group-display" role="group" aria-label="Display and app settings">
               {installAction}
@@ -1514,13 +1522,51 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
             </div>
           </div>
         </header>
-        <section className="cmi-content" id="cmi-content" tabIndex={-1} aria-busy={loading}>
+        <section className="cmi-content" id="cmi-content" tabIndex={-1} aria-busy={loading || refreshing}
+          onTouchStart={(event) => {
+            const target = event.target;
+            const startedInInteractiveRegion = target instanceof HTMLElement &&
+              !!target.closest('input, textarea, select, button, a, [contenteditable="true"], [role="dialog"], .cmi-contact-create-form');
+            pullStartY.current = !startedInInteractiveRegion && window.scrollY <= 0 ? event.touches[0]?.clientY ?? null : null;
+          }}
+          onTouchEnd={(event) => {
+            const startY = pullStartY.current;
+            pullStartY.current = null;
+            const endY = event.changedTouches[0]?.clientY;
+            if (startY !== null && endY !== undefined && endY - startY >= 72 && window.scrollY <= 0 && !loading && !refreshing) {
+              setWorkspaceRefreshVersion((version) => version + 1);
+              void refresh();
+            }
+          }}
+          onTouchCancel={() => { pullStartY.current = null; }}>
           <h2 className="cmi-sr-only">Workspace sections</h2>
+          {refreshing && <p className="cmi-pull-refresh-status" role="status">Refreshing workspace…</p>}
           <Suspense fallback={<WorkspaceSkeleton page={page} />}>
           {loadError && <FeedbackMessage kind="error" message={loadError} />}
           {actionError && <FeedbackMessage kind="error" message={actionError} onDismiss={() => setActionError("")} />}
           {actionNotice && <FeedbackMessage kind="success" message={actionNotice} onDismiss={() => setActionNotice("")} />}
           {loading && <WorkspaceSkeleton page={page} /> }
+
+          {page === "More" && (
+            <section className="cmi-panel cmi-more-page" aria-labelledby="cmi-more-page-title">
+              <div className="cmi-panel-heading"><div><p className="cmi-eyebrow">WORKSPACE & ACCOUNT</p><h3 id="cmi-more-page-title">More</h3><p>Additional ministry areas and account controls.</p></div></div>
+              <div className="cmi-more-page-groups">
+                {navigationSections.map((section) => {
+                  const items = section.items.filter((item) => !mobilePrimaryPages.includes(item));
+                  if (!items.length) return null;
+                  return <section className="cmi-more-page-group" key={section.label} aria-label={section.label}>
+                    <h4>{section.label}</h4><div>{items.map((item) => <button type="button" key={item} onClick={() => setPage(item)}>
+                      {navigationIcon(item, 19)}<span>{navigationLabel(item)}</span>
+                      {item === "Follow-up" && openTasks.length > 0 ? <em>{openTasks.length}</em> : null}
+                    </button>)}</div>
+                  </section>;
+                })}
+              </div>
+              <button type="button" className="cmi-more-page-signout" onClick={() => void signOut()} disabled={signingOut}>
+                <LogOut size={17} /><span>{signingOut ? "Signing out…" : "Sign out"}</span>
+              </button>
+            </section>
+          )}
 
           {page === "Overview" && (
             <OverviewDashboard
@@ -1536,6 +1582,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               canViewAssignmentProgress={canViewAssignmentProgress && canReadContacts && canReadTasks && canReadStaffDirectory}
               tasksHasMore={tasksHasMore}
               canReadContacts={canReadContacts}
+              canAssignContact={canAssignContacts}
               canCreateContacts={canCreateContacts}
               canReadTasks={canReadTasks}
               canCreateTasks={canCreateTaskFromWorkspace}
@@ -1543,6 +1590,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               canManagePasswordResets={canManagePasswordResets}
               canAccessTeams={availablePages.includes("Teams")}
               onOpenContacts={() => setPage("Contacts")}
+              onOpenContact={(contact) => setSelectedContact(contact)}
               onCreateContact={() => { setPage("Contacts"); setShowContactForm(true); }}
               onOpenFollowUp={() => setPage("Follow-up")}
               onCreateTask={() => { setPage("Follow-up"); setShowTaskForm(true); }}
@@ -1621,7 +1669,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                         <strong>{member.full_name}</strong>
                         <small>
                           <span className={"cmi-staff-name-status " + (member.account_status === "active" ? "is-active" : "is-inactive")}>{member.account_status}</span>
-                          <span>{member.roles.length} {member.roles.length === 1 ? "role" : "roles"}</span>
+                          <span className="cmi-staff-role-summary">{member.roles.length ? member.roles.map((role) => role.name).join(", ") : "No active roles"}</span>
                           {member.must_change_password && <span>First login pending</span>}
                         </small>
                       </span>
@@ -1788,30 +1836,47 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               {canCreateContacts && <button className="cmi-button cmi-button-primary" onClick={() => setShowContactForm((value) => !value)}><Plus size={16} />Add contact</button>}
             </div>
             {canReadContacts && <label className="cmi-search"><Search size={16} /><input aria-label="Search contacts by first name" maxLength={80} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search contacts by first name" /></label>}
+            {canReadContacts && <div className="cmi-contact-owner-filters" role="group" aria-label="Filter contacts by owner">
+              <button type="button" className={contactOwnerFilter === "all" ? "active" : ""} aria-pressed={contactOwnerFilter === "all"} onClick={() => setContactOwnerFilter("all")}>All <span>{contacts.length}</span></button>
+              <button type="button" className={contactOwnerFilter === "unassigned" ? "active" : ""} aria-pressed={contactOwnerFilter === "unassigned"} onClick={() => setContactOwnerFilter("unassigned")}>Unassigned <span>{unassignedContactsCount}</span></button>
+              <button type="button" className={contactOwnerFilter === "mine" ? "active" : ""} aria-pressed={contactOwnerFilter === "mine"} onClick={() => setContactOwnerFilter("mine")}>Mine <span>{mineContactsCount}</span></button>
+            </div>}
             {!canReadContacts && <p className="cmi-scope-note">You can capture new contacts, but your current access does not include browsing existing contact records.</p>}
-            {showContactForm && canCreateContacts && <form className="cmi-form-grid" onSubmit={createContact}>
+            {showContactForm && canCreateContacts && (
+              <>
+                <button type="button" className="cmi-contact-sheet-backdrop" onClick={() => setShowContactForm(false)} aria-label="Close new contact form" />
+                <form className="cmi-form-grid cmi-contact-create-form" onSubmit={createContact}>
+              <div className="cmi-contact-sheet-heading"><strong>New contact</strong><button type="button" className="cmi-icon-button" onClick={() => setShowContactForm(false)} aria-label="Close new contact form"><X size={17} /></button></div>
               <label>First name<input name="first_name" required maxLength={120} autoComplete="given-name" /></label>
               <label>Last name <span>Optional</span><input name="last_name" maxLength={120} autoComplete="family-name" /></label>
-              <label>Preferred name <span>Optional</span><input name="preferred_name" maxLength={120} /></label>
-              {canUpdateContactIdentity && <>
-                <label>Age range <span>Optional · restricted profile field</span><select name="age_range" defaultValue=""><option value="">Not recorded</option><option value="under_18">Under 18</option><option value="18_24">18–24</option><option value="25_34">25–34</option><option value="35_44">35–44</option><option value="45_54">45–54</option><option value="55_64">55–64</option><option value="65_plus">65+</option><option value="prefer_not_to_say">Prefer not to say</option></select></label>
-                <label>Preferred language <span>Optional · restricted profile field</span><select name="preferred_language" defaultValue=""><option value="">Not recorded</option><option value="en">English</option><option value="tw">Twi</option><option value="ga">Ga</option><option value="ee">Ewe</option><option value="dag">Dagbani</option><option value="other">Other</option></select></label>
-              </>}
-              {canCaptureIdentity && <>
-                <label>Phone number <span>Optional · international E.164 format</span><input name="phone" type="tel" autoComplete="tel" maxLength={16} placeholder="+233241234567" /></label>
-                <label>Email address <span>Optional · restricted identity field</span><input name="email" type="email" autoComplete="email" maxLength={254} /></label>
-              </>}
+              {canCaptureIdentity && <label>Phone number <span>Optional · international format</span><input name="phone" type="tel" autoComplete="tel" maxLength={16} placeholder="+233241234567" /></label>}
+              <details className="cmi-contact-more-details">
+                <summary>Add more details</summary>
+                <div>
+                  <label>Preferred name <span>Optional</span><input name="preferred_name" maxLength={120} /></label>
+                  {canUpdateContactIdentity && <>
+                    <label>Age range <span>Optional · restricted profile field</span><select name="age_range" defaultValue=""><option value="">Not recorded</option><option value="under_18">Under 18</option><option value="18_24">18–24</option><option value="25_34">25–34</option><option value="35_44">35–44</option><option value="45_54">45–54</option><option value="55_64">55–64</option><option value="65_plus">65+</option><option value="prefer_not_to_say">Prefer not to say</option></select></label>
+                    <label>Preferred language <span>Optional · restricted profile field</span><select name="preferred_language" defaultValue=""><option value="">Not recorded</option><option value="en">English</option><option value="tw">Twi</option><option value="ga">Ga</option><option value="ee">Ewe</option><option value="dag">Dagbani</option><option value="other">Other</option></select></label>
+                  </>}
+                  {canCaptureIdentity && <label>Email address <span>Optional · restricted identity field</span><input name="email" type="email" autoComplete="email" maxLength={254} /></label>}
+                </div>
+              </details>
               <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => setShowContactForm(false)}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={saving}>{saving ? "Saving…" : "Save contact"}</button></div>
               <p className="cmi-field-wide cmi-scope-note">Identity fields are available only with the required permission. Add only information needed for ministry follow-up.</p>
-            </form>}
+                </form>
+              </>
+            )}
             {canReadContacts && <>
               <div className={"cmi-table-wrap" + (visibleContacts.length === 0 && !loading ? " has-contact-empty" : "")}>
-                {visibleContacts.length > 0 && <table className="cmi-table"><caption className="cmi-sr-only">Contacts visible in your assigned ministry and access scope</caption><thead><tr><th scope="col">CONTACT</th><th scope="col">ASSIGNED TO</th><th scope="col">ADDED</th><th scope="col">STATUS</th><th scope="col">LANGUAGE</th><th scope="col">IDENTITY</th></tr></thead><tbody>
-                  {visibleContacts.map((contact) => <tr key={contact.id}><td data-label="Contact"><button type="button" className="cmi-contact-open" onClick={() => setSelectedContact(contact)} aria-label={"Open contact profile, notes and activity for " + displayName(contact)}><strong>{displayName(contact)}</strong><span>Open profile, notes & activity</span></button></td><td data-label="Assigned to"><span className="cmi-status">{contact.current_assignment?.label ?? contact.current_followup_assignment?.label ?? "Unassigned"}</span>{contact.current_assignment ? <small>Contact owner · Since {formatDate(contact.current_assignment.starts_at, branchTimeZone)}</small> : contact.current_followup_assignment ? <small>Open follow-up · {contact.current_followup_assignment.status === "in_progress" ? "In progress" : "Open"}</small> : <small>No active owner or open follow-up</small>}{contact.current_assignment && contact.current_followup_assignment && <small>Follow-up: {contact.current_followup_assignment.label} · {contact.current_followup_assignment.status === "in_progress" ? "In progress" : "Open"}</small>}</td><td data-label="Added">{formatDate(contact.created_at ?? null, branchTimeZone)}</td><td data-label="Status"><span className="cmi-status">{statusLabel(contact.contact_status)}</span></td><td data-label="Language">{contact.preferred_language || "Not recorded"}</td><td data-label="Identity">{canReadIdentity && !contact.identity_redacted ? (contact.phone_display || contact.phone_e164 || "Not recorded") : "Restricted"}</td></tr>)}
+                {visibleContacts.length > 0 && <table className="cmi-table cmi-contact-table"><caption className="cmi-sr-only">Contacts visible in your assigned ministry and access scope</caption><thead><tr><th scope="col">CONTACT</th><th scope="col">ASSIGNED TO</th><th scope="col">ADDED</th><th scope="col">STATUS</th><th scope="col">LANGUAGE</th><th scope="col">IDENTITY</th><th scope="col">ACTIONS</th></tr></thead><tbody>
+                  {visibleContacts.map((contact) => <tr key={contact.id}><td data-label="Contact"><button type="button" className="cmi-contact-open" onClick={() => setSelectedContact(contact)} aria-label={"Open contact profile, notes and activity for " + displayName(contact)}><strong>{displayName(contact)}</strong><span>Open profile, notes & activity</span></button></td><td data-label="Assigned to"><span className="cmi-status">{contact.current_assignment?.label ?? contact.current_followup_assignment?.label ?? "Unassigned"}</span>{contact.current_assignment ? <small>Contact owner · Since {formatDate(contact.current_assignment.starts_at, branchTimeZone)}</small> : contact.current_followup_assignment ? <small>Open follow-up · {contact.current_followup_assignment.status === "in_progress" ? "In progress" : "Open"}</small> : <small>No active owner or open follow-up</small>}{contact.current_assignment && contact.current_followup_assignment && <small>Follow-up: {contact.current_followup_assignment.label} · {contact.current_followup_assignment.status === "in_progress" ? "In progress" : "Open"}</small>}</td><td data-label="Added">{formatDate(contact.created_at ?? null, branchTimeZone)}</td><td data-label="Status"><span className="cmi-status">{statusLabel(contact.contact_status)}</span></td><td data-label="Language">{contact.preferred_language || "Not recorded"}</td><td data-label="Identity">{canReadIdentity && !contact.identity_redacted ? (contact.phone_display || contact.phone_e164 || "Not recorded") : "Restricted"}</td><td data-label="Actions"><div className="cmi-contact-row-actions">
+                    <button type="button" onClick={() => setSelectedContact(contact)} aria-label={"Open messaging options for " + displayName(contact)}><MessageCircle size={15} />Message</button>
+                    {canReadIdentity && !contact.identity_redacted && contact.phone_e164 && <a href={"tel:" + contact.phone_e164} aria-label={"Call " + displayName(contact)}><Phone size={15} />Call</a>}
+                  </div></td></tr>)}
                 </tbody></table>}
                 {!visibleContacts.length && !loading && <div className="cmi-contact-empty" role="status">
-                  <strong>{query.trim() ? "No contacts match that search." : "No contacts have been added yet."}</strong>
-                  <span>{query.trim() ? "Clear the search or try another first name." : "Add a contact to begin using profiles, notes, interaction history and follow-up tasks."}</span>
+                  <strong>{query.trim() ? "No contacts match that search." : contactOwnerFilter !== "all" ? "No contacts match this owner filter." : "No contacts have been added yet."}</strong>
+                  <span>{query.trim() ? "Clear the search or try another first name." : contactOwnerFilter !== "all" ? "Choose another owner filter to see more contacts." : "Add a contact to begin using profiles, notes, interaction history and follow-up tasks."}</span>
                   {canCreateContacts && !query.trim() && <button type="button" className="cmi-button cmi-button-primary" onClick={() => setShowContactForm(true)}><Plus size={14} />Add first contact</button>}
                 </div>}
               </div>
@@ -1820,7 +1885,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
           </div>}
 
           {page === "Follow-up" && canReadTasks && <div className="cmi-panel">
-            <div className="cmi-panel-heading"><div><p className="cmi-eyebrow">CARE IN ACTION</p><h3>Follow-up tasks</h3><p>Filter tasks in your current ministry and assignment scope. Counts reflect the loaded records.</p></div>
+            <div className="cmi-panel-heading"><div><p className="cmi-eyebrow">CARE IN ACTION</p><h3>Follow-up tasks</h3><p>Review tasks by urgency, due date and completion.</p></div>
               {canCreateTaskFromWorkspace && <button className="cmi-button cmi-button-primary" onClick={() => {
                 setTaskContactId("");
                 setTaskContactQuery("");
@@ -1879,33 +1944,24 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               <label className="cmi-field-wide">Operational note <span>Do not enter pastoral narratives or sensitive identity data</span><textarea name="task_note" rows={3} maxLength={1000} /></label>
               <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => { setShowTaskForm(false); setTaskContactId(""); setTaskContactQuery(""); setTaskContactResults([]); }}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={saving}>{saving ? "Saving…" : "Create task"}</button></div>
             </form>}
-            <div className="cmi-followup-summary" role="group" aria-label="Follow-up workload summary">
-              <article className={overdueTaskCount > 0 ? "is-attention" : ""}><span>Needs attention</span><strong>{overdueTaskCount}</strong><small>Overdue tasks</small></article>
-              <article><span>Due today</span><strong>{dueTodayTaskCount}</strong><small>Not yet overdue</small></article>
-              <article><span>Upcoming</span><strong>{upcomingTaskCount}</strong><small>Future scheduled work</small></article>
-              <article><span>Unscheduled</span><strong>{unscheduledTaskCount}</strong><small>Open work without a due time</small></article>
-            </div>
-            <p className="cmi-followup-summary-note">
-              These figures cover {tasks.length} tasks currently loaded in your access scope{tasksHasMore ? "; load more for the next page." : "."}
-              {" "}Open: {openTasks.length} · In progress: {inProgressTaskCount} · Completed: {completedTaskCount} · Cancelled: {cancelledTaskCount}.
-            </p>
             <div className="cmi-followup-toolbar">
-              <div className="cmi-operations-tabs" role="group" aria-label="Filter follow-up tasks">
-                {([
-                  ["all", "All"],
-                  ["overdue", "Needs attention"],
-                  ["today", "Due today"],
-                  ["upcoming", "Upcoming"],
-                  ["unscheduled", "Unscheduled"],
-                  ["open", "Not started"],
-                  ["in_progress", "In progress"],
-                  ["completed", "Completed"],
-                  ["cancelled", "Cancelled"],
-                ] as const).map(([value, label]) => (
-                  <button key={value} type="button" className={taskStatusFilter === value ? "active" : ""} aria-pressed={taskStatusFilter === value} onClick={() => setTaskStatusFilter(value)}>{label}</button>
-                ))}
+              <div className="cmi-operations-tabs cmi-followup-primary-filters" role="group" aria-label="Filter follow-up tasks">
+                <button type="button" className={taskStatusFilter === "all" ? "active" : ""} aria-pressed={taskStatusFilter === "all"} onClick={() => setTaskStatusFilter("all")}>Open <span>{openTasks.length}</span></button>
+                <button type="button" className={taskStatusFilter === "today" ? "active" : ""} aria-pressed={taskStatusFilter === "today"} onClick={() => setTaskStatusFilter("today")}>Today <span>{dueTodayTaskCount}</span></button>
+                <button type="button" className={taskStatusFilter === "upcoming" ? "active" : ""} aria-pressed={taskStatusFilter === "upcoming"} onClick={() => setTaskStatusFilter("upcoming")}>Later <span>{upcomingTaskCount}</span></button>
+                <button type="button" className={taskStatusFilter === "completed" ? "active" : ""} aria-pressed={taskStatusFilter === "completed"} onClick={() => setTaskStatusFilter("completed")}>Done <span>{completedTaskCount}</span></button>
               </div>
-              <span>{filteredTasks.length} shown · {tasks.length} loaded</span>
+              <details className="cmi-followup-secondary-filters">
+                <summary>More filters</summary>
+                <div role="group" aria-label="Additional follow-up filters">
+                  <button type="button" className={taskStatusFilter === "overdue" ? "active" : ""} aria-pressed={taskStatusFilter === "overdue"} onClick={() => setTaskStatusFilter("overdue")}>Needs attention <span>{overdueTaskCount}</span></button>
+                  <button type="button" className={taskStatusFilter === "unscheduled" ? "active" : ""} aria-pressed={taskStatusFilter === "unscheduled"} onClick={() => setTaskStatusFilter("unscheduled")}>Unscheduled <span>{unscheduledTaskCount}</span></button>
+                  <button type="button" className={taskStatusFilter === "open" ? "active" : ""} aria-pressed={taskStatusFilter === "open"} onClick={() => setTaskStatusFilter("open")}>Not started <span>{tasks.filter((task) => task.status === "open").length}</span></button>
+                  <button type="button" className={taskStatusFilter === "in_progress" ? "active" : ""} aria-pressed={taskStatusFilter === "in_progress"} onClick={() => setTaskStatusFilter("in_progress")}>In progress <span>{tasks.filter((task) => task.status === "in_progress").length}</span></button>
+                  <button type="button" className={taskStatusFilter === "cancelled" ? "active" : ""} aria-pressed={taskStatusFilter === "cancelled"} onClick={() => setTaskStatusFilter("cancelled")}>Cancelled <span>{cancelledTaskCount}</span></button>
+                </div>
+              </details>
+              <span>{filteredTasks.length} shown</span>
             </div>
             <div className="cmi-task-list cmi-followup-task-list">{filteredTasks.map((task) => {
               const contact = contactById.get(task.contact_id);
@@ -1945,7 +2001,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                   </form>}
                 </div>}
               </article>;
-            })}{!filteredTasks.length && !loading && <p className="cmi-empty-row">{tasks.length ? "No tasks match this filter in the loaded records." : "No follow-up tasks are available in your current workspace."}</p>}</div>
+            })}{!filteredTasks.length && !loading && <p className="cmi-empty-row">{tasks.length ? "No tasks match this filter." : "No follow-up tasks are available in your current workspace."}</p>}</div>
             {tasksHasMore && <div className="cmi-load-more"><button className="cmi-button cmi-button-secondary" onClick={() => void loadMoreTasks()} disabled={loadingMore}>{loadingMore ? "Loading…" : "Load more tasks"}</button></div>}
           </div>}
 
@@ -2023,12 +2079,12 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
             </div>
           </div>}
 
-          {page === "Teams" && availablePages.includes("Teams") && <TeamAdministrationWorkspace key={branchId + ":teams"} branchId={branchId} api={api} session={session} onSessionExpired={expireSession} />}
-          {page === "Prayer" && availablePages.includes("Prayer") && <PrayerRequestsWorkspace key={branchId + ":prayer"} branchId={branchId} timeZone={branchTimeZone} api={api} onSessionExpired={expireSession} />}
-          {page === "Events" && availablePages.includes("Events") && <OperationsWorkspace key={branchId + ":events"} branchId={branchId} timeZone={branchTimeZone} api={api} session={session} onSessionExpired={expireSession} />}
-          {page === "SMS sandbox" && availablePages.includes("SMS sandbox") && <SmsSandboxWorkspace key={branchId + ":sms-sandbox"} branchId={branchId} api={api} onSessionExpired={expireSession} />}
-          {page === "SMS" && availablePages.includes("SMS") && <SmsLiveWorkspace key={branchId + ":sms-live"} branchId={branchId} api={api} onSessionExpired={expireSession} canSend={canSendSmsLive} canManageConsent={canManageSmsConsent} />}
-          {page === "Chat" && availablePages.includes("Chat") && <ChatWorkspace key={branchId + ":chat"} branchId={branchId} api={api} currentProfileId={session.staff.id} canCreateGroup={session.capabilities.some((grant) => grant.code === "chat.group.create" && grant.branch_id === branchId)} groupCreateScope={session.capabilities.find((grant) => grant.code === "chat.group.create" && grant.branch_id === branchId)?.scope_mode === "team" ? "team" : "branch"} teams={teams} onSessionExpired={expireSession} />}
+          {page === "Teams" && availablePages.includes("Teams") && <TeamAdministrationWorkspace key={branchId + ":teams:" + workspaceRefreshVersion} branchId={branchId} api={api} session={session} onSessionExpired={expireSession} />}
+          {page === "Prayer" && availablePages.includes("Prayer") && <PrayerRequestsWorkspace key={branchId + ":prayer:" + workspaceRefreshVersion} branchId={branchId} timeZone={branchTimeZone} api={api} onSessionExpired={expireSession} />}
+          {page === "Events" && availablePages.includes("Events") && <OperationsWorkspace key={branchId + ":events:" + workspaceRefreshVersion} branchId={branchId} timeZone={branchTimeZone} api={api} session={session} onSessionExpired={expireSession} />}
+          {page === "SMS sandbox" && availablePages.includes("SMS sandbox") && <SmsSandboxWorkspace key={branchId + ":sms-sandbox:" + workspaceRefreshVersion} branchId={branchId} api={api} onSessionExpired={expireSession} />}
+          {page === "SMS" && availablePages.includes("SMS") && <SmsLiveWorkspace key={branchId + ":sms-live:" + workspaceRefreshVersion} branchId={branchId} api={api} onSessionExpired={expireSession} canSend={canSendSmsLive} canManageConsent={canManageSmsConsent} />}
+          {page === "Chat" && availablePages.includes("Chat") && <ChatWorkspace key={branchId + ":chat:" + workspaceRefreshVersion} branchId={branchId} api={api} currentProfileId={session.staff.id} canCreateGroup={session.capabilities.some((grant) => grant.code === "chat.group.create" && grant.branch_id === branchId)} groupCreateScope={session.capabilities.find((grant) => grant.code === "chat.group.create" && grant.branch_id === branchId)?.scope_mode === "team" ? "team" : "branch"} teams={teams} onSessionExpired={expireSession} />}
           {!canReadContacts && !canCreateContacts && page === "Contacts" && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>Contact access is not granted</h3><p>Your assigned role does not have permission to read contacts in your current scope.</p></div>}
           {!canReadTasks && page === "Follow-up" && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>Follow-up access is not granted</h3><p>Your assigned role does not have permission to read follow-up tasks in your current scope.</p></div>}
           {!availablePages.includes(page) && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>This section is unavailable</h3><p>Your session does not contain an active permission for this section.</p></div>}
@@ -2131,11 +2187,11 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         staffMembers={staffMembers}
         teams={teams}
         onCreateFollowUp={(contact) => {
+          setSelectedContact(null);
+          setPage("Follow-up");
           setTaskContactId(contact.id);
           setTaskContactQuery(displayName(contact));
           setTaskContactResults([contact]);
-          setSelectedContact(null);
-          setPage("Follow-up");
           setShowTaskForm(true);
           setActionError("");
         }}
