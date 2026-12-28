@@ -309,6 +309,16 @@ describe('Telegram-inspired workspace navigation', () => {
     expect(workspace).toContain('navigationIcon(item, 19)');
   });
 
+  it('closes transient contact, task, staff and credential panels on navigation', () => {
+    const start = workspace.indexOf('const setPage = useCallback');
+    const end = workspace.indexOf('}, [availablePages, navigationStorageKey]);', start);
+    const handler = workspace.slice(start, end);
+    for (const close of ['setSelectedContact(null)', 'setShowContactForm(false)', 'setShowTaskForm(false)', 'setShowStaffForm(false)', 'setCredentialHandoff(null)']) {
+      expect(handler).toContain(close);
+    }
+    expect(workspace).toContain('StaffNotificationCenter key={page}');
+  });
+
   it('retains the PCG colour system and reduced-motion support', () => {
     expect(sidebarStyles).toContain('background: #172638');
     expect(sidebarStyles).toContain('#72a6e2');
