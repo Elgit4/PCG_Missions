@@ -31,6 +31,9 @@ import "./overview-dashboard-redesign.css";
 import "./overview-reference-refinement.css";
 import "./mobile-notification-dropdown.css";
 import "./typography-readability.css";
+import "./mobile-more-menu-polish.css";
+import "./team-actions-menu.css";
+import "./people-workspace-refinement.css";
 
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("The root application element was not found.");
@@ -44,8 +47,3 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
     // The staff workspace remains fully online-first if installation is unavailable.
   });
 }
-
-/* Mobile workspace refinements are the final cascade layer. */
-import "./mobile-more-menu-polish.css";
-import "./team-actions-menu.css";
-import "./people-workspace-refinement.css";
