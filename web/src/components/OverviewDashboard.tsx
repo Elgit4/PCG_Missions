@@ -24,6 +24,7 @@ interface OverviewDashboardProps {
   canManagePasswordResets: boolean;
   canAccessTeams: boolean;
   onOpenContacts: () => void;
+  onOpenContact: (contact: ContactRecord) => void;
   onCreateContact: () => void;
   onOpenFollowUp: () => void;
   onCreateTask: () => void;
@@ -110,7 +111,7 @@ export function OverviewDashboard({
   staffName, branchTimeZone, contacts, recentContacts, recentContactsTotal, lastCheckedAt, isRefreshing, tasks, assignmentProgress, canViewAssignmentProgress, tasksHasMore,
   canReadContacts, canCreateContacts, canReadTasks, canCreateTasks,
   canReadStaffDirectory, canManagePasswordResets, canAccessTeams,
-  onOpenContacts, onCreateContact, onOpenFollowUp, onCreateTask,
+  onOpenContacts, onOpenContact, onCreateContact, onOpenFollowUp, onCreateTask,
 }: OverviewDashboardProps) {
   const firstName = staffName.trim().split(/\s+/)[0] || "there";
   const now = Date.now();
@@ -118,6 +119,7 @@ export function OverviewDashboard({
   const overdueTasks = openTasks.filter((task) => isTaskOverdue(task, now));
   const completedTasks = tasks.filter((task) => task.status === "completed");
   const contactMap = new Map(contacts.map((contact) => [contact.id, contact]));
+  const unassignedContact = canReadContacts ? recentContacts.find((contact) => !contact.current_assignment) ?? null : null;
   const priorityQueue = [...openTasks].sort((a, b) => {
     const overdueDifference = Number(isTaskOverdue(b, now)) - Number(isTaskOverdue(a, now));
     if (overdueDifference !== 0) return overdueDifference;
@@ -154,6 +156,17 @@ export function OverviewDashboard({
           <span><small>ACTIVE WORKSPACE</small><strong>PCG Missions</strong></span>
         </div>
       </section>
+
+      {unassignedContact && (
+        <section className="cmi-dashboard-unassigned" aria-label="Contact waiting for an owner">
+          <div>
+            <p className="cmi-dashboard-eyebrow">NEEDS AN OWNER</p>
+            <strong>{contactName(unassignedContact)}</strong>
+            <span>Waiting for someone to take responsibility for follow-up.</span>
+          </div>
+          <button type="button" onClick={() => onOpenContact(unassignedContact)}>Assign someone</button>
+        </section>
+      )}
 
       <section className="cmi-dashboard-metrics" aria-label="Workspace summary">
         {canReadContacts && (

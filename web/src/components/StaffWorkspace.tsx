@@ -1573,6 +1573,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               canManagePasswordResets={canManagePasswordResets}
               canAccessTeams={availablePages.includes("Teams")}
               onOpenContacts={() => setPage("Contacts")}
+              onOpenContact={(contact) => setSelectedContact(contact)}
               onCreateContact={() => { setPage("Contacts"); setShowContactForm(true); }}
               onOpenFollowUp={() => setPage("Follow-up")}
               onCreateTask={() => { setPage("Follow-up"); setShowTaskForm(true); }}

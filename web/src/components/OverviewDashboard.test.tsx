@@ -23,6 +23,7 @@ const baseProps = {
   canManagePasswordResets: false,
   canAccessTeams: false,
   onOpenContacts: vi.fn(),
+  onOpenContact: vi.fn(),
   onCreateContact: vi.fn(),
   onOpenFollowUp: vi.fn(),
   onCreateTask: vi.fn(),
@@ -271,6 +272,15 @@ describe("OverviewDashboard", () => {
     expect(html).not.toContain("Contact assignments &amp; follow-up progress");
     expect(html).not.toContain("Restricted assignment");
     expect(html).not.toContain("Branch-wide ownership");
+  });
+
+  it("puts an unassigned contact before the count strip with an assignment entry point", () => {
+    const contact = { id: "waiting", branch_id: "branch-1", first_name: "Nana", last_name: "Yaw", contact_status: "active", current_assignment: null };
+    const html = renderToStaticMarkup(createElement(OverviewDashboard, { ...baseProps, recentContacts: [contact] }));
+    expect(html).toContain("NEEDS AN OWNER");
+    expect(html).toContain("Nana Yaw");
+    expect(html).toContain("Assign someone");
+    expect(html.indexOf("cmi-dashboard-unassigned")).toBeLessThan(html.indexOf("cmi-dashboard-metrics"));
   });
 
 });
