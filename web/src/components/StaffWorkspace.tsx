@@ -1825,8 +1825,10 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               <button type="button" className={contactOwnerFilter === "mine" ? "active" : ""} aria-pressed={contactOwnerFilter === "mine"} onClick={() => setContactOwnerFilter("mine")}>Mine <span>{mineContactsCount}</span></button>
             </div>}
             {!canReadContacts && <p className="cmi-scope-note">You can capture new contacts, but your current access does not include browsing existing contact records.</p>}
-            {showContactForm && canCreateContacts && <button type="button" className="cmi-contact-sheet-backdrop" onClick={() => setShowContactForm(false)} aria-label="Close new contact form" />
-            <form className="cmi-form-grid cmi-contact-create-form" onSubmit={createContact}>
+            {showContactForm && canCreateContacts && (
+              <>
+                <button type="button" className="cmi-contact-sheet-backdrop" onClick={() => setShowContactForm(false)} aria-label="Close new contact form" />
+                <form className="cmi-form-grid cmi-contact-create-form" onSubmit={createContact}>
               <div className="cmi-contact-sheet-heading"><strong>New contact</strong><button type="button" className="cmi-icon-button" onClick={() => setShowContactForm(false)} aria-label="Close new contact form"><X size={17} /></button></div>
               <label>First name<input name="first_name" required maxLength={120} autoComplete="given-name" /></label>
               <label>Last name <span>Optional</span><input name="last_name" maxLength={120} autoComplete="family-name" /></label>
@@ -1844,14 +1846,16 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               </details>
               <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => setShowContactForm(false)}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={saving}>{saving ? "Saving…" : "Save contact"}</button></div>
               <p className="cmi-field-wide cmi-scope-note">Identity fields are available only with the required permission. Add only information needed for ministry follow-up.</p>
-            </form>}
+                </form>
+              </>
+            )}
             {canReadContacts && <>
               <div className={"cmi-table-wrap" + (visibleContacts.length === 0 && !loading ? " has-contact-empty" : "")}>
                 {visibleContacts.length > 0 && <table className="cmi-table"><caption className="cmi-sr-only">Contacts visible in your assigned ministry and access scope</caption><thead><tr><th scope="col">CONTACT</th><th scope="col">ASSIGNED TO</th><th scope="col">ADDED</th><th scope="col">STATUS</th><th scope="col">LANGUAGE</th><th scope="col">IDENTITY</th><th scope="col">ACTIONS</th></tr></thead><tbody>
                   {visibleContacts.map((contact) => <tr key={contact.id}><td data-label="Contact"><button type="button" className="cmi-contact-open" onClick={() => setSelectedContact(contact)} aria-label={"Open contact profile, notes and activity for " + displayName(contact)}><strong>{displayName(contact)}</strong><span>Open profile, notes & activity</span></button></td><td data-label="Assigned to"><span className="cmi-status">{contact.current_assignment?.label ?? contact.current_followup_assignment?.label ?? "Unassigned"}</span>{contact.current_assignment ? <small>Contact owner · Since {formatDate(contact.current_assignment.starts_at, branchTimeZone)}</small> : contact.current_followup_assignment ? <small>Open follow-up · {contact.current_followup_assignment.status === "in_progress" ? "In progress" : "Open"}</small> : <small>No active owner or open follow-up</small>}{contact.current_assignment && contact.current_followup_assignment && <small>Follow-up: {contact.current_followup_assignment.label} · {contact.current_followup_assignment.status === "in_progress" ? "In progress" : "Open"}</small>}</td><td data-label="Added">{formatDate(contact.created_at ?? null, branchTimeZone)}</td><td data-label="Status"><span className="cmi-status">{statusLabel(contact.contact_status)}</span></td><td data-label="Language">{contact.preferred_language || "Not recorded"}</td><td data-label="Identity">{canReadIdentity && !contact.identity_redacted ? (contact.phone_display || contact.phone_e164 || "Not recorded") : "Restricted"}</td><td data-label="Actions"><div className="cmi-contact-row-actions">
                     <button type="button" onClick={() => setSelectedContact(contact)} aria-label={"Open messaging options for " + displayName(contact)}><MessageCircle size={15} />Message</button>
                     {canReadIdentity && !contact.identity_redacted && contact.phone_e164 && <a href={"tel:" + contact.phone_e164} aria-label={"Call " + displayName(contact)}><Phone size={15} />Call</a>}
-                  </div></td></tr>)
+                  </div></td></tr>)}
                 </tbody></table>}
                 {!visibleContacts.length && !loading && <div className="cmi-contact-empty" role="status">
                   <strong>{query.trim() ? "No contacts match that search." : contactOwnerFilter !== "all" ? "No contacts match this owner filter." : "No contacts have been added yet."}</strong>
