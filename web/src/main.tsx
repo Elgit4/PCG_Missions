@@ -14,6 +14,7 @@ import "./mobile-navigation-restoration.css";
 import "./mobile-usability-final.css";
 import "./dark-mode-black.css";
 import "./mobile-overview-metrics.css";
+import "./mobile-more-menu-polish.css";
 import "./dark-mode-contrast-mobile-final.css";
 import "./staff-workspace-refinement.css";
 import "./overview-hero-kente.css";
@@ -31,7 +32,6 @@ import "./overview-dashboard-redesign.css";
 import "./overview-reference-refinement.css";
 import "./mobile-notification-dropdown.css";
 import "./typography-readability.css";
-import "./mobile-more-menu-polish.css";
 import "./team-actions-menu.css";
 import "./people-workspace-refinement.css";
 
