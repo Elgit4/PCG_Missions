@@ -37,7 +37,8 @@ describe('staff workspace shell layout contract', () => {
     expect(topbar).toContain('cmi-mobile-brand');
     expect(topbar).toContain('cmi-topbar-actions');
     expect(topbar).toContain('<ThemeToggle');
-    expect(topbar).toContain('Refresh workspace');
+    expect(topbar).not.toContain('Refresh workspace');
+    expect(workspace).toContain('onTouchEnd={(event) => {');
     expect(theme).toContain('aria-pressed={theme === "dark"}');
     expect(theme).toContain('aria-label={nextLabel}');
   });
@@ -55,16 +56,17 @@ describe('staff workspace mobile refinements', () => {
     const topbar = workspace.slice(start, end);
     expect(topbar).toContain('cmi-topbar-action-group-activity');
     expect(topbar).toContain('cmi-topbar-action-group-display');
-    expect(topbar).toContain('Notifications and workspace refresh');
+    expect(topbar).toContain('aria-label="Notifications"');
+    expect(workspace).toContain('cmi-pull-refresh-status');
     expect(topbar).toContain('Display and app settings');
     expect(refinementStyles).toContain('grid-template-areas:');
     expect(appEntry).toContain('./staff-workspace-refinement.css');
   });
 
-  it('centres the More sheet within mobile navigation rather than pinning it to the right', () => {
-    expect(refinementStyles).toContain('left:50%!important');
-    expect(refinementStyles).toMatch(/right:auto!important/);
-    expect(refinementStyles).toContain('translateX(-50%)');
+  it('keeps More as a full page rather than a floating navigation sheet', () => {
+    expect(workspace).toContain('cmi-more-page');
+    expect(workspace).not.toContain('className="cmi-mobile-more"');
+    expect(workspace).not.toContain('showMobileMore');
   });
 
   it('centres the contact record and separates outcomes from authors and activity labels', () => {
@@ -205,25 +207,21 @@ describe('contact responsibility and follow-up workload presentation', () => {
     expect(contactDetail).toContain('contact.current_assignment.starts_at');
   });
 
-  it('makes follow-up counts and their loaded-record scope explicit', () => {
-    expect(workspace).toContain('className="cmi-followup-summary"');
-    expect(workspace).toContain('{overdueTaskCount}');
-    expect(workspace).toContain('{dueTodayTaskCount}');
-    expect(workspace).toContain('{upcomingTaskCount}');
-    expect(workspace).toContain('{unscheduledTaskCount}');
-    expect(workspace).toContain('{inProgressTaskCount}');
-    expect(workspace).toContain('{completedTaskCount}');
-    expect(workspace).toContain('{cancelledTaskCount}');
-    expect(workspace).toContain('These figures cover');
-    expect(workspace).toContain('localTaskDay(task) !== todayKey');
-    expect(workspace).toContain('["unscheduled", "Unscheduled"]');
-    expect(workspace).toContain('["cancelled", "Cancelled"]');
-    expect(styles).toContain('.cmi-followup-summary');
+  it('uses four counted primary task filters and keeps less common statuses secondary', () => {
+    expect(workspace).toContain('cmi-followup-primary-filters');
+    expect(workspace).toContain('>Open <span>{openTasks.length}</span>');
+    expect(workspace).toContain('>Today <span>{dueTodayTaskCount}</span>');
+    expect(workspace).toContain('>Later <span>{upcomingTaskCount}</span>');
+    expect(workspace).toContain('>Done <span>{completedTaskCount}</span>');
+    expect(workspace).toContain('cmi-followup-secondary-filters');
+    expect(workspace).not.toContain('These figures cover');
+    expect(workspace).not.toContain('cmi-followup-summary-note');
   });
 
   it('loads all task states before applying the local follow-up filters', () => {
     expect(workspace).toContain('status: "all"');
-    expect(workspace).toContain('["completed", "Completed"]');
+    expect(workspace).toContain('taskStatusFilter === "completed"');
+    expect(workspace).toContain('>Done <span>{completedTaskCount}</span>');
     expect(apiClient).toContain('status?: "all" | FollowUpTask["status"]');
   });
 
@@ -308,7 +306,7 @@ describe('Telegram-inspired workspace navigation', () => {
     expect(workspace).toContain('setContactOwnerFilter("mine")');
     expect(workspace).toContain('Open messaging options for');
     expect(workspace).toContain('href={"tel:" + contact.phone_e164}');
-    expect(workspace).toContain('className="cmi-contact-create-form"');
+    expect(workspace).toContain('cmi-contact-create-form');
     expect(workspace).toContain('className="cmi-contact-more-details"');
   });
 
@@ -342,7 +340,8 @@ describe('Telegram-inspired workspace navigation', () => {
     for (const close of ['setSelectedContact(null)', 'setShowContactForm(false)', 'setShowTaskForm(false)', 'setShowStaffForm(false)', 'setCredentialHandoff(null)']) {
       expect(handler).toContain(close);
     }
-    expect(workspace).toContain('StaffNotificationCenter key={page}');
+    expect(workspace).toContain('StaffNotificationCenter key={`');
+    expect(workspace).toContain('workspaceRefreshVersion');
   });
 
   it('retains the PCG colour system and reduced-motion support', () => {
@@ -670,7 +669,9 @@ describe('compact mobile top bar', () => {
     expect(mobileTopbarStyles).toContain('.cmi-notification-trigger');
     expect(mobileTopbarStyles).toContain('.pcg-pwa-install-trigger-compact');
     expect(mobileTopbarStyles).toContain('.cmi-theme-toggle');
-    expect(workspace).toContain('aria-label={refreshing ? "Refreshing workspace" : "Refresh workspace"}');
+    expect(workspace).toContain('onTouchEnd={(event) => {');
+    expect(workspace).not.toContain('aria-label="Refresh workspace"');
+    expect(workspace).toContain('cmi-pull-refresh-status');
   });
 });
 
