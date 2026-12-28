@@ -89,7 +89,7 @@ describe("OverviewDashboard", () => {
       })) as never[],
     }));
     expect(html).toContain("CONTACTS IN YOUR SCOPE");
-    expect(html).toContain("first 50 loaded task records");
+    expect(html).toContain("first 50 follow-up tasks");
     expect(html).not.toContain("Branch total");
   });
 
@@ -163,7 +163,7 @@ describe("OverviewDashboard", () => {
       tasks: [],
     }));
     expect(noAccess).toContain("Follow-up access is not granted");
-    expect(empty).toContain("You have no open follow-up tasks in the loaded records");
+    expect(empty).toContain("You have no open follow-up tasks in the current list");
   });
 
   it("ranks urgent follow-up work ahead of lower-priority items and labels priority clearly", () => {

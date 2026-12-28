@@ -167,7 +167,7 @@ export function OverviewDashboard({
           <>
             <article className="cmi-dashboard-metric">
               <span className="cmi-dashboard-metric-icon"><ClipboardList size={18} /></span>
-              <div><small>OPEN FOLLOW-UPS</small><strong>{openTasks.length}</strong><span>{tasksHasMore ? "From the first 50 loaded tasks" : "In loaded task records"}</span></div>
+              <div><small>OPEN FOLLOW-UPS</small><strong>{openTasks.length}</strong><span>{tasksHasMore ? "From the first 50 follow-up tasks" : "Across current follow-up tasks"}</span></div>
               <button type="button" aria-label="Open follow-up tasks" onClick={onOpenFollowUp}><ArrowUpRight size={16} /></button>
             </article>
             <article className={"cmi-dashboard-metric" + (overdueTasks.length ? " is-alert" : "")}>
@@ -177,7 +177,7 @@ export function OverviewDashboard({
             </article>
             <article className="cmi-dashboard-metric">
               <span className="cmi-dashboard-metric-icon"><CheckCircle2 size={18} /></span>
-              <div><small>COMPLETED</small><strong>{completedTasks.length}</strong><span>In loaded task records</span></div>
+              <div><small>COMPLETED</small><strong>{completedTasks.length}</strong><span>Across current follow-up tasks</span></div>
               <button type="button" aria-label="View follow-up history" onClick={onOpenFollowUp}><ArrowUpRight size={16} /></button>
             </article>
           </>
@@ -229,7 +229,7 @@ export function OverviewDashboard({
               })}
             </div>
           )}
-          {canReadTasks && tasksHasMore && <p className="cmi-dashboard-preview-note">This queue is based on the first 50 loaded task records, not a complete branch-wide total.</p>}
+          {canReadTasks && tasksHasMore && <p className="cmi-dashboard-preview-note">This queue shows the first 50 follow-up tasks. Open Follow-up to review the full list.</p>}
         </section>
 
         <aside className="cmi-dashboard-side">

@@ -294,12 +294,14 @@ describe('Telegram-inspired workspace navigation', () => {
     expect(sidebarStyles).toContain('.cmi-sidebar-search');
   });
 
-  it('uses only the bottom navigation rail and More sheet on phones', () => {
+  it('opens More as a full workspace page instead of stacking a navigation sheet', () => {
     expect(workspace).toContain('className="cmi-mobile-nav"');
-    expect(workspace).toContain('className="cmi-mobile-more"');
-    expect(workspace).toContain('aria-expanded={showMobileMore}');
-    expect(workspace).not.toContain('mobileSidebarOpen');
-    expect(workspace).not.toContain('cmi-sidebar-scrim');
+    expect(workspace).toContain('page === "More"');
+    expect(workspace).toContain('onClick={() => setPage("More")}');
+    expect(workspace).toContain('cmi-more-page');
+    expect(workspace).toContain('className="cmi-more-page-signout"');
+    expect(workspace).not.toContain('className="cmi-mobile-more"');
+    expect(workspace).not.toContain('showMobileMore');
     expect(mobileWorkspaceStyles).toContain('.cmi-mobile-nav {');
     expect(mobileWorkspaceStyles).toContain('position: fixed !important;');
     expect(mobileWorkspaceStyles).not.toContain('.cmi-telegram-sidebar.is-mobile-open');
@@ -375,13 +377,13 @@ describe('mobile More menu account actions', () => {
     const topbarStart = workspace.indexOf('<header className="cmi-topbar">');
     const topbarEnd = workspace.indexOf('</header>', topbarStart);
     const topbar = workspace.slice(topbarStart, topbarEnd);
-    const moreStart = workspace.indexOf('className="cmi-mobile-more"');
-    const moreEnd = workspace.indexOf('className="cmi-mobile-nav-items"', moreStart);
-    const moreMenu = workspace.slice(moreStart, moreEnd);
+    const morePageStart = workspace.indexOf("cmi-more-page");
+    const morePageEnd = workspace.indexOf('{page === "Overview"', morePageStart);
+    const morePage = workspace.slice(morePageStart, morePageEnd);
     expect(topbar).not.toContain('cmi-mobile-signout');
-    expect(moreMenu).toContain('className="cmi-mobile-more-signout"');
-    expect(moreMenu).toContain('onClick={() => void signOut()} disabled={signingOut}');
-    expect(moreMenu).toContain('Sign out');
+    expect(morePage).toContain('className="cmi-more-page-signout"');
+    expect(morePage).toContain('onClick={() => void signOut()} disabled={signingOut}');
+    expect(morePage).toContain('Sign out');
     expect(workspace).toContain('mobilePrimaryPages.length + 1');
   });
 });

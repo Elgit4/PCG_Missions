@@ -4,7 +4,6 @@ import {
   Globe,
   Pencil,
   Plus,
-  RefreshCw,
   ShieldCheck,
   Trash2,
   X,
@@ -65,6 +64,7 @@ export function OperationsWorkspace({
   const loadVersion = useRef(0);
   const flyerPreviewRequest = useRef(0);
   const mutationInFlight = useRef(false);
+  const pullStartY = useRef<number | null>(null);
 
   useEffect(() => {
     if (!flyerFile) { setFlyerPreview(null); return; }
@@ -237,7 +237,14 @@ export function OperationsWorkspace({
     : item.status !== "cancelled");
 
   return (
-    <div className="cmi-operations-workspace">
+    <div className="cmi-operations-workspace"
+      onTouchStart={(event) => { pullStartY.current = window.scrollY <= 0 ? event.touches[0]?.clientY ?? null : null; }}
+      onTouchEnd={(event) => {
+        const startY = pullStartY.current; pullStartY.current = null;
+        const endY = event.changedTouches[0]?.clientY;
+        if (startY !== null && endY !== undefined && endY - startY >= 72 && window.scrollY <= 0 && !loading && !saving) void loadRecords();
+      }}
+      onTouchCancel={() => { pullStartY.current = null; }}>
       <section className="cmi-panel">
         <div className="cmi-panel-heading cmi-operations-heading">
           <div>
@@ -247,7 +254,6 @@ export function OperationsWorkspace({
             <small className="cmi-operations-timezone">All dates and times are shown in {timeZone}.</small>
           </div>
           <div className="cmi-operations-actions">
-            {canRead && <button className="cmi-button cmi-button-secondary" type="button" onClick={() => void loadRecords()} disabled={loading || saving}><RefreshCw size={15} />Refresh</button>}
             {canManage && <button className="cmi-button cmi-button-primary" type="button" onClick={beginCreate} disabled={saving}><Plus size={15} />New event</button>}
           </div>
           {canRead && (

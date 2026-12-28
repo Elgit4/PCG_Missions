@@ -237,7 +237,6 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   } | null>(null);
   const [credentialCopied, setCredentialCopied] = useState(false);
   const [credentialCopyError, setCredentialCopyError] = useState("");
-  const [showMobileMore, setShowMobileMore] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [navigationQuery, setNavigationQuery] = useState("");
   const [staffDeleteEdit, setStaffDeleteEdit] = useState<{ profileId: string; fullName: string } | null>(null);
@@ -398,6 +397,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     if (canManagePasswordResets) pages.push("Access requests");
     if (canTestSmsSandbox) pages.push("SMS sandbox");
     if (canUseSmsLive) pages.push("SMS");
+    pages.push("More");
     return pages;
   }, [session, branchId, canCreateContacts, canManagePasswordResets, canReadStaffDirectory, canTestSmsSandbox, canUseSmsLive]);
   const navigationSections = [
@@ -419,7 +419,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     ...preferredMobilePages.filter((item) => availablePages.includes(item)),
     ...availablePages.filter((item) => !preferredMobilePages.includes(item)),
   ].slice(0, 4);
-  const mobileMorePages = availablePages.filter((item) => !mobilePrimaryPages.includes(item));
+  const mobileMorePages = availablePages.filter((item) => item !== "More" && !mobilePrimaryPages.includes(item));
 
   // Restore only a page this staff member can still open. A notification or
   // explicit workspace URL takes precedence over the previous in-app view.
@@ -482,7 +482,6 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       activePageRef.current = restoredPage;
       persistWorkspacePage(getWorkspacePageStorage(), navigationStorageKey, restoredPage);
       setPageState(restoredPage);
-      setShowMobileMore(false);
     };
 
     window.addEventListener("popstate", handleWorkspacePopState);
@@ -1442,31 +1441,18 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         </div>
       </aside>
 
-      <nav className="cmi-mobile-nav" aria-label="Primary navigation" onKeyDown={(event) => { if (event.key === "Escape") setShowMobileMore(false); }}>
-        <div id="cmi-mobile-more-list" className="cmi-mobile-more" role="group" aria-label="More workspace pages and account actions" hidden={!showMobileMore}>
-            {mobileMorePages.map((item) => (
-              <button key={item} type="button" className={page === item ? "active" : ""}
-                onClick={() => { setPage(item); setNavigationQuery(""); setShowMobileMore(false); }}>
-                {navigationIcon(item, 17)}<span>{navigationLabel(item)}</span>
-                {item === "Follow-up" && openTasks.length > 0 ? <em>{openTasks.length}</em> : null}
-              </button>
-            ))}
-            <div className="cmi-mobile-more-divider" />
-            <button type="button" className="cmi-mobile-more-signout" onClick={() => void signOut()} disabled={signingOut}>
-              <LogOut size={17} /><span>{signingOut ? "Signing out…" : "Sign out"}</span>
-            </button>
-        </div>
+      <nav className="cmi-mobile-nav" aria-label="Primary navigation">
         <div className="cmi-mobile-nav-items" style={{ gridTemplateColumns: `repeat(${mobilePrimaryPages.length + 1}, minmax(0, 1fr))` }}>
           {mobilePrimaryPages.map((item) => (
             <button key={item} type="button" className={page === item ? "active" : ""}
               aria-current={page === item ? "page" : undefined}
-              onClick={() => { setPage(item); setShowMobileMore(false); }}>
+              onClick={() => setPage(item)}>
               {navigationIcon(item, 19)}<span>{item === "Overview" ? "Home" : item === "Contacts" ? "People" : item === "Follow-up" ? "Tasks" : item}</span>
             </button>
           ))}
-          <button type="button" className={showMobileMore || mobileMorePages.includes(page) ? "active" : ""}
-              aria-expanded={showMobileMore} aria-controls="cmi-mobile-more-list"
-              onClick={() => setShowMobileMore((value) => !value)}>
+          <button type="button" className={page === "More" ? "active" : ""}
+            aria-current={page === "More" ? "page" : undefined}
+            onClick={() => setPage("More")}>
             <MoreHorizontal size={20} strokeWidth={1.9} /><span>More</span>
           </button>
         </div>
@@ -1486,7 +1472,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
           </div>
           <div className="cmi-topbar-actions">
             <div className="cmi-topbar-action-group cmi-topbar-action-group-activity" role="group" aria-label="Notifications and workspace refresh">
-              <StaffNotificationCenter api={api} branchId={branchId} onSessionExpired={expireSession}
+              <StaffNotificationCenter key={page} api={api} branchId={branchId} onSessionExpired={expireSession}
                 onOpenChat={() => { if (availablePages.includes("Chat")) setPage("Chat"); }}
                 onOpenContacts={(contactId) => {
                   if (!availablePages.includes("Contacts")) return;
@@ -1521,6 +1507,27 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
           {actionError && <FeedbackMessage kind="error" message={actionError} onDismiss={() => setActionError("")} />}
           {actionNotice && <FeedbackMessage kind="success" message={actionNotice} onDismiss={() => setActionNotice("")} />}
           {loading && <WorkspaceSkeleton page={page} /> }
+
+          {page === "More" && (
+            <section className="cmi-panel cmi-more-page" aria-labelledby="cmi-more-page-title">
+              <div className="cmi-panel-heading"><div><p className="cmi-eyebrow">WORKSPACE & ACCOUNT</p><h3 id="cmi-more-page-title">More</h3><p>Additional ministry areas and account controls.</p></div></div>
+              <div className="cmi-more-page-groups">
+                {navigationSections.map((section) => {
+                  const items = section.items.filter((item) => !mobilePrimaryPages.includes(item));
+                  if (!items.length) return null;
+                  return <section className="cmi-more-page-group" key={section.label} aria-label={section.label}>
+                    <h4>{section.label}</h4><div>{items.map((item) => <button type="button" key={item} onClick={() => setPage(item)}>
+                      {navigationIcon(item, 19)}<span>{navigationLabel(item)}</span>
+                      {item === "Follow-up" && openTasks.length > 0 ? <em>{openTasks.length}</em> : null}
+                    </button>)}</div>
+                  </section>;
+                })}
+              </div>
+              <button type="button" className="cmi-more-page-signout" onClick={() => void signOut()} disabled={signingOut}>
+                <LogOut size={17} /><span>{signingOut ? "Signing out…" : "Sign out"}</span>
+              </button>
+            </section>
+          )}
 
           {page === "Overview" && (
             <OverviewDashboard
