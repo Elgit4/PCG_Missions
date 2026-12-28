@@ -39,6 +39,26 @@ function errorMessage(error: unknown): string {
   return formatApplicationError(error);
 }
 
+function branchDayKey(value: string | Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date(value));
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function nextBranchDays(timeZone: string): Array<{ key: string; weekday: string; day: string }> {
+  const [year, month, day] = branchDayKey(new Date(), timeZone).split("-").map(Number);
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(Date.UTC(year, month - 1, day + index, 12));
+    return {
+      key: date.toISOString().slice(0, 10),
+      weekday: new Intl.DateTimeFormat("en-GH", { weekday: "short", timeZone: "UTC" }).format(date),
+      day: new Intl.DateTimeFormat("en-GH", { day: "numeric", timeZone: "UTC" }).format(date),
+    };
+  });
+}
+
 export function OperationsWorkspace({
   branchId,
   timeZone,
@@ -53,6 +73,7 @@ export function OperationsWorkspace({
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [showCancelled, setShowCancelled] = useState(false);
+  const [selectedEventDay, setSelectedEventDay] = useState<string | null>(() => branchDayKey(new Date(), timeZone));
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [flyerFile, setFlyerFile] = useState<File | null>(null);
@@ -232,9 +253,13 @@ export function OperationsWorkspace({
 
   const editingEvent = events.find((item) => item.id === editingId);
   const cancelledEventCount = events.filter((item) => item.status === "cancelled").length;
-  const visibleEvents = events.filter((item) => showCancelled
-    ? item.status === "cancelled"
-    : item.status !== "cancelled");
+  const dateStrip = nextBranchDays(timeZone);
+  const visibleEvents = events.filter((item) => {
+    const matchesStatus = showCancelled ? item.status === "cancelled" : item.status !== "cancelled";
+    const matchesDay = !selectedEventDay ||
+      (branchDayKey(item.starts_at, timeZone) <= selectedEventDay && branchDayKey(item.ends_at, timeZone) >= selectedEventDay);
+    return matchesStatus && matchesDay;
+  });
 
   return (
     <div className="cmi-operations-workspace"
@@ -257,12 +282,23 @@ export function OperationsWorkspace({
             {canManage && <button className="cmi-button cmi-button-primary" type="button" onClick={beginCreate} disabled={saving}><Plus size={15} />New event</button>}
           </div>
           {canRead && (
-            <div className="cmi-event-list-filter" role="group" aria-label="Event list filter">
-              <button type="button" className={!showCancelled ? "active" : ""} aria-pressed={!showCancelled}
-                onClick={() => setShowCancelled(false)}>Active events <span>{events.length - cancelledEventCount}</span></button>
-              <button type="button" className={showCancelled ? "active" : ""} aria-pressed={showCancelled}
-                onClick={() => setShowCancelled(true)}>Cancelled <span>{cancelledEventCount}</span></button>
-            </div>
+            <>
+              <div className="cmi-event-date-strip" role="group" aria-label="Choose event date">
+                <button type="button" className={!selectedEventDay ? "active" : ""} aria-pressed={!selectedEventDay} onClick={() => setSelectedEventDay(null)}>All dates</button>
+                {dateStrip.map((day) => (
+                  <button type="button" key={day.key} className={selectedEventDay === day.key ? "active" : ""}
+                    aria-pressed={selectedEventDay === day.key} onClick={() => setSelectedEventDay(day.key)}>
+                    <span>{day.weekday}</span><strong>{day.day}</strong>
+                  </button>
+                ))}
+              </div>
+              <div className="cmi-event-list-filter" role="group" aria-label="Event list filter">
+                <button type="button" className={!showCancelled ? "active" : ""} aria-pressed={!showCancelled}
+                  onClick={() => setShowCancelled(false)}>Active events <span>{events.length - cancelledEventCount}</span></button>
+                <button type="button" className={showCancelled ? "active" : ""} aria-pressed={showCancelled}
+                  onClick={() => setShowCancelled(true)}>Cancelled <span>{cancelledEventCount}</span></button>
+              </div>
+            </>
           )}
         </div>
 
@@ -374,7 +410,14 @@ export function OperationsWorkspace({
                 )}
               </article>
             ))}
-            {!visibleEvents.length && <p className="cmi-detail-muted">{showCancelled ? "No cancelled events are available." : "No active events are available yet."}</p>}
+            {!visibleEvents.length && (
+              <div className="cmi-event-empty" role="status">
+                <CalendarDays size={24} />
+                <strong>{showCancelled ? "No cancelled events" : "No events planned"}</strong>
+                <p>{showCancelled ? "Cancelled events will appear here for reference." : "Create an event to assign a team, take attendance and close it out afterwards."}</p>
+                {!showCancelled && canManage && <button type="button" className="cmi-button cmi-button-primary" onClick={beginCreate}><Plus size={15} />Create event</button>}
+              </div>
+            )}
           </div>
         )}
 
