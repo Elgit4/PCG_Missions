@@ -3342,47 +3342,42 @@ html[data-theme="dark"] .cmi-loading, html[data-theme="dark"] .cmi-no-branch { b
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 
-/* Startup: white canvas, black traced crest, and the product name only. */
+/* Startup: retain the crest loader, scaled down with a restrained ash-grey treatment. */
 .cmi-auth-loading.cmi-outline-loading {
-  color-scheme: light;
-  --cmi-loader-accent: #000000;
-  --cmi-text: #000000;
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 0;
+  gap: 10px;
   width: 100%;
   min-height: 100vh;
   min-height: 100svh;
-  padding: 28px;
-  background: #ffffff !important;
-  color: #000000 !important;
+  min-height: 100dvh;
+  padding: 20px;
+  background: #f1f2f3 !important;
+  color: #8b9299 !important;
+  color-scheme: light;
 }
-.cmi-outline-loading .cmi-loading-brand { display: grid; justify-items: center; gap: 12px; }
-.cmi-crest-outline { display: block; width: min(54vw, 230px); height: auto; overflow: visible; }
-.cmi-crest-outline-path {
+.cmi-outline-loading .cmi-crest-outline { display: block; width: min(19vw, 76px); height: auto; overflow: visible; }
+.cmi-outline-loading .cmi-crest-outline-path {
   fill: none;
-  stroke: var(--cmi-loader-accent);
-  stroke-width: 2.6;
+  stroke: #8b9299;
+  stroke-width: 5;
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-dasharray: 1;
   stroke-dashoffset: .995;
-  animation: cmi-crest-draw 2.8s cubic-bezier(.45,.05,.25,1) forwards;
+  animation: cmi-crest-draw 1.15s ease-out forwards;
 }
 .cmi-outline-loading .cmi-loading-name {
   margin: 0;
-  color: #000000 !important;
-  font-size: 12px;
+  color: #8b9299 !important;
+  font-size: 9px;
   font-weight: 800;
-  letter-spacing: .2em;
+  letter-spacing: .18em;
 }
-@keyframes cmi-crest-draw {
-  from { stroke-dashoffset: .995; }
-  to { stroke-dashoffset: 0; }
-}
+@keyframes cmi-crest-draw { to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .cmi-crest-outline-path { animation: none; stroke-dashoffset: 0; }
+  .cmi-outline-loading .cmi-crest-outline-path { animation: none; stroke-dashoffset: 0; }
 }
 
 /* Operational Overview — purposeful hierarchy, honest data labels, compact work queue. */
