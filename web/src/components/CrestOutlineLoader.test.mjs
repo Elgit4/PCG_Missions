@@ -28,6 +28,7 @@ describe('CrestOutlineLoader', () => {
  it('paints the crest in the initial HTML before the app bundle mounts', () => {
   const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
   expect(html).toContain('pcg-startup-crest');
+  expect(html).toContain('width:clamp(88px, 25vw, 120px)');
   expect(html).toContain('PCG MISSIONS');
   expect(html).toContain('id="root"><main class="pcg-startup-loader"');
   expect(html).not.toContain('pcg-startup-spinner');
