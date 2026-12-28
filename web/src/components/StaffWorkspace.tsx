@@ -1435,7 +1435,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                     aria-current={page === item ? "page" : undefined}
                     aria-label={navigationLabel(item)}
                     title={navigationLabel(item)}
-                    onClick={() => { setPage(item); setNavigationQuery(""); setShowMobileMore(false); }}
+                    onClick={() => { setPage(item); setNavigationQuery(""); }}
                   >
                     {navigationIcon(item)}
                     <span className="cmi-nav-desktop-label">{navigationLabel(item)}</span>
