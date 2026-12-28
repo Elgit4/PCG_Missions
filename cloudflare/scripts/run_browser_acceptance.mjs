@@ -535,6 +535,9 @@ try {
     .evaluate((element) => getComputedStyle(element).backgroundColor);
   assert(mobileNavigationSurface === "rgb(18, 18, 18)", "Mobile navigation is not using the shared charcoal surface.");
 
+  const mobileNav = page.getByRole("navigation", { name: "Primary navigation" });
+  const homeButton = mobileNav.getByRole("button", { name: "Home", exact: true });
+
   // Cover common compact phone widths; scrollWidth alone is insufficient because
   // overflow-x:hidden/clip can conceal descendants that still render outside cards.
   for (const width of [320, 360, 375, 390, 414]) {
@@ -579,8 +582,6 @@ try {
   // Exercise every navigation destination this test account is authorised to see.
   // Layout checks do not depend on whether each page currently has records.
   await page.setViewportSize({ width: 360, height: 780 });
-  const mobileNav = page.getByRole("navigation", { name: "Primary navigation" });
-  const homeButton = mobileNav.getByRole("button", { name: "Home", exact: true });
   const primaryRoutes = [
     ["People", "Contacts"],
     ["Tasks", "Follow-up tasks"],
