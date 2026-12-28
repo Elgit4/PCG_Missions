@@ -1853,8 +1853,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                   </div></td></tr>)
                 </tbody></table>}
                 {!visibleContacts.length && !loading && <div className="cmi-contact-empty" role="status">
-                  <strong>{query.trim() ? "No contacts match that search." : "No contacts have been added yet."}</strong>
-                  <span>{query.trim() ? "Clear the search or try another first name." : "Add a contact to begin using profiles, notes, interaction history and follow-up tasks."}</span>
+                  <strong>{query.trim() ? "No contacts match that search." : contactOwnerFilter !== "all" ? "No contacts match this owner filter." : "No contacts have been added yet."}</strong>
+                  <span>{query.trim() ? "Clear the search or try another first name." : contactOwnerFilter !== "all" ? "Choose another owner filter to see more contacts." : "Add a contact to begin using profiles, notes, interaction history and follow-up tasks."}</span>
                   {canCreateContacts && !query.trim() && <button type="button" className="cmi-button cmi-button-primary" onClick={() => setShowContactForm(true)}><Plus size={14} />Add first contact</button>}
                 </div>}
               </div>
