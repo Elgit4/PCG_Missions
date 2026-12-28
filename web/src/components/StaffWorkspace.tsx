@@ -452,6 +452,23 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
 
   const setPage = useCallback((nextPage: Page) => {
     if (!availablePages.includes(nextPage)) return;
+
+    // Navigation is a page transition: close contact/task/staff overlays before
+    // the next destination renders so sheets cannot stack across workspaces.
+    setSelectedContact(null);
+    setShowContactForm(false);
+    setShowTaskForm(false);
+    setTaskContactId("");
+    setShowStaffForm(false);
+    setExpandedStaffId(null);
+    setStaffDeleteEdit(null);
+    setStaffDeleteReason("");
+    setStaffDeleteConfirmation("");
+    setRoleAction(null);
+    setCredentialHandoff(null);
+    setCredentialCopied(false);
+    setCredentialCopyError("");
+
     if (nextPage === activePageRef.current) {
       setPageState(nextPage);
       return;
