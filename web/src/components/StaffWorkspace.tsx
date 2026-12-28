@@ -1525,8 +1525,9 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         <section className="cmi-content" id="cmi-content" tabIndex={-1} aria-busy={loading || refreshing}
           onTouchStart={(event) => {
             const target = event.target;
-            const startedInField = target instanceof HTMLElement && !!target.closest('input, textarea, select, [contenteditable="true"]');
-            pullStartY.current = !startedInField && window.scrollY <= 0 ? event.touches[0]?.clientY ?? null : null;
+            const startedInInteractiveRegion = target instanceof HTMLElement &&
+              !!target.closest('input, textarea, select, button, a, [contenteditable="true"], [role="dialog"], .cmi-contact-create-form');
+            pullStartY.current = !startedInInteractiveRegion && window.scrollY <= 0 ? event.touches[0]?.clientY ?? null : null;
           }}
           onTouchEnd={(event) => {
             const startY = pullStartY.current;
