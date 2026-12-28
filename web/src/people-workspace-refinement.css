@@ -1,3 +1,5 @@
+.cmi-contact-sheet-backdrop { display: none; }
+
 /* Staff-visible contact actions and role-name summaries. */
 @media (max-width: 820px) {
   .cmi-contact-row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
