@@ -294,6 +294,14 @@ describe('Telegram-inspired workspace navigation', () => {
     expect(sidebarStyles).toContain('.cmi-sidebar-search');
   });
 
+  it('keeps the task list to four counted primary filters with secondary filters available', () => {
+    expect(workspace).toContain('cmi-followup-primary-filters');
+    for (const label of ['Open', 'Today', 'Later', 'Done']) expect(workspace).toContain('>' + label + ' <span>');
+    expect(workspace).toContain('cmi-followup-secondary-filters');
+    expect(workspace).not.toContain('cmi-followup-summary-note');
+    expect(workspace).not.toContain('These figures cover');
+  });
+
   it('provides contact owner filters, row-level communication actions and a compact contact sheet', () => {
     expect(workspace).toContain('Filter contacts by owner');
     expect(workspace).toContain('setContactOwnerFilter("unassigned")');

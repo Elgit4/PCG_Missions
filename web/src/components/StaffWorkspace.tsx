@@ -772,7 +772,6 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const upcomingTaskCount = openTasks.filter((task) =>
     !!task.due_at && new Date(task.due_at).getTime() > nowTimestamp && localTaskDay(task) !== todayKey
   ).length;
-  const inProgressTaskCount = tasks.filter((task) => task.status === "in_progress").length;
   const unscheduledTaskCount = openTasks.filter((task) => !task.due_at).length;
   const completedTaskCount = tasks.filter((task) => task.status === "completed").length;
   const cancelledTaskCount = tasks.filter((task) => task.status === "cancelled").length;
@@ -782,7 +781,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     if (taskStatusFilter === "today") return active && !!task.due_at && !isOverdue(task) && localTaskDay(task) === todayKey;
     if (taskStatusFilter === "upcoming") return active && !!task.due_at && new Date(task.due_at).getTime() > nowTimestamp && localTaskDay(task) !== todayKey;
     if (taskStatusFilter === "unscheduled") return active && !task.due_at;
-    return taskStatusFilter === "all" || task.status === taskStatusFilter;
+    if (taskStatusFilter === "all") return active;
+    return task.status === taskStatusFilter;
   }).sort((a, b) => {
     const overdueOrder = Number(isOverdue(b)) - Number(isOverdue(a));
     if (overdueOrder) return overdueOrder;
@@ -1824,7 +1824,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               <button type="button" className={contactOwnerFilter === "mine" ? "active" : ""} aria-pressed={contactOwnerFilter === "mine"} onClick={() => setContactOwnerFilter("mine")}>Mine <span>{mineContactsCount}</span></button>
             </div>}
             {!canReadContacts && <p className="cmi-scope-note">You can capture new contacts, but your current access does not include browsing existing contact records.</p>}
-            {showContactForm && canCreateContacts && <form className="cmi-form-grid cmi-contact-create-form" onSubmit={createContact}>
+            {showContactForm && canCreateContacts && <button type="button" className="cmi-contact-sheet-backdrop" onClick={() => setShowContactForm(false)} aria-label="Close new contact form" />
+            <form className="cmi-form-grid cmi-contact-create-form" onSubmit={createContact}>
               <div className="cmi-contact-sheet-heading"><strong>New contact</strong><button type="button" className="cmi-icon-button" onClick={() => setShowContactForm(false)} aria-label="Close new contact form"><X size={17} /></button></div>
               <label>First name<input name="first_name" required maxLength={120} autoComplete="given-name" /></label>
               <label>Last name <span>Optional</span><input name="last_name" maxLength={120} autoComplete="family-name" /></label>
@@ -1862,7 +1863,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
           </div>}
 
           {page === "Follow-up" && canReadTasks && <div className="cmi-panel">
-            <div className="cmi-panel-heading"><div><p className="cmi-eyebrow">CARE IN ACTION</p><h3>Follow-up tasks</h3><p>Filter tasks in your current ministry and assignment scope. Counts reflect the loaded records.</p></div>
+            <div className="cmi-panel-heading"><div><p className="cmi-eyebrow">CARE IN ACTION</p><h3>Follow-up tasks</h3><p>Review tasks by urgency, due date and completion.</p></div>
               {canCreateTaskFromWorkspace && <button className="cmi-button cmi-button-primary" onClick={() => {
                 setTaskContactId("");
                 setTaskContactQuery("");
@@ -1921,33 +1922,24 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               <label className="cmi-field-wide">Operational note <span>Do not enter pastoral narratives or sensitive identity data</span><textarea name="task_note" rows={3} maxLength={1000} /></label>
               <div className="cmi-form-actions"><button type="button" className="cmi-button cmi-button-secondary" onClick={() => { setShowTaskForm(false); setTaskContactId(""); setTaskContactQuery(""); setTaskContactResults([]); }}>Cancel</button><button type="submit" className="cmi-button cmi-button-primary" disabled={saving}>{saving ? "Saving…" : "Create task"}</button></div>
             </form>}
-            <div className="cmi-followup-summary" role="group" aria-label="Follow-up workload summary">
-              <article className={overdueTaskCount > 0 ? "is-attention" : ""}><span>Needs attention</span><strong>{overdueTaskCount}</strong><small>Overdue tasks</small></article>
-              <article><span>Due today</span><strong>{dueTodayTaskCount}</strong><small>Not yet overdue</small></article>
-              <article><span>Upcoming</span><strong>{upcomingTaskCount}</strong><small>Future scheduled work</small></article>
-              <article><span>Unscheduled</span><strong>{unscheduledTaskCount}</strong><small>Open work without a due time</small></article>
-            </div>
-            <p className="cmi-followup-summary-note">
-              These figures cover {tasks.length} tasks currently loaded in your access scope{tasksHasMore ? "; load more for the next page." : "."}
-              {" "}Open: {openTasks.length} · In progress: {inProgressTaskCount} · Completed: {completedTaskCount} · Cancelled: {cancelledTaskCount}.
-            </p>
             <div className="cmi-followup-toolbar">
-              <div className="cmi-operations-tabs" role="group" aria-label="Filter follow-up tasks">
-                {([
-                  ["all", "All"],
-                  ["overdue", "Needs attention"],
-                  ["today", "Due today"],
-                  ["upcoming", "Upcoming"],
-                  ["unscheduled", "Unscheduled"],
-                  ["open", "Not started"],
-                  ["in_progress", "In progress"],
-                  ["completed", "Completed"],
-                  ["cancelled", "Cancelled"],
-                ] as const).map(([value, label]) => (
-                  <button key={value} type="button" className={taskStatusFilter === value ? "active" : ""} aria-pressed={taskStatusFilter === value} onClick={() => setTaskStatusFilter(value)}>{label}</button>
-                ))}
+              <div className="cmi-operations-tabs cmi-followup-primary-filters" role="group" aria-label="Filter follow-up tasks">
+                <button type="button" className={taskStatusFilter === "all" ? "active" : ""} aria-pressed={taskStatusFilter === "all"} onClick={() => setTaskStatusFilter("all")}>Open <span>{openTasks.length}</span></button>
+                <button type="button" className={taskStatusFilter === "today" ? "active" : ""} aria-pressed={taskStatusFilter === "today"} onClick={() => setTaskStatusFilter("today")}>Today <span>{dueTodayTaskCount}</span></button>
+                <button type="button" className={taskStatusFilter === "upcoming" ? "active" : ""} aria-pressed={taskStatusFilter === "upcoming"} onClick={() => setTaskStatusFilter("upcoming")}>Later <span>{upcomingTaskCount}</span></button>
+                <button type="button" className={taskStatusFilter === "completed" ? "active" : ""} aria-pressed={taskStatusFilter === "completed"} onClick={() => setTaskStatusFilter("completed")}>Done <span>{completedTaskCount}</span></button>
               </div>
-              <span>{filteredTasks.length} shown · {tasks.length} loaded</span>
+              <details className="cmi-followup-secondary-filters">
+                <summary>More filters</summary>
+                <div role="group" aria-label="Additional follow-up filters">
+                  <button type="button" className={taskStatusFilter === "overdue" ? "active" : ""} aria-pressed={taskStatusFilter === "overdue"} onClick={() => setTaskStatusFilter("overdue")}>Needs attention <span>{overdueTaskCount}</span></button>
+                  <button type="button" className={taskStatusFilter === "unscheduled" ? "active" : ""} aria-pressed={taskStatusFilter === "unscheduled"} onClick={() => setTaskStatusFilter("unscheduled")}>Unscheduled <span>{unscheduledTaskCount}</span></button>
+                  <button type="button" className={taskStatusFilter === "open" ? "active" : ""} aria-pressed={taskStatusFilter === "open"} onClick={() => setTaskStatusFilter("open")}>Not started <span>{tasks.filter((task) => task.status === "open").length}</span></button>
+                  <button type="button" className={taskStatusFilter === "in_progress" ? "active" : ""} aria-pressed={taskStatusFilter === "in_progress"} onClick={() => setTaskStatusFilter("in_progress")}>In progress <span>{tasks.filter((task) => task.status === "in_progress").length}</span></button>
+                  <button type="button" className={taskStatusFilter === "cancelled" ? "active" : ""} aria-pressed={taskStatusFilter === "cancelled"} onClick={() => setTaskStatusFilter("cancelled")}>Cancelled <span>{cancelledTaskCount}</span></button>
+                </div>
+              </details>
+              <span>{filteredTasks.length} shown</span>
             </div>
             <div className="cmi-task-list cmi-followup-task-list">{filteredTasks.map((task) => {
               const contact = contactById.get(task.contact_id);
@@ -1987,7 +1979,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                   </form>}
                 </div>}
               </article>;
-            })}{!filteredTasks.length && !loading && <p className="cmi-empty-row">{tasks.length ? "No tasks match this filter in the loaded records." : "No follow-up tasks are available in your current workspace."}</p>}</div>
+            })}{!filteredTasks.length && !loading && <p className="cmi-empty-row">{tasks.length ? "No tasks match this filter." : "No follow-up tasks are available in your current workspace."}</p>}</div>
             {tasksHasMore && <div className="cmi-load-more"><button className="cmi-button cmi-button-secondary" onClick={() => void loadMoreTasks()} disabled={loadingMore}>{loadingMore ? "Loading…" : "Load more tasks"}</button></div>}
           </div>}
 
