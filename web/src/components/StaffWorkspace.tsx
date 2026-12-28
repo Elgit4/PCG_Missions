@@ -1523,7 +1523,11 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
           </div>
         </header>
         <section className="cmi-content" id="cmi-content" tabIndex={-1} aria-busy={loading || refreshing}
-          onTouchStart={(event) => { pullStartY.current = window.scrollY <= 0 ? event.touches[0]?.clientY ?? null : null; }}
+          onTouchStart={(event) => {
+            const target = event.target;
+            const startedInField = target instanceof HTMLElement && !!target.closest('input, textarea, select, [contenteditable="true"]');
+            pullStartY.current = !startedInField && window.scrollY <= 0 ? event.touches[0]?.clientY ?? null : null;
+          }}
           onTouchEnd={(event) => {
             const startY = pullStartY.current;
             pullStartY.current = null;
