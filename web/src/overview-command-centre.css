@@ -21,6 +21,7 @@
   min-height: 0;
   padding: 78px 26px 20px;
   border: 1px solid var(--overview-line);
+  border-left-color: var(--cmi-overview-banner-edge, var(--overview-line));
   border-radius: 14px;
   background: var(--overview-panel);
   box-shadow: none;
