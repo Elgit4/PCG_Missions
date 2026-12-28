@@ -255,8 +255,10 @@ export function OperationsWorkspace({
   const dateStrip = nextBranchDays(timeZone);
   const visibleEvents = events.filter((item) => {
     const matchesStatus = showCancelled ? item.status === "cancelled" : item.status !== "cancelled";
+    const eventStartDay = branchDayKey(item.starts_at, timeZone);
+    const eventEndDay = item.ends_at ? branchDayKey(item.ends_at, timeZone) : eventStartDay;
     const matchesDay = !selectedEventDay ||
-      (branchDayKey(item.starts_at, timeZone) <= selectedEventDay && branchDayKey(item.ends_at, timeZone) >= selectedEventDay);
+      (eventStartDay <= selectedEventDay && eventEndDay >= selectedEventDay);
     return matchesStatus && matchesDay;
   });
 
