@@ -127,10 +127,9 @@ function StaffApp() {
     return outcome;
   }, [auth]);
 
-  const loadStaffSession = useCallback(async () => {
+  const loadStaffSession = useCallback(async (preloadedSession?: StaffSession) => {
     if (!api) throw new Error("The staff API is not configured.");
-    const result = await api.getStaffSession();
-    const next = result.data;
+    const next = preloadedSession ?? (await api.getStaffSession()).data;
     if (next.must_change_password) {
       setTeamPlacementRequired(false);
       setStaffSession(next);
@@ -181,9 +180,19 @@ function StaffApp() {
           setNotice("Your recovery link is ready. Choose a new password to finish resetting your account.");
           return;
         }
+        // Start both authenticated session reads together. They are independent
+        // same-origin requests, so waiting for one before starting the other
+        // adds a full network round trip to every returning staff member's boot.
+        const staffSessionResult = api.getStaffSession().then(
+          (result) => ({ ok: true as const, session: result.data }),
+          (cause: unknown) => ({ ok: false as const, cause }),
+        );
         const session = await auth.getSession();
         if (!current || bootstrapExpired || !session) return;
-        await loadStaffSession();
+        const staffResult = await staffSessionResult;
+        if (!current || bootstrapExpired) return;
+        if (!staffResult.ok) throw staffResult.cause;
+        await loadStaffSession(staffResult.session);
         if (!current || bootstrapExpired) return;
       } catch (cause) {
         if (!current || bootstrapExpired) return;
