@@ -14,12 +14,9 @@ import "./mobile-navigation-restoration.css";
 import "./mobile-usability-final.css";
 import "./dark-mode-black.css";
 import "./mobile-overview-metrics.css";
-import "./mobile-more-menu-polish.css";
 import "./dark-mode-contrast-mobile-final.css";
 import "./staff-workspace-refinement.css";
 import "./overview-hero-kente.css";
-import "./team-actions-menu.css";
-import "./people-workspace-refinement.css";
 import "./eltech-brand.css";
 import "./global-success-feedback.css";
 import "./staff-welcome-audio.css";
@@ -47,3 +44,8 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
     // The staff workspace remains fully online-first if installation is unavailable.
   });
 }
+
+/* Mobile workspace refinements are the final cascade layer. */
+import "./mobile-more-menu-polish.css";
+import "./team-actions-menu.css";
+import "./people-workspace-refinement.css";
