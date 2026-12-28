@@ -294,6 +294,16 @@ describe('Telegram-inspired workspace navigation', () => {
     expect(sidebarStyles).toContain('.cmi-sidebar-search');
   });
 
+  it('provides contact owner filters, row-level communication actions and a compact contact sheet', () => {
+    expect(workspace).toContain('Filter contacts by owner');
+    expect(workspace).toContain('setContactOwnerFilter("unassigned")');
+    expect(workspace).toContain('setContactOwnerFilter("mine")');
+    expect(workspace).toContain('Open messaging options for');
+    expect(workspace).toContain('href={"tel:" + contact.phone_e164}');
+    expect(workspace).toContain('className="cmi-contact-create-form"');
+    expect(workspace).toContain('className="cmi-contact-more-details"');
+  });
+
   it('opens More as a full workspace page instead of stacking a navigation sheet', () => {
     expect(workspace).toContain('className="cmi-mobile-nav"');
     expect(workspace).toContain('page === "More"');
