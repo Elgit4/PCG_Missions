@@ -217,7 +217,7 @@ export function OverviewDashboard({
           ) : priorityQueue.length === 0 ? (
             <div className="cmi-dashboard-empty">
               <span className="cmi-dashboard-empty-icon is-positive"><CheckCircle2 size={20} /></span>
-              <strong>You have no open follow-up tasks in the loaded records</strong>
+              <strong>You have no open follow-up tasks in the current list</strong>
               <p>When a follow-up is assigned to your workspace, it will appear here.</p>
               {canCreateTaskFromOverview && <button type="button" className="cmi-dashboard-secondary-action" onClick={onCreateTask}><Plus size={15} /> New follow-up</button>}
             </div>
