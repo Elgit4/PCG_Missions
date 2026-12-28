@@ -623,7 +623,7 @@ export function TeamAdministrationWorkspace({
                       <details className="cmi-team-actions-menu">
                         <summary aria-label={`More actions for ${selectedTeam.name}`} title="More team actions"><MoreHorizontal size={19} /></summary>
                         <div className="cmi-team-actions-menu-list">
-                          <button type="button" className="cmi-team-actions-menu-delete" onClick={() => { setPendingDeleteTeam(selectedTeam); setDeleteReason(""); setDeleteConfirmation(""); setPendingDeactivationTeam(null); }}>
+                          <button type="button" className="cmi-team-actions-menu-delete" disabled={saving} onClick={() => { setPendingDeleteTeam(selectedTeam); setDeleteReason(""); setDeleteConfirmation(""); setPendingDeactivationTeam(null); }}>
                             <Trash2 size={15} />Delete team
                           </button>
                         </div>
