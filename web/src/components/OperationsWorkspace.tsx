@@ -85,7 +85,6 @@ export function OperationsWorkspace({
   const loadVersion = useRef(0);
   const flyerPreviewRequest = useRef(0);
   const mutationInFlight = useRef(false);
-  const pullStartY = useRef<number | null>(null);
 
   useEffect(() => {
     if (!flyerFile) { setFlyerPreview(null); return; }
@@ -262,14 +261,7 @@ export function OperationsWorkspace({
   });
 
   return (
-    <div className="cmi-operations-workspace"
-      onTouchStart={(event) => { pullStartY.current = window.scrollY <= 0 ? event.touches[0]?.clientY ?? null : null; }}
-      onTouchEnd={(event) => {
-        const startY = pullStartY.current; pullStartY.current = null;
-        const endY = event.changedTouches[0]?.clientY;
-        if (startY !== null && endY !== undefined && endY - startY >= 72 && window.scrollY <= 0 && !loading && !saving) void loadRecords();
-      }}
-      onTouchCancel={() => { pullStartY.current = null; }}>
+    <div className="cmi-operations-workspace">
       <section className="cmi-panel">
         <div className="cmi-panel-heading cmi-operations-heading">
           <div>
