@@ -3357,7 +3357,7 @@ html[data-theme="dark"] .cmi-loading, html[data-theme="dark"] .cmi-no-branch { b
   color: #8b9299 !important;
   color-scheme: light;
 }
-.cmi-outline-loading .cmi-crest-outline { display: block; width: min(19vw, 76px); height: auto; overflow: visible; }
+.cmi-outline-loading .cmi-crest-outline { display: block; width: clamp(88px, 25vw, 120px); height: auto; overflow: visible; }
 .cmi-outline-loading .cmi-crest-outline-path {
   fill: none;
   stroke: #8b9299;
