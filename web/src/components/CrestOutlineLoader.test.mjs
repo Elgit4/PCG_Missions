@@ -14,8 +14,8 @@ describe('CrestOutlineLoader', () => {
   expect(markup).toContain('cmi-crest-outline-path');
   expect(markup).not.toContain('cmi-startup-spinner');
  });
- it('uses a smaller crest with an ash-grey treatment', () => {
-  expect(visualSystem).toContain('width: min(19vw, 76px)');
+ it('uses the enlarged crest with an ash-grey treatment', () => {
+  expect(visualSystem).toContain('width: clamp(88px, 25vw, 120px)');
   expect(visualSystem).toContain('stroke: #8b9299');
   expect(visualSystem).toContain('background: #f1f2f3 !important');
   expect(visualSystem).toContain('font-size: 9px');
