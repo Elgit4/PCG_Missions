@@ -39,3 +39,32 @@
   .cmi-telegram-shell .cmi-dashboard-metric > div > strong { font-size: 19px !important; line-height: 1.1; }
   .cmi-telegram-shell .cmi-dashboard-metric > div > span { display: none !important; }
 }
+
+@media (max-width: 820px) {
+  .cmi-telegram-shell .cmi-content .cmi-contact-table {
+    width: 100% !important; min-width: 0 !important; table-layout: fixed; border-collapse: separate; border-spacing: 0 7px;
+  }
+  .cmi-telegram-shell .cmi-content .cmi-contact-table thead { display: none; }
+  .cmi-telegram-shell .cmi-content .cmi-contact-table tbody { display: grid; gap: 7px; }
+  .cmi-telegram-shell .cmi-content .cmi-contact-table tbody tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 10px;
+    padding: 10px 11px; border: 1px solid var(--cmi-stroke); border-radius: 13px; background: var(--cmi-panel);
+  }
+  .cmi-telegram-shell .cmi-content .cmi-contact-table td { display: block; min-width: 0; padding: 0; border: 0; }
+  .cmi-telegram-shell .cmi-content .cmi-contact-table td[data-label="Contact"] { grid-column: 1; grid-row: 1; }
+  .cmi-telegram-shell .cmi-content .cmi-contact-table td[data-label="Assigned to"] { grid-column: 1; grid-row: 2; }
+  .cmi-telegram-shell .cmi-content .cmi-contact-table td[data-label="Actions"] { grid-column: 2; grid-row: 1 / span 2; justify-self: end; }
+  .cmi-telegram-shell .cmi-content .cmi-contact-table td[data-label="Added"],
+  .cmi-telegram-shell .cmi-content .cmi-contact-table td[data-label="Status"],
+  .cmi-telegram-shell .cmi-content .cmi-contact-table td[data-label="Language"],
+  .cmi-telegram-shell .cmi-content .cmi-contact-table td[data-label="Identity"] { display: none; }
+  .cmi-telegram-shell .cmi-content .cmi-contact-table .cmi-contact-open { display: grid; gap: 2px; text-align: left; }
+  .cmi-telegram-shell .cmi-content .cmi-contact-table .cmi-contact-open > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  .cmi-telegram-shell .cmi-content .cmi-contact-table .cmi-contact-open > span { font-size: 9px; }
+  .cmi-telegram-shell .cmi-content .cmi-contact-table td[data-label="Assigned to"] > .cmi-status { display: block; width: fit-content; font-size: 10px; }
+  .cmi-telegram-shell .cmi-content .cmi-contact-table td[data-label="Assigned to"] > small { display: none; }
+  .cmi-contact-row-actions { flex-direction: column; align-items: stretch; }
+  .cmi-contact-row-actions button, .cmi-contact-row-actions a { min-width: 42px; min-height: 40px; }
+  .cmi-contact-row-actions a { font-size: 0; }
+  .cmi-contact-row-actions a svg { width: 16px; height: 16px; }
+}
