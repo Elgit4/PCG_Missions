@@ -34,6 +34,7 @@ import "./mobile-notification-dropdown.css";
 import "./typography-readability.css";
 import "./team-actions-menu.css";
 import "./people-workspace-refinement.css";
+import "./overview-command-centre.css";
 
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("The root application element was not found.");
