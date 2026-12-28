@@ -16,6 +16,7 @@ const baseProps = {
   canViewAssignmentProgress: false,
   tasksHasMore: false,
   canReadContacts: true,
+  canAssignContact: true,
   canCreateContacts: true,
   canReadTasks: true,
   canCreateTasks: true,

@@ -17,6 +17,7 @@ interface OverviewDashboardProps {
   canViewAssignmentProgress: boolean;
   tasksHasMore: boolean;
   canReadContacts: boolean;
+  canAssignContact: boolean;
   canCreateContacts: boolean;
   canReadTasks: boolean;
   canCreateTasks: boolean;
@@ -109,7 +110,7 @@ function todayInTimeZone(timeZone: string): string {
 
 export function OverviewDashboard({
   staffName, branchTimeZone, contacts, recentContacts, recentContactsTotal, lastCheckedAt, isRefreshing, tasks, assignmentProgress, canViewAssignmentProgress, tasksHasMore,
-  canReadContacts, canCreateContacts, canReadTasks, canCreateTasks,
+  canReadContacts, canAssignContact, canCreateContacts, canReadTasks, canCreateTasks,
   canReadStaffDirectory, canManagePasswordResets, canAccessTeams,
   onOpenContacts, onOpenContact, onCreateContact, onOpenFollowUp, onCreateTask,
 }: OverviewDashboardProps) {
@@ -119,7 +120,7 @@ export function OverviewDashboard({
   const overdueTasks = openTasks.filter((task) => isTaskOverdue(task, now));
   const completedTasks = tasks.filter((task) => task.status === "completed");
   const contactMap = new Map(contacts.map((contact) => [contact.id, contact]));
-  const unassignedContact = canReadContacts ? recentContacts.find((contact) => !contact.current_assignment) ?? null : null;
+  const unassignedContact = canReadContacts && canAssignContact ? recentContacts.find((contact) => !contact.current_assignment) ?? null : null;
   const priorityQueue = [...openTasks].sort((a, b) => {
     const overdueDifference = Number(isTaskOverdue(b, now)) - Number(isTaskOverdue(a, now));
     if (overdueDifference !== 0) return overdueDifference;

@@ -1581,6 +1581,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               canViewAssignmentProgress={canViewAssignmentProgress && canReadContacts && canReadTasks && canReadStaffDirectory}
               tasksHasMore={tasksHasMore}
               canReadContacts={canReadContacts}
+              canAssignContact={canAssignContacts}
               canCreateContacts={canCreateContacts}
               canReadTasks={canReadTasks}
               canCreateTasks={canCreateTaskFromWorkspace}
