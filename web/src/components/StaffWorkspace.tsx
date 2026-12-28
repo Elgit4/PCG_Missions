@@ -2181,11 +2181,11 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         staffMembers={staffMembers}
         teams={teams}
         onCreateFollowUp={(contact) => {
+          setSelectedContact(null);
+          setPage("Follow-up");
           setTaskContactId(contact.id);
           setTaskContactQuery(displayName(contact));
           setTaskContactResults([contact]);
-          setSelectedContact(null);
-          setPage("Follow-up");
           setShowTaskForm(true);
           setActionError("");
         }}
