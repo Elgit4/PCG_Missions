@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Activity, AlertTriangle, CalendarClock, CalendarDays, CheckCircle2, ClipboardList, HandHeart, KeyRound, LogOut, MessageCircle, MessageSquareText, MoreHorizontal, Network, PanelLeftClose, PanelLeftOpen, Phone, Plus, RefreshCw, Search, ShieldCheck, Users, X, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, CalendarClock, CalendarDays, CheckCircle2, ClipboardList, HandHeart, KeyRound, LogOut, MessageCircle, MessageSquareText, MoreHorizontal, Network, PanelLeftClose, PanelLeftOpen, Phone, Plus, Search, ShieldCheck, Users, X, XCircle } from "lucide-react";
 import { StaffNotificationCenter } from "./StaffNotificationCenter";
 import { ElTechWordmark } from "./ElTechWordmark";
 import { canOpenStaffPage, getAvailableStaffPages, hasCapability, hasIdentityCapture, hasIdentityRead } from "../lib/capabilities";
@@ -208,6 +208,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     return "Overview";
   });
   const activePageRef = useRef<Page>(page);
+  const pullStartY = useRef<number | null>(null);
   const navigationStorageKey = workspacePageStorageKey(session.staff.id, branchId);
   const [contacts, setContacts] = useState<ContactRecord[]>([]);
   const [contactsTotal, setContactsTotal] = useState(0);
@@ -262,6 +263,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [workspaceRefreshVersion, setWorkspaceRefreshVersion] = useState(0);
   const [lastWorkspaceCheckAt, setLastWorkspaceCheckAt] = useState<number | null>(null);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -1495,7 +1497,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
           </div>
           <div className="cmi-topbar-actions">
             <div className="cmi-topbar-action-group cmi-topbar-action-group-activity" role="group" aria-label="Notifications and workspace refresh">
-              <StaffNotificationCenter key={page} api={api} branchId={branchId} onSessionExpired={expireSession}
+              <StaffNotificationCenter key={`${page}:${workspaceRefreshVersion}`} api={api} branchId={branchId} onSessionExpired={expireSession}
                 onOpenChat={() => { if (availablePages.includes("Chat")) setPage("Chat"); }}
                 onOpenContacts={(contactId) => {
                   if (!availablePages.includes("Contacts")) return;
@@ -1513,9 +1515,6 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
                   const destination = target === "followup_task" ? "Follow-up" : target === "event" ? "Events" : null;
                   if (destination && availablePages.includes(destination)) setPage(destination);
                 }} />
-              <button type="button" className="cmi-icon-action" onClick={() => void refresh()} disabled={refreshing || loading} aria-label={refreshing ? "Refreshing workspace" : "Refresh workspace"} title={refreshing ? "Refreshing" : "Refresh"}>
-                <RefreshCw size={17} className={refreshing ? "is-spinning" : undefined} />
-              </button>
             </div>
             <div className="cmi-topbar-action-group cmi-topbar-action-group-display" role="group" aria-label="Display and app settings">
               {installAction}
@@ -1523,8 +1522,20 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
             </div>
           </div>
         </header>
-        <section className="cmi-content" id="cmi-content" tabIndex={-1} aria-busy={loading}>
+        <section className="cmi-content" id="cmi-content" tabIndex={-1} aria-busy={loading || refreshing}
+          onTouchStart={(event) => { pullStartY.current = window.scrollY <= 0 ? event.touches[0]?.clientY ?? null : null; }}
+          onTouchEnd={(event) => {
+            const startY = pullStartY.current;
+            pullStartY.current = null;
+            const endY = event.changedTouches[0]?.clientY;
+            if (startY !== null && endY !== undefined && endY - startY >= 72 && window.scrollY <= 0 && !loading && !refreshing) {
+              setWorkspaceRefreshVersion((version) => version + 1);
+              void refresh();
+            }
+          }}
+          onTouchCancel={() => { pullStartY.current = null; }}>
           <h2 className="cmi-sr-only">Workspace sections</h2>
+          {refreshing && <p className="cmi-pull-refresh-status" role="status">Refreshing workspace…</p>}
           <Suspense fallback={<WorkspaceSkeleton page={page} />}>
           {loadError && <FeedbackMessage kind="error" message={loadError} />}
           {actionError && <FeedbackMessage kind="error" message={actionError} onDismiss={() => setActionError("")} />}
@@ -2062,12 +2073,12 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
             </div>
           </div>}
 
-          {page === "Teams" && availablePages.includes("Teams") && <TeamAdministrationWorkspace key={branchId + ":teams"} branchId={branchId} api={api} session={session} onSessionExpired={expireSession} />}
-          {page === "Prayer" && availablePages.includes("Prayer") && <PrayerRequestsWorkspace key={branchId + ":prayer"} branchId={branchId} timeZone={branchTimeZone} api={api} onSessionExpired={expireSession} />}
-          {page === "Events" && availablePages.includes("Events") && <OperationsWorkspace key={branchId + ":events"} branchId={branchId} timeZone={branchTimeZone} api={api} session={session} onSessionExpired={expireSession} />}
-          {page === "SMS sandbox" && availablePages.includes("SMS sandbox") && <SmsSandboxWorkspace key={branchId + ":sms-sandbox"} branchId={branchId} api={api} onSessionExpired={expireSession} />}
-          {page === "SMS" && availablePages.includes("SMS") && <SmsLiveWorkspace key={branchId + ":sms-live"} branchId={branchId} api={api} onSessionExpired={expireSession} canSend={canSendSmsLive} canManageConsent={canManageSmsConsent} />}
-          {page === "Chat" && availablePages.includes("Chat") && <ChatWorkspace key={branchId + ":chat"} branchId={branchId} api={api} currentProfileId={session.staff.id} canCreateGroup={session.capabilities.some((grant) => grant.code === "chat.group.create" && grant.branch_id === branchId)} groupCreateScope={session.capabilities.find((grant) => grant.code === "chat.group.create" && grant.branch_id === branchId)?.scope_mode === "team" ? "team" : "branch"} teams={teams} onSessionExpired={expireSession} />}
+          {page === "Teams" && availablePages.includes("Teams") && <TeamAdministrationWorkspace key={branchId + ":teams:" + workspaceRefreshVersion} branchId={branchId} api={api} session={session} onSessionExpired={expireSession} />}
+          {page === "Prayer" && availablePages.includes("Prayer") && <PrayerRequestsWorkspace key={branchId + ":prayer:" + workspaceRefreshVersion} branchId={branchId} timeZone={branchTimeZone} api={api} onSessionExpired={expireSession} />}
+          {page === "Events" && availablePages.includes("Events") && <OperationsWorkspace key={branchId + ":events:" + workspaceRefreshVersion} branchId={branchId} timeZone={branchTimeZone} api={api} session={session} onSessionExpired={expireSession} />}
+          {page === "SMS sandbox" && availablePages.includes("SMS sandbox") && <SmsSandboxWorkspace key={branchId + ":sms-sandbox:" + workspaceRefreshVersion} branchId={branchId} api={api} onSessionExpired={expireSession} />}
+          {page === "SMS" && availablePages.includes("SMS") && <SmsLiveWorkspace key={branchId + ":sms-live:" + workspaceRefreshVersion} branchId={branchId} api={api} onSessionExpired={expireSession} canSend={canSendSmsLive} canManageConsent={canManageSmsConsent} />}
+          {page === "Chat" && availablePages.includes("Chat") && <ChatWorkspace key={branchId + ":chat:" + workspaceRefreshVersion} branchId={branchId} api={api} currentProfileId={session.staff.id} canCreateGroup={session.capabilities.some((grant) => grant.code === "chat.group.create" && grant.branch_id === branchId)} groupCreateScope={session.capabilities.find((grant) => grant.code === "chat.group.create" && grant.branch_id === branchId)?.scope_mode === "team" ? "team" : "branch"} teams={teams} onSessionExpired={expireSession} />}
           {!canReadContacts && !canCreateContacts && page === "Contacts" && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>Contact access is not granted</h3><p>Your assigned role does not have permission to read contacts in your current scope.</p></div>}
           {!canReadTasks && page === "Follow-up" && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>Follow-up access is not granted</h3><p>Your assigned role does not have permission to read follow-up tasks in your current scope.</p></div>}
           {!availablePages.includes(page) && <div className="cmi-panel cmi-empty-state"><ShieldCheck size={24} /><h3>This section is unavailable</h3><p>Your session does not contain an active permission for this section.</p></div>}
