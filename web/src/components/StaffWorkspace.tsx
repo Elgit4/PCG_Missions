@@ -417,9 +417,8 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const preferredMobilePages: Page[] = ["Overview", "Contacts", "Follow-up", "Chat", "Events"];
   const mobilePrimaryPages = [
     ...preferredMobilePages.filter((item) => availablePages.includes(item)),
-    ...availablePages.filter((item) => !preferredMobilePages.includes(item)),
+    ...availablePages.filter((item) => item !== "More" && !preferredMobilePages.includes(item)),
   ].slice(0, 4);
-  const mobileMorePages = availablePages.filter((item) => item !== "More" && !mobilePrimaryPages.includes(item));
 
   // Restore only a page this staff member can still open. A notification or
   // explicit workspace URL takes precedence over the previous in-app view.
