@@ -1,6 +1,20 @@
 .cmi-contact-sheet-backdrop { display: none; }
 
 /* Staff-visible contact actions and role-name summaries. */
+.cmi-contact-owner-filters { display: flex; flex-wrap: wrap; gap: 7px; }
+.cmi-contact-owner-filters button {
+  display: inline-flex; min-height: 40px; align-items: center; gap: 7px; padding: 8px 12px;
+  border: 1px solid var(--cmi-stroke); border-radius: 999px; background: var(--cmi-panel);
+  color: var(--cmi-copy); font: 650 12px/1 var(--cmi-font-ui);
+}
+.cmi-contact-owner-filters button.active { border-color: var(--cmi-primary); background: var(--cmi-primary); color: #fff; }
+.cmi-contact-row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.cmi-contact-row-actions button, .cmi-contact-row-actions a {
+  min-height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 7px 10px; border: 1px solid var(--cmi-stroke); border-radius: 10px;
+  background: var(--cmi-panel); color: var(--cmi-primary); text-decoration: none;
+  font: 650 11px/1 var(--cmi-font-ui);
+}
 @media (max-width: 820px) {
   .cmi-contact-sheet-backdrop { position: fixed; z-index: 119; inset: 0; display: block; border: 0; background: rgb(15 23 42 / 42%); }
   .cmi-contact-row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
