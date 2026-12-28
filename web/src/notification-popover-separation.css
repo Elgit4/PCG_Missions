@@ -1,0 +1,102 @@
+/* A clearly separated notification layer: dim the workspace and float the inbox above it. */
+.cmi-notification-center {
+  position: relative;
+  z-index: 81;
+}
+
+.cmi-notification-dismiss {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 80 !important;
+  background: rgb(10 18 31 / 22%) !important;
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  cursor: default;
+}
+
+.cmi-notification-panel {
+  position: fixed !important;
+  z-index: 81 !important;
+  top: calc(env(safe-area-inset-top, 0px) + 76px) !important;
+  right: 20px !important;
+  left: auto !important;
+  bottom: auto !important;
+  width: min(410px, calc(100vw - 40px)) !important;
+  max-width: calc(100vw - 40px) !important;
+  max-height: min(680px, calc(100dvh - 100px)) !important;
+  border: 1px solid var(--cmi-border, #d9e1ea) !important;
+  border-top: 3px solid var(--cmi-brand, #315b9a) !important;
+  border-radius: 18px !important;
+  background: var(--cmi-surface, #fff) !important;
+  box-shadow: 0 26px 72px rgb(7 17 31 / 30%), 0 5px 16px rgb(7 17 31 / 12%) !important;
+  isolation: isolate;
+}
+
+.cmi-notification-heading {
+  padding: 15px 16px !important;
+  background: var(--cmi-surface, #fff);
+}
+
+.cmi-notification-heading strong {
+  font-size: 16px !important;
+  letter-spacing: -0.02em;
+}
+
+.cmi-notification-heading-actions button {
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.cmi-notification-heading-actions button:hover {
+  background: var(--cmi-surface-muted, #f1f4f7);
+  border-color: var(--cmi-brand, #315b9a);
+}
+
+.cmi-notification-item {
+  padding: 15px 16px !important;
+}
+
+.cmi-notification-item:focus-visible,
+.cmi-notification-heading button:focus-visible,
+.cmi-push-preferences button:focus-visible,
+.cmi-live-notification button:focus-visible {
+  outline: 2px solid var(--cmi-brand, #315b9a);
+  outline-offset: -2px;
+}
+
+.cmi-live-notification {
+  z-index: 100 !important;
+  border: 1px solid var(--cmi-border, #d9e1ea) !important;
+  border-left: 4px solid var(--cmi-brand, #315b9a) !important;
+  border-radius: 16px !important;
+  background: var(--cmi-surface, #fff) !important;
+  box-shadow: 0 22px 58px rgb(7 17 31 / 26%), 0 4px 14px rgb(7 17 31 / 10%) !important;
+}
+
+@media (max-width: 820px) {
+  .cmi-notification-panel {
+    top: calc(env(safe-area-inset-top, 0px) + 112px) !important;
+    right: 12px !important;
+    left: auto !important;
+    bottom: auto !important;
+    width: min(410px, calc(100vw - 24px)) !important;
+    max-width: calc(100vw - 24px) !important;
+    max-height: min(68dvh, 560px) !important;
+    border-radius: 17px !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .cmi-notification-panel {
+    top: calc(env(safe-area-inset-top, 0px) + 104px) !important;
+    right: 8px !important;
+    width: calc(100vw - 16px) !important;
+    max-width: calc(100vw - 16px) !important;
+    max-height: min(64dvh, 480px) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cmi-notification-heading-actions button {
+    transition: none;
+  }
+}
