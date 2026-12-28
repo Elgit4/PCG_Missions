@@ -37,7 +37,7 @@
     </script>
 <style>
       .pcg-startup-loader{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;background:#f1f2f3;color:#8b9299;z-index:9999}
-      .pcg-startup-crest{display:block;width:72px;height:auto;overflow:visible}
+      .pcg-startup-crest{display:block;width:clamp(88px, 25vw, 120px);height:auto;overflow:visible}
       .pcg-startup-crest-path{fill:none;stroke:#8b9299;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:.995;animation:pcg-startup-draw 1.15s ease-out forwards}
       .pcg-startup-name{color:#8b9299;font:700 9px/1.2 system-ui,sans-serif;letter-spacing:.18em}
       @keyframes pcg-startup-draw{to{stroke-dashoffset:0}}
