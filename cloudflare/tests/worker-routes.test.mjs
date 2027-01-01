@@ -1138,6 +1138,7 @@ test("Admin/Pastor updates a scoped contact identity and receives the authorised
     return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
   });
   const fixture = authorizedDirectoryEnv("admin_pastor", [
+    ["contacts.read", "branch"],
     ["contacts.update", "branch"],
     ["contacts.contact_details.read", "branch"],
     ["contact.identity.update.scoped", "branch"],
@@ -1292,7 +1293,7 @@ test("Team Leader contact capture requires a team-scoped create grant and active
   assert.ok(authorizationQuery);
   assert.ok(authorizationQuery.sql.includes("r.code = 'team_leader'"));
   assert.ok(authorizationQuery.sql.includes("membership_role = 'leader'"));
-  assert.ok(authorizationQuery.sql.includes("active_capture_team.deleted_at IS NULL"));
+  assert.ok(authorizationQuery.sql.includes("active_capture_team.is_active = 1"));
 });
 
 test("contact detail read permission alone cannot authorize phone/email updates", async (t) => {
