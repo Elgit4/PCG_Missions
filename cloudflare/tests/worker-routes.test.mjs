@@ -1203,7 +1203,10 @@ test("Field Worker creates a visitor contact through the idempotent D1 capture r
     assert.equal(url.pathname, "/auth/v1/user");
     return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
   });
-  const fixture = authorizedDirectoryEnv("field_worker", [["contacts.create", "branch"]]);
+  const fixture = authorizedDirectoryEnv("field_worker", [
+    ["contacts.create", "assigned"],
+    ["contact.identity.capture", "assigned"],
+  ]);
   const response = await worker.fetch(new Request("https://worker.example/api/v1/contacts", {
     method: "POST",
     headers: {
@@ -1216,6 +1219,7 @@ test("Field Worker creates a visitor contact through the idempotent D1 capture r
       first_name: "Ama",
       last_name: "Mensah",
       phone_e164: "+233241234567",
+      phone_display: "024 123 4567",
       email: "ama@example.com",
       source_metadata: { device_type: "web" },
     }),
@@ -1230,6 +1234,89 @@ test("Field Worker creates a visitor contact through the idempotent D1 capture r
   assert.equal(payload.contact_id, undefined);
   const captureBatch = fixture.calls.find((call) => call.kind === "batch");
   assert.equal(captureBatch?.statements, 2, "capture must persist contact and capture provenance only; assignment is a separate authorised action");
+  const contactInsert = fixture.batches.flat().find((statement) => statement.sql.includes("INSERT INTO contact"));
+  assert.ok(contactInsert?.sql.includes("phone_display"));
+  assert.equal(contactInsert.values[5], "+233241234567");
+  assert.equal(contactInsert.values[6], "024 123 4567");
+});
+
+test("contact capture rejects phone/email when the actor lacks the separate identity-capture grant", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("field_worker", [["contacts.create", "assigned"]]);
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/contacts", {
+    method: "POST",
+    headers: {
+      Cookie: "better-auth.session_token=verified-test-token",
+      "X-Branch-Id": BRANCH_ID,
+      "Idempotency-Key": "capture-no-identity-grant",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ first_name: "Ama", phone_e164: "+233241234567" }),
+  }), fixture.env);
+  const payload = await response.json();
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "CONTACT_IDENTITY_CAPTURE_FORBIDDEN");
+  assert.equal(fixture.calls.some((call) => call.kind === "batch"), false);
+});
+
+test("Team Leader contact capture requires a team-scoped create grant and active leader membership", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("team_leader", [
+    ["contacts.create", "team"],
+    ["contact.identity.capture", "team"],
+  ]);
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/contacts", {
+    method: "POST",
+    headers: {
+      Cookie: "better-auth.session_token=verified-test-token",
+      "X-Branch-Id": BRANCH_ID,
+      "Idempotency-Key": "team-leader-contact-capture",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ first_name: "Ama", phone_e164: "0241234567" }),
+  }), fixture.env);
+  assert.equal(response.status, 201);
+  const authorizationQuery = fixture.calls.find((call) =>
+    call.kind === "first" && call.sql.includes("JOIN branch b") &&
+    call.values[2] === "contacts.create"
+  );
+  assert.ok(authorizationQuery);
+  assert.ok(authorizationQuery.sql.includes("r.code = 'team_leader'"));
+  assert.ok(authorizationQuery.sql.includes("membership_role = 'leader'"));
+  assert.ok(authorizationQuery.sql.includes("active_capture_team.deleted_at IS NULL"));
+});
+
+test("contact detail read permission alone cannot authorize phone/email updates", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator", [
+    ["contacts.update", "branch"],
+    ["contacts.contact_details.read", "branch"],
+  ]);
+  const response = await worker.fetch(new Request("https://worker.example/api/v1/contacts/" + CONTACT_ID, {
+    method: "PATCH",
+    headers: {
+      Cookie: "better-auth.session_token=verified-test-token",
+      "X-Branch-Id": BRANCH_ID,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ phone_e164: "+233241234567" }),
+  }), fixture.env);
+  const payload = await response.json();
+  assert.equal(response.status, 403);
+  assert.equal(payload.error.code, "CONTACT_IDENTITY_UPDATE_FORBIDDEN");
+  assert.equal(fixture.calls.some((call) => call.kind === "run" && call.sql.includes("UPDATE contact SET")), false);
 });
 
 test("Coordinator contact detail read uses the branch-scoped Worker projection and redacts restricted identity", async (t) => {

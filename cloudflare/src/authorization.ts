@@ -166,12 +166,35 @@ WHERE sp.id = ?
       rc.scope_mode = 'assigned'
       AND c.code IN ('prayer.request.read.assigned', 'care.record.read.assigned')
     )
-    -- Contact capture has no record ID yet; this grant permits capture only and creates no assignment.
+    -- Contact capture has no record ID yet; it does not create a follow-up assignment.
+    -- Assigned roles may capture only under their explicit capture grant. Team scope
+    -- is limited to an active Team Leader with a current leader membership in this branch.
     OR (
-      rc.scope_mode = 'assigned'
-      AND c.code = 'contacts.create'
+      rc.scope_mode IN ('assigned', 'team')
+      AND c.code IN ('contacts.create', 'contact.identity.capture')
       AND ? = ''
       AND ? = ''
+      AND (
+        rc.scope_mode = 'assigned'
+        OR (
+          rc.scope_mode = 'team'
+          AND r.code = 'team_leader'
+          AND EXISTS (
+            SELECT 1 FROM staff_team_membership capture_team
+            JOIN team active_capture_team
+              ON active_capture_team.id = capture_team.team_id
+             AND active_capture_team.branch_id = capture_team.branch_id
+             AND active_capture_team.is_active = 1
+             AND active_capture_team.deleted_at IS NULL
+            WHERE capture_team.staff_profile_id = sp.id
+              AND capture_team.branch_id = b.id
+              AND capture_team.membership_role = 'leader'
+              AND capture_team.revoked_at IS NULL
+              AND capture_team.starts_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')
+              AND (capture_team.ends_at IS NULL OR capture_team.ends_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+          )
+        )
+      )
     )
     OR (rc.scope_mode = 'self' AND ? = sp.id)
   )
