@@ -1220,6 +1220,13 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             "report.export.scoped", "report.read.scoped", "report.review.scoped", "report.submit.scoped",
         }
         expected = {grant for grant in expected if grant[1] not in retired_codes}
+        # Schema 64 restores identity capture for existing contact-capture roles;
+        # this does not change phone/email read or identity-update authority.
+        expected |= {
+            ("coordinator", "contact.identity.capture", "branch"),
+            ("team_leader", "contact.identity.capture", "team"),
+            ("field_worker", "contact.identity.capture", "assigned"),
+        }
         # Schema 58 supersedes the original seed grant for execution-only roles:
         # manual task creation is supervisory, even if the earlier baseline seed
         # still records the historical grant in migration 0041.

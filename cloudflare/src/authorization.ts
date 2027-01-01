@@ -185,7 +185,6 @@ WHERE sp.id = ?
               ON active_capture_team.id = capture_team.team_id
              AND active_capture_team.branch_id = capture_team.branch_id
              AND active_capture_team.is_active = 1
-             AND active_capture_team.deleted_at IS NULL
             WHERE capture_team.staff_profile_id = sp.id
               AND capture_team.branch_id = b.id
               AND capture_team.membership_role = 'leader'

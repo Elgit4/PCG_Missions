@@ -1131,15 +1131,16 @@ test("Coordinator cannot soft-delete a team even with branch directory read", as
   assert.equal(fixture.batches.length, 0);
 });
 
-test("Coordinator updates a scoped contact and receives the redacted D1 projection", async (t) => {
+test("Admin/Pastor updates a scoped contact identity and receives the authorised D1 projection", async (t) => {
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
     assert.equal(url.pathname, "/auth/v1/user");
     return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
   });
-  const fixture = authorizedDirectoryEnv("coordinator", [
+  const fixture = authorizedDirectoryEnv("admin_pastor", [
     ["contacts.update", "branch"],
     ["contacts.contact_details.read", "branch"],
+    ["contact.identity.update.scoped", "branch"],
   ]);
   const response = await worker.fetch(new Request(
     "https://worker.example/api/v1/contacts/" + CONTACT_ID,

@@ -53,7 +53,7 @@ test("assigned-scope contact capture is authorized before a new contact ID exist
       return {
         bind(...values) { capturedSql = sql; capturedValues = values; return this; },
         async first() {
-          return capturedValues[2] === "contacts.create" && capturedSql.includes("c.code = 'contacts.create'")
+          return capturedValues[2] === "contacts.create" && capturedSql.includes("c.code IN ('contacts.create', 'contact.identity.capture')")
             ? { scope_mode: "assigned", sensitivity: "normal" }
             : null;
         },
