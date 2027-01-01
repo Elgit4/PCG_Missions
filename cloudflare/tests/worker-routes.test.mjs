@@ -587,8 +587,9 @@ function authorizedDirectoryEnv(roleCode, additionalCapabilities = []) {
               first_name: "Ama",
               last_name: "Mensah",
               preferred_name: null,
-              phone_e164: null,
-              email_normalized: null,
+              phone_e164: this.values[0] === 1 ? "+233241234567" : null,
+              phone_display: this.values[0] === 1 ? "024 123 4567" : null,
+              email_normalized: this.values[0] === 1 ? "ama@example.com" : null,
               age_range: null,
               preferred_language: null,
               contact_status: "active",
@@ -1340,6 +1341,7 @@ test("Coordinator contact detail read uses the branch-scoped Worker projection a
   assert.equal(payload.data.first_name, "Ama");
   assert.equal(payload.data.identity_redacted, true);
   assert.equal(payload.data.phone_e164, null);
+  assert.equal(payload.data.phone_display, null);
   assert.equal(payload.data.email_normalized, null);
   assert.deepEqual(payload.data.current_assignment, {
     assignee_type: "staff",
@@ -1348,6 +1350,28 @@ test("Coordinator contact detail read uses the branch-scoped Worker projection a
     assigned_to_me: false,
   });
   assert.equal(payload.contact, undefined);
+});
+
+test("Coordinator with scoped identity-read receives both canonical and display phone values", async (t) => {
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/auth/v1/user");
+    return Response.json({ id: AUTH_USER_ID, email: "staff@example.com" });
+  });
+  const fixture = authorizedDirectoryEnv("coordinator", [["contacts.contact_details.read", "branch"]]);
+  const response = await worker.fetch(
+    authenticatedDirectoryRequest("/api/v1/contacts/" + CONTACT_ID + "?branch_id=" + BRANCH_ID),
+    fixture.env,
+  );
+  const payload = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(payload.data.phone_e164, "+233241234567");
+  assert.equal(payload.data.phone_display, "024 123 4567");
+  assert.equal(payload.data.identity_redacted, false);
+  const projection = fixture.calls.find((call) => call.kind === "first" &&
+    call.sql.includes("FROM contact c") && call.sql.includes("SELECT c.id"));
+  assert.ok(projection?.sql.includes("THEN c.phone_display ELSE NULL END AS phone_display"));
 });
 
 test("Team Leader sees the name of their own assigned team, but not a staff directory projection", async (t) => {

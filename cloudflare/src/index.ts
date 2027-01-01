@@ -2545,6 +2545,7 @@ async function getContact(
   const row = await env.DB.prepare(`
     SELECT c.id, c.branch_id, c.first_name, c.last_name, c.preferred_name,
            CASE WHEN ? = 1 AND (${detailPredicate.sql}) THEN c.phone_e164 ELSE NULL END AS phone_e164,
+           CASE WHEN ? = 1 AND (${detailPredicate.sql}) THEN c.phone_display ELSE NULL END AS phone_display,
            CASE WHEN ? = 1 AND (${detailPredicate.sql}) THEN c.email_normalized ELSE NULL END AS email_normalized,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.age_range ELSE NULL END AS age_range,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.preferred_language ELSE NULL END AS preferred_language,
@@ -2559,6 +2560,7 @@ async function getContact(
     WHERE c.id = ? AND c.branch_id = ? AND (${predicate.sql})
     LIMIT 1
   `).bind(
+    includeDetails ? 1 : 0, ...detailPredicate.values,
     includeDetails ? 1 : 0, ...detailPredicate.values,
     includeDetails ? 1 : 0, ...detailPredicate.values,
     includePrivate ? 1 : 0, ...privatePredicate.values,
