@@ -2245,6 +2245,15 @@ async function listContactAssignmentSummary(
   return json(200, { ok: true, data: rows.results ?? [] }, requestId, origin);
 }
 
+function normalizeContactPhoneNumber(value: string): string | null {
+  const compact = value.trim().replace(/[\s().-]/g, "");
+  if (/^0\d{9}$/.test(compact)) return "+233" + compact.slice(1);
+  if (/^233\d{9}$/.test(compact)) return "+" + compact;
+  if (/^00[1-9]\d{7,14}$/.test(compact)) return "+" + compact.slice(2);
+  if (/^\+[1-9]\d{7,14}$/.test(compact)) return compact;
+  return null;
+}
+
 async function createContact(
   request: Request,
   env: Env,
@@ -2261,10 +2270,10 @@ async function createContact(
   if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
   const payload = body.value as {
     first_name?: unknown; last_name?: unknown; preferred_name?: unknown; phone_e164?: unknown;
-    email?: unknown; age_range?: unknown; preferred_language?: unknown;
+    phone_display?: unknown; email?: unknown; age_range?: unknown; preferred_language?: unknown;
     source_metadata?: unknown;
   };
-  const allowed = new Set(["first_name","last_name","preferred_name","phone_e164","email","age_range","preferred_language","source_metadata"]);
+  const allowed = new Set(["first_name","last_name","preferred_name","phone_e164","phone_display","email","age_range","preferred_language","source_metadata"]);
   if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
       Object.keys(payload).some((key) => !allowed.has(key))) {
     return json(400, { ok: false, error: { code: "INVALID_CONTACT_BODY" } }, requestId, origin);
@@ -2272,7 +2281,11 @@ async function createContact(
   const firstName = typeof payload.first_name === "string" ? payload.first_name.trim() : "";
   const lastName = typeof payload.last_name === "string" ? payload.last_name.trim() || null : null;
   const preferredName = typeof payload.preferred_name === "string" ? payload.preferred_name.trim() || null : null;
-  const phone = typeof payload.phone_e164 === "string" ? payload.phone_e164.trim() || null : null;
+  const rawPhone = typeof payload.phone_e164 === "string" ? payload.phone_e164.trim() : "";
+  const rawPhoneDisplay = typeof payload.phone_display === "string" ? payload.phone_display.trim() : "";
+  const phoneInput = rawPhone || rawPhoneDisplay;
+  const phone = phoneInput ? normalizeContactPhoneNumber(phoneInput) : null;
+  const phoneDisplay = phone ? (rawPhoneDisplay || rawPhone || phone) : null;
   const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() || null : null;
   const ageRange = typeof payload.age_range === "string" ? payload.age_range.trim() || null : null;
   const preferredLanguage = typeof payload.preferred_language === "string" ? payload.preferred_language.trim() || null : null;
@@ -2282,7 +2295,10 @@ async function createContact(
     firstName.length < 1 || firstName.length > 120 ||
     (lastName !== null && lastName.length > 120) ||
     (preferredName !== null && preferredName.length > 120) ||
-    (phone !== null && !/^\+[1-9]\d{7,14}$/.test(phone)) ||
+    (payload.phone_e164 !== undefined && payload.phone_e164 !== null && typeof payload.phone_e164 !== "string") ||
+    (payload.phone_display !== undefined && payload.phone_display !== null && typeof payload.phone_display !== "string") ||
+    (phoneInput !== "" && phone === null) ||
+    (phoneDisplay !== null && (phoneDisplay.length > 40 || normalizeContactPhoneNumber(phoneDisplay) !== phone)) ||
     (email !== null && (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 254)) ||
     (ageRange !== null && ageRange.length > 50) ||
     (preferredLanguage !== null && preferredLanguage.length > 60) ||
@@ -2294,6 +2310,15 @@ async function createContact(
     return json(400, { ok: false, error: { code: "INVALID_CONTACT_DETAILS" } }, requestId, origin);
   }
 
+  if (phone !== null || email !== null) {
+    const identityCapture = await authorizeRequestCapability(request, env, "contact.identity.capture");
+    if (identityCapture.state !== "authorized" ||
+        identityCapture.staff.profileId !== access.staff.profileId ||
+        identityCapture.activeBranch.branchId !== access.activeBranch.branchId) {
+      return json(403, { ok: false, error: { code: "CONTACT_IDENTITY_CAPTURE_FORBIDDEN" } }, requestId, origin);
+    }
+  }
+
   if (ageRange !== null || preferredLanguage !== null) {
     const privateWrite = await authorizeRequestCapability(request, env, "contacts.private_fields.update");
     if (privateWrite.state !== "authorized") {
@@ -2301,10 +2326,9 @@ async function createContact(
     }
   }
 
-
   const digestPayload = {
     first_name: firstName, last_name: lastName, preferred_name: preferredName,
-    phone_e164: phone, email, age_range: ageRange, preferred_language: preferredLanguage,
+    phone_e164: phone, phone_display: phoneDisplay, email, age_range: ageRange, preferred_language: preferredLanguage,
     source_metadata: metadata,
   };
   const digestHex = await sha256Hex(JSON.stringify(digestPayload));
@@ -2367,12 +2391,12 @@ async function createContact(
     const results = await env.DB.batch([
       env.DB.prepare(`
         INSERT INTO contact
-          (id, branch_id, first_name, last_name, preferred_name, phone_e164,
+          (id, branch_id, first_name, last_name, preferred_name, phone_e164, phone_display,
            email_normalized, age_range, preferred_language, created_by, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).bind(
         contactId, access.activeBranch.branchId, firstName, lastName, preferredName,
-        phone, email, ageRange, preferredLanguage, access.staff.userId, now, now,
+        phone, phoneDisplay, email, ageRange, preferredLanguage, access.staff.userId, now, now,
       ),
       env.DB.prepare(`
         INSERT INTO contact_capture
@@ -2521,6 +2545,7 @@ async function getContact(
   const row = await env.DB.prepare(`
     SELECT c.id, c.branch_id, c.first_name, c.last_name, c.preferred_name,
            CASE WHEN ? = 1 AND (${detailPredicate.sql}) THEN c.phone_e164 ELSE NULL END AS phone_e164,
+           CASE WHEN ? = 1 AND (${detailPredicate.sql}) THEN c.phone_display ELSE NULL END AS phone_display,
            CASE WHEN ? = 1 AND (${detailPredicate.sql}) THEN c.email_normalized ELSE NULL END AS email_normalized,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.age_range ELSE NULL END AS age_range,
            CASE WHEN ? = 1 AND (${privatePredicate.sql}) THEN c.preferred_language ELSE NULL END AS preferred_language,
@@ -2535,6 +2560,7 @@ async function getContact(
     WHERE c.id = ? AND c.branch_id = ? AND (${predicate.sql})
     LIMIT 1
   `).bind(
+    includeDetails ? 1 : 0, ...detailPredicate.values,
     includeDetails ? 1 : 0, ...detailPredicate.values,
     includeDetails ? 1 : 0, ...detailPredicate.values,
     includePrivate ? 1 : 0, ...privatePredicate.values,
@@ -2690,14 +2716,14 @@ async function updateContact(
   const body = await readJsonBody(request);
   if (!body.ok) return json(body.status, { ok: false, error: { code: body.status === 413 ? "REQUEST_TOO_LARGE" : "INVALID_JSON" } }, requestId, origin);
   const payload = body.value as Record<string, unknown>;
-  const allowed = new Set(["first_name","last_name","preferred_name","phone_e164","email","age_range","preferred_language","contact_status"]);
+  const allowed = new Set(["first_name","last_name","preferred_name","phone_e164","phone_display","email","age_range","preferred_language","contact_status"]);
   if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
       Object.keys(payload).length === 0 || Object.keys(payload).some((key) => !allowed.has(key))) {
     return json(400, { ok: false, error: { code: "INVALID_CONTACT_UPDATE" } }, requestId, origin);
   }
   const values: Record<string, string | null> = {};
   const hasPrivateFields = Object.hasOwn(payload, "age_range") || Object.hasOwn(payload, "preferred_language");
-  const hasContactDetails = Object.hasOwn(payload, "phone_e164") || Object.hasOwn(payload, "email");
+  const hasContactDetails = Object.hasOwn(payload, "phone_e164") || Object.hasOwn(payload, "phone_display") || Object.hasOwn(payload, "email");
   let privateFieldAccess: Awaited<ReturnType<typeof authorizeRequestCapability>> | null = null;
   let detailFieldAccess: Awaited<ReturnType<typeof authorizeRequestCapability>> | null = null;
   if (hasPrivateFields) {
@@ -2709,18 +2735,46 @@ async function updateContact(
     }
   }
   if (hasContactDetails) {
-    detailFieldAccess = await authorizeRequestCapability(request, env, "contacts.contact_details.read", {
+    detailFieldAccess = await authorizeRequestCapability(request, env, "contact.identity.update.scoped", {
       type: "contact", recordId: contactId, teamId: resource.teamId,
     });
     if (detailFieldAccess.state !== "authorized") {
-      return json(403, { ok: false, error: { code: "CONTACT_DETAILS_FORBIDDEN" } }, requestId, origin);
+      return json(403, { ok: false, error: { code: "CONTACT_IDENTITY_UPDATE_FORBIDDEN" } }, requestId, origin);
     }
   }
+
+  const rawPhoneInput = Object.hasOwn(payload, "phone_e164")
+    ? typeof payload.phone_e164 === "string" ? payload.phone_e164.trim() : payload.phone_e164 === null ? "" : "__invalid__"
+    : undefined;
+  const rawPhoneDisplayInput = Object.hasOwn(payload, "phone_display")
+    ? typeof payload.phone_display === "string" ? payload.phone_display.trim() : payload.phone_display === null ? "" : "__invalid__"
+    : undefined;
+  const normalizedPhoneInput = rawPhoneInput === undefined
+    ? undefined
+    : rawPhoneInput ? normalizeContactPhoneNumber(rawPhoneInput) : null;
+  const normalizedPhoneDisplay = rawPhoneDisplayInput === undefined
+    ? undefined
+    : rawPhoneDisplayInput ? normalizeContactPhoneNumber(rawPhoneDisplayInput) : null;
+  if (
+    (rawPhoneInput !== undefined && !!rawPhoneInput && !normalizedPhoneInput) ||
+    (rawPhoneDisplayInput !== undefined && !!rawPhoneDisplayInput && !normalizedPhoneDisplay) ||
+    (normalizedPhoneInput !== undefined && normalizedPhoneDisplay !== undefined &&
+      normalizedPhoneInput !== normalizedPhoneDisplay) ||
+    (rawPhoneDisplayInput !== undefined && rawPhoneDisplayInput.length > 40)
+  ) {
+    return json(400, { ok: false, error: { code: "INVALID_PHONE" } }, requestId, origin);
+  }
+  const effectivePhone = normalizedPhoneInput !== undefined ? normalizedPhoneInput : normalizedPhoneDisplay ?? null;
+  const effectivePhoneDisplay = rawPhoneDisplayInput !== undefined
+    ? (rawPhoneDisplayInput || null)
+    : effectivePhone;
+
   for (const [key, value] of Object.entries(payload)) {
     if (value !== null && typeof value !== "string") {
       return json(400, { ok: false, error: { code: "INVALID_CONTACT_UPDATE_VALUE" } }, requestId, origin);
     }
     const normalized = typeof value === "string" ? value.trim() : null;
+    if (key === "phone_e164" || key === "phone_display") continue;
     if (key === "first_name" && (!normalized || normalized.length > 120)) {
       return json(400, { ok: false, error: { code: "INVALID_FIRST_NAME" } }, requestId, origin);
     }
@@ -2729,9 +2783,6 @@ async function updateContact(
     }
     if (key === "preferred_name" && normalized !== null && normalized.length > 120) {
       return json(400, { ok: false, error: { code: "INVALID_PREFERRED_NAME" } }, requestId, origin);
-    }
-    if (key === "phone_e164" && normalized !== null && !/^\+[1-9]\d{7,14}$/.test(normalized)) {
-      return json(400, { ok: false, error: { code: "INVALID_PHONE" } }, requestId, origin);
     }
     if (key === "email" && normalized !== null && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalized)) {
       return json(400, { ok: false, error: { code: "INVALID_EMAIL" } }, requestId, origin);
@@ -2747,6 +2798,10 @@ async function updateContact(
     }
     const column = key === "email" ? "email_normalized" : key;
     values[column] = key === "email" && normalized !== null ? normalized.toLowerCase() : normalized;
+  }
+  if (hasContactDetails && (rawPhoneInput !== undefined || rawPhoneDisplayInput !== undefined)) {
+    values.phone_e164 = effectivePhone;
+    values.phone_display = effectivePhoneDisplay;
   }
   const assignments = Object.keys(values).map((key) => `${key} = ?`);
   const now = new Date().toISOString();

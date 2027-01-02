@@ -72,7 +72,8 @@ describe("Cloudflare Worker API client", () => {
       first_name: "Alex",
       last_name: "Staff",
       preferred_name: null,
-      phone_e164: null,
+      phone_e164: "+233241234567",
+      phone_display: "024 123 4567",
       email_normalized: null,
       age_range: null,
       preferred_language: null,
@@ -83,6 +84,10 @@ describe("Cloudflare Worker API client", () => {
     expect(new URL(url).pathname).toBe("/api/v1/contacts");
     expect(new Headers(init.headers).get("Idempotency-Key")).toBe("capture-idempotency-key");
     expect(new Headers(init.headers).get("X-Branch-Id")).toBe("branch-1");
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      phone_e164: "+233241234567",
+      phone_display: "024 123 4567",
+    });
     expect(init.credentials).toBe("include");
   });
 

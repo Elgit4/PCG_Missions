@@ -21,6 +21,7 @@ import {
 import { CmiApiError } from "../lib/cmi-api";
 import { formatApplicationError } from "../lib/error-messages";
 import { branchLocalInputToIso } from "../lib/branch-time";
+import { normalizeContactPhoneNumber } from "../lib/contact-phone";
 import type {
   ContactAssignmentHistoryRecord,
   ContactInteraction,
@@ -46,6 +47,7 @@ interface ContactDetailDialogProps {
   canReadIdentity: boolean;
   canUpdateContact: boolean;
   canUpdateContactIdentity: boolean;
+  canUpdatePrivateFields: boolean;
   canReadNotes: boolean;
   canCreateNotes: boolean;
   canRecordInteraction: boolean;
@@ -142,6 +144,7 @@ export function ContactDetailDialog({
   canReadIdentity,
   canUpdateContact,
   canUpdateContactIdentity,
+  canUpdatePrivateFields,
   canReadNotes,
   canCreateNotes,
   canRecordInteraction,
@@ -307,24 +310,28 @@ export function ContactDetailDialog({
     if (!canUpdateContact || savingContact) return;
     const form = new FormData(event.currentTarget);
     const firstName = String(form.get("first_name") ?? "").trim();
-    const phone = canUpdateContactIdentity ? String(form.get("phone") ?? "").trim() : undefined;
+    const phoneInput = canUpdateContactIdentity ? String(form.get("phone") ?? "").trim() : undefined;
+    const phone = phoneInput ? normalizeContactPhoneNumber(phoneInput) : phoneInput;
     const email = canUpdateContactIdentity ? String(form.get("email") ?? "").trim() : undefined;
     if (!firstName) {
       setActionError("Enter the contact's first name.");
       return;
     }
-    if (phone && !/^\+[1-9][0-9]{7,14}$/.test(phone)) {
-      setActionError("Enter the phone number in international E.164 format, for example +233241234567.");
+    if (phoneInput && !phone) {
+      setActionError("Enter a Ghanaian number such as 024 123 4567, or an international number such as +233 24 123 4567.");
       return;
     }
     const input: ContactUpdateInput = {
       first_name: firstName,
       last_name: String(form.get("last_name") ?? "").trim() || null,
       preferred_name: String(form.get("preferred_name") ?? "").trim() || null,
-      age_range: String(form.get("age_range") ?? "").trim() || null,
-      preferred_language: String(form.get("preferred_language") ?? "").trim() || null,
+      ...(canUpdatePrivateFields ? {
+        age_range: String(form.get("age_range") ?? "").trim() || null,
+        preferred_language: String(form.get("preferred_language") ?? "").trim() || null,
+      } : {}),
       ...(canUpdateContactIdentity ? {
         phone_e164: phone || null,
+        phone_display: phoneInput || null,
         email_normalized: email || null,
       } : {}),
     };
@@ -622,9 +629,9 @@ export function ContactDetailDialog({
                     <label>First name<input name="first_name" required maxLength={100} defaultValue={contact.first_name} /></label>
                     <label>Last name<input name="last_name" maxLength={100} defaultValue={contact.last_name ?? ""} /></label>
                     <label>Preferred name<input name="preferred_name" maxLength={100} defaultValue={contact.preferred_name ?? ""} /></label>
-                    <label>Age range<select name="age_range" defaultValue={contact.age_range ?? ""}><option value="">Not recorded</option><option value="under_18">Under 18</option><option value="18_24">18–24</option><option value="25_34">25–34</option><option value="35_44">35–44</option><option value="45_54">45–54</option><option value="55_64">55–64</option><option value="65_plus">65+</option><option value="prefer_not_to_say">Prefer not to say</option></select></label>
-                    <label>Preferred language<input name="preferred_language" maxLength={80} defaultValue={contact.preferred_language ?? ""} /></label>
-                    {canUpdateContactIdentity && <label>Phone number (E.164)<input name="phone" type="tel" inputMode="tel" placeholder="+233241234567" defaultValue={contact.phone_e164 ?? ""} /></label>}
+                    {canUpdatePrivateFields && <label>Age range<select name="age_range" defaultValue={contact.age_range ?? ""}><option value="">Not recorded</option><option value="under_18">Under 18</option><option value="18_24">18–24</option><option value="25_34">25–34</option><option value="35_44">35–44</option><option value="45_54">45–54</option><option value="55_64">55–64</option><option value="65_plus">65+</option><option value="prefer_not_to_say">Prefer not to say</option></select></label>}
+                    {canUpdatePrivateFields && <label>Preferred language<input name="preferred_language" maxLength={80} defaultValue={contact.preferred_language ?? ""} /></label>}
+                    {canUpdateContactIdentity && <label>Phone number<input name="phone" type="tel" inputMode="tel" placeholder="024 123 4567 or +233 24 123 4567" defaultValue={contact.phone_display ?? contact.phone_e164 ?? ""} /></label>}
                     {canUpdateContactIdentity && <label className="cmi-detail-form-wide">Email address<input name="email" type="email" maxLength={254} defaultValue={contact.email_normalized ?? ""} /></label>}
                   </div>
                   {!canUpdateContactIdentity && <p className="cmi-detail-privacy"><ShieldCheck size={14} />Phone and email cannot be changed with this account's permissions.</p>}

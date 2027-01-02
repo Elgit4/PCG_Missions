@@ -10,6 +10,7 @@ import { ThemeToggle } from "../lib/theme";
 import { formatApplicationError } from "../lib/error-messages";
 import { validateStaffAccountCreateInput } from "../lib/staff-account-validation";
 import { branchLocalInputToIso } from "../lib/branch-time";
+import { normalizeContactPhoneNumber } from "../lib/contact-phone";
 import {
   getWorkspacePageStorage,
   persistWorkspacePage,
@@ -310,6 +311,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const canCreateContacts = hasCapability(session, "contact.capture.create", branchId);
   const canUpdateContacts = hasCapability(session, "contact.update.scoped", branchId);
   const canUpdateContactIdentity = hasCapability(session, "contact.identity.update.scoped", branchId);
+  const canUpdatePrivateFields = hasCapability(session, "contacts.private_fields.update", branchId);
   const canReadContactNotes = hasCapability(session, "contact.note.read.scoped", branchId);
   const canCreateContactNotes = hasCapability(session, "contact.note.create", branchId);
   const canRecordContactInteraction = hasCapability(session, "contact.interaction.record", branchId);
@@ -1174,13 +1176,14 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
     const form = new FormData(event.currentTarget);
     const firstName = String(form.get("first_name") ?? "").trim();
     const lastName = String(form.get("last_name") ?? "").trim();
-    const phone = canCaptureIdentity ? String(form.get("phone") ?? "").trim() : "";
+    const phoneInput = canCaptureIdentity ? String(form.get("phone") ?? "").trim() : "";
+    const phone = phoneInput ? normalizeContactPhoneNumber(phoneInput) : null;
     const email = canCaptureIdentity ? String(form.get("email") ?? "").trim() : "";
     const ageRange = canUpdateContactIdentity ? String(form.get("age_range") ?? "").trim() : "";
     const language = canUpdateContactIdentity ? String(form.get("preferred_language") ?? "").trim() : "";
     if (!firstName) { setActionError("Enter the visitor's first name."); return; }
-    if (phone && !/^\+[1-9][0-9]{7,14}$/.test(phone)) {
-      setActionError("Enter the phone number in international E.164 format, for example +233241234567.");
+    if (phoneInput && !phone) {
+      setActionError("Enter a Ghanaian number such as 024 123 4567, or an international number such as +233 24 123 4567.");
       return;
     }
     const contactPayload = {
@@ -1190,7 +1193,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
       preferred_name: String(form.get("preferred_name") ?? "").trim() || null,
       ...(canUpdateContactIdentity ? { preferred_language: language || null, age_range: ageRange || null } : {}),
       source_metadata: { device_type: "web" },
-      ...(phone ? { phone_e164: phone, phone_display: phone } : {}),
+      ...(phone ? { phone_e164: phone, phone_display: phoneInput } : {}),
       ...(email ? { email_normalized: email.toLowerCase() } : {}),
     };
     const fingerprint = JSON.stringify(contactPayload);
@@ -1849,7 +1852,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
               <div className="cmi-contact-sheet-heading"><strong>New contact</strong><button type="button" className="cmi-icon-button" onClick={() => setShowContactForm(false)} aria-label="Close new contact form"><X size={17} /></button></div>
               <label>First name<input name="first_name" required maxLength={120} autoComplete="given-name" /></label>
               <label>Last name <span>Optional</span><input name="last_name" maxLength={120} autoComplete="family-name" /></label>
-              {canCaptureIdentity && <label>Phone number <span>Optional · international format</span><input name="phone" type="tel" autoComplete="tel" maxLength={16} placeholder="+233241234567" /></label>}
+              {canCaptureIdentity && <label>Phone number <span>Optional · Ghana or international format</span><input name="phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={32} placeholder="024 123 4567 or +233 24 123 4567" /></label>}
               <details className="cmi-contact-more-details">
                 <summary>Add more details</summary>
                 <div>
@@ -2178,6 +2181,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         canReadIdentity={canReadIdentity}
         canUpdateContact={canUpdateContacts}
         canUpdateContactIdentity={canUpdateContactIdentity}
+         canUpdatePrivateFields={canUpdatePrivateFields}
         canReadNotes={canReadContactNotes}
         canCreateNotes={canCreateContactNotes}
         canRecordInteraction={canRecordContactInteraction}

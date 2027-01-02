@@ -50,12 +50,12 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             )
         }
 
-    def test_full_migration_chain_reaches_schema_63(self):
+    def test_full_migration_chain_reaches_schema_64(self):
         self.assertEqual(
             self.db.execute(
                 "SELECT schema_version, environment FROM app_meta WHERE id = 1"
             ).fetchone(),
-            (63, "non-production"),
+            (64, "non-production"),
         )
         self.assertEqual(
             self.role_codes(),
@@ -207,6 +207,32 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             "Prayer Intercessors must not receive visitor identity access",
         )
 
+        expected_capture_scopes = {
+            "admin_pastor": "branch",
+            "coordinator": "branch",
+            "team_leader": "team",
+            "field_worker": "assigned",
+        }
+        for role, scope in expected_capture_scopes.items():
+            self.assertIn(
+                ("contact.identity.capture", scope), self.grants(role),
+                f"{role} must capture phone/email only within {scope} scope",
+            )
+        for role in ("follow_up_volunteer", "prayer_intercessor"):
+            self.assertFalse(
+                any(code == "contact.identity.capture" for code, _scope in self.grants(role)),
+                f"{role} must not receive phone/email capture access",
+            )
+        self.assertEqual(
+            {scope for code, scope in self.grants("admin_pastor") if code == "contact.identity.update.scoped"},
+            {"branch"},
+        )
+        for role in ("coordinator", "team_leader", "field_worker", "follow_up_volunteer", "prayer_intercessor"):
+            self.assertFalse(
+                any(code == "contact.identity.update.scoped" for code, _scope in self.grants(role)),
+                f"{role} must not inherit Admin/Pastor identity-update permission",
+            )
+
         volunteer_grants = self.grants("follow_up_volunteer")
         for forbidden in ("contact.note.create", "contact.note.read.scoped", "contacts.note.create"):
             self.assertFalse(
@@ -220,7 +246,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
     def test_permanent_assignment_deletion_keeps_history_and_allows_unassigned_tasks(self):
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id=1").fetchone()[0],
-            63,
+            64,
         )
 
         for table in ("contact_assignment_audit", "contact_followup_report"):
@@ -1194,6 +1220,13 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
             "report.export.scoped", "report.read.scoped", "report.review.scoped", "report.submit.scoped",
         }
         expected = {grant for grant in expected if grant[1] not in retired_codes}
+        # Schema 64 restores identity capture for existing contact-capture roles;
+        # this does not change phone/email read or identity-update authority.
+        expected |= {
+            ("coordinator", "contact.identity.capture", "branch"),
+            ("team_leader", "contact.identity.capture", "team"),
+            ("field_worker", "contact.identity.capture", "assigned"),
+        }
         # Schema 58 supersedes the original seed grant for execution-only roles:
         # manual task creation is supervisory, even if the earlier baseline seed
         # still records the historical grant in migration 0041.
@@ -1560,7 +1593,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            63,
+            64,
         )
 
     def test_worker_authorization_query_enforces_team_leader_membership_for_directory_read(self):
@@ -1669,7 +1702,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertEqual(
             self.db.execute("SELECT schema_version FROM app_meta WHERE id = 1").fetchone()[0],
-            63,
+            64,
         )
 
     
@@ -1753,7 +1786,7 @@ class CmiRoleCapabilityMigrationTests(unittest.TestCase):
         isolated.execute("PRAGMA foreign_keys = ON")
         try:
             for migration_file in sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql")):
-                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql", "0050_arkesel_sandbox_sms_test.sql", "0051_arkesel_signed_delivery_callbacks.sql", "0052_retire_removed_module_capabilities.sql", "0054_contact_followup_reports.sql", "0056_permanent_contact_assignment_deletion.sql", "0057_contact_activity_idempotency.sql", "0058_restrict_manual_followup_task_creation.sql", "0059_align_contact_details_and_note_permissions.sql", "0060_pcg_chat_foundation.sql", "0061_guided_team_placement_onboarding.sql", "0062_guard_team_deactivation_from_unhanded_work.sql", "0063_team_soft_delete.sql"}:
+                if migration_file.name in {"0040_production_environment_marker.sql", "0041_align_live_authorization_catalogue.sql", "0042_worker_route_capability_compatibility.sql", "0043_supabase_identity_import_controls.sql", "0044_restore_better_auth_identity.sql", "0045_promote_production_environment.sql", "0046_restore_report_and_event_capabilities.sql", "0047_allow_deactivation_of_branch_linked_orphan_staff.sql", "0048_allow_early_contact_assignment_handoff.sql", "0049_allow_early_handoff_audit_action.sql", "0050_arkesel_sandbox_sms_test.sql", "0051_arkesel_signed_delivery_callbacks.sql", "0052_retire_removed_module_capabilities.sql", "0054_contact_followup_reports.sql", "0056_permanent_contact_assignment_deletion.sql", "0057_contact_activity_idempotency.sql", "0058_restrict_manual_followup_task_creation.sql", "0059_align_contact_details_and_note_permissions.sql", "0060_pcg_chat_foundation.sql", "0061_guided_team_placement_onboarding.sql", "0062_guard_team_deactivation_from_unhanded_work.sql", "0063_team_soft_delete.sql", "0064_scoped_contact_identity_capture.sql"}:
                     continue
                 isolated.executescript(migration_file.read_text(encoding="utf-8"))
             isolated.execute("UPDATE app_meta SET schema_version = 38 WHERE id = 1")
