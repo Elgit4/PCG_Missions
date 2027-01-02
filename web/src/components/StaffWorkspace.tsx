@@ -311,6 +311,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
   const canCreateContacts = hasCapability(session, "contact.capture.create", branchId);
   const canUpdateContacts = hasCapability(session, "contact.update.scoped", branchId);
   const canUpdateContactIdentity = hasCapability(session, "contact.identity.update.scoped", branchId);
+  const canUpdatePrivateFields = hasCapability(session, "contacts.private_fields.update", branchId);
   const canReadContactNotes = hasCapability(session, "contact.note.read.scoped", branchId);
   const canCreateContactNotes = hasCapability(session, "contact.note.create", branchId);
   const canRecordContactInteraction = hasCapability(session, "contact.interaction.record", branchId);
@@ -2180,6 +2181,7 @@ export function StaffWorkspace({ api, session, onSignOut, installAction }: Staff
         canReadIdentity={canReadIdentity}
         canUpdateContact={canUpdateContacts}
         canUpdateContactIdentity={canUpdateContactIdentity}
+         canUpdatePrivateFields={canUpdatePrivateFields}
         canReadNotes={canReadContactNotes}
         canCreateNotes={canCreateContactNotes}
         canRecordInteraction={canRecordContactInteraction}
